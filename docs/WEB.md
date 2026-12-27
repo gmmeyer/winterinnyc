@@ -30,7 +30,8 @@ puts you there on foot (the engine finds the ground) instead of flying, `&bike` 
 the body where it is to look about, and lands there again.
 
     node tools/move.mjs [part ...]    # walks, runs and rides by the keys and stick at 20, 30 and 144 fps, and checks (about a minute)
-    # (its `cars`, `people`, `amid*` and blundering parts have the traffic and the crowd in the way; the timed ones don't)
+    # (`cars`, `people`, `amid*` and `jams` have the traffic and the crowd in the way; the rest don't, and go the same every
+    # time. `pockets` rides into tight spots from all round: add a place there when something wedges)
     TRY='{"at":"-133,14,1445,-29,0&walk","run":[{"seconds":4,"keys":["W",16]}]}' node tools/move.mjs    # plays that, prints where one is
 **Look at your pictures**, compare them with real photos of winter New York in your mind, and keep going until they hold
 up: at eye level, close and far, noon, dusk (time=16.8), night (time=19), clear and snowing. Zero errors printed.

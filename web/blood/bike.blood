@@ -10,7 +10,13 @@ const SPRINT: f32 = 9.0
 const CORNER: f32 = 3.4
 /// The wheels' circles stand this far from the middle.
 const REACH: f32 = 0.55
-const WHEEL_WIDE: f32 = 0.22
+/// What bumps into things: circles along the bike (how far ahead of its middle, radius, from and to what height). Those
+/// between the wheels and the rider leave no notch for a railing's end to hook into.
+const BODY: [(f32, f32, f32, f32); 5] = [(0.0, 0.27, 0.45, 1.8), (REACH, 0.22, 0.30, 1.0), (-REACH, 0.22, 0.30, 1.0), (0.30, 0.22, 0.30, 1.0), (-0.30, 0.22, 0.30, 1.0)]
+/// Turning on the spot (radians a second).
+const BY_HAND: f32 = 1.2
+/// Turning along a wall it glances off (radians a second).
+const GLANCE: f32 = 1.5
 
 /// What the rider asks for. push -1..1 (pedal, brake), turn -1..1 (left positive).
 @derive(Copy)
@@ -46,6 +52,8 @@ pub struct Ride {
     fall_front: f32 = 0.0
     fall_rear: f32 = 0.0
     held: f32 = 0.0
+    /// For how long yet it counts as touching a wall (s).
+    scrape: f32 = 0.0
     sway: f32 = 0.0
 }
 
@@ -103,11 +111,15 @@ pub fn Ride.step(mut b: Ride, world: engine.World, things: [player.Obstacle], ha
     let bars = std.f32.atan(b.curve * bike_model.WHEELBASE) - (b.lean - before) / dt * 0.035 + balance * 1.6
     b.steer += (bars - b.steer) * (1.0 - std.f32.exp(-dt * 16.0))
     b.yaw += b.speed * b.curve * dt
+    // Hardly rolling, the rider walks it round on the spot, so that a nose on one thing and a back wheel on another
+    // never hold it. Backing, the tail goes the way one steers, as it does when it rolls.
+    let round = if brake <= 0.05 { 1.0f32 } else if b.speed < -0.02 || b.held > 0.35 { -1.0 } else { 0.0 }
+    if b.grounded { b.yaw += hands.turn * round * std.f32.smoothstep(0.7, 0.2, std.f32.abs(b.speed)) * BY_HAND * dt }
     // Move.
     let (fx, fz) = ahead(b.yaw + b.skid * std.f32.sin(b.sway) * 0.10)
     b.x += (fx * b.speed * dt).to_f64()
     b.z += (fz * b.speed * dt).to_f64()
-    b.bump_into(world, things, was)
+    b.bump_into(world, things, was, dt)
     b.settle(world, was, dt)
     // Parts.
     b.foot = toward(b.foot, if std.f32.abs(b.speed) < 0.45 { 1.0 } else { 0.0 }, dt * 3.5)
@@ -120,32 +132,58 @@ fn toward(x: f32, to: f32, by: f32) -> f32 { if x < to { std.f32.min(x + by, to)
 
 /// Whether a bike with its rider has room here.
 pub fn fits(world: engine.World, things: [player.Obstacle], x: f64, y: f64, z: f64, yaw: f32) -> bool {
+    depth(world, things, x, y, z, yaw) < 0.004 && whole(world, things, x, y, z, yaw)
+}
+/// Whether both wheels are on the rider's side of every wall. A wheel on the other side is pushed on while the rider is
+/// pushed back, and neither ever gives.
+priv fn whole(world: engine.World, things: [player.Obstacle], x: f64, y: f64, z: f64, yaw: f32) -> bool {
     let (fx, fz) = ahead(yaw)
     let h = y.to_f32()
-    for along in [-REACH, 0.0f32, REACH] {
-        let mid = along == 0.0
-        let (px, pz, _) = player.shove(world, things, x + (fx * along).to_f64(), z + (fz * along).to_f64(), h + (if mid { 0.45 } else { 0.30 }), h + (if mid { 1.8 } else { 1.0 }), if mid { 0.27 } else { WHEEL_WIDE }, 1)
-        if std.f32.abs(px) + std.f32.abs(pz) > 0.004 { return false }
-    }
+    for along in [REACH, -REACH] { if player.cuts(world, things, x, z, x + (fx * along).to_f64(), z + (fz * along).to_f64(), h + 0.30, h + 1.0) { return false } }
     true
 }
+/// The way nearest to yaw that a bike with its rider has room to face here; if there's none, one with no wall between its
+/// wheels.
+pub fn room(world: engine.World, things: [player.Obstacle], x: f64, y: f64, z: f64, yaw: f32) -> f32 {
+    if fits(world, things, x, y, z, yaw) { return yaw }
+    for k in 1..=16u32 { for side in [1.0f32, -1.0] {
+        let turn = k.to_f32() * 0.19635 * side
+        if fits(world, things, x, y, z, yaw + turn) { return yaw + turn }
+    } }
+    yaw + free_turn(world, things, Ride.at(x, y, z, yaw))
+}
 /// Keeps both wheels and the rider out of walls and things: glancing along them turns the bike, meeting them stops it.
-priv fn Ride.bump_into(mut b: Ride, world: engine.World, things: [player.Obstacle], was: Ride) {
+priv fn Ride.bump_into(mut b: Ride, world: engine.World, things: [player.Obstacle], was: Ride, dt: f32) {
+    let asked = b
     let total = math.Vec2.ZERO
+    // Which way the pushes have turned it.
+    let turned: f32 = 0.0
     let y = b.y.to_f32()
     let left: f32 = 0.0
+    // With a wheel over a wall after all (a car shoved it there, or there was no room where it was got on), only the
+    // rider is solid while the bike is turned to where it's free.
+    let caught = !whole(world, things, was.x, was.y, was.z, was.yaw)
+    if caught { b.yaw = was.yaw + std.f32.clamp(free_turn(world, things, was), -0.025, 0.025) }
     for _k in 0..4 {
         let (fx, fz) = ahead(b.yaw)
-        let r = REACH.to_f64()
-        let (ax, az, _) = player.shove(world, things, b.x + fx.to_f64() * r, b.z + fz.to_f64() * r, y + 0.30, y + 1.0, WHEEL_WIDE, 1)
-        let (cx, cz, _) = player.shove(world, things, b.x - fx.to_f64() * r, b.z - fz.to_f64() * r, y + 0.30, y + 1.0, WHEEL_WIDE, 1)
-        let (mx, mz, _) = player.shove(world, things, b.x, b.z, y + 0.45, y + 1.8, 0.27, 1)
-        left = std.f32.abs(ax) + std.f32.abs(az) + std.f32.abs(cx) + std.f32.abs(cz) + std.f32.abs(mx) + std.f32.abs(mz)
+        left = 0.0
+        let p = math.Vec2.ZERO
+        // The strongest sideways push (to the left) at the front, and at the back.
+        let front: f32 = 0.0
+        let back: f32 = 0.0
+        for (along, radius, lo, hi) in BODY {
+            if caught && along != 0.0 { continue }
+            let (px, pz, _) = player.shove(world, things, b.x + (fx * along).to_f64(), b.z + (fz * along).to_f64(), y + lo, y + hi, radius, 1)
+            left += std.f32.abs(px) + std.f32.abs(pz)
+            p = math.Vec2.new(larger(p.x, px), larger(p.y, pz))
+            let side = (px * fz - pz * fx) * std.f32.abs(along) / REACH
+            if along > 0.0 { front = larger(front, side) } else { back = larger(back, side) }
+        }
         if left < 0.0002 { break }
-        // Sideways pushes turn it: left is (fz, -fx).
-        let side = (ax - cx) * fz - (az - cz) * fx
+        // Sideways pushes turn it.
+        let side = front - back
         b.yaw += std.f32.clamp(side / (2.0 * REACH), -0.06, 0.06)
-        let p = math.Vec2.new(largest(ax, cx, mx), largest(az, cz, mz))
+        turned += side
         b.x += p.x.to_f64()
         b.z += p.y.to_f64()
         total = total.add(p)
@@ -155,28 +193,62 @@ priv fn Ride.bump_into(mut b: Ride, world: engine.World, things: [player.Obstacl
         let n = total.normalize_or_zero()
         let facing = fx * n.x + fz * n.y
         if facing * b.speed < 0.0 {
-            let lost = std.f32.abs(b.speed) * facing * facing
+            // Meeting it takes the way that went into it, once. From then on a wall ahead stops the bike, while one it
+            // glances along only scrapes and turns it: losing that way anew each step, it would never get past.
+            let keep = facing * facing
+            if b.scrape > 0.0 {
+                let ahead_on = std.f32.smoothstep(0.55, 0.85, std.f32.abs(facing))
+                keep *= std.f32.lerp(5.0 * dt, 1.0, ahead_on)
+                b.yaw += std.f32.copysign(1.0 - ahead_on, turned) * GLANCE * dt
+            }
+            let lost = std.f32.abs(b.speed) * keep
             if lost > 0.35 { b.jolt = std.f32.max(b.jolt, std.f32.min(lost, 4.0)) }
-            b.speed *= 1.0 - facing * facing
+            b.speed *= 1.0 - keep
+            b.scrape = 0.2
         }
     }
+    b.scrape = std.f32.max(b.scrape - dt, 0.0)
     // Never through a wall, nor squeezed into one.
-    let dx = (b.x - was.x).to_f32()
-    let dz = (b.z - was.z).to_f32()
-    let far = std.f32.sqrt(dx * dx + dz * dz)
-    let through = far > 0.0005 && world.ray(was.x, y + 0.7, was.z, math.Vec3.new(dx / far, 0.0, dz / far), far + 0.05) < far + 0.05
-    if through || left > 0.05 && fits(world, things, was.x, was.y, was.z, was.yaw) {
+    let through = player.cuts(world, [], was.x, was.z, b.x, b.z, y + 0.45, y + 1.8)
+    if through || !caught && (!whole(world, things, b.x, b.y, b.z, b.yaw) || left > 0.05 && fits(world, things, was.x, was.y, was.z, was.yaw)) {
+        // The pushes didn't end well. What was asked for, or the turn alone, will do as it is if it leaves the bike no
+        // deeper in anything: away from a wall there's always a way. Otherwise it stays.
+        let deep = depth(world, things, was.x, was.y, was.z, was.yaw) + 0.0002
+        let past = player.cuts(world, [], was.x, was.z, asked.x, asked.z, y + 0.45, y + 1.8)
+        if !past && whole(world, things, asked.x, asked.y, asked.z, asked.yaw) && depth(world, things, asked.x, asked.y, asked.z, asked.yaw) <= deep {
+            b.x = asked.x
+            b.z = asked.z
+            b.yaw = asked.yaw
+            b.speed = asked.speed
+            return
+        }
         b.x = was.x
         b.z = was.z
-        b.yaw = was.yaw
+        b.yaw = if whole(world, things, was.x, was.y, was.z, asked.yaw) && depth(world, things, was.x, was.y, was.z, asked.yaw) <= deep { asked.yaw } else { was.yaw }
         b.speed *= 0.5
         if std.f32.abs(b.speed) < 0.3 { b.speed = 0.0 }
     }
 }
-priv fn largest(a: f32, b: f32, c: f32) -> f32 {
-    let x = if std.f32.abs(b) > std.f32.abs(a) { b } else { a }
-    if std.f32.abs(c) > std.f32.abs(x) { c } else { x }
+/// How deep a bike with its rider is in walls and things here, all told (m).
+priv fn depth(world: engine.World, things: [player.Obstacle], x: f64, y: f64, z: f64, yaw: f32) -> f32 {
+    let (fx, fz) = ahead(yaw)
+    let h = y.to_f32()
+    let sum: f32 = 0.0
+    for (along, radius, lo, hi) in BODY {
+        let (px, pz, _) = player.shove(world, things, x + (fx * along).to_f64(), z + (fz * along).to_f64(), h + lo, h + hi, radius, 1)
+        sum += std.f32.hypot(px, pz)
+    }
+    sum
 }
+/// The least turn that brings both wheels to the rider's side of the walls (0: there's none).
+pub fn free_turn(world: engine.World, things: [player.Obstacle], b: Ride) -> f32 {
+    for k in 1..=16u32 { for side in [1.0f32, -1.0] {
+        let turn = k.to_f32() * 0.19635 * side
+        if whole(world, things, b.x, b.y, b.z, b.yaw + turn) { return turn }
+    } }
+    0.0
+}
+priv fn larger(a: f32, b: f32) -> f32 { if std.f32.abs(b) > std.f32.abs(a) { b } else { a } }
 
 /// Lets each wheel find its ground, and the bike lie across the two.
 priv fn Ride.settle(mut b: Ride, world: engine.World, was: Ride, dt: f32) {
@@ -184,8 +256,9 @@ priv fn Ride.settle(mut b: Ride, world: engine.World, was: Ride, dt: f32) {
     let r = REACH.to_f64()
     let (hf, bank) = under_wheel(world, b.x + fx.to_f64() * r, b.front, b.z + fz.to_f64() * r)
     let (hr, _) = under_wheel(world, b.x - fx.to_f64() * r, b.rear, b.z - fz.to_f64() * r)
-    if (hf is .None || hr is .None) && player.dry(world, was.x, was.y.to_f32(), was.z) {
-        // The river, the city's end or a street that isn't here yet: it stops at the edge.
+    if (hf is .None || hr is .None) && player.dry(world, was.x, was.y.to_f32(), was.z) && !hangs(world, was) {
+        // The river, the city's end or a street that isn't here yet: it stops at the edge. (Not with a wheel over
+        // such a place already, in the crack between a house and its sidewalk, say: it has to get away.)
         b.x = was.x
         b.z = was.z
         b.yaw = was.yaw
@@ -218,6 +291,14 @@ priv fn Ride.settle(mut b: Ride, world: engine.World, was: Ride, dt: f32) {
     b.grounded = on_f || on_r
     b.y = (f + q) * 0.5
     b.grade = std.f32.atan(std.f32.clamp((f - q).to_f32() / (2.0 * REACH), -0.9, 0.9))
+}
+/// Whether a wheel has no ground under it.
+priv fn hangs(world: engine.World, b: Ride) -> bool {
+    let (fx, fz) = ahead(b.yaw)
+    let r = REACH.to_f64()
+    let (hf, _) = under_wheel(world, b.x + fx.to_f64() * r, b.front, b.z + fz.to_f64() * r)
+    let (hr, _) = under_wheel(world, b.x - fx.to_f64() * r, b.rear, b.z - fz.to_f64() * r)
+    hf is .None || hr is .None
 }
 priv fn under_wheel(world: engine.World, x: f64, y: f64, z: f64) -> (Option<f64>, f32) {
     let .Some(f) = world.footing(x, y.to_f32() + 0.34, z, 60.0) else { return (.None, 0.0) }
