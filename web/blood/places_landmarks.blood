@@ -8,9 +8,19 @@ fn tree_at(mut b: Batch, at: math.Vec3, h: f32, radius: f32, tall: bool, star_si
     }
 }
 fn kiosk_at(mut b: Batch, at: math.Vec3, yaw: f32, k: u32, glass: bool, phone: bool) {
-    let c = CHRISTMAS[(k % 7).to_u64()]
+    let kind = match (k + k / 2) % 4 {
+        0 => ShopKind.Ornaments
+        1 => ShopKind.Knitwear
+        2 => ShopKind.Toys
+        _ => ShopKind.Cocoa
+    }
     let type = if glass { KIOSK } else { STALL }
-    b.place(type, engine.Inst { data: [0.0, c[0], c[1], c[2]], ..engine.Inst.standing(at, yaw) })
+    b.add(type, at, yaw)
+    b.add(kind.display(), at, yaw)
+    if glass {
+        let door = at_offset(at, 0.0, 0.0, 1.82, yaw)
+        b.shops.push(BryantShop { id: k, kind, x: door.x.to_f64(), y: door.y, z: door.z.to_f64() })
+    }
     if glass && !phone {
         b.panes.push(Pane { at: at_offset(at, 0.0, 1.60, 1.028, yaw), yaw, width: 2.70, height: 1.30 })
         for s in [-1.0f32, 1.0] {
@@ -64,12 +74,9 @@ fn landmark(mut b: Batch, world: engine.World, k: u64, at: math.Vec3, phone: boo
 }
 
 fn rockefeller(mut b: Batch, world: engine.World, at: math.Vec3, phone: bool) {
-    let .Some(y) = rink_height(world, at, ROCK_ICE, 0.0) else { return }
-    let ice = v3(at.x, y, at.z)
-    b.add(ROCK_ICE_SET, ice, 0.0)
-    rink_deck(mut b, world, ice, ROCK_ICE, 2, 0.0)
+    let .Some(ice) = stage_rink(mut b, world, .Rockefeller, ROCK_ICE_SET) else { return }
     b.add(ROCK_PLAZA, ice, GRID_YAW)
-    let tree = v3(579.49, y + 1.93, -81.39)
+    let tree = v3(579.49, ice.y + 1.93, -81.39)
     tree_at(mut b, tree, 23.2, 7.5, true, 1.0)
     b.lamp(at_offset(tree, 5.4, 1.08, 0.1, GRID_YAW), 16.0, v3(11.1, 6.2, 3.4))
     let gold = at_offset(ice, -11.8, 2.48, 0.0, GRID_YAW)
@@ -102,26 +109,24 @@ fn rockefeller(mut b: Batch, world: engine.World, at: math.Vec3, phone: bool) {
 }
 
 fn bryant(mut b: Batch, world: engine.World, at: math.Vec3, phone: bool) {
-    let outline = bryant_outline()
-    let .Some(y) = rink_height(world, at, outline.view_of(), GRID_YAW) else { return }
-    let ice = v3(at.x, y, at.z)
-    b.add(BRYANT_ICE_SET, ice, GRID_YAW)
-    rink_deck(mut b, world, ice, outline.view_of(), 4, GRID_YAW)
+    let .Some(ice) = stage_rink(mut b, world, .Bryant, BRYANT_ICE_SET) else { return }
     if ground(world, 195.4, 488.4, at.y + 2.8) is .Some(p) {
         tree_at(mut b, p, 13.7, 3.65, false, 0.44)
         b.lamp(p.add(v3(-2.25, 2.2, -1.17)), 12.0, v3(6.0, 3.2, 1.3))
     }
-    for s in [-1.0f32, 1.0] {
+    // The gaps in both rows line up with the cross-park walkways.
+    for row in 0..2 {
+        let s: f32 = if row == 0 { -1.0 } else { 1.0 }
         for j in 0..13 {
             if j == 4 || j == 8 || (phone && j % 2 == 1) { continue }
             if rest(world, at, -41.0 + 6.70 * j.to_f32(), s * 25.4, GRID_YAW) is .Some(p) {
-                kiosk_at(mut b, p, GRID_YAW + (if s > 0.0 { TAU * 0.5 } else { 0.0 }), j.to_u32(), true, phone)
+                kiosk_at(mut b, p, GRID_YAW + (if s > 0.0 { TAU * 0.5 } else { 0.0 }), (row * 16 + j).to_u32(), true, phone)
             }
         }
         for j in 0..4 {
             if phone && j % 2 == 1 { continue }
-            if rest(world, at, -38.9, s * (5.5 + 4.4 * j.to_f32()), GRID_YAW) is .Some(p) {
-                kiosk_at(mut b, p, GRID_YAW + TAU * 0.25, j.to_u32() + 4, true, phone)
+            if rest(world, at, -38.9, s * (6.8 + 4.4 * j.to_f32()), GRID_YAW) is .Some(p) {
+                kiosk_at(mut b, p, GRID_YAW + TAU * 0.25, (32 + row * 4 + j).to_u32(), true, phone)
             }
         }
         b.lamp(at_offset(ice, s * 21.0, 2.2, s * 11.4, GRID_YAW), 23.0, v3(13.5, 15.7, 19.2))
@@ -130,10 +135,7 @@ fn bryant(mut b: Batch, world: engine.World, at: math.Vec3, phone: bool) {
 }
 
 fn wollman(mut b: Batch, world: engine.World, at: math.Vec3) {
-    let .Some(y) = rink_height(world, at, WOLLMAN_ICE, 0.0) else { return }
-    let ice = v3(at.x, y, at.z)
-    b.add(WOLLMAN_ICE_SET, ice, 0.0)
-    rink_deck(mut b, world, ice, WOLLMAN_ICE, 7, 0.0)
+    let .Some(_) = stage_rink(mut b, world, .Wollman, WOLLMAN_ICE_SET) else { return }
     for k in [3u64, 10, 18, 27, 33] {
         let g = WOLLMAN_ICE[k]
         let p = v3(at.x + g[0] * 1.14, at.y, at.z + g[1] * 1.14)
