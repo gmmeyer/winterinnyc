@@ -1,0 +1,137 @@
+/// Somebody drumming on plastic buckets, at the stations where there's somebody to hear it: Times Square, 14th Street, 125th.
+/// Twelve bars, a rest, and again. The sticks go by the same numbers as the sound (tools/winter/subway_sounds.py).
+namespace subway
+
+/// Sixteen steps to a bar, the right hand on the even ones: which bucket, and how.
+const BARS: [[u32; 16]; 4] = [
+    [1, 0, 0, 2, 1, 0, 0, 1, 2, 0, 0, 3, 1, 0, 2, 4], [1, 0, 0, 2, 1, 0, 0, 1, 2, 0, 0, 3, 1, 4, 4, 4]
+    [1, 0, 3, 2, 1, 0, 0, 1, 2, 0, 4, 3, 1, 0, 2, 4], [1, 0, 1, 2, 3, 4, 1, 2, 2, 0, 3, 4, 2, 2, 2, 2]
+]
+const SIXTEENTH: f32 = 0.133929
+const PLAYED: f32 = 25.9
+const AGAIN: f32 = 33.0
+/// Where he sits (z on the platform, in its middle), looking toward the stairs.
+const DRUMS_Z: f32 = 31.2
+const CRATE: f32 = 0.34
+const BUCKETS: [(f32, f32); 3] = [(0.0, 0.80), (0.36, 0.70), (-0.36, 0.70)]
+const BUCKET: f32 = 0.37
+
+@derive(Copy)
+struct Busker { sound: u32 = 0, voice: u32 = 0, t: f32 = 30.0, thanks: f32 = 9.0, given: u32 = 0, coins: u32 = 0 }
+
+fn Subway.drums(w: Subway) -> bool { (w.stop == 5 || w.stop == 2 || w.stop == 10 || w.stop == 20) && w.hour > 7.5 && w.hour < 23.2 }
+fn busker_look() -> people.Outfit { people.Outfit { cut: 1, hat: 2, scarf: false, beard: true, bag: 0, hold: 0, coat: 0x4a5a3a, skin: 0x8a5a3c, seed: 0.41, scale: 1.02, width: 1.05 } }
+/// The drumming itself, heard along the platform and through a train's open doors.
+fn Subway.play(mut w: Subway, mut s: quests.Stage, me: player.Player) needs { engine.Host } {
+    let b = w.busker
+    let slide = w.slide()
+    if !w.drums() || std.f32.abs(slide) > 150.0 {
+        if b.voice != 0 { engine.Host.sound_stop(b.voice, 0.4) }
+        b.voice = 0
+        b.t = 29.0
+        w.busker = b
+        return
+    }
+    if b.sound == 0 { b.sound = engine.Host.sound_load("subway/buckets.m4a"); b.coins = s.sound("market_coins") }
+    b.t += s.dt
+    b.thanks += s.dt
+    let (x, z) = ((s.ear.x - UNDER_X).to_f32(), (s.ear.z - UNDER_Z).to_f32())
+    let (dx, dz) = (-x, DRUMS_Z + slide - z)
+    let d = std.f32.sqrt(dx * dx + dz * dz)
+    let (sin, cos) = std.f32.sin_cos(s.ear.yaw)
+    let inside = w.aboard != NO_TRAIN && w.clock[w.aboard] > SHUT + 0.6
+    let gain = 0.62 / (1.0 + 0.012 * d * d) * (if inside { 0.18f32 } else { 1.0 }) * (if s.ear.y > UNDER_Y + 3.6 { 0.55f32 } else { 1.0 })
+    let pan = (dx * cos - dz * sin) / std.f32.max(d, 2.0) * 0.7
+    if b.t > AGAIN || b.t < 0.0 {
+        b.voice = engine.Host.sound_play(b.sound, gain, 1.0, pan, 0)
+        // (No sound yet: he plays all the same.)
+        b.t = 0.0
+    } else if b.voice != 0 && b.t < PLAYED + 1.0 { engine.Host.sound_set(b.voice, gain, 1.0, pan) }
+    if b.t > PLAYED + 1.2 { b.voice = 0 }
+    if w.aboard == NO_TRAIN && !w.lady.talking() && quests.at(me, UNDER_X, UNDER_Z + (DRUMS_Z + 1.2).to_f64(), 2.0) && b.thanks > 6.0 && s.prompt("Drop a dollar in the bucket") {
+        let _ = s.play(b.coins, 0.30, UNDER_X, UNDER_Z + (DRUMS_Z + 1.4).to_f64())
+        b.thanks = 0.0
+        b.given += 1
+        s.say("The drummer", match b.given % 3 { 1 => "Bless you. That one's called \"Three Buckets\".", 2 => "Back again! That one's \"Three Buckets\", too.", _ => "You're keeping me in buckets." })
+    }
+    w.busker = b
+}
+/// His arms at this moment, and where the sticks' ends are (his own space, on his feet).
+fn drumming(r: figure.Rig, t: f32, thanks: f32, drop: f32) -> (figure.Pose, [(math.Vec3, math.Vec3); 2]) {
+    let pose = r.pose(figure.SIT, t * 0.6)
+    let plays = t < 12.0 * 16.0 * SIXTEENTH
+    let out = [(places.ZERO, places.ZERO), (places.ZERO, places.ZERO)]
+    let step = t / SIXTEENTH
+    for h in 0..2u64 {
+        // The right hand (0) has the even steps. Between two of its strokes the stick goes up and comes down on the next one's place.
+        let k = std.f32.floor((step - h.to_f32()) * 0.5) * 2.0 + h.to_f32()
+        let f = std.f32.clamp((step - k) * 0.5, 0.0, 1.0)
+        let (from, to) = (stroke(k), stroke(k + 2.0))
+        let glide = ease(0.15, 0.85, f)
+        let side: f32 = if h == 0 { -1.0 } else { 1.0 }
+        let hard = std.f32.lerp(from.1, to.1, glide)
+        let tip = v3(std.f32.lerp(from.0.x, to.0.x, glide) + side * 0.05, BUCKET + (if plays { (0.05 + 0.21 * hard) * std.f32.sin(3.1415927 * std.f32.pow(f, 0.8)) } else { 0.0 }), std.f32.lerp(from.0.z, to.0.z, glide))
+        if !plays { tip = v3(side * 0.12, BUCKET + 0.015, 0.74) }
+        let grip = v3(side * 0.20 + (tip.x - side * 0.05) * 0.35, 0.60 + (tip.y - BUCKET) * 0.62, 0.42)
+        market.hand(r, mut pose, h == 1, v3(grip.x, grip.y - drop, grip.z), 0.35)
+        out[h] = (grip, tip)
+    }
+    let nod = if plays { 0.09 * std.f32.cos(step * 1.5707963) } else { 0.0 }
+    market.head(r, mut pose, 0.28 * std.f32.sin(t * 0.37), 0.20 + nod - 0.35 * ease(0.1, 0.5, thanks) * (1.0 - ease(2.4, 3.2, thanks)))
+    (pose, out)
+}
+fn stroke(k: f32) -> ((math.Vec3), f32) {
+    if k < 0.0 || k >= 192.0 { return (v3(0.0, 0.0, 0.78), 0.0) }
+    let n = k.to_u64()
+    let c = BARS[n / 16 % 4][n % 16]
+    let (x, z) = BUCKETS[match c { 3 => 1u64, 4 => 2u64, _ => 0u64 }]
+    (v3(x, 0.0, if c == 2 { z - 0.12 } else { z }), if c == 0 { 0.15 } else { 1.0 })
+}
+fn buckets_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let plastic = of(PAINT + 13.0, 0.45, 0.0, 0.95)
+    let shades: [[f32; 4]; 3] = [[0.88, 0.88, 0.84, 1.0], [0.86, 0.40, 0.10, 1.0], [0.16, 0.32, 0.58, 1.0]]
+    for k in 0..3u64 {
+        // Upside down: wide at the floor, with its lip and a hoop.
+        let (x, z) = BUCKETS[k]
+        m.tube(v3(x, 0.0, z), v3(x, BUCKET, z), 0.152, 0.130, 18, shades[k], plastic)
+        m.tube(v3(x, 0.0, z), v3(x, 0.022, z), 0.162, 0.162, 18, shades[k], plastic)
+        m.tube(v3(x, 0.055, z), v3(x, 0.070, z), 0.158, 0.157, 18, shades[k], plastic)
+        m.tube(v3(x, BUCKET, z), v3(x, BUCKET + 0.004, z), 0.130, 0.0, 18, [shades[k][0] * 0.72, shades[k][1] * 0.72, shades[k][2] * 0.72, 1.0], plastic)
+    }
+    // The crate he sits on, and the one for dollars, the right way up.
+    for y in [0.0f32, 0.11, 0.22] { slab(mut m, -0.17, y, -0.19, 0.17, y + 0.085, 0.13, [0.60, 0.16, 0.12, 1.0], plastic) }
+    slab(mut m, -0.155, 0.01, -0.175, 0.155, CRATE - 0.03, 0.115, SOOT, plastic)
+    slab(mut m, -0.18, CRATE - 0.035, -0.20, 0.18, CRATE, 0.14, [0.20, 0.20, 0.23, 1.0], plastic)
+    let z: f32 = 1.42
+    m.tube(v3(0.05, 0.0, z), v3(0.05, 0.24, z), 0.10, 0.125, 16, [0.88, 0.88, 0.84, 1.0], plastic)
+    m.tube(v3(0.05, 0.24, z), v3(0.05, 0.03, z), 0.118, 0.095, 16, [0.70, 0.70, 0.67, 1.0], plastic)
+    m.tube(v3(0.05, 0.06, z), v3(0.05, 0.063, z), 0.10, 0.0, 12, [0.36, 0.46, 0.32, 1.0], plastic)
+    m.quad(v3(0.0, 0.07, z + 0.05), v3(0.09, 0.10, z + 0.03), v3(0.08, 0.09, z - 0.05), v3(-0.02, 0.08, z - 0.03), [0.50, 0.60, 0.44, 1.0], plastic)
+    m
+}
+fn stick_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.tube(v3(0.0, 0.0, -0.06), v3(0.0, 0.0, 0.36), 0.009, 0.006, 7, [0.72, 0.53, 0.32, 1.0], of(PAINT + 13.0, 0.5, 0.0, 1.0))
+    m
+}
+fn Subway.draw_busker(w: Subway, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, kit: Kit) needs { engine.Host } {
+    let sticks: Vec<f32> = []
+    let there: Vec<f32> = []
+    let slide = w.slide()
+    if w.drums() && std.f32.abs(slide + DRUMS_Z - (me.cam.z - UNDER_Z).to_f32()) < 90.0 && crowd.rig.ready() {
+        let at = under(0.0, 0.0, DRUMS_Z + slide)
+        engine.Inst { pos: at, data: [0.0, 1.0, 0.0, 0.0] }.push_to(mut there)
+        let look = busker_look()
+        let drop = seat_drop(crowd.rig, look.scale) - (SEAT_Y - CRATE)
+        let (pose, ends) = drumming(crowd.rig, w.busker.t, w.busker.thanks, drop)
+        crowd.act(r, me.cam, at.add(v3(0.0, drop, 0.0)), 0.0, look, .Some(pose))
+        for (grip, tip) in ends {
+            let to = tip.sub(grip)
+            let q = math.Quat.from_rotation_y(std.f32.atan2(to.x, to.z)).mul(math.Quat.from_rotation_x(-std.f32.atan2(to.y, std.f32.hypot(to.x, to.z))))
+            engine.Inst { pos: at.add(grip), turn: [q.x, q.y, q.z, q.w], data: [0.0, 1.0, 0.0, 0.0] }.push_to(mut sticks)
+        }
+    }
+    r.set_all(kit.folk.buckets, there)
+    r.set_all(kit.folk.sticks, sticks)
+}

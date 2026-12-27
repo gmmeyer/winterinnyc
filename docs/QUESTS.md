@@ -69,8 +69,9 @@ Small quests take one to three minutes, are met by chance while walking or ridin
 | 15 | Eighty-six, everybody out | Empire State Building, W 34th St | Augie ran car six for 31 years and looked out twice: three things to find for him through the coin viewers on the terrace, the last a yellow duster in a window | `decks_empire.blood` |
 | 16 | Three blinks | One World Trade Center | From the observatory, blink Marisol's flashlight at the last boat home, and count what comes back | `decks_trade.blood` |
 | 17 | The beam with her name | Hudson Yards, W 33rd St | Go out on the sky deck's glass floor with June, slowly: her father chalked her name on a beam under it | `decks_edge.blood` |
+| 18 | The lady with the cake | Down any stairs of the subway | Dolores's glasses are fogged: ride three stops with her and tell her which is hers | `subway_quest.blood` |
 
-**The album** (achievements, `album.blood`; done): a scrapbook of 48 postage stamps, on the page (J, or "Open the album" in the
+**The album** (achievements, `album.blood`; done): a scrapbook of 51 postage stamps, on the page (J, or "Open the album" in the
 settings) and as a real book on the parlor table. A stamp comes with one quiet line and a soft sound, never a banner. They reward noticing, wandering and kindness, not
 grinding: every quest, big and small; places reached on foot; long walks and rides; all three rinks; weather and hours; small jokes. A
 few are blank with a hint until found. Ones already earned by saved progress are given at once. Each small quest finished also hangs a

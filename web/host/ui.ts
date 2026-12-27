@@ -288,7 +288,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
       if (key !== 'state') return quests.show(key, line.slice(key.length + 1))
       const f = value.split(',')
       state.hour = Number(f[0]); state.x = Number(f[1]); state.z = Number(f[2]); state.yaw = Number(f[3])
-      state.mode = f[4]; state.weather = Number(f[5]); state.awaiting = Number(f[6])
+      state.mode = f[4]; state.weather = Number(f[5]); state.awaiting = Number(f[6]); street.hidden = cross.hidden = f[7] === '1'
       if (!ready) {
         total = Math.max(total, state.awaiting)
         progress(0.15 + 0.83 * (total ? 1 - state.awaiting / total : 0))

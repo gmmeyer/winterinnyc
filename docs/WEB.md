@@ -255,6 +255,34 @@ of it) and has tests; `_hill` draws it, with the children on saucers. If trees m
 `snowman-keys`, `snowman-touch`, `snowman-leave`, `snowman-dress`, `snowman-dress_touch` (from three balls on), `sled-keys`, `sled-touch`, `sled-leave`.
 The tests run with `blood test --engine vm -k snowplay`.
 
+## The subway
+
+Two lines: the red 2 with eleven stops from Wall Street to 125th Street, and the yellow Q with nine, from Canal Street up Broadway and under Second
+Avenue to 96th Street; eleven more stations they only pass. Stops of both have one numbering (`subway_ride.blood`: the red line's from 0, the
+yellow's from `Q`; in the shader from 64). At Times Square one changes through a passage with two corners: at its middle `Subway.change` shifts the player
+sideways into the other station, whose end of the passage is the same mesh, so nobody sees it happen. One goes down any of the stairs in
+the tiles (props type 9) that `STAIRS` in `subway.blood` lists; the first of each stop is where one comes up. `BURIED` are stairs the data has
+in a wall or the road: `Subway.on_the_street` drops them from a tile's props, with whatever stands in the others' way, and adds the one at
+72nd Street the data lacks. `DUG` in `shaders/bank.wgsl` keeps snowbanks out of those that need it. The bike waits at the top.
+
+Below, everything is at (-5000, 40, 0), uptown to the north (-z): one platform of 128 m between two tracks, the same kit for every
+station with its own colors, names and columns. The station moves, not the train: whoever rides stands still, and `Subway.slide` says
+where the platform is, so nothing shakes them off their feet at any frame rate. Halfway through a ride (32 or 39 s) the player's
+place above is moved to the next stop, whose tiles then have the rest of the ride to load. `subway_ride.blood` has the timetable and
+the motion (numbers only, with tests), `_mesh` the shapes, `_solid` what one bumps
+into, `_stage` drawing, `_folk` the people, `_quest` Dolores, `_busker`
+the drummer (Times Square, 14th Street on both lines and 125th, 7:30 to 23:12), `_noise` the sounds. Materials: `shaders/subway.wgsl` and
+`subway_glass.wgsl`. Everything it needs (0.9 MB in `public/subway/`) is loaded when one goes down. Signs and posters:
+`tools/winter/subway_signs.py`; sounds: `tools/winter/subway_sounds.py`.
+
+The doors wait for whoever stands in them, and the edge holds unless a train's doors are open there. Saved: `subway:1,step,times,from,to,rides,ends,nights`
+(rides, whole lines and rides after midnight count for the album). A reload begins at home, as every
+visit does, with the errand off and the bike by the stoop; a change of quality down there puts one by the stairs of the stop above. Passers-by
+go round every stair in the tiles (`people_stairs.blood`), whether one can go down it or not.
+To look: `winter.input(8, 21, x, y)`, x the stop (the Q's from 19) plus hundredths for the moment (0.05: 5 s), y 0 the platform, 1 riding, 2 a train
+coming in, 3 the mezzanine. `quests.mjs` parts (`quests_subway.mjs`, which runs the page's clock faster while it waits): `subway-keys`,
+`subway-touch`, `subway-leave`, `subway-home`, `subway-end`, `subway-change`, `subway-30`, `subway-144`.
+
 ## A landmark of our own
 
 `places_arch.blood` is Washington Square Arch, which the city's data has as a brick house. `CUTS` in `unpack.blood` takes such a building

@@ -1,0 +1,103 @@
+/// How a train comes in, waits and goes, and how far it is from stop to stop: numbers only.
+///
+/// A train's clock `c` (s) is 0 when it has stopped at a platform; below 0 it's on its way there, above DWELL it's leaving.
+namespace subway
+
+/// Stations have one number for both lines: the red line's stops from south to north, the stations it only passes, then the yellow line's
+/// stops and what that passes (subway.blood names them all). STOPS and Q_STOPS are where one can get off.
+const STOPS: u64 = 11
+const Q: u64 = 19
+const Q_STOPS: u64 = 9
+/// The southern and the northern end of the line a stop is on.
+fn first_of(stop: u64) -> u64 { if stop < Q { 0 } else { Q } }
+fn last_of(stop: u64) -> u64 { if stop < Q { STOPS - 1 } else { Q + Q_STOPS - 1 } }
+/// The next stop up or down the line; at its end, the same.
+fn beyond(stop: u64, up: bool) -> u64 { if up { std.num.min(stop + 1, last_of(stop)) } else if stop > first_of(stop) { stop - 1 } else { stop } }
+/// Half a platform's length; the tunnel is made of pieces so long, and every distance fits them.
+const HALF: f32 = 64.0
+const PIECE: f32 = 12.0
+const CAR: f32 = 15.6
+const CARS: u64 = 8
+/// Where the tracks' middles are, to either side (uptown trains on the east, +x).
+const TRACK: f32 = 5.0
+
+/// As fast as it goes (m/s), and how long it takes to get there and to stop again.
+const FAST: f32 = 19.0
+const RAMP: f32 = 15.6
+/// At a platform (s): the doors have opened, the chime, the doors begin to shut, it leaves.
+const OPEN: f32 = 1.9
+const CHIME: f32 = 11.0
+const SHUT: f32 = 12.6
+const DWELL: f32 = 15.0
+/// How long before and after its stop a train is anywhere near.
+const NEAR: f32 = 22.0
+
+/// What's passed without stopping between stop k and the next (NOTHING_PASSED: nothing).
+const PASSES: [u64; 10] = [11, 12, 13, 14, 99, 15, 16, 17, 18, 99]
+const Q_PASSES: [u64; 8] = [28, 29, 99, 30, 99, 99, 99, 99]
+const NOTHING_PASSED: u64 = 99
+fn passed_on(leg: u64) -> u64 { if leg < Q { PASSES[leg] } else { Q_PASSES[leg - Q] } }
+/// From platform to platform (m): 448 with a station halfway, else 320.
+fn far_of(leg: u64) -> f32 { if passed_on(leg) == NOTHING_PASSED { 320.0 } else { 448.0 } }
+/// The leg between two neighboring stops.
+fn leg_of(a: u64, b: u64) -> u64 { std.num.min(std.num.min(a, b), last_of(a) - 1) }
+/// How long the ride takes (s): 32 or 39.
+fn takes(far: f32) -> f32 { far / FAST + RAMP }
+
+/// How far a train has come t seconds after it set off, and how fast it's going.
+fn gone(t: f32) -> (f32, f32) {
+    if t <= 0.0 { return (0.0, 0.0) }
+    let u = std.f32.min(t / RAMP, 1.0)
+    (FAST * RAMP * (u * u * u - u * u * u * u * 0.5) + FAST * std.f32.max(t - RAMP, 0.0), FAST * std.f32.smoothstep(0.0, 1.0, u))
+}
+/// The whole ride: how far along at t, how fast, and how hard it pulls (m/s2, against one's back when it's positive).
+fn along(t: f32, far: f32) -> (f32, f32, f32) {
+    let all = takes(far)
+    let half = all * 0.5
+    let (s, v) = if t < half { gone(t) } else { let (left, v) = gone(all - t); (far - left, v) }
+    let u = std.f32.clamp((if t < half { t } else { all - t }) / RAMP, 0.0, 1.0)
+    (s, v, (if t < half { 1.0f32 } else { -1.0 }) * 6.0 * u * (1.0 - u) * FAST / RAMP)
+}
+/// Where a train is along its own way from where it stops (m; before it: negative), and how fast it goes.
+fn off_stop(c: f32) -> (f32, f32) {
+    if c < 0.0 { let (left, v) = gone(-c); (-left, v) } else { gone(c - DWELL) }
+}
+/// How far the doors are open, 0..1.
+fn doors(c: f32) -> f32 {
+    std.f32.smoothstep(0.7, OPEN, c) * (1.0 - std.f32.smoothstep(SHUT, SHUT + 1.3, c))
+}
+
+test "a ride starts and ends still, and the distances fit the tunnel" {
+    for k in 0..STOPS + Q_STOPS - 2 {
+        let leg = if k < STOPS - 1 { k } else { Q + k - (STOPS - 1) }
+        let far = far_of(leg)
+        let all = takes(far)
+        assert(all >= 20.0 && all <= 40.0)
+        let (a, va, _) = along(0.0, far)
+        let (b, vb, _) = along(all, far)
+        assert(a == 0.0 && va == 0.0 && std.f32.abs(b - far) < 0.01 && vb < 0.01)
+        let (m, v, _) = along(all * 0.5, far)
+        assert(std.f32.abs(m - far * 0.5) < 0.05 && v > FAST - 0.1)
+        // (From platform to platform; with a station on the way it's that one's.)
+        let apart = if passed_on(leg) == NOTHING_PASSED { far } else { far * 0.5 }
+        let pieces = (apart - 2.0 * HALF) / PIECE
+        assert(std.f32.abs(pieces - std.f32.round(pieces)) < 0.001)
+        // Never backward, never a jump.
+        let was: f32 = 0.0
+        for k in 1..=400u32 {
+            let (s, _, _) = along(all * k.to_f32() / 400.0, far)
+            assert(s >= was && s - was < FAST * all / 400.0 + 0.01)
+            was = s
+        }
+    }
+}
+test "a train on the platform moves as the one it's ridden in" {
+    let far = far_of(0)
+    for k in 0..15u32 {
+        let t = k.to_f32()
+        let (s, _, _) = along(takes(far) - t, far)
+        let (o, _) = off_stop(-t)
+        assert(std.f32.abs(far - s + o) < 0.01)
+    }
+    assert(doors(0.0) == 0.0 && doors(5.0) == 1.0 && doors(DWELL) == 0.0)
+}

@@ -1,0 +1,436 @@
+/// The lady with the cake (a small quest, and the way into the subway): Dolores is seventy-four, her glasses fog up the moment she comes
+/// down the stairs, and her sister Bernice is eighty today, three stops from here. She waits by the stairs of whichever station one goes
+/// down to first; one rides along and tells her when they're there.
+///
+/// Kept as subway:1,step,times,from,to,rides,ends,nights: times counts cakes that got there; the last three are the album's.
+namespace subway
+
+const WAITING: u32 = 0
+const ASKED: u32 = 1
+const RIDING: u32 = 2
+const TOLD: u32 = 3
+const DOLORES: str = "Dolores"
+
+struct Lady {
+    step: u32 = 0
+    times: u32 = 0
+    met: bool = false
+    from: u64 = 0
+    to: u64 = 0
+    body: Option<Soul> = .None
+    run: u32 = 0
+    /// Seconds since it was her stop, and what's been said (bits).
+    t: f32 = 0.0
+    told: u32 = 0
+    /// Stories told, the ride's stop a story was told after, the one she has asked at, and whether she's waiting for an answer.
+    stories: u32 = 0
+    leg: u32 = 99
+    asked: u32 = 99
+    asking: bool = false
+    missed: bool = false
+    /// Bites left of one's piece; into the present one (s).
+    cake: u32 = 0
+    bite: f32 = 0.0
+    holding: bool = false
+    crunch: u32 = 0
+}
+fn dolores() -> people.Outfit { people.Outfit { cut: 2, hat: 3, scarf: true, bag: 0, hold: 0, coat: 0x7a2f45, skin: 0xe2b594, seed: 0.93, scale: 0.90, width: 1.12 } }
+fn Lady.talking(l: Lady) -> bool { l.asking || l.step == TOLD && l.t < 5.0 }
+fn Lady.left(mut l: Lady) {
+    // She'll manage; and she'll be at the foot of the stairs another time.
+    if l.step == ASKED { l.told = 2 }
+    if l.step == RIDING || l.step == ASKED { l.step = WAITING }
+    l.asking = false
+    l.missed = false
+}
+/// Her track's doors wait while she's between platform and seat.
+fn Subway.lady_in_door(w: Subway, track: u64) -> bool {
+    if w.lady.body is .Some(b) { b.track == track && b.frame == 0 && (b.does == BOARDS || b.does == LEAVES && std.f32.abs(b.x) > PLAT - 0.35) } else { false }
+}
+pub fn Subway.card() -> quests.Card {
+    let st = STAIRS[first_stair(5)]
+    let (x, z) = st.at(4.6, 0.0)
+    quests.Card { id: "subway", name: "The lady with the cake", place: "Down any stairs of the subway", about: "Her glasses are fogged, her sister is eighty today, and it's three stops", x, z, yaw: (st.out() + 3.1415927) * 57.29578 }
+}
+pub fn Subway.progress(w: Subway) -> str {
+    match w.lady.step { ASKED => "Dolores is coming along", RIDING => "On the train, with a cake", _ => if w.lady.times > 0 { "Bernice got her cake" } else if w.lady.met { "She's still by the stairs, with the cake" } else { "" } }
+}
+fn Subway.keep(w: Subway, mut s: quests.Stage) needs { engine.Host } {
+    s.keep("subway", [1, w.lady.step, w.lady.times, w.lady.from.to_u32(), w.lady.to.to_u32(), w.rides, w.ends, w.nights])
+}
+pub fn Subway.load(mut w: Subway, n: [u32]) {
+    if n.len() < 8 || n[0] != 1 { return }
+    w.lady.met = true
+    // (Whatever was going on, one comes back on the street, and she's by the stairs again.)
+    w.lady.times = n[2]
+    w.rides = n[5]
+    w.ends = n[6]
+    w.nights = n[7]
+}
+
+const STORIES: [[str; 2]; 6] = [
+    ["Bernice wanted lemon. Everybody else wanted chocolate. Everybody else isn't eighty.", "I've carried it since Tuesday, it feels like."]
+    ["When we were girls the seats were wicker. You stood up with a pattern on you.", "Bernice still says it was the best part of the ride."]
+    ["She told everyone no presents. So it's thirty people, and one cake.", "I bought candles for forty. She can go round twice."]
+    ["They do announce the stops. But I was married to a trombone player for fifty years.", "I hear the melody. The words go right by."]
+    ["You know what I like down here? Nobody's in a hurry. They only look it.", "Where would they go? We're all on the same train."]
+    ["If it's slid to one side, don't tell me until we're there.", "No. Don't tell me then, either."]
+]
+const NOT_YET: [str; 4] = ["Good. I'd only just got comfortable.", "It smelled like it. Never mind.", "You're sure? You have an honest coat. All right.", "Then why did everybody get up? Oh, they live here."]
+
+fn Subway.errand(mut w: Subway, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    let l = std.mem.replace(mut w.lady, Lady {})
+    w.with_her(mut l, mut s, mut me)
+    let eats = l.cake > 0 && s.active != quests.MARKET && !me.on_bike
+    if l.cake > 0 || l.holding {
+        me.hands.right.carry = if eats { .Palm } else { .None }
+        if eats {
+            if l.bite <= 0.0 && (l.step != TOLD || l.t > 3.6) && !l.asking && s.can_use("Have some cake") { l.bite = 0.001 }
+            if l.bite > 0.0 {
+                let was = l.bite
+                l.bite += s.dt
+                if was < 0.7 && l.bite >= 0.7 { let _ = s.play_here(l.crunch, 0.22, 0.8) }
+                if l.bite > 1.7 {
+                    l.bite = 0.0
+                    l.cake -= 1
+                    if l.cake == 2 { s.say("", "Lemon, and a sugar rose. Bernice was right.") }
+                    if l.cake == 0 { s.say("", "Only the napkin is left. It has a rose on it, too.") }
+                }
+            }
+        }
+        me.hands.right.to = v3(-0.17, 0.13, 0.26)
+        me.hands.right.lift = if l.bite > 0.0 { ease(0.0, 0.6, l.bite) * (1.0 - ease(1.0, 1.6, l.bite)) } else { 0.0 }
+        l.holding = eats
+    }
+    w.lady = move l
+}
+fn Subway.with_her(mut w: Subway, mut l: Lady, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    if !w.below() {
+        l.body = .None
+        if l.step == TOLD { w.cake_there(mut l, mut s) }
+        else if l.step != WAITING && w.place == STREET {
+            // Up into the daylight without her.
+            l.left()
+            if s.active == quests.SUBWAY { s.end() }
+            w.write_her(l, mut s)
+        }
+        return
+    }
+    if l.run != w.run {
+        l.run = w.run
+        l.body = .None
+        l.told = 0
+        if l.times == 0 && l.step == WAITING {
+            let up = w.stop + 3 <= last_of(w.stop)
+            l.from = w.stop
+            l.to = if up { w.stop + 3 } else { w.stop - 3 }
+            l.body = .Some(Soul { look: dolores(), key: 74, does: WAITS, frame: 0, x: if up { 1.5 } else { -1.5 }, z: 42.4, yaw: 0.0, track: if up { 0 } else { 1 }, way: [], wait: 0.0, walked: 0.0, speed: 0.0, car: 99, spot: NOWHERE, stops: 0 })
+        }
+    }
+    let .Some(b) = std.mem.take(mut l.body) else { return }
+    let dt = s.dt
+    let up = b.track == 0
+    let (ox, oz) = if b.frame == 0 { (0.0f32, w.slide()) } else { (side_of(b.frame - 1) * TRACK, w.placed(b.frame - 1)) }
+    let (hx, hz) = (UNDER_X + (b.x + ox).to_f64(), UNDER_Z + (b.z + oz).to_f64())
+    let near = std.f32.hypot(quests.away(me, hx, hz), (me.y - UNDER_Y).to_f32() * 2.0)
+    let px = (me.x - UNDER_X).to_f32()
+    let mine: u64 = if px > PLAT + 0.1 { 0 } else if px < -PLAT - 0.1 { 1 } else { NO_TRAIN }
+    if b.does == BOARDS || b.does == LEAVES {
+        let there = b.step(dt, .None)
+        if b.does == BOARDS && there {
+            b.x -= side_of(b.track) * TRACK
+            b.frame = 1 + b.track
+            b.does = RIDES
+            let (x, z) = place_of(b.spot)
+            b.x = x
+            b.z = car_z(b.car) + z
+            b.yaw = facing(b.spot)
+        }
+    }
+    match l.step {
+        WAITING => {
+            if b.does != WAITS { if std.f32.abs(oz) > 180.0 || b.frame != 0 && std.f32.abs(oz) > 150.0 { return }; l.body = .Some(b); return }
+            if l.from != w.stop { return }
+            if near < 13.0 && !l.met {
+                l.met = true
+                w.write_her(l, mut s)
+            }
+            if near < 6.5 && l.told & 1 == 0 && s.quiet() {
+                l.told = l.told | 1
+                s.say(DOLORES_UNKNOWN, "Excuse me. Over here, with the cake.")
+            }
+            if near < 3.3 && quests.at(me, hx, hz, 3.3) {
+                if l.told & 2 == 0 {
+                    if s.prompt("Talk to the woman with the cake") {
+                        l.told = l.told | 2
+                        s.hush()
+                        s.say(DOLORES_UNKNOWN, "These glasses fog up the minute I come down the stairs. I can't read a thing.")
+                        s.say(DOLORES_UNKNOWN, "My sister Bernice is eighty today. She's at ${NAMES[l.to]}, three stops ${if up { "uptown" } else { "downtown" }}, and I have her cake.")
+                        s.say(DOLORES_UNKNOWN, "If you're going that way, would you tell me when we're there?")
+                    }
+                } else if (s.quiet() || l.told & 8 != 0) && s.prompt("I'll tell you when we're there") {
+                    l.step = ASKED
+                    s.begin(quests.SUBWAY)
+                    w.write_her(l, mut s)
+                    s.say(DOLORES, "You're a peach. I'm Dolores. You get in first, and I'll be right behind the cake.")
+                }
+            }
+        }
+        ASKED => {
+            s.goal("Take the ${if up { "uptown" } else { "downtown" }} train with Dolores, to ${NAMES[l.to]}")
+            let c = w.clock[b.track]
+            if l.from != w.stop {
+                l.left()
+                if s.active == quests.SUBWAY { s.end() }
+                w.write_her(l, mut s)
+                return
+            }
+            if mine != NO_TRAIN && mine != b.track && l.told & 4 == 0 {
+                l.told = l.told | 4
+                s.say(DOLORES, "Not that one, dear! That one's going ${if up { "downtown" } else { "uptown" }}!")
+            }
+            if mine == b.track && b.does == WAITS && c > OPEN && c < SHUT {
+                w.seat_her(mut b)
+                l.leg = 99
+                l.asked = 99
+            }
+            if b.does == RIDES {
+                l.step = RIDING
+                w.write_her(l, mut s)
+            }
+        }
+        RIDING => { w.ride_along(mut l, mut b, mut s, mine) }
+        _ => {
+            let was = l.t
+            l.t += dt
+            if was < 2.0 && l.t >= 2.0 {
+                l.cake = 3
+                if l.crunch == 0 { l.crunch = s.sound("market_paper") }
+                let _ = s.play_here(l.crunch, 0.3, 1.0)
+            }
+            if was < 3.0 && l.t >= 3.0 { w.cake_there(mut l, mut s) }
+            if b.does == LEAVES && b.way.len() == 0 && w.slide() == 0.0 {
+                // A look back through the window, and then up the stairs to Bernice.
+                let to = std.f32.atan2((me.x - hx).to_f32(), (me.z - hz).to_f32())
+                b.yaw += market.round_to(b.yaw, to) * (1.0 - std.f32.exp(-dt * 4.0))
+                b.speed = 0.0
+                if l.t > 13.0 {
+                    if std.f32.abs(b.z) > STREET_1 - 2.0 { l.step = WAITING; return }
+                    b.way = way_out(b.x, b.z, 3)
+                }
+            }
+            if b.frame == 0 && std.f32.abs(oz) > 180.0 { l.step = WAITING; return }
+        }
+    }
+    l.body = .Some(b)
+}
+const DOLORES_UNKNOWN: str = "The lady with the cake"
+fn Subway.write_her(mut w: Subway, l: Lady, mut s: quests.Stage) needs { engine.Host } {
+    s.keep("subway", [1, l.step, l.times, l.from.to_u32(), l.to.to_u32(), w.rides, w.ends, w.nights])
+}
+fn Subway.cake_there(mut w: Subway, mut l: Lady, mut s: quests.Stage) needs { engine.Host } {
+    if l.t >= 0.0 && l.told & 16 == 0 {
+        l.told = l.told | 16
+        l.times += 1
+        if s.active == quests.SUBWAY { s.end() }
+        let step = l.step
+        l.step = WAITING
+        w.write_her(l, mut s)
+        l.step = step
+    }
+    if !w.below() { l.step = WAITING }
+}
+/// To a free seat in the car she's by.
+fn Subway.seat_her(w: Subway, mut b: Soul) {
+    let i = b.track
+    let door = door_near(b.z)
+    let (car, _) = car_of(door)
+    let best: u64 = 9
+    let least: f32 = 99.0
+    for q in 0..SEATS {
+        if w.folk.has(i, car, q) { continue }
+        let (_, z) = place_of(q)
+        let d = std.f32.abs(car_z(car) + z - door)
+        if d < least { least = d; best = q }
+    }
+    let (x, z) = place_of(best)
+    let t = side_of(i) * TRACK
+    b.does = BOARDS
+    b.car = car
+    b.spot = best
+    b.way = [(t + x * 0.62, car_z(car) + z), (t + x * 0.2, car_z(car) + z), (t - side_of(i) * 0.2, door), (side_of(i) * 3.1, door), (side_of(i) * 2.85, 43.2)]
+}
+fn Subway.ride_along(mut w: Subway, mut l: Lady, mut b: Soul, mut s: quests.Stage, mine: u64) needs { engine.Host } {
+    s.goal("Tell Dolores when it's ${NAMES[l.to]}")
+    if w.aboard == NO_TRAIN {
+        if w.clock[b.track] > SHUT + 0.8 && b.does == RIDES {
+            // One has got off, and she hasn't.
+            s.hush()
+            s.say(DOLORES, "Off you go, then! I'll ask the gentleman with the tuba.")
+            l.left()
+            l.told = 2
+            if s.active == quests.SUBWAY { s.end() }
+            w.write_her(l, mut s)
+        }
+        return
+    }
+    if b.track != w.aboard {
+        b.track = w.aboard
+        b.frame = 1 + w.aboard
+    }
+    let c = w.clock[w.aboard]
+    if c > DWELL + 7.0 && c < DWELL + 11.0 && l.leg != w.ridden && s.quiet() {
+        l.leg = w.ridden
+        for line in STORIES[(l.stories % 6).to_u64()] { s.say(DOLORES, line) }
+        l.stories += 1
+    }
+    let here = w.stop == l.to
+    if c > 3.0 && c < SHUT - 2.0 && l.asked != w.ridden && w.ridden > 0 {
+        l.asked = w.ridden
+        l.asking = true
+        s.hush()
+        s.say(DOLORES, if l.missed { "Now is it this one?" } else { ["Is this it?", "Is this us?", "What does it say? Is it ours?"][(w.ridden % 3).to_u64()] })
+    }
+    if !l.asking { return }
+    if c > SHUT {
+        l.asking = false
+        if here {
+            l.missed = true
+            s.say(DOLORES, "That was it, wasn't it? I saw you looking at the ceiling. Never mind. It goes to the end, and it comes back.")
+        }
+        return
+    }
+    if here {
+        if s.prompt("This is your stop, Dolores") {
+            l.asking = false
+            l.step = TOLD
+            l.t = 0.0
+            l.told = 0
+            s.hush()
+            s.say(DOLORES, "Already? And I'd only got to the trombone. Hold out your hand.")
+            s.say(DOLORES, "A corner piece. She'll never notice. Well, she will, and she'll blame the subway.")
+            let door = door_near(b.z)
+            let t = side_of(b.track) * TRACK
+            b.does = LEAVES
+            b.frame = 0
+            b.x += t
+            b.way = [(side_of(b.track) * 2.0, door + 1.3), (side_of(b.track) * 2.8, door), (t, door), (t, b.z)]
+            b.wait = 0.3
+        } else if s.can_use("Not yet") {
+            l.asking = false
+            l.missed = true
+            s.say(DOLORES, "All right. You're the one with the eyes.")
+        }
+    } else if s.prompt("Not yet") {
+        l.asking = false
+        s.say(DOLORES, NOT_YET[(w.ridden % 4).to_u64()])
+    } else if s.can_use("This is your stop") {
+        l.asking = false
+        s.say(DOLORES, "I may be fogged, dear, but that's not three. Nice try.")
+    }
+    let _ = mine
+}
+
+// ---- Drawing her ----
+
+/// Eighteen inches of white card and red string.
+fn cake_box_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let card = of(PAINT + 13.0, 0.6, 0.0, 1.0)
+    let (a, h) = (0.150f32, 0.135f32)
+    m.box(v3(-a, 0.0, -a), v3(a, h, a), [0.93, 0.90, 0.86, 1.0], card)
+    m.box(v3(-a - 0.004, h - 0.035, -a - 0.004), v3(a + 0.004, h + 0.004, a + 0.004), [0.95, 0.80, 0.80, 1.0], card)
+    let red: [f32; 4] = [0.72, 0.09, 0.10, 1.0]
+    m.box(v3(-0.004, -0.002, -a - 0.007), v3(0.004, h + 0.007, a + 0.007), red, card)
+    m.box(v3(-a - 0.007, -0.002, -0.004), v3(a + 0.007, h + 0.007, 0.004), red, card)
+    for s in [-1.0f32, 1.0] {
+        m.tube(v3(0.0, h + 0.008, 0.0), v3(s * 0.050, h + 0.030, 0.012), 0.004, 0.004, 5, red, card)
+        m.tube(v3(s * 0.050, h + 0.030, 0.012), v3(s * 0.030, h + 0.008, 0.030), 0.004, 0.004, 5, red, card)
+    }
+    m
+}
+/// A corner of it on a napkin: two layers, lemon between, and the rose.
+fn piece_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let soft = of(PAINT + 13.0, 0.8, 0.0, 1.0)
+    m.quad(v3(-0.07, 0.002, 0.065), v3(0.075, 0.004, 0.07), v3(0.07, 0.003, -0.07), v3(-0.075, 0.005, -0.06), [0.92, 0.92, 0.90, 1.0], soft)
+    m.quad(v3(-0.075, 0.001, -0.06), v3(0.07, 0.001, -0.07), v3(0.075, 0.001, 0.07), v3(-0.07, 0.001, 0.065), [0.85, 0.85, 0.83, 1.0], soft)
+    let (w, d) = (0.034f32, 0.040f32)
+    let crumb: [f32; 4] = [0.86, 0.68, 0.38, 1.0]
+    let layers: [(f32, f32, [f32; 4]); 3] = [(0.005, 0.022, crumb), (0.022, 0.028, [0.95, 0.84, 0.30, 1.0]), (0.028, 0.045, crumb)]
+    for (y, y2, c) in layers { m.box(v3(-w, y, -d), v3(w, y2, d), c, soft) }
+    let cream: [f32; 4] = [0.96, 0.93, 0.86, 1.0]
+    m.box(v3(-w - 0.004, 0.045, -d - 0.004), v3(w, 0.052, d), cream, soft)
+    m.box(v3(-w - 0.004, 0.005, -d - 0.004), v3(-w, 0.052, d), cream, soft)
+    m.box(v3(-w - 0.004, 0.005, -d - 0.004), v3(w, 0.052, -d), cream, soft)
+    for k in 0..6u32 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() * 1.0472)
+        m.tube(v3(-0.010 + c * 0.004, 0.052, -0.012 + s * 0.004), v3(-0.010 + c * 0.011, 0.064, -0.012 + s * 0.011), 0.006, 0.002, 5, [0.86, 0.30, 0.36, 1.0], soft)
+    }
+    m.tube(v3(-0.010, 0.052, -0.012), v3(-0.010, 0.066, -0.012), 0.006, 0.003, 6, [0.78, 0.20, 0.28, 1.0], soft)
+    m
+}
+/// Fogged: two pale rounds in thin gold, from the head's joint.
+fn glasses_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let gold = of(STEEL, 0.3, 1.0, 1.0)
+    let fog = of(PAINT + 13.0, 0.6, 0.0, 0.62)
+    for s in [-1.0f32, 1.0] {
+        let was = v3(0.0, 0.0, 0.0)
+        for k in 0..=14u32 {
+            let (y, x) = std.f32.sin_cos(k.to_f32() * TURN / 14.0)
+            let p = v3(s * 0.034 + x * 0.026, y * 0.023, -0.004 * x * x)
+            if k > 0 {
+                m.tube(was, p, 0.0022, 0.0022, 4, [0.75, 0.58, 0.28, 1.0], gold)
+                m.quad(v3(s * 0.034, 0.0, -0.001), was, p, p, [0.62, 0.66, 0.68, 1.0], fog)
+            }
+            was = p
+        }
+        m.tube(v3(s * 0.060, 0.004, -0.004), v3(s * 0.072, 0.006, -0.085), 0.0018, 0.0018, 4, [0.75, 0.58, 0.28, 1.0], gold)
+    }
+    m.tube(v3(-0.009, 0.004, 0.0), v3(0.009, 0.004, 0.0), 0.002, 0.002, 4, [0.75, 0.58, 0.28, 1.0], gold)
+    m
+}
+const TURN: f32 = 6.2831853
+fn Subway.draw_her(w: Subway, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, kit: Kit) needs { engine.Host } {
+    let boxes: Vec<f32> = []
+    let pieces: Vec<f32> = []
+    let glasses: Vec<f32> = []
+    if w.lady.body is .Some(b) && crowd.rig.ready() {
+        let seated = b.does == RIDES
+        let look = b.look
+        let (ox, oz) = if b.frame == 0 { (0.0f32, w.slide()) } else { (side_of(b.frame - 1) * TRACK, w.placed(b.frame - 1)) }
+        let y = if seated { seat_drop(crowd.rig, look.scale) } else if b.frame == 0 { ground_y(b.x, b.z) } else { 0.0f32 }
+        let at = under(b.x + ox, y, b.z + oz)
+        if std.f32.abs(at.z - me.cam.z.to_f32()) < 80.0 {
+            let walks = b.speed > 0.0
+            let t = w.time
+            let pose = if seated { crowd.rig.pose(figure.SIT, t * 0.6) } else if walks { crowd.rig.stride(b.speed, b.walked / (1.42 * look.scale)) } else { people.standing(crowd.rig, t * 0.9) }
+            let hips = crowd.rig.joint(pose, figure.HIPS).p
+            // The box: level, whatever she does.
+            let lap = if seated { v3(0.0, hips.y + 0.075, hips.z + 0.27) } else { v3(0.0, 1.03 + (if walks { 0.012 * std.f32.sin(b.walked * 8.8) } else { 0.0 }), 0.33) }
+            market.hand(crowd.rig, mut pose, true, lap.add(v3(0.165, 0.035, -0.04)), 1.35)
+            market.hand(crowd.rig, mut pose, false, lap.add(v3(-0.165, 0.035, -0.04)), 1.35)
+            let (turn, tip) = errands.regard(at, b.yaw, 1.45 * look.scale, me)
+            let near = std.f32.hypot((me.x - at.x.to_f64()).to_f32(), (me.z - at.z.to_f64()).to_f32()) < 5.0
+            // Otherwise she squints at the signs, or at the window.
+            if near && !walks { market.head(crowd.rig, mut pose, turn, tip) } else if !walks { market.head(crowd.rig, mut pose, 0.7 * std.f32.sin(t * 0.4), -0.16) }
+            let head = crowd.rig.joint(pose, figure.HEAD)
+            let q = math.Quat.from_rotation_y(b.yaw)
+            let face = q.mul(head.q)
+            let eyes = at.add(q.mul_vec3(head.p.add(head.q.mul_vec3(EYES)).scale(look.scale)))
+            engine.Inst { pos: eyes, turn: [face.x, face.y, face.z, face.w], data: [0.0, 1.0, 0.0, 0.0] }.push_to(mut glasses)
+            engine.Inst { pos: at.add(q.mul_vec3(lap.scale(look.scale))), turn: [q.x, q.y, q.z, q.w], data: [0.0, 1.0, 0.0, 0.0] }.push_to(mut boxes)
+            crowd.act(r, me.cam, at, b.yaw, look, .Some(pose))
+        }
+    }
+    if w.lady.cake > 0 && me.hands.right.holds() {
+        let (hand, turn) = me.hands.right.grip()
+        engine.Inst { pos: hand.add(v3(0.0, 0.012, 0.0)), scale: 0.62 + 0.14 * w.lady.cake.to_f32(), turn: [turn.x, turn.y, turn.z, turn.w], data: [0.0, 1.0, 0.0, 0.0] }.push_to(mut pieces)
+    }
+    r.set_all(kit.folk.boxes, boxes)
+    r.set_all(kit.folk.pieces, pieces)
+    r.set_all(kit.folk.glasses, glasses)
+}
+/// Where glasses sit, from the head's joint (m).
+const EYES: math.Vec3 = math.Vec3 { x: 0.0, y: 0.075, z: 0.118 }

@@ -286,7 +286,7 @@ fn Segment.new(a: Point, b: Point, first: bool) -> Segment {
 }
 @derive(Copy)
 struct Seat { pos: Point, yaw: f32 }
-struct Block { id: u32, x: f64, z: f64, lanes: Vec<Segment>, seats: Vec<Seat>, signals: Vec<Seat>, phases: Vec<f32>, linked: bool }
+struct Block { id: u32, x: f64, z: f64, lanes: Vec<Segment>, seats: Vec<Seat>, signals: Vec<Seat>, phases: Vec<f32>, holes: Vec<Seat>, linked: bool }
 
 /// Pole faces the approaching driver, 0.6 m upstream of a 3 m crosswalk.
 /// Intersect its perpendicular with both sidewalk paths. Missing a far
@@ -347,11 +347,12 @@ pub fn People.tile(mut p: People, id: u32, t: engine.TileInfo, kind: u32, data: 
     let slot = n
     for i in 0..n { if p.blocks[i].id == id { slot = i } }
     if slot == n {
-        p.blocks.push(Block { id, x: t.x, z: t.z, lanes: [], seats: [], signals: [], phases: [], linked: false })
+        p.blocks.push(Block { id, x: t.x, z: t.z, lanes: [], seats: [], signals: [], phases: [], holes: [], linked: false })
     }
     if kind == engine.KIND_PROPS {
         for k in 0..data.len() / 10 {
             let i = k * 10
+            if data[i + 8] == 9.0 { p.blocks[slot].holes.push(Seat { pos: Point.at(t, data, i), yaw: data[i + 5] }) }
             if data[i + 8] == 8.0 || data[i + 8] == 10.0 {
                 let place = Seat { pos: Point.at(t, data, i), yaw: data[i + 5] }
                 if data[i + 8] == 8.0 { p.blocks[slot].seats.push(place) }
@@ -554,7 +555,7 @@ fn People.populate(mut p: People, world: engine.World, cam: engine.Camera, hour:
         let along = candidate.along
         let q = l.start.lerp(l.end, along / l.len)
         let pos = q.offset(l.dz * home, -l.dx * home)
-        if !p.space(pos, 1.05) { continue }
+        if !p.space(pos, 1.05) || block.over_stairs(pos) { continue }
         let action = if l.signal >= 0.0 { WALK } else if park(pos) && key % 4 == 1 { RUN } else {
             match (key >> 12) % 24 { 1 | 2 => TALK, 3 | 4 => WINDOW, 5 => COUPLE, _ => WALK }
         }
@@ -588,7 +589,7 @@ fn People.populate(mut p: People, world: engine.World, cam: engine.Camera, hour:
             let chatting = action == TALK
             let offset = if chatting { 1.03f32 } else { 0.79 }
             let at = pos.offset(l.dz * dir * offset, -l.dx * dir * offset)
-            if !p.space(at, 0.84) { continue }
+            if !p.space(at, 0.84) || block.over_stairs(at) { continue }
             if chatting { a.yaw += 1.47 }
             a.look.bag = 0
             a.pair = -1.0
@@ -857,7 +858,11 @@ fn People.move_one(p: People, mut a: Citizen, world: engine.World, cam: engine.C
                 }
             }
         }
-        a.side = std.f32.clamp(a.side, -1.42, 1.42)
+        // (Farther out only round some stairs, and back from there no faster than one steps.)
+        let holes = p.blocks[a.block].holes
+        let out = if holes.len() == 0 { 1.42f32 } else { std.f32.max(1.42, std.f32.min(std.f32.abs(a.side), 3.0) - HOLE_ASIDE * dt) }
+        a.side = std.f32.clamp(a.side, -out, out)
+        if holes.len() > 0 { a.round_stairs(line, holes, dt) }
         let was = a.pos
         a.travel(lanes, dt, p.time)
         // Nobody walks into the player, who may have no way to give.
@@ -984,7 +989,7 @@ test "two curbs and a signal generate a link with a red-light stop" {
     let o = Point { x: 0.0, y: 11.0, z: 0.0 }
     let lanes: Vec<Segment> = [Segment.new(o.offset(1.6, -5.0), o.offset(1.6, 5.0), true),
         Segment.new(o.offset(-13.4, -5.0), o.offset(-13.4, 5.0), true)]
-    let block = Block { id: 1, x: 0.0, z: 0.0, lanes, seats: [], signals: [Seat { pos: o, yaw: 0.0 }], phases: [0.0], linked: false }
+    let block = Block { id: 1, x: 0.0, z: 0.0, lanes, seats: [], signals: [Seat { pos: o, yaw: 0.0 }], phases: [0.0], holes: [], linked: false }
     block.crossings()
     assert block.lanes.len() == 3
     let crossing = block.lanes[2]

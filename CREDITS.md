@@ -279,6 +279,14 @@ Each file's Commons page is in `tools/reference/views.json` (`photo.page`).
   (Carol M. Highsmith Archive, Library of Congress, public domain); "Gracie-mansion-2007" (CC BY-SA 3.0); "Gracie Mansion"
   3570483518, 3570483716 and 4906895387 (CC BY-SA 2.0) and 4572240397 (CC BY 2.0), first on Flickr.
 
+## The winter web game's subway
+
+- Station names, line numbers and their colors are plain facts. The line maps, signs, mosaics and posters
+  (`web/public/subway/signs*.webp`) are our own, drawn by `tools/winter/subway_signs.py` and lettered in Overpass and Cinzel (both SIL
+  Open Font License 1.1); no logo, map or picture of the operator's is used. Stations, train and people are made by code (`web/blood/subway*.blood`).
+- Sounds (`web/public/subway/*.m4a`), the door chime and the drummer's buckets among them: synthesized by
+  `tools/winter/subway_sounds.py`, with no samples or recordings.
+
 ## Engine
 
 - Godot Engine 4.7 (MIT license), https://godotengine.org.

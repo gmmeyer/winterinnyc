@@ -370,3 +370,5 @@ pub fn World.add_solid(mut w: World, move s: Solid) {
     while at < w.solids.len() && w.solids[at].id < s.id { at += 1 }
     try { w.solids.insert(at, move s)? } catch { std.NotFound { .. } => {} }
 }
+/// Takes a scene's own away again.
+pub fn World.drop_solid(mut w: World, id: u32) { w.solids.retain { s => s.id != id } }

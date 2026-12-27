@@ -97,6 +97,16 @@ pub fn Player.let_go(mut p: Player) {
     p.safer = p.before
     p.last_track = p.before
 }
+/// Everything of the body's goes sideways with it, as if nothing had happened: a train crossing over with one inside.
+pub fn Player.follow_shift(mut p: Player, dx: f64) {
+    p.x += dx
+    p.before.x += dx
+    p.shown.x += dx
+    p.safe.x += dx
+    p.safer.x += dx
+    p.last_track.x += dx
+    p.led.by.x += dx
+}
 fn Player.led_pose(p: Player) -> Option<figure.Pose> { if p.led.on { p.led.pose.clone() } else { .None } }
 /// A frame of being led.
 fn Player.follow(mut p: Player, world: engine.World, fov: f32, dt: f32) {

@@ -40,7 +40,9 @@ const BOOK: u64 = 43
 /// The observation decks (the quests after those sixteen), and all three of them.
 const DECKS: u64 = 44
 const TOPS: u64 = 47
-pub const COUNT: u64 = 48
+// The subway (what it keeps counts them: rides, whole lines, late ones).
+const RIDE: u64 = 48
+pub const COUNT: u64 = 51
 /// The day of what was done before the album was.
 const EARLIER: u32 = 1
 
@@ -59,9 +61,11 @@ fn finished(k: u64, n: [u32]) -> bool {
     }
 }
 /// How many of the small quests have been finished at least once: so many paper snowflakes hang in the parlor's windows.
-pub fn small_done(s: quests.Stage) -> [bool; 11] {
-    let out = [false; 11]
+pub fn small_done(s: quests.Stage) -> [bool; 12] {
+    let out = [false; 12]
     for k in 0..11u64 { out[k] = finished(SMALL + k, s.kept(QUESTS[SMALL + k]).view_of()) }
+    let cake = s.kept("subway")
+    out[11] = cake.len() > 2 && cake[2] > 0
     out
 }
 
@@ -223,6 +227,8 @@ pub fn Album.update(mut a: Album, mut s: quests.Stage, me: player.Player, world:
     if a.keeps != s.keeps {
         for k in 0..QUESTS.len() { if a.days[slot(k)] == 0 && finished(k, s.kept(QUESTS[k]).view_of()) { a.earn(mut s, slot(k)) } }
         if a.has(DECKS) && a.has(DECKS + 1) && a.has(DECKS + 2) { a.earn(mut s, TOPS) }
+        let down = s.kept("subway")
+        if down.len() > 7 { for k in 0..3u64 { if down[5 + k] > 0 { a.earn(mut s, RIDE + k) } } }
         a.keeps = s.keeps
     }
     a.announce(mut s, f.away)
