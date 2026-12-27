@@ -375,7 +375,9 @@ priv fn end_z(s: Spec, front: bool, x: f32, y: f32) -> f32 {
 
 /// A patch lying on the nose or tail, a little proud of it: lamps, grille, plates, bumpers.
 priv fn patch(mut m: engine.Mesh, s: Spec, front: bool, x0: f32, x1: f32, y0: f32, y1: f32, mat: f32, lift: f32, nx: u64, ny: u64) {
+    // Clear of the end cap, which is flat where this grid's chords cut the rounded corners.
     let dir: f32 = if front { 1.0 } else { -1.0 }
+    let lift = lift + 0.014
     let grid: Vec<math.Vec3> = []
     for i in 0..=nx {
         for j in 0..=ny {
@@ -564,7 +566,7 @@ pub fn build(model: u32, detail: u32) -> engine.Mesh {
     // Lamps.
     let (hw, hy, hh) = s.head
     let (tw, ty, th) = s.tail
-    let n: u64 = if detail == 0 { 5 } else { 2 }
+    let n: u64 = if detail == 0 { 7 } else { 2 }
     let high: u64 = if detail == 0 { 3 } else { 1 }
     for side in [1.0f32, -1.0] {
         let (a, b) = mirrored(side, w - hw, w - 0.14)
@@ -590,9 +592,9 @@ pub fn build(model: u32, detail: u32) -> engine.Mesh {
             patch(mut m, s, false, -w + 0.45, -w + 0.6, s.sill + 0.04, s.sill + 0.1, M_CHROME, 0.04, 2, 1)
         }
         let plate = std.f32.max(s.sill + 0.22, 0.5)
-        patch(mut m, s, true, -0.155, 0.155, plate - 0.02, plate + 0.14, M_PLATE, 0.026, 1, 1)
+        patch(mut m, s, true, -0.155, 0.155, plate - 0.02, plate + 0.14, M_PLATE, 0.04, 1, 1)
         let back = if model == 7 { 0.72f32 } else { ty - 0.06 }
-        patch(mut m, s, false, -0.155, 0.155, back - 0.08, back + 0.08, M_PLATE, 0.026, 1, 1)
+        patch(mut m, s, false, -0.155, 0.155, back - 0.08, back + 0.08, M_PLATE, 0.04, 1, 1)
         // Mirrors.
         let mz = if model == 8 { 5.75f32 } else { s.front_glass.1 - 0.16 }
         let my = if model == 8 { 2.1f32 } else if model == 5 || model == 7 { 1.55 } else { s.belt_front + 0.1 }
