@@ -1,56 +1,62 @@
-"""Makes the winter trees (scripts/world/winter_trees.gd) from grown skeletons:
+"""Makes the winter trees of the web game (web/blood/trees.blood) from grown skeletons:
 
-  assets/winter/trees/trees.glb       a mesh per species, in two surfaces:
-                                      bark (tubes) and twigs (cards)
-  assets/winter/trees/twigs.png       the cards' four sprays
-  assets/winter/trees/impostors.png   every species (and far woods' clumps)
-                                      seen from 8 directions, as an array of
-                                      layers, drawn from the same skeletons
-                                      down to the last twig
+  web/public/trees/trees.bin        a mesh per species: bark (tubes) and twigs
+                                    (cards), each with triangles for up close
+                                    and fewer for farther away
+  web/public/trees/twigs.webp       the cards' four sprays
+  web/public/trees/impostors.webp   every species (and far woods' clumps)
+                                    seen from 8 directions, drawn from the
+                                    same skeletons down to the last twig
 
-Run it (numpy only, about a minute) and then Godot's --import:
-    python3 tools/winter/make_trees.py
+Run it (numpy, and cwebp on the path; about a minute):
+    uv run --with numpy python tools/winter/make_trees.py
 
 A skeleton is grown in meters at its species' usual size: a trunk, limbs,
 branches and branchlets as bent, tapering tubes that stop at the crown's
 envelope, and sprays of fine twigs on the branchlets. The meshes come out at
 unit size (base at the origin, 1 tall, the crown 1 wide), so an instance's
-transform scales them to a tree's own height and width.
+size scales them to a tree's own height and width.
 
-Vertex layout, bark: VERTEX the branch's axis, NORMAL out from it, UV (0..1
-around, meters along the branch), UV2 (radius as a share of the tree's
-height, order + 10 * species): order 0 trunk, 1 limbs, 2 branches, 3
-branchlets. The shader puts the surface at axis + normal * radius, so it can
-thicken a branch to the real trunk's size or to a pixel.
-Twigs: VERTEX, NORMAL and TANGENT the card's (tangent along the spray), UV
-the spray in twigs.png, UV2 (0..1 from the crown's middle to its outside,
-order + 10 * species).
+trees.bin, little endian: u32 magic "TRE1", then for each impostor row (the
+species, a broadleaf clump, a conifer clump) f32[4]: its frame's width over
+the crown's, the frame's bottom and top over the height, 0. Then for each
+species: f32 trunk radius (m), u32[6] bark vertices, twig vertices, and
+indices: bark near, bark far, twigs near, twigs far; then the vertices (16
+bytes each) and the indices (u16, each list padded to 4 bytes).
+Bark vertex: i16[3] a point on the branch's axis * 16384, i8[3] the direction
+out from it * 127, u8 how far around * 255, u16 meters along * 2000, u16
+radius (share of the height) * 2^20, u8 order (0 trunk, 1 limbs, 2 branches, 3
+branchlets), u8 0. The shader puts the surface at axis + direction * radius,
+so it can thicken a branch to the real trunk's size or to a pixel.
+Twig vertex: i16[3] position, i8[3] the card's normal, u8 how far out in the
+crown * 255, i8[3] along the spray, u8 its u * 15 + 16 * (v * 15), u8 quadrant
+in twigs.webp, u8[1] 0.
 
-twigs.png: R, G the twig's normal along and across the card (0.5 = 0), B how
+twigs.webp: R, G the twig's normal along and across the card (0.5 = 0), B how
 light it is, A coverage. Quadrants: 0 a drooping elm's, 1 a plane's with its
 seed balls, 2 an upright pear's, 3 a conifer's bough.
-impostors.png: R how much of what's seen is snow (at full snow cover), G fine
+impostors.webp: R how much of what's seen is snow (at full snow cover), G fine
 twigs' share of the wood (conifers: how lit, inside to outside), B the trunk
 and limbs (where lights are wound), A coverage. Rows: the species, then a
 clump of broadleaves and one with conifers. Columns: from 0, 25, 50 and 90
 degrees up, then the same from a quarter turn around.
 """
-import json
 import math
 import multiprocessing
 import pathlib
 import struct
+import subprocess
+import tempfile
 import zlib
 
 import numpy as np
 
-OUT = pathlib.Path(__file__).resolve().parents[2] / "assets" / "winter" / "trees"
+OUT = pathlib.Path(__file__).resolve().parents[2] / "web" / "public" / "trees"
 SPECIES = ["elm", "plane", "honeylocust", "oak", "pear", "ginkgo", "spruce", "pine"]
 CONIFERS = ("spruce", "pine")
 ELEVATIONS = [0.0, 25.0, 50.0, 90.0]
 FRAME = 256  # pixels, an impostor's side
 OVERSAMPLE = 4
-MARGIN = 1.06  # an impostor's frame over the tree's size (tree.gdshader's FRAME_MARGIN)
 UP = np.array([0.0, 1.0, 0.0])
 
 # Per species: usual height and crown width (m), trunk radius (m), bare trunk
@@ -441,17 +447,29 @@ def tree_segments(tree, turn=0.0, offset=(0, 0, 0), scale=1.0):
             np.concatenate(order), np.concatenate(out))
 
 
-def impostor(segments, h, w, azimuth, elevation):
-    """One frame of a tree h tall and w wide, FRAME pixels square."""
+def frame_of(segments):
+    """(width, bottom, top) in meters of the frame that holds all of a tree,
+    whichever way it's turned (but for a few stray twigs' tips)."""
+    a, b = segments[0], segments[1]
+    p = np.concatenate([a, b])
+    # A conifer's boughs are thick to their ends: none may be cut off.
+    stray = 0.0 if (segments[4] == 5).any() else 0.05
+    return (2.05 * np.percentile(np.hypot(p[:, 0], p[:, 2]), 100 - stray * 2), min(np.percentile(p[:, 1], stray) - 0.12, -0.1),
+            np.percentile(p[:, 1], 100 - stray) + 0.15)
+
+
+def impostor(segments, frame, azimuth, elevation):
+    """One picture of a tree in its frame, FRAME pixels square."""
     a, b, ra, rb, order, out = segments
     big = FRAME * OVERSAMPLE
     az, el = math.radians(azimuth), math.radians(elevation)
     toward = np.array([math.sin(az) * math.cos(el), math.sin(el), math.cos(az) * math.cos(el)])
     right = np.array([math.cos(az), 0.0, -math.sin(az)])
     up = np.cross(toward, right)
-    sx = big / (w * MARGIN)
-    sy = big / ((h * math.cos(el) + w * math.sin(el)) * MARGIN)
-    middle = np.array([0.0, h * 0.5, 0.0])
+    w, low, high = frame
+    sx = big / w
+    sy = big / ((high - low) * math.cos(el) + w * math.sin(el))
+    middle = np.array([0.0, (low + high) * 0.5, 0.0])
 
     def place(p):
         q = p - middle
@@ -559,67 +577,84 @@ def row_segments(row):
 
 def impostor_row(row):
     segments, h, w = row_segments(row)
-    return np.hstack([impostor(segments, h, w, az, el) for az in (0.0, 90.0) for el in ELEVATIONS])
+    f = frame_of(segments)
+    return np.hstack([impostor(segments, f, az, el) for az in (0.0, 90.0) for el in ELEVATIONS]), (f[0] / w, f[1] / h, f[2] / h, 0.0)
 
 
 # --- Meshes.
 
-def tube_mesh(tree, species):
-    """The branches as tubes: (positions, normals, uvs, uv2s, indices)."""
+SIDES = (8, 6, 4, 3)  # of a tube, by order
+
+
+def grid(first, stride, rows, columns):
+    """Triangles over rows of vertices `stride` apart: `rows` and `columns`
+    say which of them to use."""
+    out = []
+    for i0, i1 in zip(rows, rows[1:]):
+        for k0, k1 in zip(columns, columns[1:]):
+            p, q, r, s = (first + i * stride + k for i, k in ((i0, k0), (i1, k0), (i0, k1), (i1, k1)))
+            out += [p, q, r, r, q, s]
+    return out
+
+
+def tube_mesh(tree):
+    """The branches as tubes: (vertices, near triangles, far triangles)."""
     h, w = tree.p["h"], tree.p["w"]
     size = np.array([w, h, w])
-    pos, nor, uv, uv2, index = [], [], [], [], []
+    blob, count = bytearray(), 0
+    axis, out, near, far = [], [], [], []
     for br in tree.branches:
-        sides = (9, 7, 5, 3)[br.order]
+        sides = SIDES[br.order]
         points, radii, along = br.points, br.radii, br.along
         if br.order == 0:
             # The flare at the foot, and a little of the trunk under the ground.
             foot = np.array([[0.0, -0.4, 0.0], [0.0, 0.35, 0.0]])
             points = np.vstack([foot[0], points[0], foot[1], points[1:]])
             radii = np.concatenate([[radii[0] * 1.05, radii[0], radii[0] / 1.3], radii[1:]])
-            along = np.concatenate([[-0.4, 0.0, 0.35], along[1:]])
+            along = np.concatenate([[0.0, 0.4, 0.75], along[1:] + 0.4])
         u, v = side_of(unit(points[1] - points[0]))
-        base = len(pos)
-        for i in range(len(points)):
-            d = unit(points[min(i + 1, len(points) - 1)] - points[max(i - 1, 0)])
+        n = len(points)
+        for i in range(n):
+            d = unit(points[min(i + 1, n - 1)] - points[max(i - 1, 0)])
             u = unit(u - d * (u @ d))
             v = np.cross(u, d)
             for k in range(sides + 1):
-                a = 6.2832 * k / sides
-                pos.append(points[i] / size)
-                nor.append(unit(u * math.cos(a) + v * math.sin(a)))
-                uv.append((k / sides, along[i]))
-                uv2.append((radii[i] / h, br.order + 10 * species))
-        for i in range(len(points) - 1):
-            for k in range(sides):
-                p = base + i * (sides + 1) + k
-                q = p + sides + 1
-                index += [p, q, p + 1, p + 1, q, q + 1]
-    return pos, nor, uv, uv2, orient(pos, nor, uv2, index, size, h)
+                a = 6.2831853 * k / sides
+                normal = unit(u * math.cos(a) + v * math.sin(a))
+                axis.append(points[i])
+                out.append(normal * radii[i])
+                blob += struct.pack("<3h3bB2H2B", *np.round(points[i] / size * 16384).astype(int), *np.round(normal * 127).astype(int),
+                                    round(k / sides * 255), round(along[i] * 2000), round(radii[i] / h * 2 ** 20), br.order, 0)
+        near += grid(count, sides + 1, range(n), range(sides + 1))
+        # From afar limbs have half the sides, finer ones fewer joints.
+        joints = range(n) if br.order < 2 else sorted({*range(0, n, 2), n - 1}) if br.order == 2 else (0, n - 1)
+        far += grid(count, sides + 1, joints, range(0, sides + 1, 2 if br.order == 1 else 1))
+        count += n * (sides + 1)
+    axis, out = np.array(axis), np.array(out)
+    return bytes(blob), outward(axis, out, near), outward(axis, out, far)
 
 
-def orient(pos, nor, uv2, index, size, h):
-    """glTF's front faces are counter-clockwise from outside."""
-    p = np.array(pos) * size + np.array(nor) * (np.array(uv2)[:, :1] * h)
+def outward(axis, out, index):
+    """Triangles counterclockwise seen from outside."""
     t = np.array(index).reshape(-1, 3)
+    p = axis + out
     n = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
-    wrong = (n * np.array(nor)[t].mean(1)).sum(1) < 0
+    wrong = (n * out[t].mean(1)).sum(1) < 0
     t[wrong] = t[wrong][:, [0, 2, 1]]
-    return t.reshape(-1).tolist()
+    return t.reshape(-1)
 
 
-def card_mesh(tree, species):
-    """The sprays as cards; a conifer's boughs droop over a ridge, in 2 x 2 quads."""
+def card_mesh(tree):
+    """The sprays as cards (a conifer's boughs droop over a ridge, in 2 x 2
+    quads): (vertices, near triangles, far triangles)."""
     h, w = tree.p["h"], tree.p["w"]
     size = np.array([w, h, w])
-    pos, nor, tan, uv, uv2, index = [], [], [], [], [], []
-    for base, along, across, normal, quad, far in tree.cards:
+    blob, count, near, far = bytearray(), 0, [], []
+    for c, (base, along, across, normal, quad, reach) in enumerate(tree.cards):
         conifer = quad == 3
         n = 2 if conifer else 1
-        first = len(pos)
         if conifer and normal[1] < 0:
             normal, across = -normal, -across
-        corner = np.array([quad % 2, quad // 2]) * 0.5
         length = np.linalg.norm(along)
         for i in range(n + 1):
             for j in range(n + 1):
@@ -628,54 +663,15 @@ def card_mesh(tree, species):
                 lean = normal
                 if conifer:
                     lean = unit(normal + across / np.linalg.norm(across) * v * 1.2 * abs(normal[1]) + along / length * 0.2 * u)
-                pos.append(q / size)
-                nor.append(lean)
-                tan.append(np.append(along / length, 1.0))
-                uv.append(corner + np.array([0.002 + u * 0.496, 0.002 + (v + 0.5) * 0.496]))
-                uv2.append((max(far * 0.6, u) if conifer else far, 4 + 10 * species))
-        for i in range(n):
-            for j in range(n):
-                p = first + i * (n + 1) + j
-                q = p + n + 1
-                index += [p, p + 1, q, q, p + 1, q + 1]
-    return pos, nor, tan, uv, uv2, index
-
-
-def write_glb(path, meshes):
-    """meshes: (name, [surface: {attribute: rows}, with "indices"])."""
-    blob, views, accessors, out = bytearray(), [], [], []
-
-    def add(array, kind, component, target):
-        while len(blob) % 4:
-            blob.append(0)
-        views.append({"buffer": 0, "byteOffset": len(blob), "byteLength": array.nbytes, "target": target})
-        blob.extend(array.tobytes())
-        entry = {"bufferView": len(views) - 1, "componentType": component, "count": len(array), "type": kind}
-        if kind == "VEC3":
-            entry["min"], entry["max"] = array.min(0).tolist(), array.max(0).tolist()
-        accessors.append(entry)
-        return len(accessors) - 1
-    for name, surfaces in meshes:
-        primitives = []
-        for k, surface in enumerate(surfaces):
-            attributes = {}
-            for key, rows in surface.items():
-                if key != "indices":
-                    array = np.array(rows, dtype=np.float32)
-                    attributes[key] = add(array, f"VEC{array.shape[1]}", 5126, 34962)
-            index = add(np.array(surface["indices"], dtype=np.uint32), "SCALAR", 5125, 34963)
-            primitives.append({"attributes": attributes, "indices": index, "material": k})
-        out.append({"name": name, "primitives": primitives})
-    doc = {"asset": {"version": "2.0", "generator": "tools/winter/make_trees.py"}, "scene": 0,
-           "scenes": [{"nodes": list(range(len(out)))}], "nodes": [{"mesh": k, "name": m["name"]} for k, m in enumerate(out)],
-           "meshes": out, "materials": [{"name": "bark"}, {"name": "twigs", "doubleSided": True}],
-           "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(blob)}]}
-    text = json.dumps(doc, separators=(",", ":")).encode()
-    text += b" " * (-len(text) % 4)
-    while len(blob) % 4:
-        blob.append(0)
-    path.write_bytes(struct.pack("<III", 0x46546C67, 2, 28 + len(text) + len(blob)) + struct.pack("<II", len(text), 0x4E4F534A)
-                     + text + struct.pack("<II", len(blob), 0x004E4942) + blob)
+                blob += struct.pack("<3h3bB3bB2B", *np.round(q / size * 16384).astype(int), *np.round(lean * 127).astype(int),
+                                    round((max(reach * 0.6, u) if conifer else reach) * 255), *np.round(along / length * 127).astype(int),
+                                    round(u * 15) + 16 * round((v + 0.5) * 15), quad, 0)
+        near += grid(count, n + 1, range(n + 1), range(n + 1))
+        # From afar half of a broadleaf's sprays do (the shader makes them denser).
+        if conifer or c % 2 == 0:
+            far += grid(count, n + 1, (0, n), (0, n))
+        count += (n + 1) ** 2
+    return bytes(blob), near, far
 
 
 def write_png(path, image):
@@ -693,31 +689,38 @@ def write_png(path, image):
                      + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
 
 
+def write_webp(path, image, quality, alpha):
+    with tempfile.TemporaryDirectory() as folder:
+        png = pathlib.Path(folder) / "image.png"
+        write_png(png, image)
+        subprocess.run(["cwebp", "-quiet", "-exact", "-m", "6", "-q", str(quality), "-alpha_q", str(alpha), str(png), "-o", str(path)], check=True)
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
-    meshes = []
-    for k, name in enumerate(SPECIES):
+    parts = []
+    for name in SPECIES:
         tree = Tree(name)
-        pos, nor, uv, uv2, index = tube_mesh(tree, k)
-        bark = {"POSITION": pos, "NORMAL": nor, "TEXCOORD_0": uv, "TEXCOORD_1": uv2, "indices": index}
-        pos, nor, tan, uv, uv2, cards = card_mesh(tree, k)
-        twigs = {"POSITION": pos, "NORMAL": nor, "TANGENT": tan, "TEXCOORD_0": uv, "TEXCOORD_1": uv2, "indices": cards}
-        meshes.append((name, [bark, twigs]))
-        print(f"{name}: {len(tree.branches)} branches, {len(tree.cards)} cards, {(len(index) + len(cards)) // 3} triangles", flush=True)
-    write_glb(OUT / "trees.glb", meshes)
+        bark, twigs = tube_mesh(tree), card_mesh(tree)
+        lists = [*bark[1:], *twigs[1:]]
+        parts.append(struct.pack("<f6I", tree.p["r"], len(bark[0]) // 16, len(twigs[0]) // 16, *map(len, lists)))
+        parts += [bark[0], twigs[0]]
+        for index in lists:
+            data = np.array(index, "<u2").tobytes()
+            parts.append(data + bytes(-len(data) % 4))
+        print(f"{name}: {len(tree.branches)} branches, {len(tree.cards)} cards, triangles: bark {len(lists[0]) // 3}, {len(lists[1]) // 3}"
+              f" from afar; twigs {len(lists[2]) // 3}, {len(lists[3]) // 3}", flush=True)
     with multiprocessing.get_context("spawn").Pool(min(10, multiprocessing.cpu_count())) as pool:
         sprays = pool.map_async(twig_texture, range(4))
-        rows = pool.map(impostor_row, range(len(SPECIES) + 2), chunksize=1)
-        q = sprays.get()
-    write_png(OUT / "twigs.png", np.vstack([np.hstack(q[:2]), np.hstack(q[2:])]))
-    atlas = np.vstack(rows)
-    write_png(OUT / "impostors.png", atlas)
-    # What far woods come to, for the ground shader (docs/WINTER.md).
-    for name, row in (("broadleaf clump", rows[-2]), ("conifer clump", rows[-1])):
-        for k, e in enumerate(ELEVATIONS):
-            f = row[:, k * FRAME:(k + 1) * FRAME]
-            a = f[..., 3]
-            print(f"{name} from {e:.0f} degrees: covers {a.mean():.2f} of its frame, snow {(f[..., 0] * a).sum() / a.sum():.2f} of that")
+        rows, frames = zip(*pool.map(impostor_row, range(len(SPECIES) + 2), chunksize=1))
+        q = [shrink(x, 2) for x in sprays.get()]
+    (OUT / "trees.bin").write_bytes(b"TRE1" + np.array(frames, "<f4").tobytes() + b"".join(parts))
+    write_webp(OUT / "twigs.webp", np.vstack([np.hstack(q[:2]), np.hstack(q[2:])]), 80, 90)
+    write_webp(OUT / "impostors.webp", np.vstack(rows), 72, 70)
+    for name, f in zip([*SPECIES, "broadleaf clump", "conifer clump"], frames):
+        print(f"{name}'s frame: {f[0]:.2f} of its width, {f[1]:.2f} to {f[2]:.2f} of its height")
+    for f in sorted(OUT.iterdir()):
+        print(f"{f.name}: {f.stat().st_size / 1e6:.2f} MB")
 
 
 if __name__ == "__main__":

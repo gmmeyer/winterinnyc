@@ -4,6 +4,7 @@
 //   fn keep(v: V) -> bool                                  holes (twigs, railings)
 //   fn deform(i: VIn, inst: Inst, time: f32, before: bool) -> Local   shape in the model's own space, before
 //                                                          the instance's size, turn and place are applied
+// SHADOW (a const) is true in the shadow pass.
 struct Inst {
   pos: vec3f, scale: f32,    // world position (m), overall scale
   turn: vec4f,               // quaternion
@@ -26,6 +27,7 @@ struct V {
   @location(7) @interpolate(flat) inst: vec4f,    // the instance's data
   @location(8) @interpolate(flat) seed: f32,
   @location(9) now: vec4f, @location(10) before: vec4f, @location(11) local_normal: vec3f,
+  @location(12) @interpolate(flat) foot: vec3f,    // the instance's own place, rel
 }
 fn rotate(q: vec4f, v: vec3f) -> vec3f { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 fn camera_rel(world: vec3f) -> vec3f { return (world - F.cam.xyz) - F.cam_frac.xyz; }
@@ -35,7 +37,8 @@ fn model_vertex(i: VIn) -> V {
   let size = inst.size * inst.scale;
   var v: V;
   let turned = rotate(inst.turn, l.p * size);
-  v.rel = camera_rel(inst.pos) + turned;
+  v.foot = camera_rel(inst.pos);
+  v.rel = v.foot + turned;
   v.world = inst.pos + turned;
   v.normal = rotate(inst.turn, normalize(l.n / size));
   v.uv = i.uv; v.color = i.color; v.data = i.data; v.local = l.p; v.local_normal = l.n;
