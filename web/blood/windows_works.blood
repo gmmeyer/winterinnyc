@@ -1,0 +1,535 @@
+/// The clockwork of the five windows: the parts that move, and how. Everything runs off one clock, as if from one long shaft.
+namespace windows
+
+struct Works {
+    bear: quests.Thing, arm: quests.Thing, gear: quests.Thing, parcel: quests.Thing, jack: quests.Thing, engine: quests.Thing, car: quests.Thing, puff: quests.Thing, fox: quests.Thing, leg: quests.Thing
+    owl: quests.Thing, wave: quests.Thing, ship: quests.Thing, whale: quests.Thing, wheel: quests.Thing, cloud: quests.Thing, horse: quests.Thing, hoof: quests.Thing, sleigh: quests.Thing, flake: quests.Thing, hand: quests.Thing
+    phone: bool
+    /// The row's middle on the ground.
+    at: math.Vec3
+}
+const COLORS: [[f32; 4]; 6] = [[0.76, 0.14, 0.13, 1.0], [0.16, 0.40, 0.56, 1.0], [0.90, 0.66, 0.20, 1.0], [0.20, 0.46, 0.30, 1.0], [0.52, 0.26, 0.50, 1.0], [0.92, 0.88, 0.80, 1.0]]
+/// How far off they still turn (m).
+const SEEN: f32 = 42.0
+
+fn Works.new(mut r: engine.Renderer, material: engine.Material, at: math.Vec3) -> Works needs { engine.Host } {
+    let phone = r.tier.level == 0
+    let n = sides(phone)
+    Works { phone, at
+        bear: quests.Thing.new(mut r, material, bear_mesh(n), 1.0, SEEN), arm: quests.Thing.new(mut r, material, arm_mesh(n), 0.5, SEEN), gear: quests.Thing.new(mut r, material, gear_mesh(), 1.1, SEEN), parcel: quests.Thing.new(mut r, material, parcel_mesh(), 0.2, SEEN)
+        jack: quests.Thing.new(mut r, material, jack_mesh(n), 0.5, SEEN), engine: quests.Thing.new(mut r, material, engine_mesh(n), 0.3, SEEN), car: quests.Thing.new(mut r, material, car_mesh(), 0.3, SEEN), puff: quests.Thing.new(mut r, material, puff_mesh(), 1.1, SEEN)
+        fox: quests.Thing.new(mut r, material, fox_mesh(n), 0.9, SEEN), leg: quests.Thing.new(mut r, material, leg_mesh(n), 0.4, SEEN), owl: quests.Thing.new(mut r, material, owl_mesh(n), 0.2, SEEN), wave: quests.Thing.new(mut r, material, wave_mesh(phone), 2.4, SEEN)
+        ship: quests.Thing.new(mut r, material, ship_mesh(), 0.8, SEEN), whale: quests.Thing.new(mut r, material, whale_mesh(n), 0.6, SEEN), wheel: quests.Thing.new(mut r, material, wheel_mesh(), 1.4, SEEN), cloud: quests.Thing.new(mut r, material, cloud_mesh(n), 0.5, SEEN)
+        horse: quests.Thing.new(mut r, material, horse_mesh(n), 0.7, SEEN), hoof: quests.Thing.new(mut r, material, hoof_mesh(), 0.4, SEEN), sleigh: quests.Thing.new(mut r, material, sleigh_mesh(n), 0.7, SEEN), flake: quests.Thing.new(mut r, material, flake_mesh(), 0.05, 26.0)
+        hand: quests.Thing.new(mut r, material, hand_mesh(), 0.2, SEEN) }
+}
+/// A place on stage k, in the world, and a turn there.
+fn Works.on(w: Works, k: u64, p: math.Vec3) -> math.Vec3 { w.at.add(ry(FRONT_YAW).mul_vec3(v3(middle(k) + p.x, p.y, p.z))) }
+fn turned(q: math.Quat) -> math.Quat { ry(FRONT_YAW).mul(q) }
+
+fn wrap(x: f32) -> f32 { x - std.f32.floor(x) }
+fn ease(a: f32, b: f32, x: f32) -> f32 { std.f32.smoothstep(a, b, x) }
+/// 0 most of the time, up to 1 and back between a and b of each turn.
+fn hump(x: f32, a: f32, b: f32) -> f32 { if x <= a || x >= b { 0.0 } else { std.f32.sin((x - a) / (b - a) * 3.1415927) } }
+
+/// A frame of everything, t seconds into the night.
+fn Works.run(mut w: Works, mut r: engine.Renderer, t: f32) {
+    w.workshop(t)
+    w.village(t)
+    w.pond(t)
+    w.theater(t)
+    w.street(t)
+    w.bear.send(mut r)
+    w.arm.send(mut r)
+    w.gear.send(mut r)
+    w.parcel.send(mut r)
+    w.jack.send(mut r)
+    w.engine.send(mut r)
+    w.car.send(mut r)
+    w.puff.send(mut r)
+    w.fox.send(mut r)
+    w.leg.send(mut r)
+    w.owl.send(mut r)
+    w.wave.send(mut r)
+    w.ship.send(mut r)
+    w.whale.send(mut r)
+    w.wheel.send(mut r)
+    w.cloud.send(mut r)
+    w.horse.send(mut r)
+    w.hoof.send(mut r)
+    w.sleigh.send(mut r)
+    w.flake.send(mut r)
+    w.hand.send(mut r)
+}
+
+// ---- Brindlemere: the night shift ----
+
+fn Works.workshop(mut w: Works, t: f32) {
+    for j in 0..4u64 {
+        let f = j.to_f32()
+        let x = -1.28 + 0.86 * f
+        // A beat of their own each; the second one looks at its thumb now and then, and shakes it.
+        let beat = wrap(t * 0.62 + f * 0.27)
+        let lift = ease(0.0, 0.55, beat) * (1.0 - ease(0.60, 0.70, beat))
+        let sore = if j == 1 { ease(0.0, 0.05, wrap(t / 13.0)) * (1.0 - ease(0.16, 0.20, wrap(t / 13.0))) } else { 0.0 }
+        let nod = 0.10 * lift + sore * 0.25
+        let at = v3(x, floor_at(0.66) - 0.02, 0.66)
+        let turn = ry(0.12 * std.f32.sin(t * 0.7 + f * 2.0)).mul(rx(nod * 0.4))
+        w.bear.put(w.on(0, at), turned(turn), 1.0, COLORS[j])
+        let shoulder = at.add(turn.mul_vec3(v3(0.165, 0.51, 0.05)))
+        let up = std.f32.lerp(0.42, -1.05, lift) * (1.0 - sore) + sore * (-0.9 + 0.12 * std.f32.sin(t * 26.0))
+        w.arm.put(w.on(0, shoulder), turned(turn.mul(ry(-0.42)).mul(rx(up))), 1.0, COLORS[j])
+    }
+    // Three wheels in mesh: what one turns the next turns back, by its size.
+    for (x, y, size, way, off) in [(-0.30f32, 2.52f32, 0.36f32, 1.0f32, 0.0f32), (0.20, 2.31, 0.18, -2.0, 0.12), (-0.16, 2.05, 0.15, -2.4, 0.3)] {
+        w.gear.put(w.on(0, v3(x, y, 0.13)), turned(rz(t * 0.5 * way + off)), size, GOLD)
+    }
+    for j in 0..5u32 {
+        let k = wrap(t * 0.055 + j.to_f32() * 0.2)
+        // They ride in jerks, as the belt does.
+        let x = -0.56 + 2.2 * (k + 0.008 * std.f32.sin(k * 6.2831853 * 14.0))
+        if x < 1.62 { w.parcel.put(w.on(0, v3(x, 1.79, 0.26)), turned(ry(0.4 * places.rand(j) - 0.2)), 0.8 + 0.3 * places.rand(j + 5), COLORS[(j % 6).to_u64()]) }
+    }
+    let pop = wrap(t / 7.3)
+    let out = ease(0.50, 0.53, pop) * (1.0 - ease(0.80, 0.92, pop))
+    let wobble = out * std.f32.exp(-std.f32.max(pop - 0.53, 0.0) * 22.0) * std.f32.sin(pop * 7.3 * 21.0) * 0.5
+    if out > 0.02 { w.jack.put(w.on(0, v3(1.34, 1.19 - 0.26 * (1.0 - out), 1.16)), turned(rz(wobble).mul(ry(0.2 * std.f32.sin(t * 1.4)))), 0.35 + 0.65 * out, RED) }
+}
+fn bear_mesh(n: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    places.orb(mut m, v3(0.0, 0.36, 0.0), v3(0.175, 0.26, 0.145), n, 8, FUR, FELT)
+    // The apron takes the color.
+    places.orb(mut m, v3(0.0, 0.33, 0.022), v3(0.150, 0.215, 0.136), n, 8, DYE, FELT)
+    places.orb(mut m, v3(0.0, 0.70, 0.02), v3(0.138, 0.128, 0.125), n, 8, FUR, FELT)
+    places.orb(mut m, v3(0.0, 0.665, 0.128), v3(0.062, 0.050, 0.050), n, 6, CREAMY, FELT)
+    places.orb(mut m, v3(0.0, 0.687, 0.176), v3(0.020, 0.015, 0.012), 6, 4, BLACK, TIN)
+    for s in [-1.0f32, 1.0] {
+        places.orb(mut m, v3(s * 0.108, 0.80, 0.0), v3(0.048, 0.048, 0.026), 8, 5, FUR, FELT)
+        places.orb(mut m, v3(s * 0.052, 0.735, 0.130), v3(0.013, 0.016, 0.010), 6, 4, BLACK, TIN)
+        // Spectacles, for the close work.
+        for j in 0..8u32 {
+            let (s0, c0) = std.f32.sin_cos(j.to_f32() * 0.7854)
+            let (s1, c1) = std.f32.sin_cos((j + 1).to_f32() * 0.7854)
+            m.tube(v3(s * 0.052 + c0 * 0.034, 0.728 + s0 * 0.034, 0.154), v3(s * 0.052 + c1 * 0.034, 0.728 + s1 * 0.034, 0.154), 0.004, 0.004, 4, GOLD, TIN)
+        }
+        m.tube(v3(s * 0.08, 0.14, 0.02), v3(s * 0.085, -0.02, 0.03), 0.065, 0.06, 7, FUR, FELT)
+    }
+    // The other arm holds the work still.
+    m.tube(v3(-0.155, 0.51, 0.03), v3(-0.13, 0.385, 0.30), 0.056, 0.046, 7, FUR, FELT)
+    places.orb(mut m, v3(-0.13, 0.385, 0.32), v3(0.050, 0.045, 0.050), 7, 5, FUR, FELT)
+    // A cap with a bobble.
+    m.tube(v3(0.0, 0.80, 0.0), v3(0.06, 0.98, -0.03), 0.100, 0.012, n, DYE, FELT)
+    places.orb(mut m, v3(0.065, 0.99, -0.03), v3(0.033, 0.033, 0.033), 7, 5, CREAMY, FELT)
+    m
+}
+/// From the shoulder forward, a mallet in its paw.
+fn arm_mesh(n: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let _ = n
+    m.tube(v3(0.0, 0.0, 0.0), v3(0.0, -0.06, 0.26), 0.056, 0.046, 7, FUR, FELT)
+    places.orb(mut m, v3(0.0, -0.06, 0.28), v3(0.050, 0.046, 0.050), 7, 5, FUR, FELT)
+    m.tube(v3(0.0, -0.09, 0.28), v3(0.0, 0.14, 0.31), 0.011, 0.011, 5, [0.72, 0.54, 0.32, 1.0], PLANK)
+    m.tube(v3(0.0, 0.15, 0.24), v3(0.0, 0.13, 0.385), 0.034, 0.034, 8, [0.56, 0.36, 0.20, 1.0], PLANK)
+    m
+}
+/// A wheel of radius 1 (to its teeth's middle), facing out.
+fn gear_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let n: u32 = 24
+    for k in 0..n {
+        let (s0, c0) = std.f32.sin_cos(k.to_f32() * 6.2831853 / n.to_f32())
+        let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() * 6.2831853 / n.to_f32())
+        let (a, b): (f32, f32) = (0.66, if k % 2 == 0 { 1.10 } else { 0.92 })
+        m.quad(v3(c0 * a, s0 * a, 0.10), v3(c0 * b, s0 * b, 0.10), v3(c1 * b, s1 * b, 0.10), v3(c1 * a, s1 * a, 0.10), DYE, TIN)
+        m.quad(v3(c0 * b, s0 * b, 0.10), v3(c0 * b, s0 * b, -0.06), v3(c1 * b, s1 * b, -0.06), v3(c1 * b, s1 * b, 0.10), DYE, TIN)
+    }
+    for k in 0..5u32 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() * 1.2566371)
+        m.tube(v3(0.0, 0.0, 0.04), v3(c * 0.72, s * 0.72, 0.04), 0.085, 0.055, 5, DYE, TIN)
+    }
+    m.tube(v3(0.0, 0.0, -0.06), v3(0.0, 0.0, 0.16), 0.18, 0.15, 10, DYE, TIN)
+    coin(mut m, v3(0.0, 0.0, 0.161), 0.15, 10, DYE, TIN)
+    m
+}
+fn parcel_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.box(v3(-0.075, 0.0, -0.06), v3(0.075, 0.125, 0.06), DYE, FLAT)
+    m.box(v3(-0.014, -0.001, -0.062), v3(0.014, 0.128, 0.062), CREAMY, FELT)
+    for s in [-1.0f32, 1.0] { places.orb(mut m, v3(s * 0.026, 0.142, 0.0), v3(0.026, 0.016, 0.012), 7, 4, CREAMY, FELT) }
+    m
+}
+fn jack_mesh(n: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    for k in 0..28u32 {
+        let (s0, c0) = std.f32.sin_cos(k.to_f32() * 0.7854)
+        let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() * 0.7854)
+        m.tube(v3(c0 * 0.042, k.to_f32() * 0.0065, s0 * 0.042), v3(c1 * 0.042, (k + 1).to_f32() * 0.0065, s1 * 0.042), 0.006, 0.006, 4, STEEL, TIN)
+    }
+    places.orb(mut m, v3(0.0, 0.25, 0.0), v3(0.068, 0.072, 0.066), n, 7, [0.95, 0.80, 0.66, 1.0], FLAT)
+    places.orb(mut m, v3(0.0, 0.245, 0.066), v3(0.014, 0.014, 0.014), 6, 4, RED, FLAT)
+    for s in [-1.0f32, 1.0] {
+        places.orb(mut m, v3(s * 0.026, 0.268, 0.058), v3(0.008, 0.011, 0.006), 6, 4, BLACK, TIN)
+        m.tube(v3(s * 0.01, 0.30, 0.0), v3(s * 0.12, 0.345, 0.0), 0.046, 0.008, 7, DYE, FELT)
+        places.orb(mut m, v3(s * 0.125, 0.34, 0.0), v3(0.014, 0.014, 0.014), 6, 4, GOLD, TIN)
+        m.tube(v3(s * 0.03, 0.19, 0.0), v3(s * 0.12, 0.215, 0.05), 0.018, 0.012, 5, DYE, FELT)
+    }
+    m.tube(v3(0.0, 0.17, 0.0), v3(0.0, 0.198, 0.0), 0.080, 0.045, n, CREAMY, FELT)
+    m
+}
+
+// ---- Ostervane: the last train home ----
+
+fn Works.village(mut w: Works, t: f32) {
+    let k = t * 0.052
+    for j in 0..5u32 {
+        let (p, yaw) = line_at(wrap(1.0 - k - j.to_f32() * 0.058))
+        let at = w.on(1, p.add(v3(0.0, 0.022, 0.0)))
+        // It runs against t.
+        let turn = turned(ry(yaw + 3.1415927))
+        if j == 0 { w.engine.put(at, turn, 1.25, RED) } else { w.car.put(at, turn, 1.25, COLORS[(if j == 4 { 0 } else { j }).to_u64()]) }
+    }
+    // Smoke, left hanging where the stack was.
+    let puffs: u32 = if w.phone { 4 } else { 8 }
+    for j in 0..puffs {
+        let age = wrap(t * 0.9 / puffs.to_f32() + j.to_f32() / puffs.to_f32())
+        let (p, _) = line_at(wrap(1.0 - k + 0.052 * age * puffs.to_f32() / 0.9 - 0.012))
+        // (None comes out of the hill.)
+        if p.x < -0.96 { continue }
+        w.puff.put(w.on(1, p.add(v3(0.06 * age, 0.17 + 0.30 * age, 0.0))), turned(ry(j.to_f32())), (0.022 + 0.050 * age) * (1.0 - ease(0.7, 1.0, age)), SNOW)
+    }
+}
+/// Along +z, wheels on y 0.
+fn engine_mesh(n: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.box(v3(-0.042, 0.016, -0.12), v3(0.042, 0.034, 0.12), BLACK, TIN)
+    m.tube(v3(0.0, 0.066, -0.03), v3(0.0, 0.066, 0.115), 0.036, 0.036, n, DYE, TIN)
+    m.tube(v3(0.0, 0.066, 0.115), v3(0.0, 0.066, 0.122), 0.036, 0.0, n, BLACK, TIN)
+    m.box(v3(-0.044, 0.034, -0.12), v3(0.044, 0.118, -0.03), DYE, FLAT)
+    m.box(v3(-0.052, 0.118, -0.128), v3(0.052, 0.128, -0.022), GOLD, TIN)
+    m.box(v3(-0.046, 0.074, -0.10), v3(0.046, 0.106, -0.05), LAMP, PANE)
+    m.tube(v3(0.0, 0.095, 0.085), v3(0.0, 0.150, 0.085), 0.011, 0.020, 8, BLACK, TIN)
+    places.orb(mut m, v3(0.0, 0.102, 0.030), v3(0.016, 0.018, 0.016), 7, 5, GOLD, TIN)
+    places.orb(mut m, v3(0.0, 0.082, 0.126), v3(0.013, 0.013, 0.008), 7, 5, MOON, BULB)
+    for s in [-1.0f32, 1.0] { for z in [-0.08f32, -0.01, 0.06] { m.tube(v3(s * 0.034, 0.022, z), v3(s * 0.047, 0.022, z), 0.024, 0.024, 9, [0.45, 0.07, 0.08, 1.0], TIN) } }
+    places.triangle(mut m, v3(-0.045, 0.004, 0.12), v3(0.045, 0.004, 0.12), v3(0.0, 0.030, 0.150), BLACK, TIN)
+    m
+}
+fn car_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.box(v3(-0.042, 0.018, -0.115), v3(0.042, 0.105, 0.115), DYE, FLAT)
+    m.box(v3(-0.050, 0.105, -0.122), v3(0.050, 0.116, 0.122), CREAMY, FLAT)
+    m.box(v3(-0.030, 0.116, -0.115), v3(0.030, 0.126, 0.115), SNOW, FLAT)
+    for j in 0..4u32 {
+        let z = -0.081 + j.to_f32() * 0.054
+        m.box(v3(-0.0435, 0.058, z - 0.016), v3(0.0435, 0.092, z + 0.016), LAMP, PANE)
+    }
+    for s in [-1.0f32, 1.0] { for z in [-0.075f32, 0.075] { m.tube(v3(s * 0.030, 0.016, z), v3(s * 0.044, 0.016, z), 0.017, 0.017, 8, BLACK, TIN) } }
+    m
+}
+/// Radius 1.
+fn puff_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    places.orb(mut m, v3(0.0, 0.0, 0.0), v3(0.8, 0.75, 0.8), 9, 6, DYE, FLAT)
+    places.orb(mut m, v3(0.55, 0.1, 0.1), v3(0.5, 0.46, 0.5), 7, 5, DYE, FLAT)
+    places.orb(mut m, v3(-0.5, 0.12, -0.1), v3(0.55, 0.5, 0.5), 7, 5, DYE, FLAT)
+    m
+}
+
+// ---- Pumpernell: the foxes' night off ----
+
+/// One fox on its blades: where, which way it goes, how far it leans into the turn, and where it is in its stride.
+fn Works.skater(mut w: Works, at: math.Vec3, yaw: f32, lean: f32, stride: f32, reach: f32, size: f32, scarf: [f32; 4]) {
+    let body = ry(yaw).mul(rz(lean)).mul(rx(0.10 + 0.10 * std.f32.abs(reach)))
+    let hip = at.add(v3(0.0, 0.215 * size, 0.0))
+    w.fox.put(w.on(2, hip), turned(body), size, scarf)
+    let (s, _) = std.f32.sin_cos(stride)
+    for side in [-1.0f32, 1.0] {
+        // One glides under, the other pushes back and out.
+        let push = std.f32.max(s * side, 0.0) * reach
+        let from = hip.add(body.mul_vec3(v3(side * 0.045 * size, 0.0, 0.0)))
+        w.leg.put(w.on(2, from), turned(ry(yaw).mul(rz(lean * 0.7 + side * push * 0.35)).mul(rx(push * 0.9))), size, FOX)
+    }
+}
+fn Works.pond(mut w: Works, t: f32) {
+    let ice = v3(0.0, 0.0, 0.0)
+    let _ = ice
+    // An eight, by the one with the green scarf.
+    let a = t * 0.62
+    let (x, z) = (1.18 * std.f32.sin(a), 0.92 + 0.27 * std.f32.sin(2.0 * a))
+    let (vx, vz) = (1.18 * std.f32.cos(a), 0.54 * std.f32.cos(2.0 * a))
+    w.skater(v3(x, floor_at(z), z), std.f32.atan2(vx, vz), -0.26 * std.f32.sin(a), t * 4.2, 0.9, 0.98, COLORS[3])
+    // A pair, hand in hand, round and round.
+    for s in [-1.0f32, 1.0] {
+        let b = -t * 0.9
+        let (sb, cb) = std.f32.sin_cos(b)
+        let c = v3(-0.72 + 0.16 * std.f32.sin(t * 0.21), 0.0, 0.62)
+        let p = v3(c.x + s * cb * 0.25, 0.0, c.z + s * sb * 0.17)
+        w.skater(v3(p.x, floor_at(p.z), p.z), std.f32.atan2(s * sb, -s * cb), -0.10, t * 3.0 + s, 0.5, 0.84, COLORS[if s < 0.0 { 0u64 } else { 2u64 }])
+    }
+    // One spins: faster as it draws itself in, then slower, then bows.
+    let q = wrap(t / 9.0)
+    let fast = ease(0.05, 0.45, q) * (1.0 - ease(0.62, 0.85, q))
+    let round = 6.2831853 * (9.0 * (ease(0.05, 0.85, q)))
+    w.skater(v3(0.92, floor_at(0.62), 0.62), round, 0.0, 1.5708, 0.55 * (1.0 - fast), 0.90 + 0.05 * fast, COLORS[1])
+    // The small one, all knees, near the glass; down it sits every so often, and gets up again.
+    let u = wrap(t / 15.0)
+    let sx = -1.55 + 3.0 * (0.5 - 0.5 * std.f32.cos(u * 6.2831853))
+    let way: f32 = if u < 0.5 { 1.0 } else { -1.0 }
+    let down = ease(0.27, 0.285, u) * (1.0 - ease(0.36, 0.40, u))
+    w.skater(v3(sx, floor_at(1.34) - 0.075 * down, 1.34), way * 1.5708, 0.16 * std.f32.sin(t * 5.1) * (1.0 - down), t * 7.0, 0.7 * (1.0 - down) + 1.4 * down, 0.58, COLORS[4])
+    // The owl follows it, as far as an owl's head goes.
+    w.owl.put(w.on(2, v3(1.30, 2.89, 1.02)), turned(ry(std.f32.clamp((sx - 1.3) * 0.75, -1.9, 0.6)).mul(rz(0.10 * std.f32.sin(t * 0.5)))), 1.0, FUR)
+}
+/// From the hips up, going +z: the scarf takes the color.
+fn fox_mesh(n: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    places.orb(mut m, v3(0.0, 0.135, 0.0), v3(0.088, 0.170, 0.080), n, 8, FOX, FELT)
+    places.orb(mut m, v3(0.0, 0.130, 0.024), v3(0.062, 0.140, 0.066), n, 7, CREAMY, FELT)
+    let h = v3(0.0, 0.385, 0.03)
+    places.orb(mut m, h, v3(0.098, 0.086, 0.088), n, 7, FOX, FELT)
+    m.tube(h.add(v3(0.0, -0.018, 0.05)), h.add(v3(0.0, -0.030, 0.165)), 0.056, 0.012, n, FOX, FELT)
+    m.tube(h.add(v3(0.0, -0.040, 0.05)), h.add(v3(0.0, -0.040, 0.155)), 0.050, 0.010, n, CREAMY, FELT)
+    places.orb(mut m, h.add(v3(0.0, -0.026, 0.168)), v3(0.014, 0.012, 0.012), 6, 4, BLACK, TIN)
+    for s in [-1.0f32, 1.0] {
+        m.tube(h.add(v3(s * 0.058, 0.050, 0.0)), h.add(v3(s * 0.082, 0.165, -0.012)), 0.040, 0.004, 6, FOX, FELT)
+        m.tube(h.add(v3(s * 0.070, 0.115, -0.006)), h.add(v3(s * 0.083, 0.170, -0.012)), 0.020, 0.003, 6, BLACK, FELT)
+        places.orb(mut m, h.add(v3(s * 0.040, 0.016, 0.078)), v3(0.010, 0.013, 0.008), 6, 4, BLACK, TIN)
+        // Arms out for balance, black gloves.
+        m.tube(v3(s * 0.070, 0.240, 0.0), v3(s * 0.205, 0.205, 0.045), 0.030, 0.022, 7, FOX, FELT)
+        places.orb(mut m, v3(s * 0.215, 0.203, 0.048), v3(0.027, 0.025, 0.027), 6, 4, BLACK, FELT)
+    }
+    // The scarf: round the neck, two ends flying.
+    m.tube(v3(0.0, 0.268, 0.010), v3(0.0, 0.318, 0.018), 0.082, 0.076, n, DYE, FELT)
+    m.quad(v3(0.03, 0.300, -0.06), v3(0.06, 0.26, -0.22), v3(0.075, 0.31, -0.23), v3(0.045, 0.335, -0.06), DYE, FELT)
+    m.quad(v3(0.02, 0.285, -0.06), v3(0.02, 0.21, -0.20), v3(0.06, 0.24, -0.215), v3(0.045, 0.315, -0.06), DYE, FELT)
+    // The tail, a good half of the fox.
+    m.tube(v3(0.0, 0.06, -0.05), v3(0.0, 0.10, -0.17), 0.030, 0.062, 8, FOX, FELT)
+    m.tube(v3(0.0, 0.10, -0.17), v3(0.0, 0.20, -0.27), 0.062, 0.050, 8, FOX, FELT)
+    m.tube(v3(0.0, 0.20, -0.27), v3(0.0, 0.30, -0.315), 0.050, 0.004, 8, CREAMY, FELT)
+    m
+}
+/// From the hip down to the blade.
+fn leg_mesh(n: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let _ = n
+    m.tube(v3(0.0, 0.02, 0.0), v3(0.0, -0.13, 0.008), 0.040, 0.026, 7, FOX, FELT)
+    m.tube(v3(0.0, -0.13, 0.008), v3(0.0, -0.178, 0.0), 0.028, 0.030, 7, BLACK, FELT)
+    places.orb(mut m, v3(0.0, -0.180, 0.022), v3(0.027, 0.020, 0.048), 7, 4, BLACK, FELT)
+    m.box(v3(-0.003, -0.214, -0.045), v3(0.003, -0.196, 0.078), STEEL, TIN)
+    m
+}
+fn owl_mesh(n: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    places.orb(mut m, v3(0.0, 0.0, 0.0), v3(0.088, 0.078, 0.080), n, 7, [0.48, 0.38, 0.30, 1.0], FELT)
+    for s in [-1.0f32, 1.0] {
+        places.orb(mut m, v3(s * 0.036, 0.006, 0.060), v3(0.036, 0.036, 0.020), 10, 5, CREAMY, FELT)
+        places.orb(mut m, v3(s * 0.036, 0.006, 0.078), v3(0.017, 0.017, 0.006), 8, 4, [1.0, 0.72, 0.20, 1.0], PANE)
+        places.orb(mut m, v3(s * 0.036, 0.006, 0.084), v3(0.009, 0.009, 0.004), 7, 4, BLACK, TIN)
+        m.tube(v3(s * 0.050, 0.055, 0.0), v3(s * 0.070, 0.112, 0.0), 0.022, 0.002, 5, [0.40, 0.30, 0.24, 1.0], FELT)
+    }
+    m.tube(v3(0.0, -0.008, 0.074), v3(0.0, -0.034, 0.092), 0.012, 0.002, 5, GOLD, TIN)
+    m
+}
+
+// ---- Quill and Lark: a paper sea ----
+
+fn Works.theater(mut w: Works, t: f32) {
+    // Sun and moon on one wheel, behind the far waves.
+    w.wheel.put(w.on(3, v3(0.0, 1.22, 0.125)), turned(rz(t * 0.16)), 1.0, places.WHITE)
+    for (j, y, z, much, c) in [(0.0f32, 1.10f32, 0.36f32, 0.10f32, [0.18f32, 0.38f32, 0.52f32, 1.0f32]), (1.0, 0.98, 0.58, 0.14, [0.14, 0.48, 0.58, 1.0]), (2.0, 0.86, 0.80, 0.18, [0.30, 0.62, 0.64, 1.0]), (3.0, 0.76, 1.04, 0.20, [0.62, 0.82, 0.78, 1.0])] {
+        let a = t * 0.8 + j * 1.9
+        w.wave.put(w.on(3, v3(much * std.f32.sin(a), y + 0.030 * std.f32.cos(a), z)), turned(rz(0.0)), 1.0, c)
+    }
+    // The ship goes over between the second and the third, and comes back when nobody's looking.
+    let k = wrap(t / 26.0)
+    let x = -2.5 + 5.0 * k
+    let swell = std.f32.sin(t * 1.25)
+    w.ship.put(w.on(3, v3(x, 1.20 + 0.045 * swell, 0.69)), turned(rz(0.10 * std.f32.cos(t * 1.25))), 1.0, places.WHITE)
+    // A whale comes up for a look at it.
+    let u = wrap(t / 13.0 + 0.35)
+    let rise = hump(u, 0.30, 0.72)
+    if rise > 0.0 {
+        let wx = 0.95 - 1.25 * u
+        w.whale.put(w.on(3, v3(wx, 0.80 + 0.40 * rise, 0.92)), turned(rz(0.36 * std.f32.cos((u - 0.30) / 0.42 * 3.1415927))), 1.0, [0.16, 0.26, 0.42, 1.0])
+        let blow = hump(u, 0.44, 0.60)
+        if blow > 0.0 { for j in 0..3u32 { w.puff.put(w.on(3, v3(wx - 0.18 + (j.to_f32() - 1.0) * 0.07 * blow, 1.10 + 0.40 * rise + 0.12 * blow + (if j == 1 { 0.05 } else { 0.0 }), 0.92)), turned(ry(0.0)), 0.036 * blow, SNOW) } }
+    }
+    for (j, y, z, size, speed) in [(0.0f32, 2.60f32, 0.42f32, 0.9f32, 0.020f32), (0.45, 2.34, 0.62, 0.7, 0.028), (0.75, 2.72, 0.80, 0.8, 0.024)] {
+        let cx = -2.4 + 4.8 * wrap(j + t * speed)
+        w.cloud.put(w.on(3, v3(cx, y + 0.02 * std.f32.sin(t * 0.9 + j * 9.0), z)), turned(rz(0.03 * std.f32.sin(t * 0.7 + j * 5.0))), size, SNOW)
+    }
+}
+/// A strip of sea with curling crests, as wide as the stage and more.
+fn wave_mesh(phone: bool) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let n: u32 = if phone { 40 } else { 88 }
+    let foam: [f32; 4] = [0.94, 0.96, 0.94, 1.0]
+    for k in 0..n {
+        let x = -2.3 + 4.6 * k.to_f32() / n.to_f32()
+        let x2 = -2.3 + 4.6 * (k + 1).to_f32() / n.to_f32()
+        let (a, b) = (crest(x), crest(x2))
+        m.quad(v3(x, -0.42, 0.0), v3(x2, -0.42, 0.0), v3(x2, b, 0.0), v3(x, a, 0.0), DYE, FLAT)
+        m.quad(v3(x, a - 0.030, 0.004), v3(x2, b - 0.030, 0.004), v3(x2, b, 0.004), v3(x, a, 0.004), foam, FLAT)
+        m.quad(v3(x, a - 0.105, 0.003), v3(x2, b - 0.105, 0.003), v3(x2, b - 0.090, 0.003), v3(x, a - 0.090, 0.003), foam, FLAT)
+    }
+    m
+}
+fn crest(x: f32) -> f32 {
+    let u = wrap(x / 0.46)
+    // Round behind, steep before.
+    0.12 * std.f32.pow(std.f32.sin(u * 3.1415927 * 0.5 + (if u > 0.86 { (u - 0.86) * 9.0 } else { 0.0 })), 1.6)
+}
+/// Cut out of paper, sailing +x.
+fn ship_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let hull: [f32; 4] = [0.56, 0.16, 0.14, 1.0]
+    m.quad(v3(-0.30, -0.20, 0.0), v3(0.26, -0.20, 0.0), v3(0.42, 0.10, 0.0), v3(-0.38, 0.12, 0.0), hull, FLAT)
+    m.quad(v3(-0.38, 0.06, 0.004), v3(0.40, 0.045, 0.004), v3(0.42, 0.10, 0.004), v3(-0.38, 0.12, 0.004), GOLD, TIN)
+    m.box(v3(-0.36, 0.12, -0.01), v3(-0.20, 0.24, 0.004), hull, FLAT)
+    m.box(v3(-0.32, 0.15, 0.0), v3(-0.25, 0.20, 0.008), LAMP, PANE)
+    for (x, h) in [(-0.13f32, 0.72f32), (0.14, 0.62)] {
+        m.box(v3(x - 0.008, 0.08, -0.006), v3(x + 0.008, h + 0.06, 0.0), FUR, FLAT)
+        for j in 0..3u32 {
+            let (y, w) = (0.17 + j.to_f32() * (h - 0.12) / 3.0, 0.135 - 0.028 * j.to_f32())
+            let t = (h - 0.12) / 3.0 - 0.02
+            // Each sail bellies a little.
+            m.quad(v3(x - w, y, 0.004), v3(x + w * 0.9, y, 0.02), v3(x + w * 0.8, y + t, 0.004), v3(x - w * 0.85, y + t, 0.004), CREAMY, FLAT)
+        }
+        places.triangle(mut m, v3(x, h + 0.06, 0.0), v3(x - 0.12, h + 0.09, 0.0), v3(x, h + 0.12, 0.0), RED, FLAT)
+    }
+    m.tube(v3(0.36, 0.08, 0.0), v3(0.58, 0.20, 0.0), 0.009, 0.005, 4, FUR, FLAT)
+    places.triangle(mut m, v3(0.20, 0.15, 0.002), v3(0.55, 0.19, 0.002), v3(0.16, 0.56, 0.002), CREAMY, FLAT)
+    m
+}
+/// Swimming -x.
+fn whale_mesh(n: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    places.orb(mut m, v3(-0.08, 0.0, 0.0), v3(0.30, 0.15, 0.05), n + 4, 8, DYE, FLAT)
+    places.orb(mut m, v3(-0.13, -0.055, 0.018), v3(0.22, 0.085, 0.045), n + 2, 6, CREAMY, FLAT)
+    m.tube(v3(0.12, 0.0, 0.0), v3(0.40, 0.10, 0.0), 0.085, 0.022, 8, DYE, FLAT)
+    places.triangle(mut m, v3(0.36, 0.09, 0.0), v3(0.56, 0.12, 0.0), v3(0.46, 0.23, 0.0), DYE, FLAT)
+    places.triangle(mut m, v3(0.36, 0.09, 0.0), v3(0.46, 0.23, 0.0), v3(0.33, 0.26, 0.0), DYE, FLAT)
+    places.orb(mut m, v3(-0.27, 0.025, 0.048), v3(0.013, 0.013, 0.008), 7, 4, BLACK, TIN)
+    m
+}
+/// A sun above and a moon below, on arms.
+fn wheel_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    coin(mut m, v3(0.0, 1.02, 0.0), 0.21, 24, [1.0, 0.66, 0.22, 1.0], [6.0, 0.4, 0.0, 0.8])
+    for j in 0..12u32 {
+        let (s, c) = std.f32.sin_cos(j.to_f32() * 0.5235988)
+        let (sa, ca) = std.f32.sin_cos(j.to_f32() * 0.5235988 + 0.15)
+        let (sb, cb) = std.f32.sin_cos(j.to_f32() * 0.5235988 - 0.15)
+        places.triangle(mut m, v3(sb * 0.23, 1.02 + cb * 0.23, 0.0), v3(s * 0.33, 1.02 + c * 0.33, 0.0), v3(sa * 0.23, 1.02 + ca * 0.23, 0.0), [1.0, 0.50, 0.18, 1.0], [6.0, 0.4, 0.0, 0.6])
+    }
+    coin(mut m, v3(0.0, -1.02, 0.0), 0.21, 24, [0.88, 0.92, 1.0, 1.0], [6.0, 0.4, 0.0, 0.55])
+    coin(mut m, v3(0.075, -0.98, 0.003), 0.17, 22, [0.96, 0.62, 0.36, 1.0], [6.0, 0.4, 0.0, 0.22])
+    m
+}
+fn cloud_mesh(n: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    for (x, y, r) in [(0.0f32, 0.0f32, 0.15f32), (-0.17, -0.03, 0.11), (0.18, -0.025, 0.12), (0.31, -0.06, 0.08), (-0.29, -0.06, 0.07)] { coin(mut m, v3(x, y, x * 0.01), r, n + 6, DYE, FLAT) }
+    m.box(v3(-0.30, -0.13, -0.002), v3(0.32, -0.06, 0.004), DYE, FLAT)
+    for x in [-0.14f32, 0.16] { m.box(v3(x - 0.002, 0.08, -0.003), v3(x + 0.002, 1.4, 0.0), CREAMY, FLAT) }
+    m
+}
+
+// ---- Tollivant: the old street ----
+
+fn Works.street(mut w: Works, t: f32) {
+    // A horse and sleigh from the left wing to the right, a rest, and again.
+    let k = wrap(t / 17.0)
+    let x = -3.0 + 7.4 * k
+    if x < 2.9 {
+        let z: f32 = 1.12
+        let step = t * 7.2
+        let bob = 0.012 * std.f32.abs(std.f32.sin(step))
+        let y = floor_at(z)
+        w.horse.put(w.on(4, v3(x, y + 0.27 + bob, z)), turned(rz(0.03 * std.f32.sin(step))), 1.0, places.WHITE)
+        for (hx, hz, off) in [(0.115f32, 0.035f32, 0.0f32), (0.115, -0.035, 3.1416), (-0.135, 0.035, 3.6), (-0.135, -0.035, 0.45)] {
+            w.hoof.put(w.on(4, v3(x + hx, y + 0.265 + bob, z + hz)), turned(rz(0.55 * std.f32.sin(step + off))), 1.0, FUR)
+        }
+        w.sleigh.put(w.on(4, v3(x - 0.62, y + 0.004 * std.f32.sin(step * 0.5), z)), turned(rz(0.012 * std.f32.sin(step * 0.5))), 1.0, RED)
+    }
+    // Paper snow.
+    let n: u32 = if w.phone { 14 } else { 40 }
+    for j in 0..n {
+        let (a, b, c) = (places.rand(j * 7 + 3), places.rand(j * 7 + 4), places.rand(j * 7 + 5))
+        let f = wrap(a - t * (0.050 + 0.035 * b))
+        let z = 0.30 + 1.15 * c
+        w.flake.put(w.on(4, v3(-1.95 + 3.9 * b + 0.05 * std.f32.sin(t * 1.1 + a * 20.0), floor_at(z) + f * 2.4, z)), turned(ry(t * 1.3 + a * 9.0)), 0.7 + 0.9 * a, SNOW)
+    }
+    // Its clock goes round once a minute, so one can see it go; it's always nearly time.
+    w.hand.put(w.on(4, CLOCK.add(v3(0.0, 0.0, 0.008))), turned(rz(-t * 0.10472)), 1.0, BLACK)
+    w.hand.put(w.on(4, CLOCK.add(v3(0.0, 0.0, 0.006))), turned(rz(-t * 0.10472 / 12.0 - 5.9)), 0.66, BLACK)
+}
+/// Trotting +x, from the shoulder's height.
+fn horse_mesh(n: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let coat: [f32; 4] = [0.46, 0.27, 0.15, 1.0]
+    places.orb(mut m, v3(0.0, 0.045, 0.0), v3(0.205, 0.092, 0.075), n, 8, coat, FELT)
+    m.tube(v3(0.13, 0.07, 0.0), v3(0.255, 0.27, 0.0), 0.070, 0.040, n, coat, FELT)
+    m.tube(v3(0.235, 0.285, 0.0), v3(0.365, 0.205, 0.0), 0.045, 0.024, n, coat, FELT)
+    for s in [-1.0f32, 1.0] {
+        m.tube(v3(0.235, 0.31, s * 0.018), v3(0.232, 0.37, s * 0.026), 0.014, 0.002, 5, coat, FELT)
+        places.orb(mut m, v3(0.285, 0.272, s * 0.037), v3(0.008, 0.009, 0.005), 5, 3, BLACK, TIN)
+        // The shafts and the reins back to the sleigh.
+        m.tube(v3(0.14, 0.03, s * 0.082), v3(-0.36, -0.02, s * 0.075), 0.007, 0.007, 4, RED, FLAT)
+        m.tube(v3(0.32, 0.225, s * 0.028), v3(-0.40, 0.16, s * 0.03), 0.003, 0.003, 4, BLACK, FLAT)
+    }
+    // Mane, tail, a collar of bells.
+    for j in 0..6u32 { places.orb(mut m, v3(0.135 + 0.019 * j.to_f32(), 0.150 + 0.032 * j.to_f32(), 0.0), v3(0.030, 0.034, 0.016), 6, 4, BLACK, FELT) }
+    m.tube(v3(-0.19, 0.08, 0.0), v3(-0.265, -0.06, 0.0), 0.028, 0.010, 6, BLACK, FELT)
+    m.tube(v3(0.142, 0.145, 0.0), v3(0.172, 0.127, 0.0), 0.079, 0.076, n, RED, FELT)
+    for j in 0..7u32 {
+        let (s, c) = std.f32.sin_cos(j.to_f32() * 0.5236 - 1.5708)
+        places.orb(mut m, v3(0.172 + 0.02 * c, 0.125 - 0.075 * c, 0.079 * s), v3(0.011, 0.011, 0.011), 6, 4, GOLD, TIN)
+    }
+    m
+}
+fn hoof_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.tube(v3(0.0, 0.02, 0.0), v3(0.006, -0.12, 0.0), 0.032, 0.018, 6, [0.46, 0.27, 0.15, 1.0], FELT)
+    m.tube(v3(0.006, -0.12, 0.0), v3(-0.004, -0.235, 0.0), 0.018, 0.015, 6, [0.40, 0.23, 0.13, 1.0], FELT)
+    m.tube(v3(-0.004, -0.235, 0.0), v3(0.0, -0.268, 0.0), 0.017, 0.024, 6, BLACK, TIN)
+    m
+}
+fn sleigh_mesh(n: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    for s in [-1.0f32, 1.0] {
+        let z = s * 0.085
+        m.tube(v3(-0.26, 0.012, z), v3(0.20, 0.012, z), 0.009, 0.009, 5, GOLD, TIN)
+        m.tube(v3(0.20, 0.012, z), v3(0.28, 0.060, z), 0.009, 0.009, 5, GOLD, TIN)
+        m.tube(v3(0.28, 0.060, z), v3(0.265, 0.115, z), 0.009, 0.007, 5, GOLD, TIN)
+        for x in [-0.16f32, 0.10] { m.tube(v3(x, 0.012, z), v3(x, 0.09, z * 0.9), 0.007, 0.007, 4, GOLD, TIN) }
+        m.quad(v3(-0.24, 0.09, z), v3(0.18, 0.09, z), v3(0.25, 0.21, z), v3(-0.25, 0.30, z), DYE, FLAT)
+        m.quad(v3(-0.25, 0.285, z * 1.03), v3(0.25, 0.195, z * 1.03), v3(0.25, 0.21, z * 1.03), v3(-0.25, 0.30, z * 1.03), GOLD, TIN)
+    }
+    m.box(v3(-0.24, 0.08, -0.085), v3(0.18, 0.10, 0.085), DYE, FLAT)
+    m.box(v3(-0.26, 0.09, -0.085), v3(-0.235, 0.33, 0.085), DYE, FLAT)
+    m.quad(v3(0.18, 0.09, 0.085), v3(0.18, 0.09, -0.085), v3(0.25, 0.21, -0.085), v3(0.25, 0.21, 0.085), DYE, FLAT)
+    // A driver in a top hat, someone small beside, a rug over both, parcels behind.
+    for (x, z, h, c) in [(-0.04f32, 0.03f32, 1.0f32, [0.12f32, 0.18f32, 0.30f32, 1.0f32]), (-0.10, -0.045, 0.78, [0.30, 0.42, 0.30, 1.0])] {
+        places.orb(mut m, v3(x, 0.12 + 0.115 * h, z), v3(0.058, 0.105 * h, 0.048), n, 6, c, FELT)
+        places.orb(mut m, v3(x + 0.008, 0.12 + 0.262 * h, z), v3(0.036, 0.040, 0.034), n, 6, [0.86, 0.66, 0.54, 1.0], FLAT)
+        if h > 0.9 {
+            m.tube(v3(x, 0.415, z), v3(x, 0.420, z), 0.058, 0.058, n, BLACK, FELT)
+            m.tube(v3(x, 0.418, z), v3(x, 0.482, z), 0.034, 0.038, n, BLACK, FELT)
+            coin(mut m, v3(x, 0.45, z + 0.037), 0.008, 5, GOLD, TIN)
+        } else { m.tube(v3(x, 0.34, z), v3(x - 0.02, 0.42, z), 0.037, 0.004, n, RED, FELT) }
+    }
+    places.orb(mut m, v3(0.06, 0.19, 0.0), v3(0.12, 0.055, 0.082), n, 5, [0.44, 0.10, 0.14, 1.0], FELT)
+    m.box(v3(-0.225, 0.10, -0.07), v3(-0.15, 0.25, 0.01), [0.24, 0.46, 0.34, 1.0], FLAT)
+    m.tube(v3(0.245, 0.21, 0.09), v3(0.245, 0.26, 0.09), 0.018, 0.018, 6, LAMP, BULB)
+    m
+}
+fn flake_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    show.star(mut m, v3(0.0, 0.0, 0.0), 0.024, 0.008, 6, DYE, [6.0, 0.4, 0.0, 0.10])
+    m
+}
+fn hand_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.quad(v3(-0.006, -0.02, 0.0), v3(0.006, -0.02, 0.0), v3(0.003, 0.092, 0.0), v3(-0.003, 0.092, 0.0), DYE, FLAT)
+    m
+}

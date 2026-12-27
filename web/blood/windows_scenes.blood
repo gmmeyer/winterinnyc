@@ -1,0 +1,326 @@
+/// What stands still on the five stages, and the parts that move (windows_works.blood moves them). A color with alpha 0 takes the
+/// instance's.
+namespace windows
+
+const DYE: [f32; 4] = [1.0, 1.0, 1.0, 0.0]
+const FUR: [f32; 4] = [0.50, 0.30, 0.16, 1.0]
+const FOX: [f32; 4] = [0.83, 0.36, 0.11, 1.0]
+const CREAMY: [f32; 4] = [0.95, 0.90, 0.80, 1.0]
+const BLACK: [f32; 4] = [0.05, 0.05, 0.06, 1.0]
+const RED: [f32; 4] = [0.75, 0.09, 0.10, 1.0]
+const MOON: [f32; 4] = [1.0, 0.93, 0.74, 1.0]
+const STEEL: [f32; 4] = [0.78, 0.82, 0.88, 1.0]
+
+/// Which sides a round thing gets.
+fn sides(phone: bool) -> u32 { if phone { 7 } else { 12 } }
+/// A flat round thing facing out.
+fn coin(mut m: engine.Mesh, at: math.Vec3, r: f32, n: u32, color: [f32; 4], data: [f32; 4]) {
+    for k in 0..n {
+        let (s0, c0) = std.f32.sin_cos(k.to_f32() * 6.2831853 / n.to_f32())
+        let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() * 6.2831853 / n.to_f32())
+        places.triangle(mut m, at, at.add(v3(c0 * r, s0 * r, 0.0)), at.add(v3(c1 * r, s1 * r, 0.0)), color, data)
+    }
+}
+/// A little pine, three skirts of it, snow on its shoulders.
+fn pine(mut m: engine.Mesh, at: math.Vec3, h: f32, phone: bool) {
+    let n: u32 = if phone { 6 } else { 9 }
+    m.tube(at, at.add(v3(0.0, h * 0.2, 0.0)), h * 0.045, h * 0.04, 5, FUR, PLANK)
+    for k in 0..3u32 {
+        let f = k.to_f32()
+        let y = h * (0.14 + 0.25 * f)
+        m.tube(at.add(v3(0.0, y, 0.0)), at.add(v3(0.0, y + h * 0.38, 0.0)), h * (0.27 - 0.065 * f), 0.0, n, [0.10, 0.30, 0.20, 1.0], FELT)
+        m.tube(at.add(v3(0.0, y + h * 0.17, 0.0)), at.add(v3(0.0, y + h * 0.40, 0.0)), h * (0.165 - 0.036 * f), 0.0, n, SNOW, FLAT)
+    }
+}
+/// A house with a pitched roof of snow, its front toward +z, its windows lit.
+fn cottage(mut m: engine.Mesh, at: math.Vec3, w: f32, h: f32, deep: f32, wall: [f32; 4]) {
+    m.box(at.add(v3(-w * 0.5, -0.1, -deep)), at.add(v3(w * 0.5, h, 0.0)), wall, FLAT)
+    let peak = h + w * 0.52
+    let (e, t) = (w * 0.60, 0.05 * w + 0.008)
+    places.triangle(mut m, at.add(v3(-w * 0.5, h, 0.0)), at.add(v3(w * 0.5, h, 0.0)), at.add(v3(0.0, peak, 0.0)), wall, FLAT)
+    for s in [-1.0f32, 1.0] {
+        let (a, b) = (v3(s * e, h - w * 0.09, 0.05), v3(0.0, peak + t, 0.05))
+        let back = v3(0.0, 0.0, -deep - 0.05)
+        let c = [at.add(a), at.add(b), at.add(b).add(back), at.add(a).add(back)]
+        if s > 0.0 { m.quad(c[0], c[3], c[2], c[1], SNOW, FLAT) } else { m.quad(c[0], c[1], c[2], c[3], SNOW, FLAT) }
+        m.quad(at.add(a).sub(v3(0.0, t * 1.4, 0.0)), at.add(b).sub(v3(0.0, t * 1.4, 0.0)), at.add(b), at.add(a), SNOW, FLAT)
+        let p = at.add(v3(s * w * 0.24, h * 0.62, 0.004))
+        m.box(p.sub(v3(w * 0.10, h * 0.16, 0.0)), p.add(v3(w * 0.10, h * 0.16, 0.006)), LAMP, PANE)
+        m.box(p.sub(v3(0.004, h * 0.16, 0.0)), p.add(v3(0.004, h * 0.16, 0.010)), wall, FLAT)
+    }
+    m.box(at.add(v3(-w * 0.08, 0.0, 0.0)), at.add(v3(w * 0.08, h * 0.46, 0.008)), [wall[0] * 0.35, wall[1] * 0.35, wall[2] * 0.4, 1.0], PLANK)
+    m.box(at.add(v3(w * 0.20, h, -deep * 0.7)), at.add(v3(w * 0.34, peak + w * 0.12, -deep * 0.45)), [0.45, 0.22, 0.18, 1.0], FLAT)
+}
+/// A drift: low and round.
+fn drift(mut m: engine.Mesh, x: f32, z: f32, rx: f32, ry: f32, rz: f32, phone: bool) { places.orb(mut m, v3(x, floor_at(z) - 0.01, z), v3(rx, ry, rz), sides(phone) + 3, 6, SNOW, FLAT) }
+fn stars(mut m: engine.Mesh, seed: u32, n: u32, low: f32) {
+    for k in 0..n {
+        let (a, b) = (places.rand(seed + k * 3), places.rand(seed + k * 3 + 1))
+        places.lightpoint(mut m, v3((a - 0.5) * 2.0 * (BACK - 0.06), low + (HEAD - 0.26 - low) * b, 0.09), 0.007 + 0.009 * places.rand(seed + k), MOON, BULB)
+    }
+}
+
+/// Everything on stage k that doesn't move.
+fn scenery(k: u64, phone: bool) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    match k { 0 => { workshop(mut m, phone) }, 1 => { village(mut m, phone) }, 2 => { pond(mut m, phone) }, 3 => { theater(mut m, phone) }, _ => { old_street(mut m, phone) } }
+    m
+}
+
+/// The bears' bench, shelves of what they've finished, a round window on the night.
+fn workshop(mut m: engine.Mesh, phone: bool) {
+    let n = sides(phone)
+    // The bench, wide and scarred, in front of them.
+    slab(mut m, -1.86, 1.02, 0.92, 1.86, 1.09, 1.36, [0.62, 0.42, 0.24, 1.0], PLANK)
+    for x in [-1.74f32, -0.6, 0.6, 1.74] { slab(mut m, x - 0.05, 0.55, 1.22, x + 0.05, 1.02, 1.32, [0.44, 0.28, 0.16, 1.0], PLANK) }
+    slab(mut m, -1.8, 0.78, 1.18, 1.8, 0.86, 1.30, [0.52, 0.34, 0.20, 1.0], PLANK)
+    // What each has before it, and shavings.
+    places.toy_train(mut m, v3(-1.28, 1.09, 1.14), [0.20, 0.42, 0.62, 1.0], 1)
+    slab(mut m, -0.52, 1.09, 1.06, -0.20, 1.24, 1.24, [0.86, 0.66, 0.30, 1.0], PLANK)
+    places.bauble(mut m, v3(0.50, 1.16, 1.16), 0.075, RED, 1)
+    slab(mut m, 1.22, 1.09, 1.08, 1.46, 1.19, 1.24, [0.30, 0.50, 0.38, 1.0], PLANK)
+    for j in 0..(if phone { 8u32 } else { 26u32 }) {
+        let (a, b) = (places.rand(j * 5 + 1), places.rand(j * 5 + 2))
+        places.orb(mut m, v3(-1.7 + 3.4 * a, 1.094, 0.98 + 0.34 * b), v3(0.024, 0.006, 0.012), 5, 3, [0.90, 0.74, 0.46, 1.0], FLAT)
+    }
+    // The round window, snow on its bars.
+    coin(mut m, v3(-1.12, 2.52, 0.075), 0.42, 20, [0.16, 0.28, 0.58, 1.0], [6.0, 0.4, 0.0, 0.30])
+    coin(mut m, v3(-1.00, 2.62, 0.082), 0.13, 14, MOON, PANE)
+    for j in 0..20u32 {
+        let (s0, c0) = std.f32.sin_cos(j.to_f32() * 0.314159)
+        let (s1, c1) = std.f32.sin_cos((j + 1).to_f32() * 0.314159)
+        m.tube(v3(-1.12 + c0 * 0.44, 2.52 + s0 * 0.44, 0.10), v3(-1.12 + c1 * 0.44, 2.52 + s1 * 0.44, 0.10), 0.034, 0.034, 5, [0.55, 0.36, 0.20, 1.0], PLANK)
+    }
+    slab(mut m, -1.13, 2.10, 0.09, -1.11, 2.94, 0.12, [0.55, 0.36, 0.20, 1.0], PLANK)
+    slab(mut m, -1.54, 2.51, 0.09, -0.70, 2.53, 0.12, [0.55, 0.36, 0.20, 1.0], PLANK)
+    places.orb(mut m, v3(-1.12, 2.135, 0.12), v3(0.30, 0.035, 0.05), n, 5, SNOW, FLAT)
+    // Shelves on the right, full.
+    for y in [2.02f32, 2.50] {
+        slab(mut m, 0.50, y, 0.07, 1.72, y + 0.035, 0.36, [0.55, 0.36, 0.20, 1.0], PLANK)
+        for j in 0..5u32 {
+            let x = 0.64 + j.to_f32() * 0.235
+            let c = [[0.80f32, 0.16, 0.14, 1.0], [0.18, 0.44, 0.60, 1.0], [0.92, 0.72, 0.26, 1.0], [0.24, 0.50, 0.34, 1.0], [0.62, 0.30, 0.52, 1.0]][((j * 2 + (y * 2.0).to_u32()) % 5).to_u64()]
+            match (j + (y * 3.0).to_u32()) % 3 {
+                0 => { places.teddy(mut m, v3(x, y + 0.035, 0.22), 1) }
+                1 => { places.bauble(mut m, v3(x, y + 0.13, 0.22), 0.085, c, 1) }
+                _ => {
+                    slab(mut m, x - 0.085, y + 0.035, 0.14, x + 0.085, y + 0.20, 0.30, c, FLAT)
+                    slab(mut m, x - 0.015, y + 0.034, 0.138, x + 0.015, y + 0.202, 0.302, CREAMY, FLAT)
+                }
+            }
+        }
+    }
+    // The belt under the shelves that takes parcels to the hatch.
+    slab(mut m, -0.60, 1.74, 0.10, 1.74, 1.79, 0.40, [0.10, 0.10, 0.11, 1.0], FELT)
+    for j in 0..9u32 { m.tube(v3(-0.52 + j.to_f32() * 0.27, 1.725, 0.08), v3(-0.52 + j.to_f32() * 0.27, 1.725, 0.42), 0.03, 0.03, 7, STEEL, TIN) }
+    slab(mut m, 1.50, 1.79, 0.07, 1.74, 2.0, 0.12, BLACK, FLAT)
+    // Two lamps over the bench.
+    for x in [-0.86f32, 0.86] {
+        m.tube(v3(x, HEAD, 0.95), v3(x, 2.82, 0.95), 0.008, 0.008, 4, BLACK, TIN)
+        m.tube(v3(x, 2.68, 0.95), v3(x, 2.84, 0.95), 0.17, 0.03, n, [0.14, 0.36, 0.28, 1.0], TIN)
+        places.orb(mut m, v3(x, 2.68, 0.95), v3(0.05, 0.05, 0.05), 7, 5, LAMP, BULB)
+    }
+}
+/// A village in a valley under snow, with a railway round it.
+fn village(mut m: engine.Mesh, phone: bool) {
+    stars(mut m, 11, if phone { 16 } else { 46 }, 2.0)
+    // Hills, each paler than the one behind.
+    for (x, z, a, h, c) in [(-1.0f32, 0.12f32, 1.1f32, 1.20f32, 0.52f32), (0.9, 0.12, 1.2, 1.42, 0.58), (-0.1, 0.20, 1.0, 0.92, 0.70), (1.5, 0.26, 0.7, 0.88, 0.80)] {
+        places.orb(mut m, v3(x, floor_at(z) - 0.05, z), v3(a, h, 0.08), 20, 8, [c, c * 1.05, 1.0 * (0.6 + 0.4 * c), 1.0], FLAT)
+    }
+    // The hill the line goes into, on the left, with its two mouths.
+    places.orb(mut m, v3(-1.38, floor_at(0.75) - 0.08, 0.74), v3(0.52, 0.78, 0.56), 16, 8, SNOW, FLAT)
+    for (x, z, turn) in [(-1.10f32, 1.17f32, 0.45f32), (-1.06, 0.33, 0.0)] {
+        let at = v3(x, floor_at(z), z)
+        let _ = turn
+        places.orb(mut m, at.add(v3(-0.02, 0.10, -0.02)), v3(0.14, 0.24, 0.13), 10, 6, [0.46, 0.44, 0.46, 1.0], FLAT)
+        places.orb(mut m, at.add(v3(0.035, 0.08, 0.02)), v3(0.12, 0.19, 0.11), 10, 6, BLACK, FLAT)
+    }
+    // The line: sleepers and two rails.
+    let n: u32 = if phone { 40 } else { 84 }
+    for j in 0..n {
+        let (p, yaw) = line_at(j.to_f32() / n.to_f32())
+        let (q, _) = line_at((j + 1).to_f32() / n.to_f32())
+        let (s, c) = std.f32.sin_cos(yaw)
+        let off = v3(c * 0.045, 0.0, -s * 0.045)
+        m.tube(p.sub(off.scale(1.5)).add(v3(0.0, 0.006, 0.0)), p.add(off.scale(1.5)).add(v3(0.0, 0.006, 0.0)), 0.011, 0.011, 4, [0.30, 0.20, 0.13, 1.0], PLANK)
+        for e in [-1.0f32, 1.0] { m.tube(p.add(off.scale(e)).add(v3(0.0, 0.020, 0.0)), q.add(off.scale(e)).add(v3(0.0, 0.020, 0.0)), 0.005, 0.005, 4, STEEL, TIN) }
+    }
+    // Houses round a square, a church.
+    for (x, z, w, h, c) in [(-0.62f32, 0.62f32, 0.30f32, 0.24f32, [0.72f32, 0.36f32, 0.26f32, 1.0f32]), (-0.24, 0.52, 0.26, 0.30, [0.86, 0.74, 0.50, 1.0]), (0.52, 0.56, 0.32, 0.26, [0.42, 0.52, 0.60, 1.0]), (0.92, 0.66, 0.28, 0.24, [0.80, 0.58, 0.36, 1.0])
+        (-0.52, 0.98, 0.30, 0.22, [0.50, 0.56, 0.42, 1.0]), (0.30, 1.02, 0.28, 0.24, [0.74, 0.42, 0.34, 1.0]), (0.80, 1.00, 0.32, 0.22, [0.88, 0.80, 0.64, 1.0])] { cottage(mut m, v3(x, floor_at(z), z), w, h, 0.18, c) }
+    let c = v3(0.13, floor_at(0.46), 0.46)
+    cottage(mut m, c, 0.26, 0.34, 0.20, CREAMY)
+    m.box(c.add(v3(-0.07, 0.0, 0.0)), c.add(v3(0.07, 0.66, 0.12)), CREAMY, FLAT)
+    m.tube(c.add(v3(0.0, 0.66, 0.06)), c.add(v3(0.0, 1.06, 0.06)), 0.115, 0.0, 4, [0.30, 0.40, 0.44, 1.0], FLAT)
+    m.box(c.add(v3(-0.028, 0.44, 0.12)), c.add(v3(0.028, 0.56, 0.126)), LAMP, PANE)
+    // The square's tree, pines on the slopes, drifts along the glass.
+    pine(mut m, v3(0.06, floor_at(0.86), 0.86), 0.42, phone)
+    for j in 0..(if phone { 5u32 } else { 14u32 }) {
+        let a = j.to_f32() * 0.449
+        places.lightpoint(mut m, v3(0.06 + std.f32.cos(a * 3.0) * (0.10 - 0.005 * j.to_f32()), floor_at(0.86) + 0.08 + j.to_f32() * 0.024, 0.86 + std.f32.sin(a * 3.0) * (0.10 - 0.005 * j.to_f32())), 0.009, [[1.0f32, 0.4, 0.3, 1.0], [1.0, 0.85, 0.4, 1.0], [0.4, 0.8, 1.0, 1.0]][(j % 3).to_u64()], BULB)
+    }
+    for (x, z, h) in [(1.52f32, 0.50f32, 0.62f32), (1.34, 0.34, 0.50), (1.70, 0.86, 0.50), (-1.72, 1.10, 0.44), (-1.50, 0.42, 0.46), (-1.2, 0.72, 0.36), (1.82, 1.28, 0.42), (-0.86, 0.30, 0.40)] {
+        let y = if x < -1.0 && z > 0.5 && z < 0.9 { floor_at(z) + 0.62 } else { floor_at(z) }
+        pine(mut m, v3(x, y, z), h, phone)
+    }
+    drift(mut m, -1.7, 1.45, 0.6, 0.13, 0.12, phone)
+    drift(mut m, 0.2, 1.50, 0.9, 0.05, 0.08, phone)
+    drift(mut m, 1.7, 1.46, 0.7, 0.12, 0.12, phone)
+    coin(mut m, v3(-0.92, 2.72, 0.10), 0.20, 20, MOON, PANE)
+}
+/// Where the railway is at t (0..1 round it), and which way it heads there.
+fn line_at(t: f32) -> (math.Vec3, f32) {
+    let (s, c) = std.f32.sin_cos(t * 6.2831853)
+    let z = 0.75 + 0.50 * s
+    let x = 0.14 + 1.52 * c
+    (v3(x, floor_at(z) + 0.004, z), std.f32.atan2(-1.52 * s, 0.50 * c))
+}
+/// A pond in the woods at night, polished for the foxes.
+fn pond(mut m: engine.Mesh, phone: bool) {
+    stars(mut m, 71, if phone { 12 } else { 36 }, 2.2)
+    coin(mut m, v3(0.74, 2.46, 0.09), 0.40, 28, MOON, [6.0, 0.4, 0.0, 0.42])
+    coin(mut m, v3(0.74, 2.46, 0.085), 0.52, 28, [0.30, 0.55, 0.68, 1.0], [6.0, 0.4, 0.0, 0.20])
+    // Woods in flat layers, darker as they come nearer.
+    for (z, y, tint) in [(0.12f32, 0.92f32, 0.62f32), (0.20, 0.74, 0.40)] {
+        for j in 0..(if phone { 7u32 } else { 13u32 }) {
+            let gap: f32 = if phone { 0.52 } else { 0.27 }
+            let x = -1.66 + j.to_f32() * gap + 0.10 * places.rand(j * 9 + (z * 100.0).to_u32())
+            let h = y * (0.72 + 0.5 * places.rand(j * 5 + (z * 77.0).to_u32()))
+            let c: [f32; 4] = [0.10 * tint, 0.42 * tint, 0.48 * tint, 1.0]
+            for q in 0..3u32 {
+                let f = q.to_f32()
+                places.triangle(mut m, v3(x - h * (0.22 - 0.05 * f), 0.80 + h * (0.12 + 0.26 * f), z), v3(x + h * (0.22 - 0.05 * f), 0.80 + h * (0.12 + 0.26 * f), z), v3(x, 0.80 + h * (0.52 + 0.24 * f), z), c, FLAT)
+            }
+        }
+    }
+    for (x, z, rx, ry, rz) in [(-1.7f32, 0.55f32, 0.55f32, 0.30f32, 0.34f32), (1.75, 0.50, 0.55, 0.26, 0.36), (0.0, 0.24, 1.9, 0.14, 0.12), (-1.95, 1.25, 0.34, 0.20, 0.36), (1.98, 1.22, 0.34, 0.22, 0.36)] { drift(mut m, x, z, rx, ry, rz, phone) }
+    pine(mut m, v3(-1.72, floor_at(0.6) + 0.2, 0.55), 1.30, phone)
+    pine(mut m, v3(1.76, floor_at(0.6) + 0.16, 0.50), 1.48, phone)
+    pine(mut m, v3(-1.24, floor_at(0.3) + 0.06, 0.30), 0.86, phone)
+    // A birch leaning in on the right, an owl on its bough.
+    m.tube(v3(1.98, 0.7, 1.05), v3(1.60, 3.2, 0.92), 0.075, 0.05, 8, [0.90, 0.89, 0.84, 1.0], FLAT)
+    for j in 0..9u32 { places.orb(mut m, v3(1.98 - 0.152 * (j.to_f32() * 0.27), 0.86 + j.to_f32() * 0.27, 1.11 - 0.0144 * j.to_f32()), v3(0.045, 0.010, 0.02), 6, 3, BLACK, FLAT) }
+    m.tube(v3(1.72, 2.42, 0.96), v3(1.06, 2.60, 1.00), 0.035, 0.018, 6, [0.86, 0.85, 0.80, 1.0], FLAT)
+    let o = v3(1.30, 2.72, 1.00)
+    places.orb(mut m, o, v3(0.105, 0.15, 0.09), 10, 7, [0.48, 0.38, 0.30, 1.0], FELT)
+    places.orb(mut m, o.add(v3(0.0, -0.02, 0.035)), v3(0.075, 0.115, 0.065), 10, 6, CREAMY, FELT)
+    // Lanterns strung over the ice.
+    for j in 0..7u32 {
+        let t = j.to_f32() / 6.0
+        let p = v3(-1.62 + 3.2 * t, 2.62 - 0.9 * t * (1.0 - t) * 1.6, 0.86)
+        let u = std.f32.min(t + 1.0 / 6.0, 1.0)
+        m.tube(p, v3(-1.62 + 3.2 * u, 2.62 - 0.9 * u * (1.0 - u) * 1.6, 0.86), 0.006, 0.006, 4, BLACK, FLAT)
+        places.orb(mut m, p.sub(v3(0.0, 0.10, 0.0)), v3(0.062, 0.078, 0.062), 9, 6, [[1.0f32, 0.52, 0.28, 1.0], [1.0, 0.82, 0.42, 1.0], [0.98, 0.42, 0.40, 1.0]][(j % 3).to_u64()], [6.0, 0.4, 0.0, 0.7])
+    }
+}
+/// A toy theater of cut paper: its own proscenium, clouds, a sea.
+fn theater(mut m: engine.Mesh, phone: bool) {
+    let night: [f32; 4] = [0.96, 0.62, 0.36, 1.0]
+    slab(mut m, -1.70, 0.9, 0.07, 1.70, 3.04, 0.085, night, [6.0, 0.4, 0.0, 0.22])
+    // Rays behind where sun and moon come up.
+    for j in 0..14u32 {
+        let (s0, c0) = std.f32.sin_cos(0.12 + j.to_f32() * 0.2244)
+        let (s1, c1) = std.f32.sin_cos(0.12 + j.to_f32() * 0.2244 + 0.112)
+        places.triangle(mut m, v3(0.0, 1.2, 0.092), v3(c0 * 1.68, 1.2 + s0 * 1.68, 0.092), v3(c1 * 1.68, 1.2 + s1 * 1.68, 0.092), [1.0, 0.78, 0.45, 1.0], [6.0, 0.4, 0.0, 0.26])
+    }
+    // Far cliffs and a lighthouse.
+    places.triangle(mut m, v3(-1.74, 1.0, 0.24), v3(-0.60, 1.0, 0.24), v3(-1.60, 2.02, 0.24), [0.34, 0.24, 0.38, 1.0], FLAT)
+    places.triangle(mut m, v3(0.90, 1.0, 0.24), v3(1.74, 1.0, 0.24), v3(1.52, 1.62, 0.24), [0.34, 0.24, 0.38, 1.0], FLAT)
+    m.tube(v3(1.40, 1.4, 0.30), v3(1.40, 1.94, 0.30), 0.075, 0.05, 10, CREAMY, FLAT)
+    m.tube(v3(1.40, 1.56, 0.30), v3(1.40, 1.66, 0.30), 0.074, 0.069, 10, RED, FLAT)
+    m.tube(v3(1.40, 1.94, 0.30), v3(1.40, 2.03, 0.30), 0.045, 0.045, 8, LAMP, PANE)
+    m.tube(v3(1.40, 2.03, 0.30), v3(1.40, 2.11, 0.30), 0.062, 0.0, 8, RED, FLAT)
+    // The little stage's own front: gilt, with drapes.
+    let z: f32 = 1.34
+    slab(mut m, -HALF - 0.02, SILL - 0.02, z - 0.06, HALF + 0.02, SILL + 0.20, z + 0.04, [0.26, 0.10, 0.12, 1.0], FLAT)
+    slab(mut m, -HALF, SILL + 0.20, z - 0.07, HALF, SILL + 0.235, z + 0.06, GOLD, TIN)
+    for j in 0..(if phone { 9u32 } else { 17u32 }) {
+        let x = -1.84 + j.to_f32() * (if phone { 0.46 } else { 0.23 })
+        show.star(mut m, v3(x, SILL + 0.10, z + 0.05), 0.045, 0.018, 5, GOLD, TIN)
+    }
+    for s in [-1.0f32, 1.0] {
+        // Folds of the drape, gathered at the side.
+        for j in 0..7u32 {
+            let f = j.to_f32()
+            let (top, low) = (v3(s * (2.06 - f * 0.150), 3.16, z - 0.03 * (j % 2).to_f32()), v3(s * (2.08 - f * 0.045), 1.62, z))
+            m.tube(top, low, 0.095, 0.050, 7, RED, FELT)
+            m.tube(low, v3(s * (2.08 - f * 0.062), SILL + 0.22, z), 0.050, 0.075, 7, RED, FELT)
+        }
+        m.tube(v3(s * 1.74, 1.60, z + 0.05), v3(s * 2.12, 1.66, z + 0.05), 0.030, 0.030, 6, GOLD, TIN)
+        places.orb(mut m, v3(s * 1.76, 1.47, z + 0.06), v3(0.030, 0.10, 0.030), 7, 5, GOLD, TIN)
+    }
+    for j in 0..9u32 {
+        let x = -1.84 + j.to_f32() * 0.46
+        places.orb(mut m, v3(x, 3.16, z + 0.02), v3(0.25, 0.20, 0.05), sides(phone), 6, [0.62, 0.06, 0.09, 1.0], FELT)
+        places.orb(mut m, v3(x, 2.965, z + 0.03), v3(0.022, 0.030, 0.022), 6, 4, GOLD, TIN)
+    }
+}
+/// A street a hundred and fifty winters old, running away to a clock tower.
+fn old_street(mut m: engine.Mesh, phone: bool) {
+    stars(mut m, 131, if phone { 10 } else { 30 }, 2.45)
+    let walls: [[f32; 4]; 5] = [[0.50, 0.24, 0.19, 1.0], [0.62, 0.50, 0.38, 1.0], [0.38, 0.26, 0.28, 1.0], [0.70, 0.60, 0.48, 1.0], [0.44, 0.30, 0.22, 1.0]]
+    for s in [-1.0f32, 1.0] {
+        // Six fronts a side, each smaller and nearer the middle than the last.
+        for j in 0..6u32 {
+            let (f, g) = (j.to_f32() / 6.0, (j + 1).to_f32() / 6.0)
+            let (xa, xb) = (street_x(f), street_x(g))
+            let (za, zb) = (std.f32.lerp(1.24, 0.12, f), std.f32.lerp(1.24, 0.12, g))
+            let size = std.f32.lerp(1.0, 0.30, f)
+            let near = std.f32.lerp(1.0, 0.30, g)
+            let tall = 1.60 + 0.26 * places.rand(j * 3 + (if s > 0.0 { 7 } else { 0 }))
+            let c = walls[((j + (if s > 0.0 { 2 } else { 0 })) % 5).to_u64()]
+            let (ya, yb) = (floor_at(za), floor_at(zb))
+            let q = [v3(s * xa, ya - 0.05, za), v3(s * xb, yb - 0.05, zb), v3(s * xb, yb + tall * near, zb), v3(s * xa, ya + tall * size, za)]
+            if s < 0.0 { m.quad(q[0], q[1], q[2], q[3], c, FLAT) } else { m.quad(q[1], q[0], q[3], q[2], c, FLAT) }
+            // Its cornice, with snow on it.
+            m.tube(q[3].sub(v3(0.0, 0.02 * size, 0.0)), q[2].sub(v3(0.0, 0.02 * near, 0.0)), 0.045 * size, 0.045 * near, 5, [c[0] * 0.55, c[1] * 0.55, c[2] * 0.55, 1.0], FLAT)
+            m.tube(q[3].add(v3(0.0, 0.03 * size, 0.0)), q[2].add(v3(0.0, 0.03 * near, 0.0)), 0.040 * size, 0.040 * near, 6, SNOW, FLAT)
+            // Windows: three floors of two, most lit; a shop below on some.
+            let into = v3(-s * 0.012, 0.0, 0.010)
+            for row in 0..4u32 { for col in 0..2u32 {
+                let (u0, u1) = (0.14 + 0.44 * col.to_f32(), 0.42 + 0.44 * col.to_f32())
+                let (v0, v1) = (0.08 + 0.235 * row.to_f32(), 0.23 + 0.235 * row.to_f32())
+                if row == 0 && col == 1 && j % 2 == 0 {
+                    // A door with steps.
+                    let (a, b) = (corner(q, u0, 0.03), corner(q, u1, 0.24))
+                    m.box(v3(std.f32.min(a.x, b.x) - 0.01, a.y, std.f32.min(a.z, b.z)), v3(std.f32.max(a.x, b.x) + 0.01, b.y, std.f32.max(a.z, b.z) + 0.01), [0.16, 0.26, 0.22, 1.0], PLANK)
+                    continue
+                }
+                let lit = places.rand(j * 31 + row * 7 + col * 3 + (if s > 0.0 { 100 } else { 0 })) < 0.72
+                let w = [corner(q, u0, v0).add(into), corner(q, u1, v0).add(into), corner(q, u1, v1).add(into), corner(q, u0, v1).add(into)]
+                let (color, data) = if lit { (LAMP, PANE) } else { ([0.10f32, 0.12, 0.20, 1.0], TIN) }
+                if s < 0.0 { m.quad(w[0], w[1], w[2], w[3], color, data) } else { m.quad(w[1], w[0], w[3], w[2], color, data) }
+                m.tube(w[0], w[1], 0.012 * size, 0.012 * near, 4, SNOW, FLAT)
+            } }
+        }
+        // Gas lamps down the curbs.
+        for j in 0..(if phone { 2u32 } else { 4u32 }) {
+            let f = 0.06 + j.to_f32() * 0.25
+            let size = std.f32.lerp(1.0, 0.30, f)
+            let z = std.f32.lerp(1.24, 0.12, f)
+            let p = v3(s * (street_x(f) - 0.30 * size), floor_at(z), z)
+            m.tube(p, p.add(v3(0.0, 0.78 * size, 0.0)), 0.016 * size, 0.011 * size, 5, BLACK, TIN)
+            m.tube(p.add(v3(0.0, 0.78 * size, 0.0)), p.add(v3(0.0, 0.92 * size, 0.0)), 0.034 * size, 0.056 * size, 6, LAMP, [6.0, 0.4, 0.0, 1.1])
+            m.tube(p.add(v3(0.0, 0.92 * size, 0.0)), p.add(v3(0.0, 0.99 * size, 0.0)), 0.062 * size, 0.0, 6, BLACK, TIN)
+        }
+    }
+    // The clock tower where the street ends.
+    let t = v3(0.0, floor_at(0.12), 0.12)
+    m.box(t.add(v3(-0.17, 0.0, -0.04)), t.add(v3(0.17, 1.36, 0.04)), [0.60, 0.48, 0.40, 1.0], FLAT)
+    m.box(t.add(v3(-0.21, 1.36, -0.05)), t.add(v3(0.21, 1.42, 0.07)), [0.36, 0.28, 0.26, 1.0], FLAT)
+    m.tube(t.add(v3(0.0, 1.42, 0.0)), t.add(v3(0.0, 1.92, 0.0)), 0.24, 0.0, 4, [0.26, 0.36, 0.38, 1.0], FLAT)
+    coin(mut m, CLOCK, 0.125, 20, CREAMY, PANE)
+    for k in 0..12u32 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() * 0.5235988)
+        places.orb(mut m, CLOCK.add(v3(s * 0.105, c * 0.105, 0.004)), v3(0.007, 0.007, 0.002), 5, 3, BLACK, FLAT)
+    }
+    drift(mut m, -1.9, 1.42, 0.5, 0.16, 0.16, phone)
+    drift(mut m, 1.9, 1.42, 0.5, 0.18, 0.16, phone)
+    pine(mut m, v3(-1.80, floor_at(1.4) + 0.05, 1.38), 0.62, phone)
+    pine(mut m, v3(1.84, floor_at(1.4) + 0.05, 1.38), 0.52, phone)
+}
+const CLOCK: math.Vec3 = math.Vec3 { x: 0.0, y: 2.04, z: 0.172 }
+fn street_x(f: f32) -> f32 { 0.30 + 1.62 * std.f32.pow(1.0 - f, 1.25) }
+/// A place on a wall: u along it, v up.
+fn corner(q: [math.Vec3; 4], u: f32, v: f32) -> math.Vec3 { q[0].lerp(q[1], u).lerp(q[3].lerp(q[2], u), v) }
