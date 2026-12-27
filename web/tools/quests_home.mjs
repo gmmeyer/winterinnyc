@@ -7,6 +7,8 @@
 // The long middle of the walk home is skipped (FULL=1 walks all of it: two minutes more).
 const local = (X, Z, yaw) => (x, z) => [X + Math.cos(yaw) * x + Math.sin(yaw) * z, Z + Math.cos(yaw) * z - Math.sin(yaw) * x]
 const stand = local(427.9, -2758, 1.198), house = local(654.99, -2679.405, -0.5088), HOUSE = -0.5088
+/// The way the bikes' tails point at the docks on Broadway.
+const DOCKS = 2.6369
 const others = 'market:1,3,77,15,1,1,400,0;show:1,0,1,0;skating:1,2,60,1,1,0;snowballs:1,0,3,0,0;lighting:1,4,1,0'
 const saved = numbers => `home:${numbers.concat(Array(26 - numbers.length).fill(0)).join(',')}`
 
@@ -105,10 +107,12 @@ export async function home(me, name, { check, sleep }) {
   if (name === 'tree_touch') {
     await remember('market:1,1,5,0,0,0,0,0')
     await me.load(); await choose()
-    await me.walk(...stand(2.5, 3.0), 0.6)
-    await me.page.tap('#b-bike'); await sleep(1500)
-    let q = await me.quest()
-    if (/Strap/.test(q.prompt)) { await me.act(); await sleep(1000); await me.picture('05_strapped'); check((await numbers())[3] < 3, `${name}: strapped to the bike`); await me.page.tap('#b-bike'); await sleep(1400) }
+    // (The docks round the corner on Broadway: a bike, with the tree on the shoulder.)
+    await jump(371.92 + Math.sin(DOCKS) * 2.8, -2818.51 + Math.cos(DOCKS) * 2.8, DOCKS)
+    await me.offered('Unlock a bike'); await me.act(); await me.until('on the bike', async () => (await me.mode()) === 'bike'); await sleep(900)
+    await me.page.tap('#b-bike'); await sleep(1200)
+    let q = await me.until('it can be taken off', q => q.use === 'Take the tree'); await me.page.tap('#use')
+    await me.offered('Strap the tree'); await me.act(); await sleep(1000); await me.picture('05_strapped'); check((await numbers())[3] < 3, `${name}: strapped to the bike`); await me.page.tap('#b-bike'); await sleep(1400)
     check((await me.mode()) === 'bike', `${name}: riding (${await me.mode()})`)
     await jump(600, -2703, -2.09); await me.page.evaluate(() => winter.input(1, 87)); await sleep(2500); await me.picture('05_riding'); await me.page.evaluate(() => winter.input(2, 87)); await sleep(1800)
     await me.page.tap('#b-bike'); await sleep(1500)

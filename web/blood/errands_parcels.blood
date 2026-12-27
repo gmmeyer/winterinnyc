@@ -206,7 +206,7 @@ fn Parcels.at_diner(mut p: Parcels, mut s: quests.Stage, mut me: player.Player, 
         if s.prompt("Talk to Dolores") {
             p.asked = 1
             s.say("Dolores", "Three pies, three doors, and my delivery kid's got the flu.")
-            s.say("Dolores", "It's all within a few blocks. You've got a bike, and you've got an honest face.")
+            s.say("Dolores", "It's all within a few blocks. There's bikes to be had up by 79th, and you've got an honest face.")
         }
     } else if s.prompt(if again { "Take the pies again" } else { "Take the pies" }) {
         s.begin(quests.PARCELS)

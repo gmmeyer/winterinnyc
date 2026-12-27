@@ -1,5 +1,5 @@
 // The bike-share bike (blood/bike_model.blood). data: part, what it's made of. An instance's data: the wheels' roll,
-// the crank, the steering, flags (1 lights, 2 stand down, 4 snowed on); seed: how fast the wheels spin (rad/s).
+// the crank, the steering, flags (1 lights, 2 stand down, 4 snowed on, 8 gray); seed: how fast the wheels spin (rad/s).
 const PIVOT = vec3f(0, 0.91, 0.428); const AXIS = vec3f(0, 0.97793, -0.20893); const HUB = vec3f(0, 0.307, -0.075);
 fn about(p: vec3f, axis: vec3f, a: f32) -> vec3f { return p * cos(a) + cross(axis, p) * sin(a) + axis * dot(axis, p) * (1.0 - cos(a)); }
 fn flag(inst: vec4f, bit: u32) -> bool { return (u32(inst.w + 0.5) & bit) != 0u; }
@@ -34,7 +34,7 @@ fn surface(v: V) -> Surface {
   let pixel = max(length(fwidth(p)), 1e-5); let turnwise = fwidth(v.uv.x);
   let speck = noise(p.zy * 90.0 + p.x * 50.0) * visible(0.011, pixel);
   switch what {
-    case 0: { s.rough = 0.24 + 0.05 * speck; }                                                 // enamel
+    case 0: { s.rough = 0.24 + 0.05 * speck; if (flag(v.inst, 8u)) { s.color = vec3f(0.55, 0.57, 0.60); } }                                                 // enamel
     case 1, 10: { s.metal = 0.9; s.rough = 0.36; s.color *= 0.85; }                             // brushed alloy
     case 9: { s.metal = 1.0; s.rough = 0.13; }
     case 2: {                                                                                   // rubber

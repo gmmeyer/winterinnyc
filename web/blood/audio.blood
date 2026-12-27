@@ -28,6 +28,8 @@ pub struct Facts {
     pub skidding: f32
     /// Riding: no footsteps, the bike's sounds instead. Changing it clacks the kickstand.
     pub on_bike: bool
+    /// A dock's light turned green (1), its lock let go (2): player.TAPPED, LET_GO.
+    pub unlock: u32
     /// Turning the pedals (the chain), else coasting (the freewheel).
     pub pedalling: bool
     /// The brakes are on (squeals as they're first pulled).
@@ -80,6 +82,8 @@ pub struct Audio {
     rumble: u32
     brake: u32
     kickstand: u32
+    beep: u32
+    latch: u32
     loops: Vec<Loop>
     stairs: Vec<TileStairs>
     seed: u32
@@ -121,7 +125,7 @@ pub fn Audio.new() -> Audio needs { engine.Host } {
     Audio {
         snow: set_of("step_snow", 6), slush: set_of("step_slush", 4), pavement: set_of("step_concrete", 5)
         horns: set_of("horn", 5), sirens: set_of("siren", 2), bells: set_of("bike_bell", 2), birds: set_of("bird", 4)
-        rumble: load("train_rumble"), brake: load("bike_brake"), kickstand: load("bike_kickstand")
+        rumble: load("train_rumble"), brake: load("bike_brake"), kickstand: load("bike_kickstand"), beep: load("deck_ding"), latch: load("home_click")
         loops, stairs: [], seed: 0x5eed1234, was_bike: false, was_braking: false, was_skidding: false
         horn_in: 6.0, siren_in: 35.0, train_in: 4.0, bird_in: 5.0, plow_in: 25.0, plow_at: -1.0, mix_in: 0.0, train: false
     }
@@ -205,6 +209,8 @@ priv fn Audio.feet(mut a: Audio, f: Facts) needs { engine.Host } {
 }
 
 priv fn Audio.bike(mut a: Audio, f: Facts) needs { engine.Host } {
+    if f.unlock == player.TAPPED { play(a.beep, 0.30, 1.9, 0.0) }
+    if f.unlock == player.LET_GO { play(a.kickstand, 0.75, 0.68, 0.0); play(a.latch, 0.6, 0.6, 0.0) }
     if f.on_bike != a.was_bike { play(a.kickstand, 0.45, 1.0, 0.0) }
     if f.on_bike && f.braking && !a.was_braking && f.speed > 1.5 { play(a.brake, 0.25, a.between(0.95, 1.05), 0.0) }
     if f.on_bike && f.bell {

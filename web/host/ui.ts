@@ -34,7 +34,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
   const sheet = $<HTMLDialogElement>('#sheet'), veil = $('#veil')
   const corners = new Corners(`${base}corners.json`)
   // What the engine last said.
-  const state = { hour: 14.6, x: 0, z: 0, yaw: 0, mode: 'walk', weather: 1, awaiting: -1 }
+  const state = { hour: 14.6, x: 0, z: 0, yaw: 0, mode: 'walk', weather: 1, awaiting: -1, bike: 0 }
   let started = false, ready = false, total = 0, fadeAt = 0, openedAt = 0, travelling = 0
   const playing = () => started && !sheet.open && !album.isOpen() && !letter.isOpen() && !travelling
   // The first morning: 'bed', 'up' and about, 'out' of the door, or over ('').
@@ -131,7 +131,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
     if (input.name === 'quality') {
       prefs.quality = input.value
       savePrefs(prefs)
-      keepPlace({ x: state.x, z: state.z, yaw: state.yaw, hour: state.hour, weather: state.weather })
+      keepPlace({ x: state.x, z: state.z, yaw: state.yaw, hour: state.hour, weather: state.weather, riding: state.mode === 'bike' })
       const url = new URL(location.href)
       url.searchParams.delete('quality')
       location.replace(url)
@@ -256,12 +256,26 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
   })
   addEventListener('wheel', e => { if (playing()) send(5, 0, 0, Math.sign(e.deltaY)) }, { passive: true })
 
+  // By what's at hand: nothing, one's own bike, one to unlock (root.blood's state line).
+  const BIKE = ['find a bike', 'get on', 'unlock a bike'], BIKE_BUTTON = ['Find a bike', 'Get on', 'Unlock']
   /** The key hints and buttons say what they do on foot, on the bike or on the ice. */
   const words = [...document.querySelectorAll<HTMLElement>('#hints i')].map(el => ({ el, walk: el.textContent! }))
   function show_mode() {
     document.body.dataset.mode = state.mode
     for (const { el, walk } of words) el.textContent = (state.mode === 'bike' ? el.dataset.ride : state.mode === 'skate' ? el.dataset.skate : undefined) ?? walk
     $('#b-jump').textContent = state.mode === 'bike' ? 'Bell' : 'Hop'
+    if (state.mode === 'walk') $('#hint-bike').textContent = BIKE[state.bike]
+    $('#b-bike').textContent = state.mode === 'bike' ? 'Get off' : BIKE_BUTTON[state.bike]
+  }
+
+  /** Where the nearest bike is, in words: 1 one's own or 2 one to unlock, how far, how far round to the left (degrees), x, z. */
+  function whereBikes([kind, far, round, x, z]: number[]) {
+    if (!kind) return 'No bikes around here. Farther downtown there are docks every few blocks.'
+    const m = far < 1000 ? `${Math.max(Math.round(far / 10) * 10, 10)} m` : `${(far / 1000).toFixed(1)} km`
+    const a = Math.abs(round), way = a < 45 ? 'ahead' : a > 135 ? 'behind you' : round > 0 ? 'to your left' : 'to your right'
+    const here = corners.at(state.x, state.z), there = corners.at(x, z), street = far > 40 && (there.find(s => !here.includes(s)) ?? there[0])
+    const toward = street ? `, toward ${street}` : ''
+    return kind === 1 ? `Your bike is where you left it: ${m} ${way}${toward}` : `The nearest bikes: ${m} ${way}${toward}`
   }
 
   const debug = document.createElement('pre')
@@ -285,6 +299,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
         }
         return
       }
+      if (key === 'bikes') return quests.aside(whereBikes(value.split(',').map(Number)))
       if (key !== 'state') return quests.show(key, line.slice(key.length + 1))
       const f = value.split(',')
       state.hour = Number(f[0]); state.x = Number(f[1]); state.z = Number(f[2]); state.yaw = Number(f[3])
@@ -293,7 +308,9 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
         total = Math.max(total, state.awaiting)
         progress(0.15 + 0.83 * (total ? 1 - state.awaiting / total : 0))
       }
-      if (document.body.dataset.mode !== state.mode) show_mode()
+      const bike = Number(f[8] ?? 0), other = bike !== state.bike
+      state.bike = bike
+      if (other || document.body.dataset.mode !== state.mode) show_mode()
       if (started && !bare) show_where()
     },
     /** A frame has been drawn: a picture may have been asked of it. */

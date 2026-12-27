@@ -72,7 +72,7 @@
   <button id="menu" type="button" aria-label="Settings" aria-haspopup="dialog">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15" cy="7" r="2.3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="17" r="2.3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
   </button>
-  <p id="hints" class="keys"><span class="up"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <i data-ride="ride" data-skate="skate">walk</i></span><span class="outside"><kbd>Shift</kbd> <i data-ride="ride hard" data-skate="push harder">run</i></span><span class="off-ice outside"><kbd>Space</kbd> <i data-ride="bell">hop</i></span><span class="off-ice outside"><kbd>E</kbd> <i data-ride="get off">bike</i></span><span class="up"><kbd>V</kbd> view</span><span class="outside"><kbd>J</kbd> album</span><span><kbd>Esc</kbd> settings</span><span class="skip"><kbd>X</kbd> skip</span></p>
+  <p id="hints" class="keys"><span class="up"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <i data-ride="ride" data-skate="skate">walk</i></span><span class="outside"><kbd>Shift</kbd> <i data-ride="ride hard" data-skate="push harder">run</i></span><span class="off-ice outside"><kbd>Space</kbd> <i data-ride="bell">hop</i></span><span class="off-ice outside"><kbd>E</kbd> <i id="hint-bike" data-ride="get off">find a bike</i></span><span class="up"><kbd>V</kbd> view</span><span class="outside"><kbd>J</kbd> album</span><span><kbd>Esc</kbd> settings</span><span class="skip"><kbd>X</kbd> skip</span></p>
   <p id="hints-touch" class="keys">Walk with your left thumb, look with your right</p>
   <p id="sideways">Turn your phone sideways for a wider view</p>
   <button type="button" id="skip">Skip</button>
@@ -80,7 +80,7 @@
   <div id="stick" aria-hidden="true"><div id="knob"></div></div>
   <div id="buttons">
     <button type="button" id="b-view">View</button>
-    <button type="button" id="b-bike" class="off-ice outside">Bike</button>
+    <button type="button" id="b-bike" class="off-ice outside">Find a bike</button>
     <button type="button" id="b-run" aria-pressed="false">Run</button>
     <button type="button" id="b-jump" class="off-ice outside">Hop</button>
   </div>

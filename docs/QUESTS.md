@@ -35,7 +35,7 @@ Rules
   player's now, and there's no tree: see Luc, on Broadway. That is the only pointer, and ignoring it is fine.
 - Nothing in the room is required: the window, the empty window, the kettle, the box marked Kitchen, a line each. A coat, and out.
   About a minute and a half with everything, twenty seconds in a hurry, skippable at any point.
-- Out on the stoop: the light up the street, the quiet (traffic comes back over a minute), a neighbor shoveling, the bike, the title.
+- Out on the stoop: the light up the street, the quiet (traffic comes back over a minute), a neighbor shoveling, the title. (No bike: the nearest docks are round the corner on Amsterdam at W 79th, about 100 m.)
 - Everybody sees it once. Whoever has progress keeps it, and wakes in a room that's lived in; the letter was written before either of them.
 - Every visit after that starts in the same room, up and dressed, a few steps from the door.
 - When Christmas Eve is over Lorraine's card lies by the album, and answers the letter. Both can be read again any time.

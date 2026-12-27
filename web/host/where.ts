@@ -40,6 +40,16 @@ export class Corners {
   private current = -1
   constructor(url: string) { get(url).then(r => r.json()).then(d => { this.data = d }).catch(() => {}) }
 
+  /** The two streets that meet nearest to (x, z), whatever was named before. */
+  at(x: number, z: number): string[] {
+    const d = this.data
+    let best = -1, near = 500 ** 2
+    if (d) for (let k = 0; k < d.at.length; k += 4) {
+      const away = (d.at[k] - x) ** 2 + (d.at[k + 1] - z) ** 2
+      if (away < near) { near = away; best = k }
+    }
+    return d && best >= 0 ? [d.names[d.at[best + 2]], d.names[d.at[best + 3]]] : []
+  }
   // The two streets to name at (x, z): [] when there's nothing to say.
   near(x: number, z: number): string[] {
     const d = this.data

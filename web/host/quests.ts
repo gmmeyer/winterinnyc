@@ -125,7 +125,7 @@ export function makeQuests({ hud, send, playing, go, leave }: Setup) {
   }
 
   const words = (el: HTMLElement, text: string) => { el.hidden = !text; if (text) el.querySelector('span')!.textContent = text }
-  let quiet = 0
+  let quiet = 0, over = 0
   const shown = { prompt: '', use: '', duck: '', aim: '', goal: '', say: '', note: '' }
   return {
     // A line from the engine that isn't ours to know: no.
@@ -150,6 +150,7 @@ export function makeQuests({ hud, send, playing, go, leave }: Setup) {
           quiet = window.setTimeout(() => goalBox.classList.add('quiet'), 14000)
           break
         case 'say':
+          clearTimeout(over)
           say.hidden = !value
           say.children[0].textContent = f[0]
           say.children[1].textContent = f[1] ?? ''
@@ -167,8 +168,18 @@ export function makeQuests({ hud, send, playing, go, leave }: Setup) {
           break
       }
     },
+    /** A word from the page itself, unless somebody's speaking. */
+    aside(text: string) {
+      if (shown.say) return
+      clearTimeout(over)
+      say.hidden = false
+      say.children[0].textContent = ''
+      say.children[1].textContent = text
+      say.classList.add('nobody')
+      over = window.setTimeout(() => { say.hidden = true }, 5000)
+    },
     // L looks at the note.
     key(code: string) { if (code === 'KeyL') toggleNote() },
-    state: () => ({ ...shown, noteUp: note.classList.contains('up'), quests: all.filter(Boolean).map(q => ({ ...q })) }),
+    state: () => ({ ...shown, aside: !shown.say && !say.hidden ? say.children[1].textContent : '', noteUp: note.classList.contains('up'), quests: all.filter(Boolean).map(q => ({ ...q })) }),
   }
 }

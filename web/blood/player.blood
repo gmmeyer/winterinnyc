@@ -47,6 +47,8 @@ pub struct Facts {
     pub bell: bool = false
     /// Got on (1) or off (2) the bike this frame.
     pub mounting: u32 = 0
+    /// A dock's light turned green (TAPPED) or its lock let go of a bike, or took one (LET_GO), this frame.
+    pub unlock: u32 = 0
     /// A curb or a wall just jarred the bike, or a wall was walked into (m/s; 0: no).
     pub jolt: f32 = 0.0
     /// Wading through plowed snow this deep (m).
@@ -279,12 +281,21 @@ pub struct Player {
     pub pitch: f32
     pub facts: Facts
     pub cam: engine.Camera
-    /// Riding now, and the bike (also when it's parked; `owned`: there is one).
+    /// Riding now, and the bike (also when it's parked, wherever that is; `owned`: there is one, unlocked from some docks).
     pub on_bike: bool
     pub ride: bike.Ride
     owned: bool
-    /// This frame a bike came out of the docks here (1), or one got off by them (2): root.blood sees to the docks' side.
+    /// It's one of the gray ones.
+    gray: bool
+    /// This frame a bike came out of its dock (1), or one's own is put back into one (2): root.blood sees to the docks' side.
     docking: u32
+    /// The docked bike within reach, and whether one's own stands by an empty dock (root.blood says, each frame).
+    docked: Option<Docked>
+    dock_free: bool
+    unlocking: Unlocking
+    /// The bike key, by way of a prompt (quests.blood). `asks`: it was pressed with no bike about.
+    wants_bike: bool
+    asks: bool
     pub third: bool
     may_fly: bool
     pub fly: bool
@@ -337,6 +348,7 @@ pub struct Player {
     rate: f32
     bikes: bike_model.Bikes
     marks: marks.Marks
+    green: Green
     /// A quest moves the body (skating) or seats it: see hands.blood.
     pub led: Led
     /// What the hands carry (hands.blood).
@@ -359,12 +371,12 @@ pub struct Player {
 /// where one looks from.
 pub fn Player.new(mut r: engine.Renderer, x: f64, y: f64, z: f64, yaw: f32, pitch: f32, fly: bool, riding: bool, may_fly: bool) -> Player needs { engine.Host } {
     let here = Spot { x, y, z }
-    Player { x, y, z, yaw, pitch, facts: Facts {}, cam: engine.Camera { x, y, z, yaw, pitch }, on_bike: false, ride: bike.Ride {}, owned: false, docking: 0, third: false
+    Player { x, y, z, yaw, pitch, facts: Facts {}, cam: engine.Camera { x, y, z, yaw, pitch }, on_bike: false, ride: bike.Ride {}, owned: false, gray: false, docking: 0, docked: .None, dock_free: false, unlocking: Unlocking {}, wants_bike: false, asks: false, third: false
         may_fly: may_fly || fly, fly, free: engine.Camera { x, y, z, yaw, pitch }, placed: false, start_riding: riding, vx: 0.0, vz: 0.0, vy: 0.0, grounded: false, rest: 0.0, before: here, ride_before: bike.Ride {}
         energy: 1.0, air: 0.0, lost: 0.0, safe: here, safer: here, safe_clock: 0.0, want_hop: 0.0, under: Tread {}, climb: 0.0, deep: 0.0, rise: 0.0, dip: 0.0
         dip_speed: 0.0, phase: 0.0, gait: 0.0, body_yaw: yaw, twist: 0.0, lean_ahead: 0.0, lean_side: 0.0, seat: 0.0, seat_from: here, idle_look: 0.0, zoom: 2.6, back: 2.6
         bob: 0.0, effort: 0.0, shown: here, shown_ride: bike.Ride {}, time: 0.0, last_track: here, near: [], tiles: [], rate: 0.9
-        bikes: bike_model.Bikes.new(mut r), marks: marks.Marks.new(r), led: Led {}, hands: Hands {}, stoop: 0.0, lumps: 0, filmed: false }
+        bikes: bike_model.Bikes.new(mut r), marks: marks.Marks.new(r), green: Green.new(), led: Led {}, hands: Hands {}, stoop: 0.0, lumps: 0, filmed: false }
 }
 pub fn Player.tile(mut p: Player, phone: bool, id: u32, t: engine.TileInfo, data: [f32]) {
     if t.lod != 0 { return }
@@ -427,9 +439,15 @@ pub fn Player.update(mut p: Player, world: engine.World, input: engine.Input, we
         return
     }
     p.gather(things)
-    if input.hit('E') || input.hit(engine.BIKE) { if p.on_bike { p.get_off(world) } else { p.get_on(world) } }
-    if input.hit('B') && !p.on_bike { p.call_bike(world) }
-    if input.hit(32) { if p.on_bike { p.facts.bell = true } else { p.want_hop = 0.14 } }
+    let wants = std.mem.replace(mut p.wants_bike, false)
+    if input.hit('E') || input.hit(engine.BIKE) || wants { if p.on_bike { p.get_off(world) } else { p.get_on(world) } }
+    else if input.hit('B') && !p.on_bike { p.get_on(world) }
+    if p.unlocking.t >= 0.0 {
+        // Standing by while it comes out.
+        ahead = 0.0
+        side = 0.0
+        p.unlock_on(world, looked, dt)
+    } else if input.hit(32) { if p.on_bike { p.facts.bell = true } else { p.want_hop = 0.14 } }
     // What's underfoot, once a frame.
     let here = world.footing(p.x, p.y.to_f32() + STEP, p.z, 2.4)
     if here is .Some(f) {
@@ -468,7 +486,9 @@ priv fn Player.sway(p: Player) -> f32 {
 
 /// Goes to another part of town, to stand there once its ground has arrived.
 pub fn Player.go(mut p: Player, x: f64, z: f64) {
-    p.start_riding = p.on_bike
+    // (Riding, one arrives on it; left standing somewhere, that's where it stays.)
+    p.start_riding = p.on_bike || p.start_riding
+    p.stop_unlocking()
     p.x = x
     p.y = 0.0
     p.z = z
@@ -480,7 +500,6 @@ pub fn Player.go(mut p: Player, x: f64, z: f64) {
     p.placed = false
     p.grounded = false
     p.on_bike = false
-    p.owned = false
     p.seat = 0.0
     p.lost = 0.0
     p.led = Led {}
@@ -543,6 +562,7 @@ priv fn Player.place(mut p: Player, world: engine.World) {
         p.yaw = p.ride.yaw
         p.ride_before = p.ride
         p.owned = true
+        p.gray = false
         p.on_bike = true
         p.seat = 1.0
         p.pitch = std.f32.min(p.pitch, RIDE_PITCH)
@@ -739,47 +759,20 @@ priv fn Player.keep_safe(mut p: Player, world: engine.World, dt: f32) {
 
 // The bike.
 
-priv fn Player.near_dock(p: Player) -> bool {
-    for t in p.tiles { for d in t.docks {
-        let dx = d.x - p.x
-        let dz = d.z - p.z
-        if dx * dx + dz * dz < 12.5 && std.f64.abs(d.high.to_f64() - 1.1 - p.y) < 2.0 { return true }
-    } }
-    false
-}
-priv fn Player.get_on(mut p: Player, world: engine.World) {
+/// Whether one's own bike stands within reach.
+pub fn Player.bike_near(p: Player) -> bool {
     let dx = p.ride.x - p.x
     let dz = p.ride.z - p.z
-    let parked = p.owned && dx * dx + dz * dz < 5.0 && std.f64.abs(p.ride.y - p.y) < 1.2
-    if !parked {
-        if !p.near_dock() {
-            // No bike here: one's own comes, to get on with the next press (phones have no B).
-            p.call_bike(world)
-            return
-        }
-        // Rolled out the way one looks, or the nearest way that's free.
-        let best = bike.Ride.at(p.x, p.y, p.z, p.yaw)
-        let found = false
-        for away in [0.0f32, 0.5, 1.0, 1.5, 2.0] {
-            for turn in [0.0f32, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5, 3.14] {
-                if found { break }
-                let (ox, oz) = bike.ahead(p.yaw + turn)
-                if world.ray(p.x, p.y.to_f32() + 0.8, p.z, math.Vec3.new(ox, 0.0, oz), away + 2.4) < away + 2.4 { continue }
-                let x = p.x + (ox * away).to_f64()
-                let z = p.z + (oz * away).to_f64()
-                // There, and all the way ahead.
-                let free = true
-                for on in [0.0f32, 0.4, 0.8, 1.2] { free = free && bike.fits(world, p.near.view_of(), x + (ox * on).to_f64(), p.y, z + (oz * on).to_f64(), p.yaw + turn) }
-                if !free { continue }
-                best = bike.Ride.at(x, height(world, x, p.y.to_f32(), z).to_f64(), z, p.yaw + turn)
-                found = true
-            }
-        }
-        if !found { best.yaw = bike.room(world, p.near.view_of(), p.x, p.y, p.z, p.yaw) }
-        p.ride = best
-        p.owned = true
-        p.docking = 1
-    }
+    p.owned && !p.on_bike && p.unlocking.t < 0.0 && dx * dx + dz * dz < 5.0 && std.f64.abs(p.ride.y - p.y) < 1.2
+}
+/// Onto one's own bike if it's near, or to unlock one from the docks; else root.blood has the page say where there is one.
+priv fn Player.get_on(mut p: Player, world: engine.World) {
+    if p.unlocking.t >= 0.0 { return }
+    if p.bike_near() { p.mount() }
+    else if p.docked is .Some(d) { p.unlock(world, d) }
+    else { p.asks = true }
+}
+fn Player.mount(mut p: Player) {
     let (fx, fz) = bike.ahead(p.ride.yaw)
     p.ride.speed = std.f32.clamp(p.vx * fx + p.vz * fz, 0.0, 2.5)
     p.seat_from = Spot { x: p.x - p.ride.x, y: p.y - p.ride.y, z: p.z - p.ride.z }
@@ -794,13 +787,12 @@ priv fn Player.get_on(mut p: Player, world: engine.World) {
     p.vz = 0.0
 }
 /// A free spot to stand at beside (x, z), facing yaw: left first, as one gets off.
-priv fn Player.beside(p: Player, world: engine.World, yaw: f32, away: f32, right: bool) -> Option<Spot> {
+priv fn Player.beside(p: Player, world: engine.World, yaw: f32, away: f32) -> Option<Spot> {
     let (fx, fz) = bike.ahead(yaw)
-    let first: f32 = if right { -1.0 } else { 1.0 }
     let y = p.y.to_f32()
     for k in 0..6u64 {
         // Left, right, behind, ahead, then farther left and right.
-        let (l, f) = match k { 0 => (first * away, 0.0f32), 1 => (-first * away, 0.0f32), 2 => (0.0f32, -1.5f32), 3 => (0.0f32, 1.5f32), 4 => (first * 1.4, 0.4f32), _ => (-first * 1.4, 0.4f32) }
+        let (l, f) = match k { 0 => (away, 0.0f32), 1 => (-away, 0.0f32), 2 => (0.0f32, -1.5f32), 3 => (0.0f32, 1.5f32), 4 => (1.4f32, 0.4f32), _ => (-1.4f32, 0.4f32) }
         let dx = fz * l + fx * f
         let dz = -fx * l + fz * f
         let far = std.f32.sqrt(dx * dx + dz * dz)
@@ -816,7 +808,7 @@ priv fn Player.beside(p: Player, world: engine.World, yaw: f32, away: f32, right
 }
 priv fn Player.get_off(mut p: Player, world: engine.World) {
     let (fx, fz) = bike.ahead(p.ride.yaw)
-    let to = p.beside(world, p.ride.yaw, 0.62, false) ?? Spot { x: p.x, y: p.y, z: p.z }
+    let to = p.beside(world, p.ride.yaw, 0.62) ?? Spot { x: p.x, y: p.y, z: p.z }
     let v = std.f32.min(p.ride.speed, 2.0)
     p.vx = fx * v
     p.vz = fz * v
@@ -841,23 +833,8 @@ priv fn Player.get_off(mut p: Player, world: engine.World) {
     p.rise = 0.0
     p.body_yaw = p.ride.yaw
     p.facts.mounting = 2
-    if p.near_dock() { p.docking = 2 }
     p.facts.on_bike = false
 }
-/// Brings the bike beside one, parked.
-priv fn Player.call_bike(mut p: Player, world: engine.World) {
-    if p.seat > 0.01 { return }
-    // (With no room beside one, it's where one stands.)
-    let to = p.beside(world, p.yaw, 0.85, true) ?? Spot { x: p.x, y: p.y, z: p.z }
-    let yaw = bike.room(world, p.near.view_of(), to.x, to.y, to.z, p.yaw)
-    p.ride = bike.Ride.at(to.x, to.y, to.z, yaw)
-    p.ride.settle_now(world)
-    p.ride.lean = 0.09
-    p.ride_before = p.ride
-    p.shown_ride = p.ride
-    p.owned = true
-}
-
 // What's seen.
 
 /// Between the last two steps; the camera; the facts.
@@ -1029,11 +1006,11 @@ fn Player.look(mut p: Player, world: engine.World, v: f32, fov: f32, dt: f32) {
 
 /// Draws the body, the bike, their light and what they leave behind. After update; before People.update, which draws the body.
 pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, night: f32, dt: f32) needs { engine.Host } {
-    if p.owned && p.placed {
+    if p.owned && p.placed && std.f64.abs(p.shown_ride.x - p.cam.x) + std.f64.abs(p.shown_ride.z - p.cam.z) < 400.0 {
         let b = p.shown_ride
         let lights = p.on_bike || p.seat > 0.0
         let look = bike_model.Look { roll: b.roll, crank: b.crank, steer: if p.on_bike { b.steer } else { 0.22 }, spin: std.f32.abs(b.speed) / bike_model.RADIUS
-            flags: (if lights { bike_model.LIGHTS } else { 0.0 }) + (if p.on_bike { 0.0 } else { bike_model.STAND }) }
+            flags: (if lights { bike_model.LIGHTS } else { 0.0 }) + (if p.on_bike || p.unlocking.t >= CLUNK { 0.0 } else { bike_model.STAND }) + (if p.gray { bike_model.GRAY } else { 0.0 }) }
         let at = math.Vec3.new(b.x.to_f32(), b.y.to_f32(), b.z.to_f32())
         p.bikes.add(at, b.turn(), look)
         if lights && night > 0.05 {
@@ -1046,6 +1023,7 @@ pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, m
         }
     }
     p.bikes.send(mut r)
+    p.green.draw(mut r, p.unlocking)
     if !p.placed { return }
     p.leave_marks(r, dt)
     p.marks.draw(mut r)

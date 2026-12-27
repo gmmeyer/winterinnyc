@@ -1,7 +1,7 @@
 /// The bike-share bike: a step-through frame, enclosed chain, fenders and skirts, a front rack, dynamo lights. No logo.
 ///
 /// One mesh; shaders/bike.wgsl turns its parts by an instance's data: the wheels' roll, the crank, the steering
-/// (radians) and flags (LIGHTS + STAND + SNOWED). `seed`: how fast the wheels spin (rad/s, for the spokes' blur).
+/// (radians) and flags (LIGHTS + STAND + SNOWED + GRAY). `seed`: how fast the wheels spin (rad/s, for the spokes' blur).
 /// Model space: the ground at 0 midway between the wheels, y up, facing +z, left on +x. Meters.
 ///
 ///     bikes.add(pos, turn, bike_model.Look { roll, crank, steer, flags })   // every frame, for each bike near
@@ -27,6 +27,7 @@ const FRONT: math.Vec3 = math.Vec3 { x: 0.0, y: 0.345, z: 0.55 }
 pub const LIGHTS: f32 = 1.0
 pub const STAND: f32 = 2.0
 pub const SNOWED: f32 = 4.0
+pub const GRAY: f32 = 8.0
 
 /// What a bike is doing, for its instance.
 @derive(Copy)

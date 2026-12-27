@@ -17,6 +17,8 @@ pub enum Carry {
     Palm
     /// Something long lying on the shoulder (a tree), the hand over it.
     Shoulder
+    /// Empty, and held out to touch something.
+    Tap
 }
 
 @derive(Copy)
@@ -80,6 +82,7 @@ pub fn Player.lead(mut p: Player, by: Lead, move pose: Option<figure.Pose>) {
     if !p.led.on {
         // Off the bike first, wherever it is.
         p.on_bike = false
+        p.stop_unlocking()
         p.seat = 0.0
         p.before = Spot { x: by.x, y: by.y, z: by.z }
     }

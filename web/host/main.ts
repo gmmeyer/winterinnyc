@@ -135,7 +135,7 @@ async function start() {
   const kept = story ? undefined : before
   const options = new Float32Array([tier, scale, w, h, at.length > 2 ? params.has('walk') ? 2 : 1 : 0, ...[0, 1, 2, 3, 4].map(k => at[k] || 0),
     kept?.hour ?? Number(params.get('time') ?? 14.6), kept?.weather ?? ['clear', 'flurries', 'snow', 'storm'].indexOf(params.get('weather') ?? 'flurries'),
-    params.has('still') ? 1 : 0, params.has('bike') ? 1 : 0, Number(params.get('fov') ?? 0), params.has('fly') ? 1 : 0])
+    params.has('still') ? 1 : 0, params.has('bike') || kept?.riding ? 1 : 0, Number(params.get('fov') ?? 0), params.has('fly') ? 1 : 0])
   const city = await index
   const tiles = new Int32Array(['lod0', 'lod1', 'lod2'].flatMap((l, k) => city[l].tiles.flatMap(([i, j]: number[]) => [k, i, j])))
   game = lend([options, tiles], (a, b) => e.game_new(a, options.length, b, tiles.length))

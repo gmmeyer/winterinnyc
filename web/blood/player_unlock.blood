@@ -1,0 +1,129 @@
+/// Unlocking a bike at the bike share's docks: a tap, the green light, the clunk, and it rolls back out of its dock, swings round and
+/// is ridden. From then on it's one's own, and stands wherever it's left until another is unlocked.
+namespace player
+
+/// A bike in its dock (props_docks.blood): its middle, the way it faces, and the light on the dock's lock, and whether it's a gray one.
+@derive(Copy)
+pub struct Docked { pub x: f64, pub y: f64, pub z: f64, pub yaw: f32, pub light: math.Vec3, pub gray: bool }
+
+/// How far along that is (s; -1: not at it), from where it comes and where it goes.
+@derive(Copy)
+struct Unlocking { t: f32 = -1.0, from: bike.Ride = bike.Ride {}, to: bike.Ride = bike.Ride {}, light: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }, gray: bool = false }
+
+/// The hand's there and the light turns green; the lock lets go; it stands ready.
+const TAP: f32 = 0.26
+const CLUNK: f32 = 0.48
+const OUT: f32 = 1.30
+/// What the sounds go by (Facts.unlock).
+pub const TAPPED: u32 = 1
+pub const LET_GO: u32 = 2
+
+fn Player.unlock(mut p: Player, world: engine.World, d: Docked) {
+    let from = bike.Ride.at(d.x, d.y, d.z, d.yaw)
+    from.settle_now(world)
+    p.unlocking = Unlocking { t: 0.0, from, to: p.way_out(world, d), light: d.light, gray: d.gray }
+    p.vx = 0.0
+    p.vz = 0.0
+}
+/// Where it stands once it's out: straight back and turned along the docks, to the side one looks to; or wherever there's room.
+priv fn Player.way_out(p: Player, world: engine.World, d: Docked) -> bike.Ride {
+    let near = p.near.view_of()
+    let (fx, fz) = bike.ahead(d.yaw)
+    let side: f32 = if turn_to(d.yaw, p.yaw) < 0.0 { -1.0 } else { 1.0 }
+    // With a way ahead first, then without.
+    for ahead in [1.2f32, 0.0] { for back in [2.0f32, 2.4, 2.8] { for turn in [1.25f32, -1.25, 0.8, -0.8, 0.4, -0.4, 0.0] {
+        let x = d.x - (fx * back).to_f64()
+        let z = d.z - (fz * back).to_f64()
+        let yaw = d.yaw + turn * side
+        let (ox, oz) = bike.ahead(yaw)
+        let y = height(world, x, d.y.to_f32(), z).to_f64()
+        if world.ray(d.x, d.y.to_f32() + 0.9, d.z, math.Vec3.new(-fx, 0.0, -fz), back + 0.3) < back + 0.3 { continue }
+        if !bike.fits(world, near, x, y, z, yaw) { continue }
+        if ahead > 0.0 && !(bike.fits(world, near, x + (ox * 0.6).to_f64(), y, z + (oz * 0.6).to_f64(), yaw) && bike.fits(world, near, x + (ox * ahead).to_f64(), y, z + (oz * ahead).to_f64(), yaw)) { continue }
+        return bike.Ride.at(x, y, z, yaw)
+    } } }
+    // No room behind it: by whoever's taking it, the way they look or the nearest that's free.
+    for away in [0.0f32, 0.5, 1.0, 1.5, 2.0] { for turn in [0.0f32, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5, 3.14] {
+        let (ox, oz) = bike.ahead(p.yaw + turn)
+        if world.ray(p.x, p.y.to_f32() + 0.8, p.z, math.Vec3.new(ox, 0.0, oz), away + 2.4) < away + 2.4 { continue }
+        let x = p.x + (ox * away).to_f64()
+        let z = p.z + (oz * away).to_f64()
+        let free = true
+        for on in [0.0f32, 0.4, 0.8, 1.2] { free = free && bike.fits(world, near, x + (ox * on).to_f64(), p.y, z + (oz * on).to_f64(), p.yaw + turn) }
+        if free { return bike.Ride.at(x, height(world, x, p.y.to_f32(), z).to_f64(), z, p.yaw + turn) }
+    } }
+    bike.Ride.at(p.x, p.y, p.z, bike.room(world, near, p.x, p.y, p.z, p.yaw))
+}
+fn Player.unlock_on(mut p: Player, world: engine.World, looked: bool, dt: f32) {
+    let was = p.unlocking.t
+    let t = was + dt
+    p.unlocking.t = t
+    let (from, to) = (p.unlocking.from, p.unlocking.to)
+    if was < TAP && t >= TAP { p.facts.unlock = TAPPED }
+    if was < CLUNK && t >= CLUNK {
+        // The one had before is let go of only now.
+        p.facts.unlock = LET_GO
+        p.docking = 1
+        p.owned = true
+        p.gray = p.unlocking.gray
+    }
+    if t >= CLUNK {
+        let k = std.f32.clamp((t - CLUNK) / (OUT - CLUNK), 0.0, 1.0)
+        // Out between the others first, then round.
+        let (back, round) = (std.f32.smoothstep(0.0, 0.85, k), std.f32.smoothstep(0.45, 1.0, k))
+        let (fx, fz) = bike.ahead(from.yaw)
+        let (dx, dz) = ((to.x - from.x).to_f32(), (to.z - from.z).to_f32())
+        let on = dx * fx + dz * fz
+        let (sx, sz) = (dx - fx * on, dz - fz * on)
+        let y = std.f64.lerp(from.y, to.y, k.to_f64())
+        let b = bike.Ride.at(from.x + (fx * on * back + sx * round).to_f64(), y, from.z + (fz * on * back + sz * round).to_f64(), from.yaw + turn_to(from.yaw, to.yaw) * round)
+        b.settle_now(world)
+        b.roll = on * back / bike_model.RADIUS
+        b.steer = 0.35 * std.f32.sin(k * 3.1415927) * (if turn_to(from.yaw, to.yaw) > 0.0 { -1.0f32 } else { 1.0 })
+        p.ride = b
+        p.ride_before = b
+        p.shown_ride = b
+    }
+    if !looked {
+        // The eyes go to it, and then the way it faces.
+        let at = if t < CLUNK { from } else { p.ride }
+        let (dx, dz) = ((at.x - p.x).to_f32(), (at.z - p.z).to_f32())
+        if t < OUT - 0.25 && std.f32.hypot(dx, dz) > 0.8 { p.yaw += turn_to(p.yaw, std.f32.atan2(-dx, -dz)) * (1.0 - std.f32.exp(-dt * 4.0)) }
+        else if t >= OUT - 0.25 { p.yaw += turn_to(p.yaw, to.yaw) * (1.0 - std.f32.exp(-dt * 6.0)) }
+    }
+    if p.hands.right.carry == .None || p.hands.right.carry == .Tap {
+        p.hands.right.carry = if t < CLUNK { .Tap } else { .None }
+        p.hands.right.to = math.Vec3.new(-0.06, 0.06, 0.52)
+        p.hands.right.lift = std.f32.smoothstep(0.08, TAP, t)
+    }
+    if t >= OUT {
+        p.stop_unlocking()
+        p.mount()
+    }
+}
+/// Over, or something else came between: out already, it stands where it is.
+fn Player.stop_unlocking(mut p: Player) {
+    if p.unlocking.t < 0.0 { return }
+    p.unlocking.t = -1.0
+    if p.hands.right.carry == .Tap { p.hands.right.carry = .None }
+}
+
+/// The dock's light, flaring green.
+pub struct Green { thing: Option<quests.Thing> }
+pub fn Green.new() -> Green { Green { thing: .None } }
+fn Green.draw(mut g: Green, mut r: engine.Renderer, u: Unlocking) needs { engine.Host } {
+    if g.thing is .None {
+        if u.t < 0.0 { return }
+        let mesh = engine.Mesh.new()
+        places.orb(mut mesh, math.Vec3.ZERO, math.Vec3.new(1.0, 1.0, 1.0), 12, 8, [0.10, 1.0, 0.30, 1.0], [6.0, 1.0, 0.0, 1.0])
+        g.thing = .Some(quests.Thing.new(mut r, r.material("places_material", engine.MaterialOptions {}), mesh, 1.0, 60.0))
+    }
+    let k = if u.t < TAP { 0.0f32 } else { std.f32.smoothstep(OUT, CLUNK, u.t) }
+    let .Some(t) = std.mem.take(mut g.thing) else { return }
+    if k > 0.0 {
+        t.put(u.light, math.Quat.IDENTITY, 0.022 * (0.6 + 0.4 * k), [0.10, 1.0, 0.30, 1.0])
+        r.lamps.push(engine.Lamp { x: u.light.x.to_f64(), y: u.light.y.to_f64() + 0.05, z: u.light.z.to_f64(), reach: 2.2, color: math.Vec3.new(0.03, 0.42, 0.10).scale(k), cone: -1.0, soft: 0.8 })
+    }
+    t.send(mut r)
+    g.thing = .Some(t)
+}
