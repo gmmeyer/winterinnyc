@@ -1,0 +1,103 @@
+/// Returning the favor: the neighbor on W 78th Street has shoveled our steps, and his own, right beside them, are still under last night's
+/// snow. He digs the sidewalk (home_story.blood's `Home.neighbor`: who he is and how he stands) for as long as they are. What the shovel
+/// does is errands_shovel.blood. Done once, they stay clear.
+namespace errands
+
+/// The door beside ours, looking out.
+const NEXT_DOOR: Site = Site {
+    spot: Spot { x: 652.973, y: 26.754, z: -2680.530, yaw: -0.5088 }, treads: 7
+    // All of it to the left: on the right are our own steps.
+    heaps: [math.Vec3 { x: -1.98, y: -1.35, z: 2.15 }, math.Vec3 { x: -1.92, y: -1.35, z: 0.85 }], sides: [-1.0, -1.0], arc: 1.1
+    top: math.Vec3 { x: 1.02, y: -0.14, z: 3.16 }, foot: math.Vec3 { x: 1.18, y: -1.30, z: 3.36 }
+}
+const DONE: u32 = 2
+
+pub struct Favor {
+    step: u32
+    times: u32
+    met: bool
+    near: f32
+    snow: Steps
+    heard: bool
+}
+pub fn Favor.new() -> Favor { Favor { step: SNOWED, times: 0, met: false, near: 1000.0, snow: Steps.new(NEXT_DOOR), heard: false } }
+pub fn Favor.card() -> quests.Card {
+    let p = NEXT_DOOR.spot.at(0.2, 0.0, 5.0)
+    quests.Card { id: "favor", name: "Your neighbor's steps", place: "W 78th Street, next door to you", about: "He shoveled yours. His are still under the snow", x: p.x.to_f64(), z: p.z.to_f64(), yaw: -29.2 }
+}
+pub fn Favor.progress(p: Favor) -> str { if p.step == DIGGING { p.snow.to_go() } else if p.times > 0 { "Clear, and you know Sam now" } else { "" } }
+fn Favor.keep(p: Favor, mut s: quests.Stage) needs { engine.Host } { s.keep("favor", [1, p.step, p.times, if s.active == quests.FAVOR { 1 } else { 0 }, p.snow.cleared]) }
+pub fn Favor.load(mut p: Favor, mut s: quests.Stage, n: [u32]) {
+    if n.len() < 5 || n[0] != 1 { return }
+    p.met = true
+    p.step = std.num.min(n[1], DONE)
+    p.times = n[2]
+    p.snow.restore(if p.step == DONE { 0xffffffff } else { n[4] })
+    if p.step == DIGGING { on_again(mut s, n, quests.FAVOR) }
+}
+pub fn Favor.leave(mut p: Favor, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    p.snow.stop(mut me)
+    p.snow.lay_down(mut me)
+    p.keep(mut s)
+}
+
+/// After Home.update: whether there's a favor to return is told him here, and whether he has been spoken to comes back.
+pub fn Favor.update(mut p: Favor, mut s: quests.Stage, mut me: player.Player, mut h: home.Home) needs { engine.Host } {
+    let q = NEXT_DOOR.spot
+    let on = s.active == quests.FAVOR
+    h.owed = p.step != DONE
+    p.near = quests.away(me, q.x, q.z)
+    if me.fly || p.near > 150.0 && !on { return }
+    if !p.heard {
+        p.heard = true
+        p.snow.listen(s)
+    }
+    h.knows = p.met && !h.story.met
+    if h.story.met && !p.met {
+        p.met = true
+        p.keep(mut s)
+    }
+    p.snow.fly(mut s)
+    // (Up and down his own steps, or before them; not over the railing from ours.)
+    let (x, z) = q.local(me.x, me.z)
+    let level = !h.inside && std.f64.abs(me.y - q.y) < 5.0
+    let by = level && std.f32.abs(x) < 1.35 && z > 0.0 && z < 5.4
+    if on {
+        if p.step == DIGGING { p.dig(mut s, mut me, mut h, level && p.near < 16.0 && !me.on_bike, by) }
+        return
+    }
+    // Offered by him, once there's been a hello, or by the steps. (Not to somebody with a tree on the shoulder.)
+    if p.step == DONE || !level || h.carries() || s.speaking() > 2.5 { return }
+    let him = home.HOUSE.world(home.DIGS)
+    let front = q.at(0.0, 0.0, 2.2)
+    let met = p.met || h.story.met
+    let near_him = met && h.story.there && quests.at(me, him.x.to_f64(), him.z.to_f64(), 3.4)
+    if !near_him && !(by && quests.at(me, front.x.to_f64(), front.z.to_f64(), 3.3)) { return }
+    if !s.prompt(if p.step == DIGGING { "Finish his steps" } else if met { "Shovel his steps too" } else { "Shovel your neighbor's steps" }) { return }
+    s.hush()
+    s.begin(quests.FAVOR)
+    s.say("The neighbor", if p.step == DIGGING { "You came back! Thank you. Here's the shovel." } else { "You'd do mine? Thank you! Take my other shovel. The snow can go beside the steps." })
+    p.step = DIGGING
+    p.met = true
+    h.story.met = true
+    p.keep(mut s)
+}
+fn Favor.dig(mut p: Favor, mut s: quests.Stage, mut me: player.Player, mut h: home.Home, holding: bool, by: bool) needs { engine.Host } {
+    p.snow.say_goal(mut s, "his steps")
+    if !p.snow.work(mut s, mut me, holding, by) { return }
+    p.keep(mut s)
+    if p.snow.count() == 7 && s.quiet() { s.say("The neighbor", "You're fast! I'd still be on the first step.") }
+    if p.snow.left() > 0 { return }
+    p.snow.t = 0.0
+    p.snow.lay_down(mut me)
+    p.step = DONE
+    p.times += 1
+    h.owed = false
+    h.thanked()
+    s.hush()
+    s.say("The neighbor", "All clear! Thank you. Nobody has done that for me since Lorraine moved away.")
+    s.say("The neighbor", "She used to say the city is a stranger until you do it a favor. So, hello! I'm Sam.")
+    s.end()
+    p.keep(mut s)
+}
+pub fn Favor.draw(mut p: Favor, s: quests.Stage, mut r: engine.Renderer, crowd: people.People, me: player.Player) needs { engine.Host } { p.snow.draw(s, mut r, crowd.rig, me, p.near) }

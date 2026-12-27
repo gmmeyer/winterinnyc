@@ -42,14 +42,16 @@ const DECKS: u64 = 44
 const TOPS: u64 = 47
 // The subway (what it keeps counts them: rides, whole lines, late ones).
 const RIDE: u64 = 48
-pub const COUNT: u64 = 51
+/// The neighbor's steps.
+const FAVOR: u64 = 51
+pub const COUNT: u64 = 52
 /// The day of what was done before the album was.
 const EARLIER: u32 = 1
 
 /// The quests a stamp is given for, by the name their progress is saved under. (Home has two: the tree, and Christmas Eve.)
-const QUESTS: [str; 19] = ["market", "skating", "show", "home", "snowballs", "lighting", "carols", "home", "mitten", "parcels", "push", "stoop", "snowman", "sledding", "windows", "photo", "empire", "harbor", "skydeck"]
+const QUESTS: [str; 20] = ["market", "skating", "show", "home", "snowballs", "lighting", "carols", "home", "mitten", "parcels", "push", "stoop", "snowman", "sledding", "windows", "photo", "empire", "harbor", "skydeck", "favor"]
 /// The stamp of quest k of those: the first sixteen came with the album, the rest stand after what was there by then.
-fn slot(k: u64) -> u64 { if k < 16 { k } else { DECKS + k - 16 } }
+fn slot(k: u64) -> u64 { if k < 16 { k } else if k < 19 { DECKS + k - 16 } else { FAVOR + k - 19 } }
 const EVE: u64 = 7
 const SMALL: u64 = 8
 /// Whether quest stamp k is earned, from what its quest saved. A small one says how often it was finished in its third number.
@@ -61,11 +63,12 @@ fn finished(k: u64, n: [u32]) -> bool {
     }
 }
 /// How many of the small quests have been finished at least once: so many paper snowflakes hang in the parlor's windows.
-pub fn small_done(s: quests.Stage) -> [bool; 12] {
-    let out = [false; 12]
+pub fn small_done(s: quests.Stage) -> [bool; 13] {
+    let out = [false; 13]
     for k in 0..11u64 { out[k] = finished(SMALL + k, s.kept(QUESTS[SMALL + k]).view_of()) }
     let cake = s.kept("subway")
     out[11] = cake.len() > 2 && cake[2] > 0
+    out[12] = finished(19, s.kept("favor").view_of())
     out
 }
 

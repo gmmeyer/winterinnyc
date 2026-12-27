@@ -98,6 +98,10 @@ export async function story(me, name, { check, sleep, url }) {
     await page.keyboard.down('KeyW'); await me.offered('Go out'); await page.keyboard.up('KeyW'); await me.act()
     await page.waitForFunction(([x, z]) => Math.hypot(winter.page().x - x, winter.page().z - z) < 0.6, { timeout: 30000 }, house(0, 0.62)); await sleep(900); await me.picture('03_out')
     check(true, `${name}: out on the stoop ${((Date.now() - from) / 1000).toFixed(1)} s later`)
+    // The neighbor is out there this time too, as long as his steps want doing.
+    await me.walk(...house(0, 4.3), 0.5); await me.walk(...house(-2.5, 5.0), 0.6); await look(house(-4.4, 4.9)); await me.offered('Say hello'); await me.act()
+    await said('the neighbor', /^The neighbor\|Hello! You must be the new neighbor, in Lorraine's old place. I shoveled your steps/); await me.act()
+    await me.offered('Shovel his steps too'); await me.picture('03_neighbor')
     // The quality changed from in here: still in here.
     await come(); await sleep(600); await esc()
     await Promise.all([page.waitForNavigation(), page.click('#quality input[value="medium"] + span')]); await page.waitForSelector('#walk:not([hidden])', { timeout: 40000 }); await page.click('#walk'); await sleep(500)
@@ -109,7 +113,7 @@ export async function story(me, name, { check, sleep, url }) {
     await come(); await sleep(900); await inRoom('with a tree on its way')
     q = await me.quest(); check(/outside/.test(q.goal), `${name}: "${q.goal}"`)
     await me.walk(...house(0.05, -1.05), 0.35); await me.turn(HOUSE + Math.PI); await me.offered('Go out'); await me.act(); await sleep(2500)
-    await me.walk(...house(0, 4.2), 0.5); await look(house(-1.4, 4.6)); await me.offered('Pick up your tree'); await up(260); await sleep(300); await me.picture('05_tree'); await up(-260); await me.act()
+    await me.walk(...house(0, 4.2), 0.5); await look(house(-0.45, 4.6)); await me.offered('Pick up your tree'); await up(260); await sleep(300); await me.picture('05_tree'); await up(-260); await me.act()
     await me.until('on the shoulder', q => q.use === 'Put it down')
     await page.evaluate(() => localStorage.setItem('winter.quests', 'story:1,1'))
     check(/to walk/.test(await come(false, '&time=17')), `${name}: with a time in the address it's the street`)

@@ -1,32 +1,20 @@
-/// The stoop: Mr. Booker's steps on Mount Morris Park West, eight of them and a landing, under a foot of snow. Two scoops to a step;
-/// each is thrown over the railing on its side, where the heaps grow. What's been cleared stays cleared, until next time it snows.
+/// The stoop: Mr. Booker's steps on Mount Morris Park West, eight of them and a landing, under a foot of snow. The snow, the shovel
+/// and the heaps on both sides are errands_shovel.blood's. What's been cleared stays cleared, until next time it snows.
 namespace errands
 
 /// The doorway's foot, looking out. Its own space: x to the right for whoever comes up, y from the sill, z out.
 const STOOP: Spot = Spot { x: 3408.48, y: 8.62, z: -5291.88, yaw: 1.066 }
-const LANDING: f32 = 1.2
-const TREADS: u64 = 8
-const TREAD: f32 = 0.28
-const RISE: f32 = 0.19
-/// Scoops: two a step from the bottom, then two on the landing.
-const SCOOPS: u64 = 18
-const ALL: u32 = 0x3ffff
-const SCOOP: f32 = 0.92
-/// When the snow leaves the step, and the blade.
-const TAKEN: f32 = 0.26
-const TOSSED: f32 = 0.62
+const BOOKERS: Site = Site { spot: STOOP, treads: 8, heaps: [math.Vec3 { x: -1.74, y: -1.52, z: 2.0 }, math.Vec3 { x: 1.74, y: -1.52, z: 2.0 }], sides: [-1.0, 1.0], arc: 0.62
+    top: math.Vec3 { x: 1.02, y: -0.32, z: 3.20 }, foot: math.Vec3 { x: 1.30, y: -1.50, z: 3.42 } }
 
 const SNOWED: u32 = 0
 const DIGGING: u32 = 1
 const CLEAR: u32 = 2
 const TREATED: u32 = 3
 
-struct StoopModels { slab: quests.Thing, patch: quests.Thing, clod: quests.Thing, heap: quests.Thing, shovel: quests.Thing, cup: quests.Thing, hall: quests.Thing, leaf: quests.Thing, parlor: quests.Thing, steam: Steam }
+struct StoopModels { cup: quests.Thing, hall: quests.Thing, leaf: quests.Thing, parlor: quests.Thing, steam: Steam }
 @derive(Copy)
-struct StoopSounds { on: bool = false, scoop: u32 = 0, door: u32 = 0, piano: u32 = 0, sip: u32 = 0, land: u32 = 0 }
-/// Snow in the air: from where, to which side, for how long.
-@derive(Copy)
-struct Clod { on: bool, from: math.Vec3, side: f32, t: f32 }
+struct StoopSounds { on: bool = false, door: u32 = 0, piano: u32 = 0, sip: u32 = 0 }
 
 pub struct Stoop {
     step: u32
@@ -35,60 +23,36 @@ pub struct Stoop {
     near: f32
     asked: bool
     told: u32
-    /// Bit k: scoop k is gone.
-    cleared: u32
-    /// The one being scooped (99: none), and for how long.
-    at: u64
-    t: f32
-    from: (f64, f64)
-    clods: [Clod; 4]
-    next: u64
-    /// Snow on each side's heap, 0..9 scoops, as it lands.
-    heaps: [f32; 2]
+    snow: Steps
     open: f32
     after: f32
     cup: Cup
-    holding: bool
-    pose: Option<figure.Pose>
-    /// The shovel as the pose holds it: the top of its handle and its blade, in the player's space.
-    grip: (math.Vec3, math.Vec3)
     piano: quests.Heard
     sounds: StoopSounds
     models: Option<StoopModels>
 }
 pub fn Stoop.new() -> Stoop {
-    Stoop { step: SNOWED, times: 0, met: false, near: 1000.0, asked: false, told: 0, cleared: 0, at: 99, t: 0.0, from: (0.0, 0.0), clods: [Clod { on: false, from: math.Vec3.ZERO, side: 1.0, t: 0.0 }; 4], next: 0, heaps: [0.0; 2], open: 0.0, after: 0.0
-        cup: Cup {}, holding: false, pose: .None, grip: (math.Vec3.ZERO, math.Vec3.ZERO), piano: quests.Heard {}, sounds: StoopSounds {}, models: .None }
+    Stoop { step: SNOWED, times: 0, met: false, near: 1000.0, asked: false, told: 0, snow: Steps.new(BOOKERS), open: 0.0, after: 0.0, cup: Cup {}, piano: quests.Heard {}, sounds: StoopSounds {}, models: .None }
 }
 pub fn Stoop.card() -> quests.Card { quests.Card { id: "stoop", name: "The stoop", place: "Mount Morris Park West, Harlem", about: "Eight steps, a lot of snow, and a shovel leaning by the door", x: 3412.9, z: -5289.4, yaw: 61.0 } }
-fn Stoop.count(p: Stoop) -> u32 {
-    let n: u32 = 0
-    for k in 0..SCOOPS.to_u32() { n += p.cleared >> k & 1 }
-    n
-}
 pub fn Stoop.progress(p: Stoop) -> str {
-    if p.step == DIGGING || p.step == SNOWED && p.cleared != 0 {
-        let left = 8 - std.num.min(p.count() / 2, 8)
-        if left > 1 { "${left} steps to go" } else if left == 1 { "One step to go" } else { "Just the landing" }
-    } else if p.times > 0 { "Swept, and warmed up after" } else { "" }
+    if p.step == DIGGING || p.step == SNOWED && p.snow.cleared != 0 { p.snow.to_go() } else if p.times > 0 { "Swept, and warmed up after" } else { "" }
 }
-fn Stoop.keep(p: Stoop, mut s: quests.Stage) needs { engine.Host } { s.keep("stoop", [1, p.step, p.times, if s.active == quests.STOOP { 1 } else { 0 }, p.cleared]) }
+fn Stoop.keep(p: Stoop, mut s: quests.Stage) needs { engine.Host } { s.keep("stoop", [1, p.step, p.times, if s.active == quests.STOOP { 1 } else { 0 }, p.snow.cleared]) }
 pub fn Stoop.load(mut p: Stoop, mut s: quests.Stage, n: [u32]) {
     if n.len() < 5 || n[0] != 1 { return }
     p.met = true
     p.times = n[2]
-    p.cleared = n[4] & ALL
     p.step = if n[1] == TREATED { TREATED } else { std.num.min(n[1], CLEAR) }
     p.asked = p.step != SNOWED
     // (Whoever comes back finds fresh snow on it.)
-    if p.step == TREATED { p.step = SNOWED; p.cleared = 0; p.asked = false }
-    for k in 0..SCOOPS { if p.cleared >> k.to_u32() & 1 == 1 { p.heaps[k % 2] += 1.0 } }
+    if p.step == TREATED { p.step = SNOWED; p.asked = false } else { p.snow.restore(n[4]) }
     if p.step == DIGGING || p.step == CLEAR { on_again(mut s, n, quests.STOOP) }
 }
 pub fn Stoop.leave(mut p: Stoop, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
-    p.stop(mut me)
+    p.snow.stop(mut me)
     p.cup.drop(mut me)
-    p.lay_down(mut me)
+    p.snow.lay_down(mut me)
     if p.step == CLEAR { p.finish(mut s) }
     p.keep(mut s)
 }
@@ -99,60 +63,23 @@ fn Stoop.finish(mut p: Stoop, mut s: quests.Stage) needs { engine.Host } {
     if s.active == quests.STOOP { s.end() }
     p.keep(mut s)
 }
-fn Stoop.stop(mut p: Stoop, mut me: player.Player) {
-    if p.at != 99 { me.let_go() }
-    p.at = 99
-    p.t = 0.0
-}
-fn Stoop.lay_down(mut p: Stoop, mut me: player.Player) {
-    if p.holding { me.hands.right.carry = .None }
-    p.holding = false
-}
-/// The middle of a scoop's snow, on the step, in the doorway's space.
-fn lies(k: u64) -> math.Vec3 {
-    let x: f32 = if k % 2 == 0 { -0.46 } else { 0.46 }
-    if k >= TREADS * 2 { return v3(x, 0.0, LANDING * 0.5) }
-    let n = (TREADS - k / 2).to_f32()
-    v3(x, -RISE * (n - 0.5), LANDING + TREAD * (n - 0.5))
-}
-/// Which scoop is next for whoever stands here: the nearest with nothing above the feet's reach.
-fn Stoop.reach(p: Stoop, me: player.Player) -> u64 {
-    let best: u64 = 99
-    let least: f32 = 1.55
-    let (s, c) = std.f32.sin_cos(me.yaw)
-    for k in 0..SCOOPS {
-        if p.cleared >> k.to_u32() & 1 == 1 { continue }
-        let q = lies(k)
-        let at = STOOP.at(q.x, q.y, q.z)
-        let (dx, dz) = (at.x - me.x.to_f32(), at.z - me.z.to_f32())
-        let d = std.f32.hypot(dx, dz)
-        // Ahead counts for more than beside; behind only close by.
-        let ahead = (-s * dx - c * dz) / std.f32.max(d, 0.05)
-        let cost = d * (1.35 - 0.35 * ahead) + std.f32.abs(at.y - me.y.to_f32()) * 0.35
-        if cost < least {
-            least = cost
-            best = k
-        }
-    }
-    best
-}
-
 pub fn Stoop.update(mut p: Stoop, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
     let on = s.active == quests.STOOP
     p.near = quests.away(me, STOOP.x, STOOP.z)
     if p.near > 260.0 {
-        if p.step == TREATED { p.step = SNOWED; p.cleared = 0; p.heaps = [0.0; 2]; p.asked = false; p.told = 0; p.after = 0.0 }
+        if p.step == TREATED { p.step = SNOWED; p.snow.restore(0); p.asked = false; p.told = 0; p.after = 0.0 }
         if !on { return }
     }
     if me.fly { return }
     if !p.sounds.on && p.near < 150.0 {
-        p.sounds = StoopSounds { on: true, scoop: s.sound("errand_shovel"), door: s.sound("home_door"), piano: s.sound("errand_piano"), sip: s.sound("market_sip"), land: s.sound("snow_burst") }
+        p.sounds = StoopSounds { on: true, door: s.sound("home_door"), piano: s.sound("errand_piano"), sip: s.sound("market_sip") }
+        p.snow.listen(s)
     }
     if p.near < 15.0 && !p.met {
         p.met = true
         p.keep(mut s)
     }
-    p.fly_snow(mut s)
+    p.snow.fly(mut s)
     let front = STOOP.at(0.0, 0.0, 2.6)
     let close = quests.away(me, front.x.to_f64(), front.z.to_f64())
     let was = p.open
@@ -165,7 +92,7 @@ pub fn Stoop.update(mut p: Stoop, mut s: quests.Stage, mut me: player.Player, wo
     } else { p.piano.stop(1.0); p.piano.at = -1.0 }
     p.cup.hold(mut s, mut me, p.sounds.sip)
     if p.step == SNOWED || p.step == DIGGING && !on {
-        if on || p.at != 99 { return }
+        if on || p.snow.at != 99 { return }
         if quests.at(me, front.x.to_f64(), front.z.to_f64(), 4.4) && s.quiet() {
             if !p.asked && p.step == SNOWED {
                 if s.prompt("Say good morning") {
@@ -188,75 +115,25 @@ pub fn Stoop.update(mut p: Stoop, mut s: quests.Stage, mut me: player.Player, wo
 }
 
 fn Stoop.dig(mut p: Stoop, mut s: quests.Stage, mut me: player.Player, close: f32) needs { engine.Host } {
-    let left = SCOOPS.to_u32() - p.count()
-    s.goal(if left > 4 { "Clear the steps: ${(left - 1) / 2} to go" } else if left > 2 { "The last step" } else { "And the landing" })
-    p.holding = close < 14.0 && !me.on_bike
-    me.hands.right.carry = if p.holding && p.at == 99 { .Bag } else { .None }
-    if !p.holding { p.stop(mut me); return }
-    if p.at == 99 {
-        let k = p.reach(me)
-        if k == 99 { return }
-        // Tapped, or held down to keep going.
-        if s.can_use("Shovel") || s.using && p.t > 0.0 {
-            p.at = k
-            p.t = 0.0
-            p.from = (me.x, me.z)
-            let _ = s.play_here(p.sounds.scoop, 0.55, 0.94 + 0.12 * rand(p.cleared + k.to_u32()))
-        } else { p.t = 0.0 }
-        return
-    }
-    let was = p.t
-    p.t += s.dt
-    let q = lies(p.at)
-    let at = STOOP.at(q.x, q.y, q.z)
-    let face = std.f32.atan2(-(at.x - me.x.to_f32()), -(at.z - me.z.to_f32()))
-    let k = 1.0 - std.f32.exp(-s.dt * 10.0)
-    me.lead(player.Lead { x: me.x, y: me.y, z: me.z, yaw: me.body_yaw + market.round_to(me.body_yaw, face) * k, eye: -0.20 * swing(p.t).2, surface: player.SNOW, look: 0.9 }, p.pose.clone())
-    if was < TAKEN && p.t >= TAKEN {
-        p.cleared |= 1 << p.at.to_u32()
-    }
-    if was < TOSSED && p.t >= TOSSED {
-        let from = me.stood_at.add(me.stood_turn.mul_vec3(p.grip.1.scale(player.SIZE)))
-        p.clods[p.next] = Clod { on: true, from, side: if p.at % 2 == 0 { -1.0 } else { 1.0 }, t: 0.0 }
-        p.next = (p.next + 1) % 4
-    }
-    if p.t < SCOOP { return }
-    p.at = 99
-    p.t = 0.001
-    me.let_go()
+    p.snow.say_goal(mut s, "the steps")
+    if !p.snow.work(mut s, mut me, close < 14.0 && !me.on_bike, true) { return }
     p.keep(mut s)
-    let n = p.count()
+    let n = p.snow.count()
     if s.quiet() {
         if n == 5 { s.say("Mr. Booker", "My mother taught me to count on these steps. We never got past eight.") }
         else if n == 11 { s.say("Mr. Booker", "I carried a trombone up and down here every night for thirty years. The steps got steeper. The trombone I can't explain.") }
     }
-    if p.cleared == ALL {
+    if p.snow.left() == 0 {
         p.step = CLEAR
         p.after = 0.0
-        p.t = 0.0
-        p.lay_down(mut me)
+        p.snow.t = 0.0
+        p.snow.lay_down(mut me)
         s.hush()
         s.say("Mr. Booker", "Look at that. Look at that! You could roll a piano down it.")
         s.say("Mr. Booker", "Hear her? That's Ruth, in the parlor. She only plays when somebody's been good to the house.")
         p.keep(mut s)
     }
 }
-/// The snow in the air comes down on its heap.
-fn Stoop.fly_snow(mut p: Stoop, mut s: quests.Stage) needs { engine.Host } {
-    for i in 0..4u64 {
-        let c = p.clods[i]
-        if !c.on { continue }
-        c.t += s.dt
-        if c.t > 0.55 {
-            c.on = false
-            p.heaps[if c.side < 0.0 { 0 } else { 1 }] += 1.0
-            let to = heap(c.side)
-            let _ = s.play(p.sounds.land, 0.16, to.x.to_f64(), to.z.to_f64())
-        }
-        p.clods[i] = c
-    }
-}
-fn heap(side: f32) -> math.Vec3 { STOOP.at(1.74 * side, -1.52, 2.0) }
 fn Stoop.treat(mut p: Stoop, mut s: quests.Stage, mut me: player.Player, close: f32) needs { engine.Host } {
     s.goal("Come up a minute")
     if close > 22.0 { p.finish(mut s); return }
@@ -270,104 +147,15 @@ fn Stoop.treat(mut p: Stoop, mut s: quests.Stage, mut me: player.Player, close: 
     }
 }
 
-/// The shovel's way through a scoop, in the player's space (x to the left, z ahead): the hand on the top of the handle, the blade, and
-/// how far the knees are bent. The blade is set down on the step by `dig_pose`.
-fn swing(t: f32) -> (math.Vec3, math.Vec3, f32) {
-    let keys: [(f32, math.Vec3, math.Vec3, f32); 6] = [
-        (0.0, v3(-0.22, 1.02, 0.12), v3(0.02, 0.42, 1.02), 0.0), (0.16, v3(-0.18, 0.84, 0.16), v3(0.0, 0.06, 1.02), 1.0), (TAKEN + 0.06, v3(-0.16, 0.80, 0.30), v3(0.0, 0.10, 1.24), 1.0)
-        (0.46, v3(-0.20, 0.98, 0.12), v3(0.10, 0.72, 1.10), 0.4), (TOSSED + 0.04, v3(-0.05, 1.12, 0.30), v3(0.98, 1.10, 0.72), 0.0), (SCOOP, v3(-0.22, 1.02, 0.12), v3(0.02, 0.42, 1.02), 0.0)
-    ]
-    for k in 0..5u64 {
-        if t > keys[k + 1].0 { continue }
-        let f = ease(keys[k].0, keys[k + 1].0, t)
-        return (keys[k].1.lerp(keys[k + 1].1, f), keys[k].2.lerp(keys[k + 1].2, f), std.f32.lerp(keys[k].3, keys[k + 1].3, f))
-    }
-    (keys[5].1, keys[5].2, 0.0)
-}
-fn Stoop.dig_pose(mut p: Stoop, g: figure.Rig, me: player.Player, t: f32) -> figure.Pose {
-    // Thrown to its own side; the blade down where the snow lies.
-    let q = lies(p.at)
-    let low = (STOOP.at(q.x, q.y, q.z).y - me.y.to_f32()) * (1.0 - ease(0.42, 0.66, p.t)) * ease(0.0, 0.16, p.t)
-    let (pose, hand, end) = shoveling(g, t, p.t, if p.at % 2 == 0 { 1.0 } else { -1.0 }, low)
-    p.grip = (hand, end)
-    pose
-}
-const LONG: f32 = 1.22
-/// Somebody else at it, t seconds into a scoop, throwing to a side (1 left): the pose, the hand on the handle and the blade's end, in their space.
-/// low: how far under their feet the snow lies.
-fn shoveling(g: figure.Rig, time: f32, t: f32, side: f32, low: f32) -> (figure.Pose, math.Vec3, math.Vec3) {
-    let (hand, blade, bend) = swing(t)
-    let out = ease(0.44, 0.66, t) * (1.0 - ease(0.70, SCOOP, t))
-    blade = v3(blade.x * (if out > 0.0 { side } else { 1.0 }), blade.y + low, blade.z)
-    let pose = people.standing(g, time)
-    g.put_hips(mut pose, g.joint(pose, figure.HIPS).p.add(v3(0.0, -0.16 * bend, -0.10 * bend)))
-    g.reach(mut pose, figure.LEG_L, v3(0.13, 0.09, 0.16), v3(0.15, 0.0, 1.0))
-    g.reach(mut pose, figure.LEG_R, v3(-0.14, 0.09, -0.14), v3(-0.15, 0.0, 1.0))
-    g.twist(mut pose, figure.SPINE, math.Quat.from_rotation_y(0.55 * out * side).mul(math.Quat.from_rotation_x(0.18 + 0.42 * bend)))
-    let along = blade.sub(hand).normalize_or_zero()
-    // As long as it is, wherever the blade is asked to be.
-    let end = hand.add(along.scale(LONG))
-    market.hand(g, mut pose, false, hand.add(v3(-0.03, 0.03, -0.05)), 0.9)
-    market.hand(g, mut pose, true, hand.add(along.scale(0.56)).add(v3(0.05, 0.02, -0.03)), 1.9)
-    g.set_turn(mut pose, figure.HEAD, math.Quat.from_rotation_y(0.4 * out * side).mul(math.Quat.from_rotation_x(0.30)).mul(g.rest_turn(figure.HEAD)))
-    (pose, hand, end)
-}
-/// A turn that takes +z along d and keeps +y as far up as it can.
-fn along(d: math.Vec3) -> math.Quat { math.Quat.from_rotation_y(std.f32.atan2(d.x, d.z)).mul(math.Quat.from_rotation_x(-std.f32.asin(std.f32.clamp(d.y, -1.0, 1.0)))) }
-
 fn booker_look() -> people.Outfit { people.Outfit { coat: 0x4b3550, skin: 0x6b412c, cut: 1, hat: 0, scarf: true, beard: true, seed: 0.93, scale: 0.95, width: 1.0 } }
 
 pub fn Stoop.draw(mut p: Stoop, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player) needs { engine.Host } {
-    if p.at != 99 && crowd.rig.ready() { p.pose = .Some(p.dig_pose(crowd.rig, me, s.time.to_f32())) }
+    p.snow.draw(s, mut r, crowd.rig, me, p.near)
     if p.near > 170.0 { return }
     if p.models is .None { p.models = .Some(StoopModels.new(mut r)) }
     let .Some(a) = std.mem.take(mut p.models) else { return }
-    let t = s.time.to_f32()
     let gone = v3(STOOP.x.to_f32(), -60.0, STOOP.z.to_f32())
-    let one = math.Quat.IDENTITY
     let face = math.Quat.from_rotation_y(STOOP.yaw)
-    for k in 0..SCOOPS {
-        let q = lies(k)
-        // On its way: it settles off the step as the blade goes under it.
-        let left = if p.cleared >> k.to_u32() & 1 == 1 { false } else { true }
-        let sink = if p.at == k && p.t < TAKEN { 0.05 * ease(0.1, TAKEN, p.t) } else { 0.0 }
-        let at = if left { STOOP.at(q.x, q.y - sink, q.z) } else { gone }
-        if k < TREADS * 2 { a.slab.put(at, face, 1.0, places.WHITE) } else { a.patch.put(at, face, 1.0, places.WHITE) }
-    }
-    for i in 0..2u64 {
-        let n = p.heaps[i]
-        let side: f32 = if i == 0 { -1.0 } else { 1.0 }
-        let size = if n > 0.0 { std.f32.cbrt(n / 9.0) } else { 0.0 }
-        a.heap.put(if n > 0.0 { heap(side) } else { gone }, math.Quat.from_rotation_y(STOOP.yaw + side), std.f32.max(size, 0.05), places.WHITE)
-    }
-    // What's on the blade, and in the air.
-    let (hand, blade) = p.grip
-    let world = me.stood_turn
-    let digs = p.at != 99
-    let on_blade = digs && p.t > TAKEN * 0.7 && p.t < TOSSED
-    a.clod.put(if on_blade { me.stood_at.add(world.mul_vec3(blade.scale(player.SIZE))).add(v3(0.0, 0.05, 0.0)) } else { gone }, world, 0.9, places.WHITE)
-    for c in p.clods {
-        let at = gone
-        if c.on {
-            let k = c.t / 0.55
-            let to = heap(c.side)
-            at = c.from.lerp(to.add(v3(0.0, 0.25, 0.0)), k).add(v3(0.0, 0.62 * 4.0 * k * (1.0 - k) * 0.5, 0.0))
-        }
-        a.clod.put(at, math.Quat.from_rotation_x(c.t * 5.0), 0.95, places.WHITE)
-        a.clod.put(if c.on { at.add(v3(0.12, -0.05, 0.08)) } else { gone }, math.Quat.from_rotation_z(c.t * 6.0), 0.45, places.WHITE)
-    }
-    // The shovel: at work, carried, or leaning on the railing.
-    if digs {
-        let d = world.mul_vec3(blade.sub(hand)).normalize_or_zero()
-        a.shovel.put(me.stood_at.add(world.mul_vec3(hand.scale(player.SIZE))), along(d), 1.0, places.WHITE)
-    } else if p.holding && me.hands.right.holds() {
-        let (h, turn) = me.hands.right.grip()
-        a.shovel.put(h.add(turn.mul_vec3(v3(0.0, 0.10, -0.42))), turn.mul(along(v3(0.05, -0.30, 1.0).normalize_or_zero())), 1.0, places.WHITE)
-    } else {
-        let foot = STOOP.at(1.30, -1.50, 3.42)
-        let top = STOOP.at(1.02, -0.32, 3.20)
-        a.shovel.put(top, along(foot.sub(top).normalize_or_zero()), 1.0, places.WHITE)
-    }
     let lit = p.near < 120.0 && (p.step == CLEAR || p.step == TREATED)
     a.parlor.put(if lit { STOOP.at(2.65, -0.34, 0.0) } else { gone }, face, 1.0, places.WHITE)
     p.booker(s, r, mut crowd, me, mut a)
@@ -375,11 +163,6 @@ pub fn Stoop.draw(mut p: Stoop, mut s: quests.Stage, mut r: engine.Renderer, mut
     let sips = p.cup.left > 0.0 && me.hands.right.holds()
     a.cup.put(if sips { right } else { gone }, turn, 1.0, places.WHITE)
     if sips { a.steam.puff(right.add(v3(0.0, 0.05, 0.0)), 0.030, 0.24) }
-    a.slab.send(mut r)
-    a.patch.send(mut r)
-    a.clod.send(mut r)
-    a.heap.send(mut r)
-    a.shovel.send(mut r)
     a.cup.send(mut r)
     a.hall.send(mut r)
     a.leaf.send(mut r)
@@ -431,64 +214,6 @@ fn Stoop.booker(p: Stoop, s: quests.Stage, r: engine.Renderer, mut crowd: people
     }
 }
 
-/// Snow as it fell on a step: `wide` by `deep`, `high` over the tread, its lower edge hanging over the one below. About its middle on
-/// the slope; drop: how much lower its front is than its back.
-fn fallen(wide: f32, deep: f32, high: f32, drop: f32) -> engine.Mesh {
-    let m = engine.Mesh.new()
-    let points: Vec<math.Vec3> = []
-    let (nu, nv) = (14u32, 12u32)
-    for i in 0..=nu {
-        let x = (i.to_f32() / nu.to_f32() - 0.5) * wide
-        for j in 0..=nv {
-            // Up at the back, over the top, and down the front.
-            let f = j.to_f32() / nv.to_f32()
-            let z = (std.f32.clamp((f - 0.12) / 0.76, 0.0, 1.0) - 0.5) * deep
-            let lip = 1.0 - 0.32 * ease(0.30, 0.5, std.f32.abs(z / deep))
-            let soft = 0.022 * snowballs.lump(x * 1.3, z * 2.0, 1.0) * (1.0 - ease(0.36, 0.5, std.f32.abs(x / wide)))
-            let ground = -drop * (z / deep)
-            // (The step's own tread is level: the snow lies less steep than the stairs.)
-            let top = ground * 0.72 + high * lip + soft
-            points.push(v3(x, if j == 0 || j == nv { ground - 0.05 } else { top }, z + (if j == nv { 0.012f32 } else { 0.0 })))
-        }
-    }
-    snowballs.skin(mut m, points.view_of(), nu, nv, snowballs.NOTHING, snowballs.PACKED)
-    // Its cut ends.
-    for s in [0u32, nu] {
-        let from = (s * (nv + 1)).to_u64()
-        for j in 1..nv.to_u64() - 1 {
-            let (a, b, c) = (points[from], points[from + j], points[from + j + 1])
-            if s == 0 { m.quad(a, b, c, a, snowballs.NOTHING, snowballs.PACKED) } else { m.quad(a, c, b, a, snowballs.NOTHING, snowballs.PACKED) }
-        }
-    }
-    m
-}
-/// A snow shovel along +z from the top of its handle: a D grip, an ash shaft, a blue blade.
-fn shovel_mesh() -> engine.Mesh {
-    let m = engine.Mesh.new()
-    let ash: [f32; 4] = [0.66, 0.50, 0.31, 1.0]
-    let blue: [f32; 4] = [0.13, 0.27, 0.47, 1.0]
-    let bare: [f32; 4] = [2.0, 0.6, 0.0, 0.0]
-    let paint: [f32; 4] = [0.0, 0.5, 0.0, 0.0]
-    m.tube(v3(-0.055, 0.0, 0.0), v3(0.055, 0.0, 0.0), 0.014, 0.014, 8, IRON, paint)
-    for s in [-1.0f32, 1.0] { m.tube(v3(0.055 * s, 0.0, 0.0), v3(0.0, 0.0, 0.09), 0.010, 0.010, 7, IRON, paint) }
-    m.tube(v3(0.0, 0.0, 0.08), v3(0.0, 0.0, 0.98), 0.0155, 0.0145, 9, ash, bare)
-    // The blade: a shallow scoop, wider than long.
-    let first = m.count()
-    for i in 0..=8u32 {
-        let u = i.to_f32() / 4.0 - 1.0
-        for j in 0..=6u32 {
-            let v = j.to_f32() / 6.0
-            let p = v3(u * 0.225, 0.075 * u * u * (1.0 - 0.4 * v) + 0.045 * (1.0 - v) * (1.0 - v) - 0.035, 0.90 + 0.36 * v)
-            let _ = m.add(engine.Vertex { p, n: v3(-u * 0.5, 1.0, 0.15).normalize_or_zero(), color: blue, data: paint })
-        }
-    }
-    for i in 0..8u32 { for j in 0..6u32 {
-        let k = first + i * 7 + j
-        m.tri(k, k + 1, k + 8)
-        m.tri(k, k + 8, k + 7)
-    } }
-    m
-}
 /// The parlor by lamplight, on the glass: curtains, a lamp, and Ruth's head over the top of an upright piano. About the sill's middle.
 fn parlor_mesh() -> engine.Mesh {
     let m = engine.Mesh.new()
@@ -514,19 +239,7 @@ fn parlor_mesh() -> engine.Mesh {
 }
 fn pane(mut m: engine.Mesh, x0: f32, y0: f32, x1: f32, y1: f32, z: f32, c: [f32; 4]) { m.quad(v3(x0, y0, z), v3(x1, y0, z), v3(x1, y1, z), v3(x0, y1, z), c, GLOW) }
 fn StoopModels.new(mut r: engine.Renderer) -> StoopModels needs { engine.Host } {
-    let white = r.material("snow_things", engine.MaterialOptions { two_sided: true })
     let stuff = r.material("places_material", engine.MaterialOptions { two_sided: true })
-    let clod = engine.Mesh.new()
-    snowballs.ball_of_snow(mut clod, v3(0.0, 0.0, 0.0), 0.15, 0.62, 4.1, 18, 10)
-    snowballs.ball_of_snow(mut clod, v3(0.11, 0.0, 0.02), 0.10, 0.7, 1.4, 14, 8)
-    snowballs.ball_of_snow(mut clod, v3(-0.11, -0.01, -0.02), 0.09, 0.7, 6.4, 14, 8)
-    // Nine scoops' worth.
-    let heap = engine.Mesh.new()
-    snowballs.ball_of_snow(mut heap, v3(0.0, -0.05, 0.0), 0.62, 0.74, 3.3, 30, 16)
-    snowballs.ball_of_snow(mut heap, v3(0.34, -0.08, 0.22), 0.38, 0.72, 8.3, 22, 12)
-    snowballs.ball_of_snow(mut heap, v3(-0.30, -0.08, -0.32), 0.40, 0.66, 5.9, 22, 12)
-    snowballs.ball_of_snow(mut heap, v3(-0.36, -0.06, 0.28), 0.27, 0.70, 1.9, 18, 10)
-    StoopModels { slab: quests.Thing.new(mut r, white, fallen(0.93, TREAD + 0.05, 0.17, RISE + 0.03), 0.6, 170.0), patch: quests.Thing.new(mut r, white, fallen(0.93, LANDING, 0.20, 0.0), 0.8, 170.0), clod: quests.Thing.new(mut r, white, move clod, 0.3, 60.0)
-        heap: quests.Thing.new(mut r, white, move heap, 0.9, 140.0), shovel: quests.Thing.new(mut r, stuff, shovel_mesh(), 1.4, 80.0), cup: quests.Thing.new(mut r, stuff, mug_mesh([0.20, 0.33, 0.50, 1.0], [0.0, 0.25, 0.0, 0.0], [0.55, 0.27, 0.06, 1.0]), 0.1, 40.0), hall: quests.Thing.new(mut r, stuff, hall_mesh(), 1.3, 120.0)
+    StoopModels { cup: quests.Thing.new(mut r, stuff, mug_mesh([0.20, 0.33, 0.50, 1.0], [0.0, 0.25, 0.0, 0.0], [0.55, 0.27, 0.06, 1.0]), 0.1, 40.0), hall: quests.Thing.new(mut r, stuff, hall_mesh(), 1.3, 120.0)
         leaf: quests.Thing.new(mut r, stuff, leaf_mesh(), 1.2, 120.0), parlor: quests.Thing.new(mut r, stuff, parlor_mesh(), 1.2, 140.0), steam: Steam.new(r) }
 }

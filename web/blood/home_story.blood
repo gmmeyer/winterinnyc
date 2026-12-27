@@ -7,7 +7,7 @@
 ///     Home.begin_story   lies down; dark until the page says the visitor is there (`Home.wake`)
 ///     Home.morning       its rules, every frame in the room
 ///     Home.step_out      through the door, once the street is there
-///     Home.neighbor      somebody shoveling, on the first way out
+///     Home.neighbor      Sam next door, shoveling: on the first way out, and until his own steps are done (errands_favor.blood)
 ///
 /// The page hears `story=room` (there's something to wake up to), `story=up`, `story=out` and `story=`; the words of the letter and of
 /// Lorraine's card at the end are in host/letter.ts.
@@ -62,6 +62,8 @@ struct Story {
     dig: f32 = 0.0
     met: bool = false
     face: f32 = 0.0
+    /// Seconds since somebody did his steps (99: not just now).
+    thanks: f32 = 99.0
     sounds: StorySounds = StorySounds {}
 }
 
@@ -118,7 +120,8 @@ fn Home.begin_home(mut h: Home, mut s: quests.Stage, mut me: player.Player) need
     set(mut me, at, facing(at, v3(0.1, 0.0, 0.0)))
     me.pitch = -0.04
 }
-const TREE_LIES: math.Vec3 = math.Vec3 { x: -1.4, y: -1.6, z: 4.6 }
+/// (Clear of the neighbor's steps, and of what's offered there.)
+const TREE_LIES: math.Vec3 = math.Vec3 { x: -0.45, y: -1.6, z: 4.6 }
 /// The visitor is there.
 fn Home.wake(mut h: Home) { if h.story.on { h.story.awake = true } }
 
@@ -302,23 +305,35 @@ fn Home.neighbor(mut h: Home, mut s: quests.Stage, me: player.Player) needs { en
         s.snow(0.5 * (1.0 - std.f32.smoothstep(30.0, 80.0, q.out)))
         if q.out > 9.0 { h.say_story(0) }
     }
-    if !q.there { return }
     let at = HOUSE.world(DIGS)
     let away = far_from(me, at)
-    if away > 70.0 && !h.inside {
+    // As long as his own steps want doing he's out here, whenever one comes by.
+    if h.owed && !q.there && away < 66.0 { h.story.there = true }
+    if !h.story.there { return }
+    if away > 70.0 && !h.inside || h.eve >= 0.0 || h.guests {
         h.story.there = false
         return
     }
+    if h.story.sounds.shovel == 0 { h.story.sounds.shovel = s.sound("errand_shovel") }
+    if q.thanks < 90.0 { h.story.thanks += s.dt }
     let was = q.dig
     // A rest between one shovelful and the next, and for somebody who stops to talk.
     let talks = away < 3.4 && !h.inside
-    if !(talks && was % HEAVE > errands.SCOOP) { h.story.dig += s.dt }
-    if h.story.dig % HEAVE < was % HEAVE { let _ = s.play(q.sounds.shovel, if h.inside { 0.16 } else { 0.5 }, at.x.to_f64(), at.z.to_f64()) }
-    if talks && !q.met && s.quiet() && s.prompt("Say good morning") {
+    if !((talks || q.thanks < THANKS) && was % HEAVE > errands.SCOOP) { h.story.dig += s.dt }
+    if h.story.dig % HEAVE < was % HEAVE && (!h.inside || q.on) { let _ = s.play(h.story.sounds.shovel, if h.inside { 0.16 } else { 0.5 }, at.x.to_f64(), at.z.to_f64()) }
+    let morning = s.clock > 4.0 && s.clock < 12.0
+    if talks && !q.met && (!h.knows || q.out < 90.0) && s.quiet() && s.prompt(if morning { "Say good morning" } else { "Say hello" }) {
         h.story.met = true
-        s.say("The neighbor", if h.lived_in { "Morning, neighbor! Your place looks good from down here. Tell Lorraine I said so, if you write." } else { "Morning! You must be the new neighbor, in Lorraine's old place. I shoveled your steps. She always did mine." })
+        let hello = if morning { "Morning" } else { "Hello" }
+        if !h.owed { s.say("Sam", "$hello, neighbor! My steps still look good. Thank you again!") }
+        else { s.say("The neighbor", if h.lived_in { "$hello, neighbor! Your place looks good from down here. I shoveled your steps. Lorraine always did mine." } else { "$hello! You must be the new neighbor, in Lorraine's old place. I shoveled your steps. She always did mine." }) }
     }
 }
+/// His steps are clear: he looks up from his work and waves.
+fn Home.thanked(mut h: Home) { h.story.thanks = 0.0 }
+const THANKS: f32 = 12.0
+/// A tree on the shoulder, or strapped to the bike.
+fn Home.carries(h: Home) -> bool { h.step == CARRYING && h.held != DOWN }
 fn Home.draw_neighbor(mut h: Home, mut a: Models, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, me: player.Player) needs { engine.Host } {
     if !h.story.there { return }
     let at = HOUSE.world(DIGS)
@@ -334,9 +349,22 @@ fn Home.draw_neighbor(mut h: Home, mut a: Models, mut r: engine.Renderer, world:
     let (pose, hand, end) = errands.shoveling(g, h.time, t, 1.0, 0.0)
     if std.f32.abs(h.story.face) > 0.02 { market.head(g, mut pose, h.story.face, 0.0) }
     let look = neighbor_look()
+    // Thanking somebody: straightened up and turned to them, the shovel stood in the snow at his side.
+    let up = std.f32.smoothstep(0.0, 0.9, h.story.thanks) * (1.0 - std.f32.smoothstep(THANKS - 1.0, THANKS, h.story.thanks))
+    if up > 0.0 {
+        yaw += std.f32.clamp(market.round_to(yaw, to), -2.4, 2.4) * 0.8 * up
+        let (way, tilt) = errands.regard(at, yaw, 1.6, me)
+        let k = h.story.thanks
+        pose.blend(errands.standing(g, h.time, way, tilt, 0.35, std.f32.smoothstep(0.5, 1.1, k) * (1.0 - std.f32.smoothstep(3.6, 4.4, k))), up)
+    }
     let turn = math.Quat.from_rotation_y(yaw)
     let from = at.add(turn.mul_vec3(hand.scale(look.scale)))
-    a.shovel.put(from, errands.along(turn.mul_vec3(end.sub(hand)).normalize_or_zero()), 1.0, places.WHITE)
+    let d = turn.mul_vec3(end.sub(hand)).normalize_or_zero()
+    if up > 0.0 {
+        from = from.lerp(HOUSE.world(DIGS.add(v3(0.30, 0.0, -0.62))).add(v3(0.0, at.y - HOUSE.y + 1.12, 0.0)), up)
+        d = d.lerp(v3(0.06, -1.0, 0.04), up).normalize_or_zero()
+    }
+    a.shovel.put(from, errands.along(d), 1.0, places.WHITE)
     crowd.act(r, me.cam, at, yaw, look, .Some(move pose))
 }
 

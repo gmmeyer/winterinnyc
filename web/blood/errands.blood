@@ -1,9 +1,10 @@
-/// Four small quests, met by chance: each has one person, one thing to do with one's hands, and one warm moment at the end.
+/// Five small quests, met by chance: each has one person, one thing to do with one's hands, and one warm moment at the end.
 ///
 ///     errands.blood          what they share, and the lost mitten (the Village)
 ///     errands_parcels.blood  three parcels, by bike from a diner on Amsterdam Avenue
 ///     errands_push.blood     a push for a taxi stuck in a snowbank (W 21st Street)
 ///     errands_stoop.blood    an old neighbor's steps (Mount Morris Park West)
+///     errands_favor.blood    our next-door neighbor's (W 78th Street); errands_shovel.blood: snow on steps and a shovel, for both
 ///     errands_things.blood   models; errands_tracks.blood: prints and snow on the ground
 ///
 /// Each saves `[1, step, times, active, ...]`: times is how often it was finished, so 1 or more means done. A quest is in the page's

@@ -243,10 +243,12 @@ frames a second; no ball through a wall, a tree or a person).
 **The small ones** (`errands*.blood`, `snowplay*.blood`) are met by chance: `Quests.met` keeps one out of the page's list until it has saved something, which it does when
 first noticed; then it's under "Small things". Each saves `<id>:1,step,times,active,...`. `errands.blood` has what they share and the lost
 mitten, `_parcels` the three parcels (its `DOORS` are real doors of W 75th, 76th and 78th from the tiles, and get gold numbers), `_push` the cab in the snow
-(`Traffic.also` is where cars stop for it), `_stoop` Mr. Booker's steps, `_things` the models,
+(`Traffic.also` is where cars stop for it), `_stoop` Mr. Booker's steps, `_favor` those of the neighbor on W 78th (Sam: `Home.neighbor` in
+`home_story.blood`, out there while `Home.owed`), `_shovel` what both stoops share (a `Site` says where the steps are and where the snow goes), `_things` the models,
 `_tracks` marks that stay on the ground (`shaders/prints.wgsl`: footprints, unshovelled snow, salt, a snowball's groove, a sled's runners). To
 look at one, start beside it: `?walk&at=x,0,z,yaw,pitch`. Their sounds: `tools/winter/small_sounds.py`. `quests.mjs` parts (`quests_small.mjs`):
-`mitten-keys`, `mitten-touch`, `mitten-leave`, `parcels-keys`, `push-keys`, `push-touch`, `stoop-keys`, `stoop-touch`, `stoop-leave`.
+`mitten-keys`, `mitten-touch`, `mitten-leave`, `parcels-keys`, `push-keys`, `push-touch`, `stoop-keys`, `stoop-touch`, `stoop-leave`,
+`favor-keys`, `favor-touch`, `favor-leave`.
 
 `snowplay.blood` is Gerald, the snowman of Cedar Hill (`_stage` his looks and Wren's and Pop's): what's saved after `active` is where he
 stands from the lawn's middle (x, z, each + 50 m, in cm), the way he looks (thousandths of a radian) and what he has on, so he's still there

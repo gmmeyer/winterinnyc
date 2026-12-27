@@ -36,6 +36,8 @@ Rules
 - Nothing in the room is required: the window, the empty window, the kettle, the box marked Kitchen, a line each. A coat, and out.
   About a minute and a half with everything, twenty seconds in a hurry, skippable at any point.
 - Out on the stoop: the light up the street, the quiet (traffic comes back over a minute), a neighbor shoveling, the bike, the title.
+- The neighbor has done one's steps, and his own beside them are still under the snow. Doing them (asked for by the user) is offered after
+  "Good morning", never pushed; he's out there on every visit until they're done, and then says who he is.
 - Everybody sees it once. Whoever has progress keeps it, and wakes in a room that's lived in; the letter was written before either of them.
 - Every visit after that starts in the same room, up and dressed, a few steps from the door.
 - When Christmas Eve is over Lorraine's card lies by the album, and answers the letter. Both can be read again any time.
@@ -53,7 +55,7 @@ Rules
 
 ## Small quests and the album (asked for by the user)
 
-Small quests take one to three minutes, are met by chance while walking or riding, and end in a warm moment. They're listed under
+Small quests take up to three minutes, are met by chance while walking or riding, and end in a warm moment. They're listed under
 "Small things" only once met. None counts toward Christmas Eve. 7 to 12 are done (`errands*.blood`, `snowplay*.blood`).
 
 | Number | Quest | Where | What you do | File |
@@ -70,8 +72,9 @@ Small quests take one to three minutes, are met by chance while walking or ridin
 | 16 | Three blinks | One World Trade Center | From the observatory, blink Marisol's flashlight at the last boat home, and count what comes back | `decks_trade.blood` |
 | 17 | The beam with her name | Hudson Yards, W 33rd St | Go out on the sky deck's glass floor with June, slowly: her father chalked her name on a beam under it | `decks_edge.blood` |
 | 18 | The lady with the cake | Down any stairs of the subway | Dolores's glasses are fogged: ride three stops with her and tell her which is hers | `subway_quest.blood` |
+| 19 | Your neighbor's steps | W 78th St, the stoop beside yours | Sam shoveled yours on the first morning; do his. Under a minute | `errands_favor.blood` |
 
-**The album** (achievements, `album.blood`; done): a scrapbook of 51 postage stamps, on the page (J, or "Open the album" in the
+**The album** (achievements, `album.blood`; done): a scrapbook of 52 postage stamps, on the page (J, or "Open the album" in the
 settings) and as a real book on the parlor table. A stamp comes with one quiet line and a soft sound, never a banner. They reward noticing, wandering and kindness, not
 grinding: every quest, big and small; places reached on foot; long walks and rides; all three rinks; weather and hours; small jokes. A
 few are blank with a hint until found. Ones already earned by saved progress are given at once. Each small quest finished also hangs a

@@ -115,12 +115,12 @@ fn flake_mesh(k: u32) -> engine.Mesh {
     m
 }
 /// Where the j-th hangs: how far across its window (0..1), and how far under the window's top (m).
-const HANGING: [(u64, f32, f32); 12] = [(0, 0.50, 0.10), (1, 0.46, 0.16), (0, 0.76, 0.42), (1, 0.74, 0.50), (0, 0.27, 0.56), (1, 0.24, 0.62), (0, 0.56, 0.86), (1, 0.55, 0.98), (0, 0.18, 0.20), (1, 0.86, 0.24), (0, 0.84, 1.00), (1, 0.18, 0.26)]
+const HANGING: [(u64, f32, f32); 13] = [(0, 0.50, 0.10), (1, 0.46, 0.16), (0, 0.76, 0.42), (1, 0.74, 0.50), (0, 0.27, 0.56), (1, 0.24, 0.62), (0, 0.56, 0.86), (1, 0.55, 0.98), (0, 0.18, 0.20), (1, 0.86, 0.24), (0, 0.84, 1.00), (1, 0.18, 0.26), (1, 0.84, 0.92)]
 
 struct Keeps { table: quests.Thing, stamp: quests.Thing, flakes: Vec<quests.Thing> }
 fn Models.album(mut a: Models, mut r: engine.Renderer) -> Keeps needs { engine.Host } {
     let flakes: Vec<quests.Thing> = []
-    for k in 0..12u32 { flakes.push(quests.Thing.new(mut r, a.stuff, flake_mesh(k), 0.5, 45.0)) }
+    for k in 0..13u32 { flakes.push(quests.Thing.new(mut r, a.stuff, flake_mesh(k), 0.5, 45.0)) }
     Keeps { table: quests.Thing.new(mut r, a.stuff, table_mesh(), 5.2, 14.0), stamp: quests.Thing.new(mut r, a.stuff, stamp_mesh(), 0.05, 6.0), flakes }
 }
 /// inside: seen from the room; else from the street, against the lit panes.
@@ -133,7 +133,7 @@ fn Home.draw_album(h: Home, mut a: Models, mut r: engine.Renderer, inside: bool,
         a.keeps.push(move made)
     }
     for k in mut a.keeps {
-        for j in 0..12u64 {
+        for j in 0..13u64 {
             if !h.flakes[j] { continue }
             let (which, across, under) = HANGING[j]
             let at = if inside {

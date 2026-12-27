@@ -1,7 +1,7 @@
 // The small quests for quests.mjs, each start to finish as a visitor would, by keys or by thumbs: met by chance on the street
 // (they aren't in the page's list until then), done with one's own steps, and remembered. mitten-leave drops it halfway, reloads and goes on.
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const NAMES = { mitten: 'The lost mitten', parcels: 'Three parcels', push: 'A push', stoop: 'The stoop', snowman: 'A snowman', sled: 'Sledding' }
+const NAMES = { mitten: 'The lost mitten', parcels: 'Three parcels', push: 'A push', stoop: 'The stoop', snowman: 'A snowman', sled: 'Sledding', favor: "Your neighbor's steps" }
 
 export async function small(me, name, check) {
   const [which, how] = name.split('-')
@@ -21,7 +21,7 @@ export async function small(me, name, check) {
       return { here, under: head >= 0 && here > head }
     },
   }
-  if (await { mitten, parcels, push, stoop, snowman, sled }[which](t) === 'halfway') {
+  if (await { mitten, parcels, push, stoop, snowman, sled, favor }[which](t) === 'halfway') {
     // (Another part has the rest: each fits in about a minute.)
     const kept = await t.saved()
     check(kept?.[1] > 0 && !me.bad.length, `${name}: kept as "${id}:${kept}", no errors ${me.bad.slice(0, 4).join(' | ')}`)
@@ -34,8 +34,8 @@ export async function small(me, name, check) {
   check(t.mine(q) && !t.mine(q).active && !q.goal, `${name}: after a reload done, and nothing on: "${t.mine(q)?.progress}"`)
   const list = await t.listed()
   check(list.under, `${name}: in the list under "Small things"`)
-  // (stamps.ts has theirs from 8 on, in this order.)
-  check(await me.page.evaluate(k => winter.album().days[k] > 0, 8 + Object.keys(NAMES).indexOf(which)), `${name}: and its stamp is in the album`)
+  // (stamps.ts has theirs from 8 on, in this order; the neighbor's came later.)
+  check(await me.page.evaluate(k => winter.album().days[k] > 0, which === 'favor' ? 51 : 8 + Object.keys(NAMES).indexOf(which)), `${name}: and its stamp is in the album`)
   check(!me.bad.length, `${name}: no errors ${me.bad.slice(0, 4).join(' | ')}`)
   await me.context.close()
 }
@@ -184,6 +184,62 @@ async function stoop({ me, name, check, how, mine, face, saved, listed, says }) 
   await me.until('a cup in the hand, and done', q => q.use === 'Sip' && !mine(q).active); await sleep(800); await me.picture('06_cider')
   await me.turn(T - 2.6 + Math.PI); await sleep(300); await me.picture('07_heap')
   await me.turn(T + Math.PI); await sleep(300); await me.picture('08_view')
+}
+
+/** The neighbor's steps, right beside ours on W 78th: he has done ours. */
+async function favor({ me, name, check, how, mine, face, saved, listed, says }) {
+  const Y = -0.5088, X = 652.973, Z = -2680.53, at = (x, z) => [X + Math.cos(Y) * x + Math.sin(Y) * z, Z + Math.cos(Y) * z - Math.sin(Y) * x]
+  const bits = async () => { const b = (await saved())?.[4] ?? 0; let n = 0; for (let k = 0; k < 16; k++) n += b >> k & 1; return n }
+  const view = () => me.touch ? me.page.tap('#b-view') : me.page.keyboard.press('KeyV'), said = (what, re) => me.until(what, q => re.test(q.say), 20000)
+  // On our own landing, his steps to the left.
+  const from = at(2.31, 4.6); await me.load(`&walk&at=${from[0]},0,${from[1]},-29,-20&time=9.2`)
+  await me.walk(...at(2.31, 0.9), 0.4); await face(...at(0, 1.6)); await sleep(300); await me.picture('01_from_ours')
+  let q = await me.quest(); check(!mine(q)?.about || !(await listed()).under, `${name}: not in the list before he's been met`); check(!q.prompt.includes('steps'), `${name}: nothing offered over the railing`)
+  await me.walk(...at(2.31, 4.3), 0.5); await me.walk(...at(0, 4.7), 0.5); await face(...at(-2.09, 4.9))
+  await me.offered('Say good morning'); await me.picture('02_neighbor'); await me.act()
+  q = await said('he says what he did', /I shoveled your steps/); says(`"${q.say}"`); await sleep(400); await me.picture('03_morning')
+  if (me.touch) await sleep(1000); else await me.act()
+  await me.offered('Shovel his steps too', 20000); await me.picture('04_offered')
+  check((await listed()).under, `${name}: in the list under "Small things" now`)
+  await face(...at(-2.09, 4.9)); await me.offered('Shovel his steps too'); await me.act()
+  q = await me.until('it begins', q => mine(q).active && q.goal.startsWith('Clear his steps')); says(`"${q.say}"`)
+  await sleep(700); await me.picture('05_shovel')
+  const start = Date.now(); let shots = 0
+  for (const z of [3.6, 3.05, 2.75, 2.5, 2.2, 1.95, 1.65, 1.35, 1.0, 0.8]) {
+    if (!mine(await me.quest()).active) break
+    await me.walk(...at(0, z), 0.32); await face(...at(0, 0))
+    if (z === 3.6 && !me.touch) await me.page.evaluate(() => winter.input(3, 0, 0, 230))
+    if (z === 2.2 && how !== 'leave') { await view(); await sleep(700) }
+    if ((await me.quest()).use !== 'Shovel') continue
+    const up = await me.hold(); await sleep(shots ? 1900 : 330)
+    if (!shots++) { await me.picture('06_scoop'); await sleep(220); await me.picture('07_toss'); await sleep(1300) }
+    if (z === 2.2) await me.picture('08_third')
+    await up(); await sleep(950)
+    if (z === 2.2 && how !== 'leave') await view()
+    if (z === 2.2 && how === 'leave') {
+      const had = await bits()
+      await me.leave(); await me.until('it lets go', q => !mine(q).active && !q.goal); await me.picture('left')
+      await me.load(); q = await me.quest()
+      check(!mine(q).active && /steps? to go/.test(mine(q).progress) && await bits() === had && had > 0, `${name}: left halfway, reloaded: "${mine(q).progress}", ${had} scoops still clear`)
+      await me.there((await listed()).here - 1); await sleep(900); await me.picture('back')
+      await me.walk(...at(0, 3.9), 0.5); await face(...at(0, 0))
+      await me.offered('Finish his steps'); await me.picture('back_offered'); await me.act(); await me.until('it goes on', q => mine(q).active)
+    }
+  }
+  for (let k = 0; k < 14 && mine(await me.quest()).active; k++) {
+    const b = (await saved())[4], j = [...Array(16).keys()].find(j => !(b >> j & 1)), z = j > 13 ? 1.3 : 1.2 + 0.28 * (7 - (j >> 1) - 0.5) + 0.9
+    await me.walk(...at(j % 2 ? 0.2 : -0.2, z), 0.35); await face(...at(j % 2 ? 0.46 : -0.46, z - 0.8))
+    if ((await me.quest()).use === 'Shovel') { await me.sip(); await sleep(1150) }
+  }
+  check(await bits() === 16, `${name}: all sixteen scoops, in ${((Date.now() - start) / 1000).toFixed(0)} s with the pictures`)
+  if (!me.touch) await me.page.evaluate(() => winter.input(3, 0, 0, -160))
+  await face(...at(-2.09, 4.9)); q = await said('he thanks one', /All clear/); says(`"${q.say}"`); await sleep(400); await me.picture('09_thanks')
+  await view(); await sleep(900); await me.picture('10_third'); await view()
+  q = await said('and says who he is', /I'm Sam/); says(`"${q.say}"`); await me.picture('11_sam')
+  check(!q.goal && !mine(q).active, `${name}: done, and nothing more is asked`)
+  const line = await me.page.waitForFunction(() => winter.album().line, { timeout: 20000 }).then(h => h.jsonValue()); await me.picture('12_stamp'); says(`"${line.split('¢').pop()}"`)
+  await me.walk(...at(0, 4.6), 0.5); await face(...at(0, 0)); await sleep(600); await me.picture('13_clear')
+  check(!(await me.quest()).prompt.includes('steps'), `${name}: and isn't offered again`)
 }
 
 /** Gerald, on Cedar Hill: three balls rolled and stacked (keys, touch); left with one ball and gone on with (leave). */

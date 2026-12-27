@@ -5,7 +5,7 @@
 //     [tree] [tree_touch] [tree_back] [tree_leave] [eve] [lights-keys] [lights-touch] [lights-leave] [carols-keys] [carols-touch] [carols-leave]
 //     [snow-keys] [snow-touch] [snow-leave] [snow-throws] [mitten-keys] [mitten-touch] [mitten-leave] [parcels-keys]
 //     [push-keys] [push-touch] [stoop-keys] [stoop-touch] [stoop-leave] [snowman-keys] [snowman-touch] [snowman-leave] [snowman-dress] [snowman-dress_touch]
-//     [sled-keys] [sled-touch] [sled-leave]
+//     [sled-keys] [sled-touch] [sled-leave] [favor-keys] [favor-touch] [favor-leave]
 //     [windows-keys] [windows-touch] [windows-leave] [photo-keys] [photo-touch] [photo-leave] [album-keys] [album-touch] [album-old]
 //     [story-keys] [story-touch] [story-home] [story-leave]
 //     [decks-empire] [decks-trade] [decks-edge] [decks-touch] [decks-leave] [decks-look]
@@ -13,7 +13,7 @@
 // (needs WINTER_CITY in a git worktree, as shot.mjs does). keys, touch, leave: Nora's list. skate*: the rink. show_*: the Merriwick; its show is
 // skipped through from the first scene to the last, but in show_whole (four minutes, by name only), which sits through it. tree*, eve: a tree home
 // and Christmas Eve (quests_home.mjs). snow-*: the snowball fight (quests_snow.mjs).
-// mitten-, parcels-, push-, stoop-, snowman-, sled-: the small ones met by chance (quests_small.mjs).
+// mitten-, parcels-, push-, stoop-, snowman-, sled-, favor-: the small ones met by chance (quests_small.mjs).
 // lights-: the big tree (quests_lighting.mjs). carols-: the choir (quests_carols.mjs).
 // windows-: the store windows (quests_windows.mjs). photo-: the family (quests_photo.mjs). album-: the stamps (quests_album.mjs). story-: the first
 // morning (quests_story.mjs). decks-: the three towers (quests_decks.mjs). Every part
@@ -38,7 +38,7 @@ import { story } from './quests_story.mjs'
 import { decks } from './quests_decks.mjs'
 import { subway } from './quests_subway.mjs'
 const [out = '/tmp/winter-quests', ...asked] = process.argv.slice(2)
-const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'show_keys', 'show_touch', 'show_leave', 'tree', 'tree_touch', 'tree_back', 'tree_leave', 'eve', 'lights-keys', 'lights-touch', 'lights-leave', 'carols-keys', 'carols-touch', 'carols-leave', 'snow-keys', 'snow-touch', 'snow-leave', 'snow-throws', 'mitten-keys', 'mitten-touch', 'mitten-leave', 'parcels-keys', 'push-keys', 'push-touch', 'stoop-keys', 'stoop-touch', 'stoop-leave', 'snowman-keys', 'snowman-touch', 'snowman-leave', 'snowman-dress', 'snowman-dress_touch', 'sled-keys', 'sled-touch', 'sled-leave', 'windows-keys', 'windows-touch', 'windows-leave', 'photo-keys', 'photo-touch', 'photo-leave', 'album-keys', 'album-touch', 'album-old', 'story-keys', 'story-touch', 'story-home', 'story-leave', 'decks-empire', 'decks-trade', 'decks-edge', 'decks-touch', 'decks-leave', 'decks-look', 'subway-keys', 'subway-touch', 'subway-leave', 'subway-30', 'subway-144', 'subway-end', 'subway-change', 'subway-home']
+const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'show_keys', 'show_touch', 'show_leave', 'tree', 'tree_touch', 'tree_back', 'tree_leave', 'eve', 'lights-keys', 'lights-touch', 'lights-leave', 'carols-keys', 'carols-touch', 'carols-leave', 'snow-keys', 'snow-touch', 'snow-leave', 'snow-throws', 'mitten-keys', 'mitten-touch', 'mitten-leave', 'parcels-keys', 'push-keys', 'push-touch', 'stoop-keys', 'stoop-touch', 'stoop-leave', 'snowman-keys', 'snowman-touch', 'snowman-leave', 'snowman-dress', 'snowman-dress_touch', 'sled-keys', 'sled-touch', 'sled-leave', 'favor-keys', 'favor-touch', 'favor-leave', 'windows-keys', 'windows-touch', 'windows-leave', 'photo-keys', 'photo-touch', 'photo-leave', 'album-keys', 'album-touch', 'album-old', 'story-keys', 'story-touch', 'story-home', 'story-leave', 'decks-empire', 'decks-trade', 'decks-edge', 'decks-touch', 'decks-leave', 'decks-look', 'subway-keys', 'subway-touch', 'subway-leave', 'subway-30', 'subway-144', 'subway-end', 'subway-change', 'subway-home']
 mkdirSync(out, { recursive: true })
 const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
 // URL= uses a server that's already running.
@@ -486,7 +486,7 @@ Object.assign(SCREENS, { skate: SCREENS.keys, 'skate-touch': SCREENS.touch, 'ska
 const todo = [...parts]
 await Promise.all(Array.from({ length: Number(process.env.JOBS ?? 4) }, async () => { for (let part; (part = todo.shift());) {
   try {
-    const little = /^(mitten|parcels|push|stoop|snowman|sled)-(\w+)$/.exec(part)
+    const little = /^(mitten|parcels|push|stoop|snowman|sled|favor)-(\w+)$/.exec(part)
     if (little) await small(await visit(SCREENS[little[2].endsWith('touch') ? 'touch' : little[2]] ?? SCREENS.keys, part), part, check)
     else if (part === 'snow-throws') await throws(launch, url, check, out)
     else if (part.startsWith('snow-')) await snowballs(await visit(SCREENS[part.slice(5)], part), part, check)

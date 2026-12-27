@@ -192,6 +192,10 @@ export const STAMPS: Stamp[] = [
   { title: 'The late train', line: 'Six people, one of them singing.', hint: 'It runs all night. Hardly anybody else does.', a: 'plum', b: 'gold',
     draw: (a, b) => r(0, 0, 52, 56, a) + r(3, 7, 46, 26, PAPER, 2) + r(5, 9, 19.6, 20, a, 1) + r(27.4, 9, 19.6, 20, a, 1) + c(39, 16, 4.6, b) + c(41, 14.6, 4, a) + star(12, 15, 2, b) + star(19.4, 21, 1.6, b) + star(31, 24, 1.6, b) + r(0, 35, 52, 5, b, 1.5) + r(0, 40, 52, 9, b) + l('M10.4 35V48M21 35V48M31.4 35V48M42 35V48', a, .6)
       + p('M12 49V35Q12.6 28.6 20 28.4Q27.4 28.6 28 35V49Z', a) + c(20, 22.4, 7) + p('M12.6 21.6Q12.6 13.4 20 13.4Q27.4 13.4 27.4 21.6Q20 18.8 12.6 21.6Z', b) + c(20, 12.8, 2, b) + l('M15.4 22.8q1.4 1.2 2.8 0M21.8 22.8q1.4 1.2 2.8 0', a, .9) + `<ellipse cx="20" cy="26" rx="1.7" ry="2" fill="${a}"/>` + c(33.4, 21.6, 1.3) + l('M34.5 21.6V16.6q2.4 .8 2.2 2.8', PAPER, .9) + p('M12.6 35.4Q20 31 27.6 35L27 38.4Q20 35 13 38.8Z') + r(11.6, 45, 17, 4, a, 1.5) + r(0, 49, 52, 7, a) + l('M4 53H20M30 53H48', PAPER, .6) },
+  // Next door.
+  { title: 'Good neighbors', line: 'Sam did yours. You did his.', hint: 'Somebody has shoveled your steps at home. His own are right beside them.', a: 'pine', b: 'brick',
+    draw: (a, b) => r(0, 0, 52, 56, a) + pale(r(0, 0, 52, 30, PAPER), .16) + [3, 28].map((x, k) => r(x + 4, 4, 13, 24, PAPER) + r(x + 5.8, 6, 9.4, 22, k ? b : a) + c(x + 10.5, 11.6, 2.5, PAPER) + c(x + 10.5, 11.6, 1.3, k ? b : a) + c(x + 13.4, 18.6, .7) + [0, 1, 2, 3].map(j => r(x + 1.6 - j * .8, 28 + j * 5, 17.8 + j * 1.6, 5, b) + r(x + 1.6 - j * .8, 28 + j * 5, 17.8 + j * 1.6, 1.5, PAPER)).join('')).join('')
+      + drift(49) + [[24, 1], [28, -1]].map(([x, s]) => g(x, 36, 1, l('M0 -13V7', PAPER, 1.5) + l('M-2.6 -13.6H2.6', PAPER, 1.7) + p('M-4.4 6H4.4V12.6Q0 15.6 -4.4 12.6Z') + l('M-1.8 7.6V12.4M1.8 7.6V12.4', a, .6), 20 * s)).join('') + snow(151, 14, 0, 0, 52, 26) },
 ]
 
 /** The perforated edge: 60 by 74, a bite every four. */
