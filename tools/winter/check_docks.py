@@ -56,6 +56,11 @@ class Round:
             out[int(k)] += float(a)
         return out
 
+    def indoors(self, one, y):
+        """Whether a building's roof covers any of a shape."""
+        at = self.scene.roof_tree.query(one, predicate="intersects")
+        return bool((self.scene.roofs[at, :, 1].max(1) > y + 1.5).any()) if len(at) else False
+
     def wall(self, one, y, away):
         """Whether anything solid stands within `away` of a shape, at a person's height over y."""
         at = self.wall_tree.query(one, predicate="dwithin", distance=away)
@@ -89,6 +94,15 @@ def corners_height(scene, p, behind, ahead, half):
     u, v = (g.ravel() for g in np.meshgrid(np.linspace(-half, half, 9), np.linspace(-behind, ahead, 6)))
     _, y = scene.floor(np.array([p[0], p[2]]) + u[:, None] * right + v[:, None] * front)
     return float(np.max(np.abs(y - (p[1] + p[3] * u + p[7] * v)))) if np.isfinite(y).all() else math.inf
+
+
+def by_a_street(near, p, away, front):
+    """Whether there's a street's width of road past the curb `away` m before a thing (front: the way into the street)."""
+    right, _ = street.frame(p[5])
+    here = np.array([p[0], p[2]])
+    a, b = away + 0.3, away + docks.STREET_WIDE - SLACK
+    strip = shapely.Polygon([here + right * u + front * v for u, v in ((-0.4, a), (0.4, a), (0.4, b), (-0.4, b))])
+    return sum(v for k, v in near.ground(strip).items() if k in (ROAD, COBBLES)) > strip.area * 0.98
 
 
 def by_the_curb(near, one, p, mode, long):
@@ -141,6 +155,11 @@ def check_station(job):
         want = docks.CURB_STREET if mode == STREET else docks.CURB_SIDE
         if abs(away - want) > 0.2:
             bad.add("not by the curb")
+        out = street.frame(r[5])[1] * (1 if mode == STREET else -1)
+        if not by_a_street(near, r, -want if mode == STREET else want, out):
+            bad.add("no street by it")
+        if near.indoors(one, r[1]):
+            bad.add("in a building")
         if near.wall(one, r[1], rules["wall"] - SLACK):
             bad.add("wall")
         if near.snow(shapely.buffer(one, 0.05), r[1]) > 0.06:
@@ -220,8 +239,12 @@ def check_racks(job):
         if gap < 1.6:
             wrong, away = by_the_curb(near, one, p, FOR_RACK, long)
             bad |= set(wrong)
+            if math.isfinite(away) and not by_a_street(near, p, away, street.frame(p[5])[1]):
+                bad.add("no street by it")
             if not 0.3 < away < 0.8:
                 bad.add("not by the curb")
+        if near.indoors(one, p[1]):
+            bad.add("in a building")
         if near.wall(one, p[1], rules["wall"] - SLACK):
             bad.add("wall")
         for k in near.thing_tree.query(one, predicate="dwithin", distance=3):

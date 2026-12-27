@@ -33,6 +33,7 @@ class Tile:
     paths: np.ndarray      # where people walk
     props: np.ndarray
     bank: np.ndarray = field(default_factory=lambda: np.zeros((0, 3, 3)))
+    roofs: np.ndarray = field(default_factory=lambda: np.zeros((0, 3, 3)))    # buildings' level faces
 
 
 def unzstd(path):
@@ -150,6 +151,11 @@ def tile_of(s, i, j):
     for kind in SOLID:
         if kind in s:
             walls.append(triangles(kind)[0])
+    roofs = np.zeros((0, 3, 3))
+    if 0 in s:
+        tri = triangles(0)[0]
+        n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+        roofs = tri[np.abs(n[:, 1]) > 0.5 * np.maximum(np.linalg.norm(n, axis=1), 1e-9)]
     walks = np.zeros((0, 3, 3))
     if 6 in s:
         tri, _, k = triangles(6)
@@ -162,7 +168,7 @@ def tile_of(s, i, j):
         props = np.hstack([p, n, uv, uv2]).astype(np.float64)
         props[:, :3] += here
     bank = triangles(20)[0] if 20 in s else np.zeros((0, 3, 3))
-    return Tile(ground, kinds, edge, outs, np.concatenate(walls) if walls else np.zeros((0, 3, 3)), walks, lanes, info[:, 2], paths, props, bank)
+    return Tile(ground, kinds, edge, outs, np.concatenate(walls) if walls else np.zeros((0, 3, 3)), walks, lanes, info[:, 2], paths, props, bank, roofs)
 
 
 @dataclass(frozen=True)
@@ -268,6 +274,8 @@ class Scene:
         self.lanes, self.speeds = pick("lanes", "speeds")
         self.paths, = pick("paths")
         self.bank, = pick("bank")
+        self.roofs, = pick("roofs")
+        self.roof_tree = shapely.STRtree(shapely.polygons(self.roofs[:, :, [0, 2]]))
         props = np.concatenate([t.props for t in tiles])
         self.props = props[(np.abs(props[:, 0] - x) < reach) & (np.abs(props[:, 2] - z) < reach)]
         self.ground_tree = shapely.STRtree(shapely.polygons(self.ground[:, :, [0, 2]]))
@@ -296,6 +304,14 @@ class Scene:
         order = np.argsort(y, kind="stable")
         kind[at[order]], height[at[order]] = self.kinds[tri[order]], y[order]
         return kind, height
+
+    def indoors(self, points, y):
+        """Whether a building's roof is over points (n, 2) on ground of height y: here and there a house stands over the sidewalk."""
+        points, y = np.asarray(points, float).reshape(-1, 2), np.asarray(y, float)
+        out = np.zeros(len(points), bool)
+        at, tri = self.roof_tree.query(shapely.points(points), predicate="intersects")
+        out[at[self.roofs[tri, :, 1].max(1) > y[at] + 1.5]] = True
+        return out
 
     def walled(self, points, y, away, low=0.25, high=2.3):
         """Whether something solid stands within `away` of points (n, 2), between those heights over the ground's y."""

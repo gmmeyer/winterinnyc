@@ -24,9 +24,9 @@ def prop(kind, x, z, yaw=0.0, variant=0, height=0.0, width=0.0, extra=0.0, y=0.0
     return [x, y, z, height, width, yaw, variant, extra, kind, 0.0]
 
 
-def block(props=(), slope=0.0, deep=DEEP, walks=(), lanes=(), paths=()):
-    """The street runs along z 0..12 and round both corners; the sidewalk is `deep` m, houses behind it."""
-    ground = quad(0, -deep, 100, 0, 0.15, slope) + quad(-40, 0, 140, 12, 0, slope) + quad(-40, -30, 0, 0, 0, slope) + quad(100, -30, 140, 0, 0, slope)
+def block(props=(), slope=0.0, deep=DEEP, walks=(), lanes=(), paths=(), wide=12):
+    """The street runs along z 0..`wide` and round both corners; the sidewalk is `deep` m, houses behind it."""
+    ground = quad(0, -deep, 100, 0, 0.15, slope) + quad(-40, 0, 140, wide, 0, slope) + quad(-40, -30, 0, 0, 0, slope) + quad(100, -30, 140, 0, 0, slope)
     kinds = [street.PAVEMENT] * 2 + [street.ROAD] * 6
     line = [(0, 0.15, -deep), (0, 0.15, 0), (100, 0.15 + slope * 100, 0), (100, 0.15 + slope * 100, -deep)]
     top = slope * 100 + 10
@@ -192,6 +192,17 @@ class Audit(unittest.TestCase):
         p = self.row()
         p[2, 5] += 0.1
         self.assertIn("not straight", self.faults(p))
+
+    def test_in_a_building(self):
+        tile = block(self.row())
+        tile.roofs = np.array(quad(44, -5, 60, 5, 12, 0))
+        self.assertIn("in a building", audit(tile, self.row()))
+        self.assertTrue(all((abs(p[:, 0] - 52) > 8).all() for _, rows in planned(tile) for *_, p in rows))
+
+    def test_by_a_strip_of_road_only(self):
+        tile = block(self.row(), wide=2.6)
+        self.assertIn("no street by it", audit(tile, self.row()))
+        self.assertEqual(planned(tile), [])
 
     def test_racks(self):
         def found(*racks):

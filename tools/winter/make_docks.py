@@ -53,6 +53,7 @@ FLAT = 0.035           # how far the ground under a section may be from one plan
 NEAR, FAR = 60.0, 130.0
 RACK_FAR = 18.0
 STEP = 0.25            # along the curbs
+STREET_WIDE = 3.4      # this much road from the curb at least (m)
 SPARE = 0.04           # between a plate and a curb that bulges toward it (m)
 
 
@@ -257,7 +258,9 @@ def slices(scene, curb, mode, boxes, taken=()):
         good &= all_(np.isin(k2, (PAVEMENT, PAVERS)), 12) & all_(~scene.walled(way, y2, 0.15, 0.1), 12)
         good &= all_(~near_boxes(way, boxes[(boxes[:, 5] != SHED) & (boxes[:, 5] != CAR)], 0.15), 12)
         good &= all_(keep_distance(p, CARTS) > 0.5, len(body))
-    good &= all_(~scene.walled(p, y, RULES["wall"][mode]), len(body))
+    good &= all_(~scene.walled(p, y, RULES["wall"][mode]) & ~scene.indoors(p, y), len(body))
+    # A street to stand by, not a strip of road between two sidewalks.
+    good &= all_(np.isin(scene.floor(make(np.linspace(0.3, STREET_WIDE, 6)))[0], (ROAD, COBBLES)), 6)
     good &= all_(keep_distance(p, KEEP) > 0.0, len(body))
     good &= all_(~touched(p, scene.walk_shapes, RULES["crosswalk"][mode]), len(body))
     if len(taken):
@@ -466,7 +469,10 @@ def racks(job):
                 return None
         if np.abs(m @ fit - y[:9]).max() > 0.02 or abs(fit[1]) > 0.15:
             return None
-        if scene.walled(at, y, RULES["wall"][FOR_RACK], 0.1).any() or keep_distance(at[:9], KEEP).min() < 0 or keep_distance(at[:9], CARTS).min() < 0:
+        road = np.linspace(RACK_CURB + 0.3, RACK_CURB + STREET_WIDE, 7)
+        if by_curb and not np.isin(scene.floor(np.concatenate([p + right * u + front * road[:, None] for u in (-0.45, 0.0, 0.45)]))[0], (ROAD, COBBLES)).all():
+            return None
+        if scene.indoors(at, y).any() or scene.walled(at, y, RULES["wall"][FOR_RACK], 0.1).any() or keep_distance(at[:9], KEEP).min() < 0 or keep_distance(at[:9], CARTS).min() < 0:
             return None
         close = np.hypot(boxes[:, 0] - p[0], boxes[:, 1] - p[1]) < 12
         if close.any() and (street.box_distance(at[:9], boxes[close]) < room[close][None]).any():
