@@ -73,7 +73,7 @@ pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
     defer { std.hot.box_put<Game>(handle, move g) }
     let t = engine.TileInfo.of(g.world.tiles[id.to_u64()])
     if kind == engine.KIND_PROPS {
-        let kept = places.off_the_ice(t, data)
+        let kept = subway.on_the_street(t, places.off_the_ice(t, data))
         g.lamps.tile(id, t, kept.view_of())
         g.me.tile(g.world, id, t, kept.view_of())
         g.cars.tile(mut g.renderer, id, t, kept.view_of())
@@ -228,9 +228,9 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     g.report_in -= dt
     if g.report_in <= 0.0 {
         g.report_in = 0.25
-        let mode = if g.me.fly { "fly" } else if g.me.on_bike { "bike" } else if g.me.led.on && g.me.led.by.skates { "skate" } else if inside { "seat" } else { "walk" }
+        let mode = if g.me.fly { "fly" } else if g.me.on_bike { "bike" } else if g.me.led.on && g.me.led.by.skates { "skate" } else if inside && !g.quests.on_foot() { "seat" } else { "walk" }
         let (x, z) = g.quests.stage.above ?? (g.me.x, g.me.z)
-        let line = "state=${g.hour},$x,$z,${g.me.yaw * 57.29578},${mode},${g.weather_kind},${g.world.awaiting(city_x, city_z)}"
+        let line = "state=${g.hour},$x,$z,${g.me.yaw * 57.29578},${mode},${g.weather_kind},${g.world.awaiting(city_x, city_z)},${if g.quests.subway.below() { 1u32 } else { 0 }}"
         engine.Host.page(line)
     }
     g.input.next()

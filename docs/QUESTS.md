@@ -54,8 +54,9 @@ Small quests take one to three minutes, are met by chance while walking or ridin
 | 12 | Sledding | Pilgrim Hill | Borrow a sled, steer down, walk it back up | `snowplay.blood` |
 | 13 | Holiday windows | Fifth Avenue | Hot chestnuts from a cart, then moving scenes in five windows | `windows.blood` |
 | 14 | The photograph | By the big tree | Take a family's picture for them, framed by you | `photo.blood` |
+| 15 | The lady with the cake | Down any stairs of the subway | Dolores's glasses are fogged: ride three stops with her and tell her which is hers | `subway_quest.blood` |
 
-**The album** (achievements, `album.blood`; done): a scrapbook of 44 postage stamps, on the page (J, or "Open the album" in the
+**The album** (achievements, `album.blood`; done): a scrapbook of 47 postage stamps, on the page (J, or "Open the album" in the
 settings) and as a real book on the parlor table. A stamp comes with one quiet line and a soft sound, never a banner. They reward noticing, wandering and kindness, not
 grinding: every quest, big and small; places reached on foot; long walks and rides; all three rinks; weather and hours; small jokes. A
 few are blank with a hint until found. Ones already earned by saved progress are given at once. Each small quest finished also hangs a

@@ -37,7 +37,9 @@ const COLLAR: u64 = 40
 const SMALL_HOURS: u64 = 41
 const BREATHLESS: u64 = 42
 const BOOK: u64 = 43
-pub const COUNT: u64 = 44
+// The subway (what it keeps counts them: rides, whole lines, late ones).
+const RIDE: u64 = 44
+pub const COUNT: u64 = 47
 /// The day of what was done before the album was.
 const EARLIER: u32 = 1
 
@@ -54,9 +56,11 @@ fn finished(k: u64, n: [u32]) -> bool {
     }
 }
 /// How many of the small quests have been finished at least once: so many paper snowflakes hang in the parlor's windows.
-pub fn small_done(s: quests.Stage) -> [bool; 8] {
-    let out = [false; 8]
+pub fn small_done(s: quests.Stage) -> [bool; 9] {
+    let out = [false; 9]
     for k in 0..8u64 { out[k] = finished(SMALL + k, s.kept(QUESTS[SMALL + k]).view_of()) }
+    let cake = s.kept("subway")
+    out[8] = cake.len() > 2 && cake[2] > 0
     out
 }
 
@@ -211,6 +215,8 @@ pub fn Album.update(mut a: Album, mut s: quests.Stage, me: player.Player, world:
     // A quest has written something down: is it finished?
     if a.keeps != s.keeps {
         for k in 0..QUESTS.len() { if a.days[k] == 0 && finished(k, s.kept(QUESTS[k]).view_of()) { a.earn(mut s, k) } }
+        let down = s.kept("subway")
+        if down.len() > 7 { for k in 0..3u64 { if down[5 + k] > 0 { a.earn(mut s, RIDE + k) } } }
         a.keeps = s.keeps
     }
     a.announce(mut s, f.away)

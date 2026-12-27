@@ -255,6 +255,14 @@ Each file's Commons page is in `tools/reference/views.json` (`photo.page`).
   Cantiones, 1582), "God Rest Ye Merry, Gentlemen" (traditional English), "Jingle Bells" (James Pierpont, 1857) and "Joy to the
   World" ("Antioch", Lowell Mason, 1839). The applause, bells and taps are synthesized too.
 
+## The winter web game's subway
+
+- Station names, line numbers and their colors are plain facts. The line map, signs, mosaics and posters
+  (`web/public/subway/signs.webp`) are our own, drawn by `tools/winter/subway_signs.py` and lettered in Overpass and Cinzel (both SIL
+  Open Font License 1.1); no logo, map or picture of the operator's is used. Stations, train and people are made by code (`web/blood/subway*.blood`).
+- Sounds (`web/public/subway/*.m4a`), the door chime and the drummer's buckets among them: synthesized by
+  `tools/winter/subway_sounds.py`, with no samples or recordings.
+
 ## Engine
 
 - Godot Engine 4.7 (MIT license), https://godotengine.org.

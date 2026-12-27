@@ -67,7 +67,9 @@ test "a ride starts and ends still, and the distances fit the tunnel" {
         assert(a == 0.0 && va == 0.0 && std.f32.abs(b - far) < 0.01 && vb < 0.01)
         let (m, v, _) = along(all * 0.5, far)
         assert(std.f32.abs(m - far * 0.5) < 0.05 && v > FAST - 0.1)
-        let pieces = (far - 2.0 * HALF) / PIECE
+        // (From platform to platform; with a station on the way it's that one's.)
+        let apart = if PASSES[leg] == NOTHING_PASSED { far } else { far * 0.5 }
+        let pieces = (apart - 2.0 * HALF) / PIECE
         assert(std.f32.abs(pieces - std.f32.round(pieces)) < 0.001)
         // Never backward, never a jump.
         let was: f32 = 0.0

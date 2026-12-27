@@ -65,7 +65,7 @@ pub fn Subway.draw(mut w: Subway, mut s: quests.Stage, mut r: engine.Renderer, m
     }
     kit.shown = true
     let slide = w.slide()
-    let day = std.f32.lerp(1.5, 0.10, night)
+    let day = std.f32.lerp(3.6, 0.16, night)
     // Stations: this one, and what's passed on the way to it or from it.
     let shown: Vec<(u64, f32)> = [(w.stop, slide)]
     if w.aboard != NO_TRAIN {
@@ -90,12 +90,21 @@ pub fn Subway.draw(mut w: Subway, mut s: quests.Stage, mut r: engine.Renderer, m
     // The trains, and between the stations as much tunnel as one can see.
     let there = [w.placed(0), w.placed(1)]
     out.clear()
-    let first = std.f32.floor((-230.0 - slide - HALF) / PIECE).to_i32()
-    for k in first..first + 39 {
-        let z = slide + HALF + k.to_f32() * PIECE
-        let covered = false
-        for (_, at) in shown { if std.f32.abs(z + PIECE * 0.5 - at) < HALF { covered = true } }
-        if !covered { engine.Inst { pos: under(0.0, 0.0, z), data: [there[0], there[1], 0.0, 1.0] }.push_to(mut out) }
+    let ends: Vec<f32> = []
+    for (_, at) in shown { ends.push(at) }
+    for at in ends {
+        // From each station both ways, as far as the next one's edge (every gap is a whole number of pieces); half a gap from each side.
+        for way in [-1.0f32, 1.0] {
+            let gap: f32 = 9999.0
+            for other in ends { if (other - at) * way > 1.0 { gap = std.f32.min(gap, (other - at) * way - 2.0 * HALF) } }
+            let many = if gap > 9000.0 { 20u32 } else { std.f32.round(gap / PIECE).to_u32() }
+            // (The gap toward +z belongs to this one, the other way to the one there, if there is one.)
+            if way < 0.0 && gap < 9000.0 { continue }
+            for k in 0..many {
+                let z = if way > 0.0 { at + HALF + k.to_f32() * PIECE } else { at - HALF - (k + 1).to_f32() * PIECE }
+                if std.f32.abs(z) < 235.0 { engine.Inst { pos: under(0.0, 0.0, z), data: [there[0], there[1], 0.0, 1.0] }.push_to(mut out) }
+            }
+        }
     }
     r.set_all(kit.tunnel, out)
     let cars: Vec<f32> = []
@@ -134,7 +143,7 @@ pub fn Subway.draw(mut w: Subway, mut s: quests.Stage, mut r: engine.Renderer, m
     r.set_all(kit.arms, out)
     w.lamps(mut r, me)
     w.people(mut s, mut r, mut crowd, me, mut kit)
-    w.noise.hear(s, w.heard(me), s.dt)
+    w.hear(s, me, s.dt)
     s.room = .Some(quests.Room {
         light: engine.Light { dir: v3(0.0, 1.0, 0.0), color: v3(0.0, 0.0, 0.0), sun: v3(0.0, -1.0, 0.0), night: 1.0, exposure: 1.6 }
         weather: engine.Weather { snow_cover: 0.0, falling: 0.0, clouds: 0.0, haze: 0.0, wind_x: 0.0, wind_z: 0.0, wet: 0.0 }
@@ -180,12 +189,3 @@ fn Subway.lamps(w: Subway, mut r: engine.Renderer, me: player.Player) {
     }
 }
 
-// ---- Sounds ----
-
-@derive(Copy)
-struct Noise { asked: bool = false }
-struct Heard { aboard: bool = false }
-fn Subway.heard(w: Subway, me: player.Player) -> Heard { Heard {} }
-fn Noise.hear(mut n: Noise, s: quests.Stage, h: Heard, dt: f32) needs { engine.Host } {}
-fn Noise.gate(mut n: Noise, s: quests.Stage, in_: bool) needs { engine.Host } {}
-fn Noise.stop(mut n: Noise) needs { engine.Host } {}

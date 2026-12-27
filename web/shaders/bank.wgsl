@@ -2,7 +2,15 @@
 // and frozen together again, gray with grit and salt on the street's side. All of it is solid (three-dimensional)
 // patterns: nothing smears down the steep sides.
 fn bank_lumps(p: vec2f) -> f32 { return noise(p * 2.3) * 0.5 + noise(p * 6.1 + 4.0) * 0.3 + noise(p * 17.0) * 0.2; }
+// Stairs down to the subway with a bank across them (blood/subway.blood): nobody would leave it in there. x, z, the way they go (cos, sin).
+const DUG = array<vec4f, 7>(vec4f(-2002.46, 4731.33, -0.5390, -0.8423), vec4f(-71.34, 267.84, -0.2369, -0.9715), vec4f(343.60, -1072.32, -0.7828, -0.6222), vec4f(286.04, -1175.15, 0.0408, -0.9992), vec4f(1077.63, -3895.42, -0.4699, -0.8827), vec4f(3042.94, -4900.15, -0.4787, -0.8780), vec4f(3378.52, -5505.44, -0.4962, -0.8682));
+fn dug(p: vec2f) -> bool {
+  var out = false;
+  for (var k = 0; k < 7; k++) { let s = DUG[k]; let d = p - s.xy; if (abs(d.x * s.z - d.y * s.w - 0.9) < 2.7 && abs(d.x * s.w + d.y * s.z) < 0.95) { out = true; } }
+  return out;
+}
 fn keep(v: V) -> bool {
+  if (dug(v.world.xz)) { return false; }
   let edge = min(v.uv.x, 1.0 - v.uv.x) * 2.0;
   return edge * 5.0 + min(v.uv.y, 0.25) * 1.2 - 0.1 >= bank_lumps(v.world.xz) * 0.9;
 }

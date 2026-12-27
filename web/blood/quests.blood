@@ -30,7 +30,8 @@ pub const SNOWMAN: u64 = 11
 pub const SLEDDING: u64 = 12
 pub const WINDOWS: u64 = 13
 pub const PHOTO: u64 = 14
-const COUNT: u64 = 15
+pub const SUBWAY: u64 = 15
+const COUNT: u64 = 16
 const FIRST_SMALL: u64 = 7
 
 /// What the page's list says of a quest. id: a short word, never changed (progress is saved under it). x, z, yaw (degrees, as
@@ -299,14 +300,14 @@ fn Quests.card(k: u64) -> Card {
     // A line per quest.
     match k { SKATING => skating.Skating.card(), SHOW => show.Show.card(), HOME => home.Home.card(), SNOWBALLS => snowballs.Snowballs.card(), LIGHTING => lighting.Lighting.card(), CAROLS => carols.Carols.card()
         MITTEN => errands.Mitten.card(), PARCELS => errands.Parcels.card(), PUSH => errands.Push.card(), STOOP => errands.Stoop.card()
-        SNOWMAN => snowplay.Snowman.card(), SLEDDING => snowplay.Sled.card(), WINDOWS => windows.Windows.card(), PHOTO => photo.Photo.card()
+        SNOWMAN => snowplay.Snowman.card(), SLEDDING => snowplay.Sled.card(), WINDOWS => windows.Windows.card(), PHOTO => photo.Photo.card(), SUBWAY => subway.Subway.card()
         _ => market.Market.card() }
 }
 fn Quests.progress(q: Quests, k: u64) -> str {
     // A line per quest.
     match k { SKATING => q.skating.progress(), SHOW => q.show.progress(), HOME => q.home.progress(), SNOWBALLS => q.snowballs.progress(), LIGHTING => q.lighting.progress(), CAROLS => q.carols.progress()
         MITTEN => q.mitten.progress(), PARCELS => q.parcels.progress(), PUSH => q.push.progress(), STOOP => q.stoop.progress()
-        SNOWMAN => q.snowman.progress(), SLEDDING => q.sled.progress(), WINDOWS => q.windows.progress(), PHOTO => q.photo.progress()
+        SNOWMAN => q.snowman.progress(), SLEDDING => q.sled.progress(), WINDOWS => q.windows.progress(), PHOTO => q.photo.progress(), SUBWAY => q.subway.progress()
         _ => q.market.progress() }
 }
 /// Whether the list has it: a small one only once it has saved something, which it does when it's first noticed.
@@ -316,7 +317,7 @@ fn Quests.leave(mut q: Quests, k: u64, mut me: player.Player) needs { engine.Hos
     // A line per quest.
     match k { MARKET => { q.market.leave(mut q.stage, mut me) }, SKATING => { q.skating.leave(mut q.stage, mut me) }, SHOW => { q.show.leave(mut q.stage, mut me) }, HOME => { q.home.leave(mut q.stage, mut me) }, SNOWBALLS => { q.snowballs.leave(mut q.stage, mut me) }, LIGHTING => { q.lighting.leave(mut q.stage, mut me) }, CAROLS => { q.carols.leave(mut q.stage, mut me) }
         MITTEN => { q.mitten.leave(mut q.stage, mut me) }, PARCELS => { q.parcels.leave(mut q.stage, mut me) }, PUSH => { q.push.leave(mut q.stage, mut me) }, STOOP => { q.stoop.leave(mut q.stage, mut me) }
-        SNOWMAN => { q.snowman.leave(mut q.stage, mut me) }, SLEDDING => { q.sled.leave(mut q.stage, mut me) }, WINDOWS => { q.windows.leave(mut q.stage, mut me) }, PHOTO => { q.photo.leave(mut q.stage, mut me) }
+        SNOWMAN => { q.snowman.leave(mut q.stage, mut me) }, SLEDDING => { q.sled.leave(mut q.stage, mut me) }, WINDOWS => { q.windows.leave(mut q.stage, mut me) }, PHOTO => { q.photo.leave(mut q.stage, mut me) }, SUBWAY => { q.subway.leave(mut q.stage, mut me) }
         _ => {} }
     q.stage.hush()
     q.stage.no_note()
@@ -378,6 +379,8 @@ pub fn Quests.kept(mut q: Quests, data: [u8]) {
     q.windows.load(mut q.stage, was.view_of())
     let was = q.stage.kept("photo")
     q.photo.load(was.view_of())
+    let was = q.stage.kept("subway")
+    q.subway.load(was.view_of())
     let was = q.stage.kept("album")
     let strolls = q.stage.kept("strolls")
     q.album.load(mut q.stage, was.view_of(), strolls.view_of())
@@ -467,6 +470,7 @@ pub fn Quests.film(mut q: Quests, mut me: player.Player, dt: f32) {
     // A line per quest that films by where the player looks.
     q.show.film(mut q.stage, me.cam)
     q.photo.film(mut me)
+    q.subway.film(mut me)
     let s = q.stage.shot
     q.stage.shot_for -= dt
     let on = q.stage.shot_for > 0.0 && !me.fly
@@ -530,6 +534,8 @@ fn Stage.ducking(mut s: Stage, input: engine.Input) {
     }
     s.duck_ask = false
 }
+/// In a room that one walks about in as on the street.
+pub fn Quests.on_foot(q: Quests) -> bool { q.subway.on_foot() }
 /// What quests build: floors and walls of rooms (after update).
 pub fn Quests.build(mut q: Quests, mut world: engine.World) {
     q.home.build(mut world)

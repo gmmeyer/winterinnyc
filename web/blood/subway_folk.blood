@@ -16,6 +16,8 @@ const NOWHERE: u64 = 999
 const STANDS: [(f32, f32); 10] = [(0.33, -4.55), (-0.33, -5.50), (0.30, -2.25), (-0.30, -2.75), (0.36, 0.45), (-0.36, -0.50), (0.30, 2.75), (-0.30, 2.25), (0.33, 5.45), (-0.33, 4.60)]
 const PLACES: u64 = 46
 
+/// How long somebody stays in the player's way who pushes against them (s).
+const PATIENCE: f32 = 0.8
 struct Soul {
     look: people.Outfit
     key: u32
@@ -36,6 +38,8 @@ struct Soul {
     car: u64
     spot: u64
     stops: u32
+    /// How long the player has been pushing against them (s): after a moment they let them by.
+    pressed: f32 = 0.0
 }
 struct Folk {
     souls: Vec<Soul> = []
@@ -52,6 +56,10 @@ struct Folk {
     sitting: Option<figure.Pose> = .None
     mine_car: u64 = 99
     mine_seat: u64 = 99
+    /// Hers, who carries the cake.
+    her_track: u64 = 9
+    her_car: u64 = 99
+    her_seat: u64 = 99
 }
 fn Folk.draw_lot(mut f: Folk) -> f32 {
     f.count += 1
@@ -80,7 +88,7 @@ fn Folk.sitter(f: Folk, track: u64, car: u64, seat: u64) -> u32 {
 }
 /// Whether a place in the train we're in, or the one on `track`, is taken.
 fn Folk.has(f: Folk, track: u64, car: u64, spot: u64) -> bool {
-    if f.mine_car == car && f.mine_seat == spot { return true }
+    if f.mine_car == car && f.mine_seat == spot || f.her_track == track && f.her_car == car && f.her_seat == spot { return true }
     if spot < SEATS && f.sitter(track, car, spot) != 0 { return true }
     for s in f.souls { if s.track == track && s.car == car && s.spot == spot && (s.does == RIDES || s.does == BOARDS) { return true } }
     false
@@ -97,7 +105,7 @@ fn Folk.spot_by(mut f: Folk, track: u64) -> (f32, f32) {
         let x = if f.draw_lot() < 0.7 { 2.72 + 0.20 * f.draw_lot() } else { 1.35 + 0.35 * f.draw_lot() }
         at = (s * x, -HALF + 4.8 * (k + 1.5) + 2.67 + off * 0.62)
         // Nobody stands on somebody else's feet.
-        let free = true
+        let free = std.f32.hypot(at.0, at.1 - DRUMS_Z) > 1.9 && !(std.f32.abs(at.0) < 2.2 && at.1 > 41.0 && at.1 < 45.5)
         for o in f.souls { if o.track == track && o.frame == 0 && std.f32.hypot(o.x - at.0, o.z - at.1) < 0.9 { free = false } }
         if free { break }
     }
@@ -178,7 +186,7 @@ fn Soul.step(mut s: Soul, dt: f32, me: Option<(f32, f32)>) -> bool {
         // Someone's in the way: a moment's patience, then round them.
         let (px, pz) = (p.0 - s.x, p.1 - s.z)
         let near = std.f32.sqrt(px * px + pz * pz)
-        if near < 0.62 && (px * dx + pz * dz) > 0.0 {
+        if near < 0.62 && s.pressed < PATIENCE && (px * dx + pz * dz) > 0.0 {
             s.speed = 0.0
             let side: f32 = if px * dz - pz * dx > 0.0 { 1.0 } else { -1.0 }
             s.x += side * dz / std.f32.max(d, 0.1) * dt * 0.35
@@ -205,6 +213,7 @@ fn Soul.step(mut s: Soul, dt: f32, me: Option<(f32, f32)>) -> bool {
 fn Subway.live(mut w: Subway, me: player.Player, few: bool, dt: f32) {
     let f = std.mem.replace(mut w.folk, Folk {})
     f.full = crowded(w.hour)
+    if w.lady.body is .Some(b) && b.spot != NOWHERE && (b.does == BOARDS || b.does == RIDES) { f.her_track = b.track; f.her_car = b.car; f.her_seat = b.spot } else { f.her_track = 9 }
     let mine = ((me.x - UNDER_X).to_f32(), (me.z - UNDER_Z).to_f32())
     let slide = w.slide()
     if f.run != w.run {
@@ -312,12 +321,27 @@ fn Subway.live(mut w: Subway, me: player.Player, few: bool, dt: f32) {
         }
     }
     for s in mut f.souls {
+        let (ox, oz) = if s.frame == 0 { (0.0f32, slide) } else { (side_of(s.frame - 1) * TRACK, w.placed(s.frame - 1)) }
+        let (dx, dz) = (s.x + ox - mine.0, s.z + oz - mine.1)
+        let off_me = std.f32.sqrt(dx * dx + dz * dz)
+        if off_me < 0.72 { s.pressed += dt } else if off_me > 1.0 { s.pressed = 0.0 }
         if s.does == WAITS {
+            // A step along the platform for whoever wants by.
+            if off_me < 0.6 { s.z += (if dz < 0.0 { -1.0f32 } else { 1.0 }) * dt * 0.6 }
             let to = side_of(s.track) * 1.5707963
             s.yaw += market.round_to(s.yaw, to) * (1.0 - std.f32.exp(-dt * 3.0))
             continue
         }
-        if s.does == RIDES { continue }
+        if s.does == RIDES {
+            // Whoever stands makes room for the player, along the car, and takes their place again after.
+            if s.spot == NOWHERE || s.spot < SEATS { continue }
+            let (x, z) = place_of(s.spot)
+            let (dx, dz) = (s.x - (mine.0 - side_of(s.frame - 1) * TRACK), s.z - (mine.1 - w.placed(s.frame - 1)))
+            let d = std.f32.sqrt(dx * dx + dz * dz)
+            if d < 0.75 { s.z += (if dz < 0.0 { -1.0f32 } else { 1.0 }) * dt * 0.9 }
+            else if d > 1.3 { s.z += std.f32.clamp(car_z(s.car) + z - s.z, -0.5 * dt, 0.5 * dt); s.x += std.f32.clamp(x - s.x, -0.5 * dt, 0.5 * dt) }
+            continue
+        }
         let at = if s.frame == 0 { slide } else { w.placed(s.frame - 1) }
         let off = if s.frame == 0 { 0.0f32 } else { side_of(s.frame - 1) * TRACK }
         let there = s.step(dt, .Some((mine.0 - off, mine.1 - at)))
@@ -377,9 +401,17 @@ fn posed(r: figure.Rig, k: u64, t: f32, lean: f32) -> figure.Pose {
 /// How far a sitting body goes down so that it's on the seat and not in it.
 fn seat_drop(r: figure.Rig, scale: f32) -> f32 { SEAT_Y + 0.085 - r.joint(r.pose(figure.SIT, 0.0), figure.HIPS).p.y * scale }
 
-struct FolkKit { none_: u32 = 0 }
-fn FolkKit.new(mut r: engine.Renderer, finish: engine.Material) -> FolkKit needs { engine.Host } { FolkKit {} }
-fn FolkKit.none(mut k: FolkKit, mut r: engine.Renderer) {}
+/// Buckets and their sticks, a cake in its box, a piece of it, a pair of glasses.
+struct FolkKit { buckets: u64, sticks: u64, boxes: u64, pieces: u64, glasses: u64 }
+fn FolkKit.new(mut r: engine.Renderer, finish: engine.Material) -> FolkKit needs { engine.Host } {
+    let middle = v3(0.0, 0.0, 0.0)
+    FolkKit { buckets: made(mut r, finish, buckets_mesh(), 1.8, middle), sticks: made(mut r, finish, stick_mesh(), 0.5, middle), boxes: made(mut r, finish, cake_box_mesh(), 0.4, middle)
+        pieces: made(mut r, finish, piece_mesh(), 0.2, middle), glasses: made(mut r, finish, glasses_mesh(), 0.2, middle) }
+}
+fn FolkKit.none(mut k: FolkKit, mut r: engine.Renderer) {
+    let out: Vec<f32> = []
+    for set in [k.buckets, k.sticks, k.boxes, k.pieces, k.glasses] { r.set_all(set, out) }
+}
 
 /// Someone to draw: where, which way, who, in which shared pose or how far along a stride.
 struct Seen { at: math.Vec3, yaw: f32, look: people.Outfit, pose: u64, walk: Option<f32> }
@@ -390,12 +422,13 @@ fn Subway.people(mut w: Subway, mut s: quests.Stage, mut r: engine.Renderer, mut
     if !crowd.rig.ready() { return }
     let (cx, cz) = ((me.cam.x - UNDER_X).to_f32(), (me.cam.z - UNDER_Z).to_f32())
     let slide = w.slide()
-    let drop = seat_drop(crowd.rig, 1.0)
     let all: Vec<Seen> = []
     for p in w.folk.souls {
         let (ox, oz) = if p.frame == 0 { (0.0f32, slide) } else { (side_of(p.frame - 1) * TRACK, w.placed(p.frame - 1)) }
         let far = std.f32.abs(p.z + oz - cz)
         if far > (if few { 34.0f32 } else { 80.0 }) { continue }
+        // (Never seen from inside.)
+        if p.pressed > PATIENCE && std.f32.hypot(p.x + ox - cx, p.z + oz - cz) < 0.30 { continue }
         let walks = p.speed > 0.0
         let seated = p.does == RIDES && p.spot < SEATS
         let y = if seated { seat_drop(crowd.rig, p.look.scale) } else if p.frame == 0 { ground_y(p.x, p.z) } else { 0.0f32 }
@@ -456,20 +489,23 @@ fn Subway.people(mut w: Subway, mut s: quests.Stage, mut r: engine.Renderer, mut
         market.hand(crowd.rig, mut own, false, v3(-0.09, hips.y + 0.14, hips.z + 0.26), 0.3)
         w.folk.sitting = .Some(own)
     }
-    let _ = (cx, drop, kit.level)
+    w.draw_her(mut r, mut crowd, me, kit)
+    w.draw_busker(mut r, mut crowd, me, kit)
+    let _ = cx
 }
 fn sitting_as(key: u32, hold: u32) -> u64 { if hold == 1 { P_SIT_PHONE } else if key % 6 == 1 { P_DOZE } else if key % 2 == 0 { P_SIT } else { P_SIT_2 } }
 /// Whom the player walks into.
 pub fn Subway.near(w: Subway, x: f64, z: f64, mut things: Vec<player.Obstacle>) {
     if w.place != BELOW { return }
     let (px, pz) = ((x - UNDER_X).to_f32(), (z - UNDER_Z).to_f32())
+    if w.lady.body is .Some(b) && b.does == WAITS { things.push(player.Obstacle { x: UNDER_X + b.x.to_f64(), z: UNDER_Z + (b.z + w.slide()).to_f64(), half_x: 0.10, half_z: 0.10, low: UNDER_Y.to_f32(), high: UNDER_Y.to_f32() + 1.7 }) }
+    if w.drums() { things.push(player.Obstacle { x: UNDER_X, z: UNDER_Z + (DRUMS_Z + 0.45 + w.slide()).to_f64(), half_x: 0.42, half_z: 0.52, low: UNDER_Y.to_f32(), high: UNDER_Y.to_f32() + 1.4 }) }
     for p in w.folk.souls {
-        if p.does == RIDES && p.spot < SEATS { continue }
+        if p.does == RIDES && p.spot < SEATS || p.pressed > PATIENCE { continue }
         let (ox, oz) = if p.frame == 0 { (0.0f32, w.slide()) } else { (side_of(p.frame - 1) * TRACK, w.placed(p.frame - 1)) }
         let (dx, dz) = (p.x + ox - px, p.z + oz - pz)
         if dx * dx + dz * dz > 9.0 { continue }
         let y = UNDER_Y.to_f32() + (if p.frame == 0 { ground_y(p.x, p.z) } else { 0.0f32 })
-        // (Those already close don't push one about: they step round.)
         things.push(player.Obstacle { x: x + dx.to_f64(), z: z + dz.to_f64(), half_x: 0.04, half_z: 0.04, low: y, high: y + 1.7 })
     }
 }
