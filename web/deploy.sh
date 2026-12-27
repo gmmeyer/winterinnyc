@@ -5,6 +5,7 @@ set -e
 cd "$(dirname "$0")"
 city=${WINTER_CITY:-../data/web} out=../build/winter
 [ -f "$city/index.json" ] || { echo "no packed city in $city" >&2; exit 1; }
+export VITE_PACK=$(cd "$city" && find . -type f | LC_ALL=C sort | xargs shasum | shasum | cut -c1-8)
 ./build.sh; npx tsc --noEmit; npx vite build
 # (Made afresh each time, by this script alone.)
 rm -rf "$out"; mkdir -p "$out"

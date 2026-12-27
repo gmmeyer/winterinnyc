@@ -26,7 +26,9 @@ const unzip = async (b: ArrayBuffer) => {
 }
 
 async function start() {
-  const index = get(`${base}city/index.json`).then(r => r.json())
+  // (Browsers keep the city for an hour; a new pack, which the engine must match, has new addresses: deploy.sh.)
+  const pack = import.meta.env.VITE_PACK ? `?${import.meta.env.VITE_PACK}` : ''
+  const index = get(`${base}city/index.json${pack}`).then(r => r.json())
   const wasm = WebAssembly.compileStreaming(get(`${base}winter.wasm`))
   const gpu: Gpu = await openGpu(canvas, fail)
   gpu.measure = params.has('perf')
@@ -87,7 +89,7 @@ async function start() {
     host_image_load: (texture: number, layer: number, p: number, n: number) => gpu.imageLoad(texture, layer, base + str(p, n)),
     host_submit: (p: number, n: number) => gpu.submit(u32(p, n)),
     host_tile_load: (id: number, lod: number, i: number, j: number, solid: number) => {
-      queue.push({ id, url: `${base}city/${LODS[lod]}/${i}_${j}.bin`, solid: !!solid }); pump()
+      queue.push({ id, url: `${base}city/${LODS[lod]}/${i}_${j}.bin${pack}`, solid: !!solid }); pump()
     },
     // The page: lines of "key=value" the HUD shows (ui.ts).
     host_page: (p: number, n: number) => page(str(p, n)),
