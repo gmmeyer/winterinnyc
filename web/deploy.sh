@@ -1,0 +1,25 @@
+#!/bin/sh
+# Puts the finished page and the packed city on https://winterinnyc.com. --dry-run uploads nothing.
+# Needs `npx wrangler login` once. The city: ../data/web, or WINTER_CITY.
+set -e
+cd "$(dirname "$0")"
+city=${WINTER_CITY:-../data/web} out=../build/winter
+[ -f "$city/index.json" ] || { echo "no packed city in $city" >&2; exit 1; }
+./build.sh; npx tsc --noEmit; npx vite build
+# (Made afresh each time, by this script alone.)
+rm -rf "$out"; mkdir -p "$out"
+cp -R dist/. "$out/"
+cp -cR "$city" "$out/city" 2>/dev/null || cp -R "$city" "$out/city"
+cp ../CREDITS.md "$out/credits.txt"
+# A test for now: not for search engines. Names with a hash in them never change.
+cat > "$out/_headers" <<'H'
+/*
+  X-Robots-Tag: noindex
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/city/*
+  Cache-Control: public, max-age=3600
+H
+big=$(find "$out" -type f -size +25600k); [ -z "$big" ] || { echo "over Cloudflare's 25 MiB a file: $big" >&2; exit 1; }
+echo "$(find "$out" -type f | wc -l) files, $(du -sh "$out" | cut -f1)"
+npx --yes wrangler deploy "$@"

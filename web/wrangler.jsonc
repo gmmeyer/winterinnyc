@@ -1,0 +1,11 @@
+// The winter game's public page (web/deploy.sh). Only files: no code runs, and it's apart from nycheroes.party's own Worker.
+{
+  "name": "winterinnyc",
+  "compatibility_date": "2026-10-01",
+  "routes": [
+    { "pattern": "winterinnyc.com", "custom_domain": true },
+    { "pattern": "www.winterinnyc.com", "custom_domain": true }
+  ],
+  "workers_dev": false,
+  "assets": { "directory": "../build/winter" }
+}

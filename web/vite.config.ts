@@ -16,13 +16,17 @@ const city: Connect.NextHandleFunction = (req, res) => {
     createReadStream(file).pipe(res)
   } catch { res.statusCode = 404; res.end() }
 }
+const credits: Connect.NextHandleFunction = (_, res) => {
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8')
+  createReadStream(join(import.meta.dirname, '../CREDITS.md')).pipe(res)
+}
 export default defineConfig({
   base: './',
   server: { port: Number(process.env.PORT ?? 5180), hmr: false },
   build: { target: 'es2023', assetsInlineLimit: 0 },
   plugins: [{
     name: 'city',
-    configureServer: server => { server.middlewares.use('/city', city) },
-    configurePreviewServer: server => { server.middlewares.use('/city', city) },
+    configureServer: server => { server.middlewares.use('/city', city); server.middlewares.use('/credits.txt', credits) },
+    configurePreviewServer: server => { server.middlewares.use('/city', city); server.middlewares.use('/credits.txt', credits) },
   }],
 })

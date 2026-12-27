@@ -252,3 +252,8 @@ is a point beside it.
 - Your last level of polish is snow: `snow_amount(normal, world, exposure)` and `snow_color(world)` put it on what faces the sky.
 - Commit in your worktree's branch as you go (plain-English subject, no push). End with a short report: what works, how you checked
   it, picture paths, what's left, engine changes.
+
+## On the web
+
+`web/deploy.sh` builds and uploads the page, the packed city and the credits to https://winterinnyc.com (Cloudflare, only
+files; `web/wrangler.jsonc`); `--dry-run` uploads nothing. It's apart from nycheroes.party's own Worker. Only when asked.

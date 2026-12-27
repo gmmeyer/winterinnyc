@@ -1,3 +1,14 @@
+# Winter in NYC
+
+Walk, run and bike around Manhattan in winter, in a browser, as an ordinary person: skate, shop at the market, bring home a
+tree, build a snowman. The game is in [web/](web/), on its own small engine written in Blood; [docs/WEB.md](docs/WEB.md) says
+how it works and [docs/QUESTS.md](docs/QUESTS.md) what there is to do. `web/deploy.sh` puts it on
+https://winterinnyc.com.
+
+The packed city (`data/web`, about 530 MB) isn't in the repository; `tools/winter/pack_web.py` makes it.
+
+Everything below is about NYC Heroes, the Godot game it grew from.
+
 # NYC Heroes
 
 A superhero game that runs in a web browser: all five boroughs of New York
