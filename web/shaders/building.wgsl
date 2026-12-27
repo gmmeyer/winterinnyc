@@ -120,9 +120,17 @@ fn ledge(s: Surface, d: Face, coverage: f32) -> Surface {
 fn stonework(d: Face, f: Style, layer: i32, tint: vec3f) -> Surface {
   var s = plain(tint,d.n,0.85);
   if (d.detail > 0.0) {
-    let sample = scan_grad(layer,d.p + d.seed*17.3,d.dx,d.dy);
+    // The scans contain 20, 14, 16 and 22 courses. Set the course to about
+    // 70 mm including mortar, even on the reclaimed brick with broad joints.
+    var scale = 1.0;
+    if (layer == M_WORN_BRICK) { scale = 3.0; }
+    if (layer == M_FACTORY_BRICK) { scale = 1.31; }
+    if (layer == M_PAINTED_BRICK) { scale = 1.16; }
+    let sample = scan_grad(layer,d.p*scale+d.seed*17.3,d.dx*scale,d.dy*scale);
     let relief = d.detail * select(0.68,0.46,layer == M_CONCRETE);
-    s.color *= mix(vec3f(1),sample.tint * (0.45+0.55*sample.ao),relief);
+    let stain = mix(sample.tint,vec3f(luma(sample.tint)),select(0.44,0.82,layer == M_WORN_BRICK));
+    let strength = select(relief,0.38*d.detail,layer == M_WORN_BRICK);
+    s.color *= mix(vec3f(1),stain*(0.45+0.55*sample.ao),strength);
     s.normal = normalize(d.n + (d.t*sample.slope.x + UP*sample.slope.y)*relief);
     s.rough = mix(0.85,sample.rough,relief);
     if (layer == M_STONE) {
@@ -262,6 +270,9 @@ fn opening(p: vec2f, half_size: vec2f, fp: vec2f, arch: bool) -> f32 {
   }
   return mask;
 }
+fn direct_sun(d: Face) -> f32 {
+  return smoothstep(0.02,0.27,dot(F.sun.xyz,d.n))*(1.0-F.sun_color.w)*(1.0-F.air.z);
+}
 fn conditioner(d: Face, wall: Surface, xy: vec2f) -> Surface {
   let p = xy + d.eye*0.16 - vec2f(0,0.185);
   let shell = rect(p,vec2f(0.322,0.178),d.fp);
@@ -270,7 +281,7 @@ fn conditioner(d: Face, wall: Surface, xy: vec2f) -> Surface {
   var ac = plain(vec3f(0.47,0.455,0.41)*(1.0-vent*(0.94-0.52*grille)),d.n,0.49);
   ac.metal = 0.24;
   var s = wall;
-  s.color *= 1.0 - 0.5*rect(xy+d.sun*0.15-vec2f(0,0.17),vec2f(0.35,0.22),d.fp);
+  s.color *= 1.0 - 0.5*direct_sun(d)*rect(xy+d.sun*0.15-vec2f(0,0.17),vec2f(0.35,0.22),d.fp);
   s = coat(s,ac,shell*d.detail);
   return ledge(s,d,band(p.y,0.145,0.19,d.fp.y)*band(p.x,-0.326,0.326,d.fp.x)*d.detail);
 }
@@ -306,7 +317,7 @@ fn window(d: Face, f: Style, wall: Surface, k: u32, cell: vec2f, at: vec2f,
     let trim = plain(f.trim*(1.0-0.42*edge+0.15*band(top,0.135,0.18,d.fp.y)),d.n,0.78);
     let strength = d.detail*present;
     let shadow = band(p.x+d.sun.x*0.085,-width,width,d.fp.x)*band(bottom+d.sun.y*0.085,-0.155,0.0,d.fp.y);
-    s.color *= 1.0-strength*max(0.43*shadow,0.35*across*edge);
+    s.color *= 1.0-strength*max(0.43*shadow*direct_sun(d),0.35*across*edge);
     s = coat(s,trim,strength*max(across*max(sill,lintel),surround));
     let frost = max(band(bottom,-0.025,0.037,d.fp.y),band(moulding,0.18,0.225,d.fp.y)*step(-0.16,top));
     s = ledge(s,d,strength*across*frost);
@@ -319,9 +330,9 @@ fn window(d: Face, f: Style, wall: Surface, k: u32, cell: vec2f, at: vec2f,
     let offset = abs(seen)-half_size;
     let reveal_n = select(-sign(seen.y)*UP,-sign(seen.x)*d.t,offset.x>offset.y);
     let sunward = seen + depth*d.sun;
-    let sun = opening(sunward,half_size,d.fp+0.036,arch);
+    let sun = mix(0.74,opening(sunward,half_size,d.fp+0.036,arch),direct_sun(d));
     let reveal = plain(f.trim*0.45,normalize(d.n*0.36+reveal_n),0.8);
-    var bars = plain(f.frame*(0.39+0.61*sun),d.n,0.41);
+    var bars = plain(f.frame*(0.39+0.61*sun),d.n,0.47);
     bars.metal = select(0.16,0.64,ribbon);
     var rail = 0.0;
     if (f.system == FACTORY || k == LOFT) {
@@ -455,14 +466,17 @@ fn facade(d: Face, f: Style, k: u32, flags: u32, below: f32, world: vec3f) -> Su
   let resolve = smoothstep(vec2f(1.55),vec2f(4.1),period/d.fp);
   let upper = d.p.y >= d.h;
   if (!upper) {
+    let retail = (flags & (RETAIL|SIGNS)) != 0u || k == STORE;
+    let lobby = k == OFFICE || k == MIDCENTURY || k == TOWER || k == HOTEL || k == CONDO;
+    if (front && (retail || lobby)) { return shopfront(d,f,s,!retail); }
     s.color *= 0.69+0.31*smoothstep(0.39,0.52,d.p.y);
     s = ledge(s,d,band(d.p.y,0.486,0.52,d.fp.y));
     if (front && (flags & STOOP) == 0u) {
-      let lobby = k >= PREWAR;
-      let space = select(6.4,16.0,lobby);
+      let wide = k >= PREWAR;
+      let space = select(6.4,16.0,wide);
       let x = (fract(d.p.x/space)-0.5)*space;
-      if (abs(x)<select(0.75,1.21,lobby) && d.p.y<3.0) {
-        return door(d,plain(f.trim,d.n,0.74),vec2f(x,d.p.y),lobby);
+      if (abs(x)<select(0.75,1.21,wide) && d.p.y<3.0) {
+        return door(d,plain(f.trim,d.n,0.74),vec2f(x,d.p.y),wide);
       }
     }
     if (d.p.y < 0.0) { return s; }
@@ -486,6 +500,7 @@ fn facade(d: Face, f: Style, k: u32, flags: u32, below: f32, world: vec3f) -> Su
     s.rough = 0.26; s.metal = 0.32;
   }
   if (present > 0.0) { s = window(d,f,s,k,cell,at,resolve,present); }
+  if (front && (flags & ESCAPE) != 0u && d.detail>0.0) { s = escape(d,f,s,below); }
   if (f.base > 0.0 && abs(d.p.y-f.base)<0.28) {
     let belt = d.p.y-f.base;
     s = coat(s,plain(f.trim,d.n,0.71),band(belt,-0.11,0.14,d.fp.y));
@@ -530,4 +545,118 @@ fn surface(v: V) -> Surface {
   var s = facade(d,f,k,flags,below_top(v),v.world);
   if (!landmark) { s.open = 1.0-0.92*sat(v.wall.x)*(1.0-smoothstep(0.0,v.wall.y,v.uv.y)); }
   return s;
+}
+// Each four-letter word is four 4x6 stencils, top row first. Reading direction
+// follows the street even on walls whose U axis is reversed.
+fn lettering(d: Face, xy: vec2f, height: f32, word: vec4u) -> f32 {
+  let flip = sign(dot(cross(UP,d.n),d.t));
+  let p = xy*vec2f(flip,-1.0)*(6.0/height) + vec2f(9.5,3.0);
+  let fp = d.fp*(6.0/height);
+  let extent = rect(p-vec2f(9.5,3.0),vec2f(9.5,3.0),fp);
+  if (extent == 0.0) { return 0.0; }
+  let column = min(3u,u32(p.x*0.2));
+  let g = p - vec2f(f32(column)*5.0,0);
+  let bit = 23u - min(5u,u32(g.y))*4u - min(3u,u32(g.x));
+  let lit = f32((word[column]>>bit)&1u)*band(g.x,0.0,4.0,fp.x);
+  return extent*mix(0.39,lit,visible(1.7,max(fp.x,fp.y)));
+}
+
+fn shopfront(d: Face, f: Style, wall: Surface, lobby: bool) -> Surface {
+  let period = select(6.36,10.2,lobby);
+  let id = floor(d.p.x/period);
+  let r = hash(vec2f(id,613.0*d.seed));
+  let b = hash(vec2f(id+0.25,72.0*d.seed));
+  let x = d.p.x-(id+0.5)*period;
+  let y = d.p.y;
+  let width = 0.5*period-0.19;
+  let top = d.h-select(0.68,0.32,lobby);
+  let a = d.fp;
+  let night = F.sun_color.w;
+  let hour = F.sky_sun.w;
+  let closed = !lobby && (hour>20.0+4.0*b || hour<6.0+3.0*b || r<0.065);
+  let awning = !lobby && b<0.54 && top>2.46;
+  let door_x = select(-1.68,0.0,lobby);
+  let w = select(0.57,1.01,lobby);
+  let leaf = abs(x-door_x);
+  let entrance = leaf < w;
+  var paint = mix(vec3f(0.023,0.035,0.039),vec3f(0.028,0.127,0.093),b);
+  if (r > 0.57) { paint = select(vec3f(0.23,0.028,0.019),vec3f(0.018,0.043,0.104),b>0.55); }
+  var s = plain(select(paint,IRON,lobby),d.n,0.48);
+  if (y < top) {
+    let bulk = select(0.36,0.095,entrance);
+    let clear = band(y,bulk,top-0.077,a.y)*band(x,-width+0.076,width-0.076,a.x);
+    let members = max(band(leaf,w-0.061,w+0.05,a.x),band(y,2.19,2.265,a.y));
+    let vertical = select(centered_stripes((x-door_x-w)/1.59,0.036,a.x/1.59),
+                          select(0.0,band(leaf,-0.1,0.047,a.x),lobby),entrance);
+    let light = mix(vec3f(1,0.55,0.227),vec3f(0.86,0.93,1),r);
+    let watt = select(0.24+0.32*b,0.134,lobby);
+    let interior_light = light*watt*select(1.0,0.09,closed);
+    let seen = vec2f(x,y-0.5*top)-d.eye*0.119;
+    let glass = glazing(d,STORE,vec2f(id,1.0),seen,vec2f(2.0*width,top),interior_light,false,true,0.52);
+    s = coat(s,glass,clear*(1.0-max(members,vertical)));
+    let pull = band(leaf,0.089,0.126,a.x)*band(y,0.82,1.46,a.y);
+    s = coat(s,plain(vec3f(0.58,0.53,0.42),d.n,0.26),pull);
+    if (closed) {
+      let ribs = stripes(y/0.083,0.25,a.y/0.083);
+      let gap = stripes(y/0.083,0.41,a.y/0.083)*stripes(x/0.18,0.77,a.x/0.18);
+      var gate = plain(vec3f(0.224,0.23,0.217)*(1.0-0.58*ribs),normalize(d.n+UP*ribs*0.36),0.47);
+      gate.metal = 0.53;
+      s = coat(s,gate,1.0-0.68*gap);
+    }
+  } else if (!lobby) {
+    var word = vec4u(0xe9999eu,0xf8e88fu,0x88888fu,0xe4444eu); // DELI
+    if (r > 0.32) { word = vec4u(0x788887u,0x699f99u,0xf8e888u,0xf8e88fu); } // CAFE
+    if (r > 0.63) { word = vec4u(0x699996u,0xe99e88u,0xf8e88fu,0x9ddbb9u); } // OPEN
+    let letters = lettering(d,vec2f(x,y-top-0.32),0.376,word);
+    s.color += vec3f(0.72,0.68,0.56)*letters;
+    s.glow = vec3f(1,0.79,0.51)*letters*select(0.57,0.044,closed);
+    s.color *= 1.0-0.43*band(y,top,top+0.062,a.y);
+  }
+  if (awning && y<top) {
+    let drop = min(0.64,top-2.11);
+    let edge = top-drop;
+    let slope = smoothstep(edge+0.081,top,y);
+    let stripe = stripes((x+d.eye.x*0.35*(1.0-slope))/0.37,0.4,a.x/0.37);
+    let cloth = mix(paint,vec3f(0.63,0.58,0.48),stripe*select(0.12,1.0,r<0.51));
+    let scallop = 0.036*sin(17.0*x)*visible(0.37,d.px);
+    let mask = band(y,edge+scallop,top,a.y);
+    s.color *= 1.0-0.45*smoothstep(edge-0.47,edge,y);
+    let awn = plain(cloth*(0.64+0.42*slope),normalize(d.n+UP*slope*1.4),0.86);
+    s = coat(s,awn,mask);
+    s = ledge(s,d,band(y,top-0.055,top,a.y));
+  }
+  let pier = band(abs(x),width,period,a.x);
+  return coat(s,wall,pier);
+}
+
+// Rail pickets, paired stringers and open risers. Evaluate the same silhouette
+// toward the sun for the projected shadow and toward the eye for the ironwork.
+fn ironwork(d: Face, f: Style, dir: vec2f, below: f32) -> vec2f {
+  let p = d.p+dir*0.73;
+  let level = f.sill-0.22;
+  let y = modulo(p.y-level,d.h);
+  let x = (fract(p.x/(4.0*f.bay)+d.seed)-0.5)*4.0*f.bay;
+  let a = d.fp;
+  if (p.y < d.h+level || abs(x)>f.bay || p.y-y+1.02>d.p.y+below) { return vec2f(0); }
+  let post = max(stripes(x/0.136,0.15,a.x/0.136),band(abs(x),f.bay-0.06,f.bay,a.x));
+  let guard = max(band(y,0.918,0.969,a.y),band(y,0.105,0.92,a.y)*post);
+  let deck = band(y,-0.3,0.124,a.y);
+  let snow = max(band(y,0.099,0.147,a.y),band(y,0.951,0.986,a.y));
+  let step_x = x-(y/d.h-0.5)*2.7;
+  let along = band(step_x,-0.32,0.32,a.x+a.y);
+  let stringer = band(abs(step_x),0.286,0.35,a.x+a.y);
+  let risers = stripes(y*14.0/d.h,0.196,a.y*14.0/d.h);
+  let stair = max(stringer,along*risers)*step(d.h+level,p.y-y)*step(p.y-y+d.h,d.p.y+below);
+  return vec2f(max(max(guard,deck),stair),snow);
+}
+fn escape(d: Face, f: Style, surface_in: Surface, below: f32) -> Surface {
+  let mask = ironwork(d,f,d.eye,below);
+  var s = surface_in;
+  if (F.quality.x > 0.5 && direct_sun(d)>0.0) {
+    s.color *= 1.0-0.61*ironwork(d,f,d.sun,below).x*d.detail*direct_sun(d);
+  }
+  var steel = plain(IRON*0.56,d.n,0.49);
+  steel.metal = 0.42;
+  s = coat(s,steel,mask.x*d.detail);
+  return ledge(s,d,mask.y*d.detail);
 }
