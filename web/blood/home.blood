@@ -1,0 +1,785 @@
+/// Bring home a tree: choose a fir at the stand on Broadway and W 78th Street, carry it home on the shoulder or the bike, up the
+/// stoop with the red door, stand it up in the front window, string its lights, and hang on it what the other quests earned. When
+/// every one of theirs hangs there, it's Christmas Eve.
+///
+///     home.blood         the rules, what's remembered, and which quest earns what (`earned`)
+///     home_things.blood  the firs, the stand, the ornaments
+///     home_room.blood    the parlor, and its floor and walls
+///     home_folk.blood    the seller and the guests: how they stand and walk, what's said
+///     home_stage.blood   drawing it all, and Christmas Eve's pictures
+namespace home
+
+/// The stand: its space is x up the avenue, z from the curb toward the houses.
+const STAND: Place = Place { x: 427.9, y: 0.0, z: -2758.0, yaw: 1.198 }
+/// Where the firs one can choose stand in it: three at the curb, three along the houses, the walk between.
+const SPOTS: [(f32, f32); 6] = [(-5.3, 0.42), (-3.1, 0.50), (-1.1, 0.42), (-4.3, 4.55), (-2.0, 4.50), (0.2, 4.60)]
+
+// How far the story is.
+const LOOKING: u32 = 0
+const CHOOSING: u32 = 1
+const CARRYING: u32 = 2
+const STANDING: u32 = 3
+const LIT: u32 = 4
+
+// Where the tree is on the way home.
+const SHOULDER: u32 = 0
+const BIKE: u32 = 1
+const DOWN: u32 = 2
+
+const NOTHING: u64 = 99
+/// The keepsakes, then plain glass baubles: what the box holds.
+const KEEPSAKES: u64 = 6
+const THINGS: u64 = 15
+
+// ---- What the other quests earn ----
+
+/// One ornament for every quest that's been finished, read from what the quest saves of itself (`Stage.keep`), so nothing is asked
+/// of its code. id: the quest's (its Card's). A quest that isn't there, or saves something else, earns nothing yet.
+///
+/// "Finished" is read from its numbers in `earned`, below: the one place to change when a quest changes what it saves.
+struct Keepsake { id: str, name: str, a: str, line: str }
+fn keepsake(k: u64) -> Keepsake {
+    match k {
+        STAR => Keepsake { id: "market", name: "wooden star", a: "a", line: "The twin of Nora's star. There was enough of the old floorboard for two." }
+        SKATES => Keepsake { id: "skating", name: "pair of skates", a: "a", line: "All the way round, holding hands, then not holding hands." }
+        DANCER => Keepsake { id: "show", name: "dancer", a: "a", line: "Row twelve, on the aisle. For an hour nobody in the whole house was cold." }
+        SNOWBALL => Keepsake { id: "snowballs", name: "snowball in mittens", a: "a", line: "Somebody saved one. It won't melt, and it's never been thrown." }
+        GLASS => Keepsake { id: "lighting", name: "bulb from the big tree", a: "a", line: "The whole square counted down together, and then nobody could say a word." }
+        BELL => Keepsake { id: "carols", name: "little bell", a: "a", line: "It gives the first note. After that, you just need neighbors." }
+        _ => Keepsake { id: "", name: "glass bauble", a: "a", line: "Thin as a breath, from the five-and-ten. Every tree needs a few." }
+    }
+}
+/// What each quest saves, and which of it means it has been done at least once:
+///     market     [1, step, seed, got, treated, star, ...]    step 3 (done), or star 1 (a star of ours hangs on the big tree)
+///     skating    [1, laps, went, met, used, on]              laps: rounds with Posy
+///     show       [1, step, seen, on]                         seen: shows seen to the end
+///     snowballs  [1, wins, games, hats, on]                  games: rounds played, won or lost
+///     lighting   [1, step, lit, on]                          lit: times the switch was thrown
+///     carols     [1, found, whole, most, on, known]          whole: times the whole choir has sung
+fn earned(k: u64, n: [u32]) -> bool {
+    if n.len() < 2 || n[0] != 1 { return false }
+    match k {
+        STAR => n[1] == 3 || n.len() > 5 && n[5] == 1
+        SKATES => n[1] > 0
+        DANCER => n.len() > 2 && n[2] > 0
+        SNOWBALL => n.len() > 2 && (n[1] > 0 || n[2] > 0)
+        GLASS => n.len() > 2 && n[2] > 0
+        _ => n.len() > 2 && n[2] > 0
+    }
+}
+
+struct Models { firs: Vec<Vec<quests.Thing>>, strings: Vec<Vec<quests.Thing>>, fir: engine.Material, room: engine.Material, stuff: engine.Material
+    stand: quests.Thing, cross: quests.Thing, needle: quests.Thing, dot: quests.Thing, ornaments: Vec<quests.Thing>, window: quests.Thing, inside: Vec<Inside>, phone: bool }
+struct Inside { shell: quests.Thing, furniture: quests.Thing, door: quests.Thing }
+@derive(Copy)
+struct Sounds { on: bool = false, net: u32 = 0, rustle: u32 = 0, coins: u32 = 0, door: u32 = 0, click: u32 = 0, hang: u32 = 0, bells: u32 = 0, fire: u32 = 0, knock: u32 = 0 }
+@derive(Copy)
+struct Needle { at: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }, v: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }, floor: f32 = 0.0, age: f32 = 99.0, turn: f32 = 0.0 }
+/// A tree as it's drawn: the foot of its trunk, which way it points, how far it's netted.
+@derive(Copy)
+struct Held { at: math.Vec3, turn: math.Quat, net: f32 = 0.0, front: f32 = 9.0, sky: f32 = 1.0 }
+
+pub struct Home {
+    step: u32
+    tree: u64
+    held: u32
+    /// Where it lies when it's been put down.
+    lies: (f64, f32, f64, f32)
+    /// Where everything hangs: 0 in the box, else 1 + height * 200 + 256 * (its angle, of 256).
+    hung: [u32; 15]
+    earned: [bool; 6]
+    told: u32
+    eves: u32
+    seller: Seller
+    /// The fir being shown, and one that's been chosen.
+    showing: u64
+    /// Seconds since it was stood up, and since its lights went on being strung (-1: not now).
+    rising: f32
+    stringing: f32
+    /// What's in the hand, and how long since something was hung.
+    item: u64
+    hanging: f32
+    spot: (f32, f32)
+    seen: u64
+    /// In the parlor. going: 1 in, 2 out, 0 neither; how far the eyes are shut.
+    pub inside: bool
+    going: u32
+    dark: f32
+    /// Christmas Eve: seconds into it (-1: not now); guests are here; whether the camera is still ours.
+    eve: f32
+    guests: bool
+    film: bool
+    hush: f32
+    carrying: bool
+    models: Option<Models>
+    sounds: Sounds
+    fire_voice: u32
+    /// The ground at the stand, by whole meters along it, at the curb and by the houses.
+    ground: Vec<f32>
+    needles: Vec<Needle>
+    next: u64
+    was: Held
+    last: Held
+    kind: u32
+    blend: f32
+    look: u32
+    time: f32
+    clock: f32
+}
+pub fn Home.new() -> Home {
+    let none = Held { at: math.Vec3.ZERO, turn: math.Quat.IDENTITY }
+    Home { step: LOOKING, tree: 0, held: SHOULDER, lies: (0.0, 0.0, 0.0, 0.0), hung: [0; 15], earned: [false; 6], told: 0, eves: 0, seller: Seller {}, showing: NOTHING, rising: -1.0, stringing: -1.0
+        item: NOTHING, hanging: 9.0, spot: (0.5, 0.0), seen: NOTHING, inside: false, going: 0, dark: 0.0, eve: -1.0, guests: false, film: false, hush: 0.0, carrying: false, models: .None, sounds: Sounds {}, fire_voice: 0
+        ground: [], needles: [], next: 0, was: none, last: none, kind: 99, blend: 1.0, look: 0, time: 0.0, clock: 0.0 }
+}
+pub fn Home.card() -> quests.Card {
+    quests.Card { id: "home", name: "Bring home a tree", place: "Broadway and W 78th Street", about: "Choose a fir, carry it home, and hang on it what you've earned", x: 431.75, z: -2758.64, yaw: 29.7 }
+}
+/// Once it's up the way leads home.
+pub fn Home.card_now(h: Home) -> quests.Card {
+    if h.step < STANDING { return Home.card() }
+    let (x, z) = (653.05f64, -2675.93f64)
+    quests.Card { id: "home", name: "Your tree", place: "W 78th Street, the red door", about: if h.count() == 6 { "It's Christmas Eve. Go up and sit down a while" } else { "The box by the window has room for what the city gives you" }, x, z, yaw: -29.2 }
+}
+
+// ---- Progress ----
+
+/// How many keepsakes hang on the tree.
+fn Home.count(h: Home) -> u32 {
+    let n: u32 = 0
+    for k in 0..KEEPSAKES { if h.hung[k] != 0 { n += 1 } }
+    n
+}
+fn Home.free(h: Home, k: u64) -> bool { h.hung[k] == 0 && k != h.item && (k >= KEEPSAKES || h.earned[k]) }
+pub fn Home.progress(h: Home) -> str {
+    match h.step {
+        CHOOSING => "Looking at firs"
+        CARRYING => "The tree is on its way home"
+        STANDING => "It's up. Now its lights"
+        LIT => if h.eves > 0 { "Merry Christmas" } else { "${h.count()} of 6 keepsakes on it" }
+        _ => ""
+    }
+}
+fn Home.keep(h: Home, mut s: quests.Stage) needs { engine.Host } {
+    let (x, y, z, yaw) = h.lies
+    let n: Vec<u32> = [1, h.step, h.tree.to_u32(), h.held, ((x + 9000.0) * 100.0).to_u32(), (std.f32.max(y, 0.0) * 100.0).to_u32(), ((z + 9000.0) * 100.0).to_u32(), (std.f32.rem_euclid(yaw, TAU) * 100.0).to_u32()
+        h.eves, h.told, if s.active == quests.HOME { 1 } else { 0 }]
+    for k in h.hung { n.push(k) }
+    s.keep("home", n.view_of())
+}
+pub fn Home.load(mut h: Home, mut s: quests.Stage, n: [u32]) {
+    if n.len() >= 26 && n[0] == 1 && n[1] <= LIT && n[2] < 6 {
+        h.step = n[1]
+        h.tree = n[2].to_u64()
+        h.held = std.num.min(n[3], 2u32)
+        h.lies = (n[4].to_f64() / 100.0 - 9000.0, n[5].to_f32() / 100.0, n[6].to_f64() / 100.0 - 9000.0, n[7].to_f32() / 100.0)
+        h.eves = n[8]
+        h.told = n[9]
+        for k in 0..THINGS { if 11 + k < n.len() { h.hung[k] = n[11 + k] } }
+        // (Nobody comes back with a tree already on the shoulder, or in the middle of choosing.)
+        if n[10] == 1 && h.step == CARRYING { s.active = quests.HOME }
+    }
+    h.read(s)
+    // `&eve` in the address: everything done and hung, to see how it ends.
+    if s.kept("eve").len() > 0 {
+        h.step = LIT
+        h.tree = 4
+        let spots: [(f32, f32); 15] = [(0.66, -1.85), (0.46, -1.50), (0.54, -2.15), (0.40, -2.02), (0.72, -2.40), (0.50, -2.70), (0.36, -2.55), (0.58, -1.05), (0.31, -1.62), (0.81, -1.95), (0.38, -0.95), (0.27, -2.20), (0.63, -2.95), (0.28, -2.95), (0.40, 0.0)]
+        for k in 0..THINGS {
+            if k < KEEPSAKES { h.earned[k] = true }
+            if k < 14 { h.hung[k] = pack(spots[k].0, spots[k].1) }
+        }
+    }
+}
+fn Home.read(mut h: Home, s: quests.Stage) {
+    for k in 0..KEEPSAKES { if !h.earned[k] { h.earned[k] = earned(k, s.kept(keepsake(k).id).view_of()) } }
+}
+fn pack(high: f32, a: f32) -> u32 { 1 + (std.f32.clamp(high, 0.0, 1.0) * 200.0).to_u32() + 256 * (std.f32.rem_euclid(a, TAU) / TAU * 255.0).to_u32() }
+fn unpacked(k: u32) -> (f32, f32) { (((k - 1) % 256).to_f32() / 200.0, ((k - 1) / 256).to_f32() / 255.0 * TAU) }
+
+pub fn Home.leave(mut h: Home, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    h.showing = NOTHING
+    h.seller.job = REST
+    h.item = NOTHING
+    if h.step == CHOOSING { h.step = LOOKING }
+    if h.step == CARRYING && h.held != DOWN && !h.inside { h.put_down(me) }
+    if h.eve >= 0.0 { h.film = false }
+    h.free_hands(mut me)
+    h.keep(mut s)
+}
+fn Home.free_hands(mut h: Home, mut me: player.Player) {
+    if h.carrying {
+        me.hands.left.carry = .None
+        me.hands.right.carry = .None
+        me.hands.load = 0.0
+    }
+    h.carrying = false
+}
+/// Lays the tree beside whoever has it, along the way they face; by the stand it goes back there instead.
+fn Home.put_down(mut h: Home, me: player.Player) {
+    if quests.away(me, STAND.x, STAND.z) < 20.0 {
+        h.step = LOOKING
+        return
+    }
+    let yaw = if h.held == BIKE { me.ride.yaw } else { me.yaw }
+    let (s, c) = std.f32.sin_cos(yaw)
+    let (x, y, z) = if h.held == BIKE { (me.ride.x, me.ride.y, me.ride.z) } else { (me.x, me.y, me.z) }
+    let side: f32 = if h.held == BIKE { -0.55 } else { 0.55 }
+    let half = fir(h.tree).tall * 0.5
+    h.lies = (x + (-c * side - s * half).to_f64(), y.to_f32(), z + (s * side - c * half).to_f64(), yaw)
+    h.held = DOWN
+}
+
+// ---- The rules ----
+
+pub fn Home.update(mut h: Home, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    h.time = s.time.to_f32()
+    let on = s.active == quests.HOME
+    s.indoors = false
+    if me.fly { return }
+    let stand = quests.away(me, STAND.x, STAND.z)
+    let house = quests.away(me, HOUSE.x, HOUSE.z)
+    // Taken somewhere else by the page.
+    if h.inside && house > 14.0 { h.out(mut s) }
+    h.dim(mut s, mut me)
+    if (stand < 90.0 || house < 60.0 || on) && !h.sounds.on {
+        h.sounds = Sounds { on: true, net: s.sound("home_net"), rustle: s.sound("home_rustle"), coins: s.sound("market_coins"), door: s.sound("home_door"), click: s.sound("home_click"), hang: s.sound("home_hang")
+            bells: s.sound("home_bells"), fire: s.sound("home_fire"), knock: s.sound("home_knock") }
+    }
+    h.clock -= s.dt
+    if h.clock <= 0.0 && (h.inside || house < 40.0) {
+        h.clock = 0.5
+        h.read(s)
+    }
+    if h.eve >= 0.0 { h.evening(mut s, mut me) }
+    if h.eve < 0.0 { h.hush = std.f32.max(h.hush - s.dt * 0.04, if h.guests { 1.0 } else { 0.0 }) }
+    s.eve = h.hush
+    if stand < 60.0 { h.survey(world) }
+    if stand < 40.0 && h.ground.len() > 0 { h.at_stand(mut s, me, on) } else if h.showing != NOTHING && stand > 45.0 { h.showing = NOTHING }
+    if stand < 60.0 { h.sell(mut s) }
+    if h.step == CARRYING && on { h.haul(mut s, mut me, stand, house) }
+    // (Taken up again this very frame, it isn't lying any more.)
+    if h.step == CARRYING && s.active != quests.HOME {
+        h.held = DOWN
+        h.find(mut s, me)
+    }
+    if h.inside { h.in_parlor(mut s, mut me, on) } else if house < 8.0 { h.at_door(mut s, me, on, stand) }
+    if h.rising >= 0.0 { h.rising += s.dt }
+    h.hanging += s.dt
+    h.hold(mut me)
+    if on && s.active == quests.HOME { h.tell(mut s, me, stand, house) }
+}
+
+/// The eyes close going through a door, and open on the other side.
+fn Home.dim(mut h: Home, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    let was = h.dark
+    h.dark = std.f32.clamp(h.dark + (if h.going != 0 { s.dt } else { -s.dt }) / 0.42, 0.0, 1.0)
+    if h.dark > 0.0 || was > 0.0 { s.dark = std.f32.smoothstep(0.0, 1.0, h.dark) }
+    if h.going == 0 || h.dark < 1.0 { return }
+    if h.going == 1 {
+        h.inside = true
+        set(mut me, v3(0.02, 0.0, -1.0), -0.98)
+        me.pitch = -0.06
+        if h.step == CARRYING { h.held = SHOULDER }
+        h.read(s)
+        h.fire_voice = 0
+    } else {
+        h.out(mut s)
+        set(mut me, v3(0.0, 0.0, 0.62), 3.14159)
+        me.pitch = -0.05
+    }
+    h.going = 0
+}
+fn Home.out(mut h: Home, mut s: quests.Stage) needs { engine.Host } {
+    h.inside = false
+    h.item = NOTHING
+    if h.guests && h.eve < 0.0 { h.guests = false }
+    if h.eve >= 0.0 {
+        h.eve = -1.0
+        h.guests = false
+        if s.active == quests.HOME { s.end() }
+    }
+    if h.fire_voice != 0 { engine.Host.sound_stop(h.fire_voice, 0.5) }
+    h.fire_voice = 0
+}
+/// Puts the player in the house's space, looking a way (0: into the house, positive left).
+fn set(mut me: player.Player, at: math.Vec3, yaw: f32) {
+    let p = HOUSE.world(at)
+    me.x = p.x.to_f64()
+    me.y = p.y.to_f64()
+    me.z = p.z.to_f64()
+    me.yaw = HOUSE.yaw + yaw
+    me.body_yaw = me.yaw
+    me.vx = 0.0
+    me.vz = 0.0
+    me.vy = 0.0
+    me.rise = 0.0
+    me.grounded = true
+    me.before = player.Spot { x: me.x, y: me.y, z: me.z }
+    me.safe = me.before
+    me.safer = me.before
+}
+/// The way (as Player.yaw) from one place of the house's to another, on top of the house's own.
+fn facing(from: math.Vec3, to: math.Vec3) -> f32 { std.f32.atan2(from.x - to.x, from.z - to.z) }
+
+/// The ground's height by the meter, at the curb and by the houses.
+fn Home.survey(mut h: Home, world: engine.World) {
+    if h.ground.len() > 0 { return }
+    let all: Vec<f32> = []
+    for row in 0..2u32 {
+        for k in 0..18u32 {
+            let p = STAND.world(v3(k.to_f32() - 9.0, 0.0, if row == 0 { 0.7 } else { 4.6 }))
+            let .Some(f) = world.terrain_under(p.x.to_f64(), 60.0, p.z.to_f64(), 80.0) else { return }
+            all.push(f.y)
+        }
+    }
+    h.ground = all
+}
+/// The stand's space to the world, on its ground.
+fn Home.stand(h: Home, p: math.Vec3) -> math.Vec3 {
+    let k = std.f32.clamp(p.x + 9.0, 0.0, 16.99)
+    let i = k.to_u64()
+    let t = k - i.to_f32()
+    let low = std.f32.lerp(h.ground[i], h.ground[i + 1], t)
+    let high = std.f32.lerp(h.ground[18 + i], h.ground[18 + i + 1], t)
+    let w = STAND.world(p)
+    v3(w.x, std.f32.lerp(low, high, std.f32.smoothstep(0.7, 4.6, p.z)) + p.y, w.z)
+}
+/// Luc's day: from one job to the next, and what's heard of it.
+fn Home.sell(mut h: Home, mut s: quests.Stage) needs { engine.Host } {
+    let was = h.seller
+    // (Lifting it out of its place takes him a second.)
+    if was.job == TAKE { h.seller.spin = std.f32.min(was.spin + s.dt * 0.9, 1.0) }
+    h.seller.work(s.dt)
+    let now = h.seller
+    if now.job == TAKE && now.t > 0.15 { h.seller.go(NET, now.tree) }
+    if now.job == NET {
+        let p = h.stand(v3(DRUM_X, 1.0, DRUM_Z))
+        if was.t < TIPPED && now.t >= TIPPED { let _ = s.play(h.sounds.net, 0.9, p.x.to_f64(), p.z.to_f64()) }
+        if was.t < THROUGH + 0.3 && now.t >= THROUGH + 0.3 { let _ = s.play(h.sounds.rustle, 0.7, p.x.to_f64(), p.z.to_f64()) }
+        if now.t > RAISED { h.seller.go(GIVE, now.tree) }
+    }
+}
+fn near_at(me: player.Player, p: math.Vec3, reach: f32) -> bool { quests.at(me, p.x.to_f64(), p.z.to_f64(), reach) }
+fn far_from(me: player.Player, p: math.Vec3) -> f32 { quests.away(me, p.x.to_f64(), p.z.to_f64()) }
+
+fn Home.at_stand(mut h: Home, mut s: quests.Stage, me: player.Player, on: bool) needs { engine.Host } {
+    let who = h.stand(h.seller.at)
+    if !on {
+        if !near_at(me, who, 3.9) || !s.quiet() { return }
+        if h.look == 0 {
+            if s.prompt("Talk to the tree seller") {
+                h.look = 1
+                h.seller.greet = 2.5
+                if h.step == CARRYING { s.say("Luc", "Your tree? It's all right. A lady with a sled found it lying in the snow, and brought it back to me.") }
+                else if h.step >= STANDING { s.say("Luc", "How does she drink, your tree? A liter a day, the first days. Don't let the bowl run dry.") }
+                else {
+                    s.say("Luc", "Bonsoir! You smell that? That's a hillside in Quebec. It came down with me in the truck.")
+                    s.say("Luc", "Walk around, take your time. Stop by one you like, and I'll turn it for you.")
+                }
+            }
+        } else if s.prompt(if h.step == CARRYING { "Take your tree again" } else if h.step >= STANDING { "Choose another tree" } else { "Look at the firs" }) {
+            s.hush()
+            s.begin(quests.HOME)
+            h.look = 0
+            if h.step == CARRYING {
+                h.held = SHOULDER
+                let _ = s.play_here(h.sounds.rustle, 0.7, 1.0)
+                s.say("Luc", "There. This time, all the way home, eh?")
+            } else { h.step = CHOOSING }
+            h.keep(mut s)
+        }
+        return
+    }
+    if h.step != CHOOSING { return }
+    let job = h.seller.job
+    if job == TAKE || job == NET { return }
+    if job == GIVE {
+        if h.seller.t > 0.3 && far_from(me, who) < 3.6 && s.prompt("Take it on your shoulder") {
+            s.hush()
+            let _ = s.play_here(h.sounds.rustle, 0.8, 1.0)
+            let _ = s.play_here(h.sounds.coins, 0.35, 1.0)
+            s.say("Luc", if h.tree == 2 { "Light as a cat. Merry Christmas, my friend!" } else { "Let the shoulder do the work, not the arms. Merry Christmas, my friend!" })
+            h.step = CARRYING
+            h.held = SHOULDER
+            h.showing = NOTHING
+            h.seller.go(REST, h.tree)
+            h.keep(mut s)
+        }
+        return
+    }
+    // The fir one has stopped by.
+    let best = NOTHING
+    let reach: f32 = 2.5
+    for k in 0..FIRS {
+        let p = h.stand(v3(SPOTS[k].0, 0.0, SPOTS[k].1))
+        let d = far_from(me, p)
+        if d < reach && near_at(me, p, 2.6) {
+            reach = d
+            best = k
+        }
+    }
+    if h.showing != NOTHING && job == SHOW {
+        if (best == h.showing || best == NOTHING) && far_from(me, who) < 4.2 {
+            if h.seller.t > 1.0 && s.prompt("Take this one") {
+                s.hush()
+                h.tree = h.showing
+                h.seller.go(TAKE, h.tree)
+                s.say("Luc", "Good. Now we put her in her traveling dress.")
+            }
+            return
+        }
+    }
+    if best != NOTHING && best != h.showing && s.prompt("Have a look at this one") {
+        s.hush()
+        h.showing = best
+        h.seller.go(SHOW, best)
+        s.say("Luc", pitch(best))
+    }
+}
+
+/// On the way, with the tree.
+fn Home.haul(mut h: Home, mut s: quests.Stage, mut me: player.Player, stand: f32, house: f32) needs { engine.Host } {
+    if h.inside { return }
+    if me.on_bike && h.held == SHOULDER {
+        h.held = BIKE
+        let _ = s.play_here(h.sounds.net, 0.35, 1.3)
+    }
+    if h.held == BIKE && !me.owned { h.held = SHOULDER }
+    if me.on_bike { return }
+    let bike = me.owned && std.f64.abs(me.ride.y - me.y) < 1.5 && quests.away(me, me.ride.x, me.ride.z) < 2.2
+    match h.held {
+        SHOULDER => {
+            if bike && s.prompt("Strap the tree to the bike") {
+                h.held = BIKE
+                let _ = s.play_here(h.sounds.net, 0.35, 1.3)
+            }
+            if s.can_use("Put it down") {
+                h.put_down(me)
+                if h.step != CARRYING {
+                    s.say("Luc", "Changed your mind? No harm. Have another look.")
+                    h.step = CHOOSING
+                }
+                let _ = s.play_here(h.sounds.rustle, 0.6, 0.8)
+                h.keep(mut s)
+            }
+        }
+        BIKE => { if bike && s.can_use("Take the tree") {
+            h.held = SHOULDER
+            let _ = s.play_here(h.sounds.rustle, 0.6, 1.0)
+        } }
+        _ => { h.find(mut s, me) }
+    }
+    let _ = (stand, house)
+}
+/// By a tree that's been left lying.
+fn Home.find(mut h: Home, mut s: quests.Stage, me: player.Player) needs { engine.Host } {
+    let (x, y, z, yaw) = h.lies
+    let (sin, cos) = std.f32.sin_cos(yaw)
+    let half = fir(h.tree).tall * 0.5
+    let (mx, mz) = (x + (sin * half).to_f64(), z + (cos * half).to_f64())
+    if quests.away(me, mx, mz) > 2.3 || std.f32.abs(me.y.to_f32() - y) > 2.0 { return }
+    if s.prompt("Pick up your tree") {
+        if s.active != quests.HOME { s.begin(quests.HOME) }
+        h.held = SHOULDER
+        let _ = s.play_here(h.sounds.rustle, 0.7, 1.0)
+        h.keep(mut s)
+    }
+}
+
+fn Home.at_door(mut h: Home, mut s: quests.Stage, me: player.Player, on: bool, stand: f32) needs { engine.Host } {
+    if h.going != 0 || me.on_bike || me.y < HOUSE.y.to_f64() - 0.4 { return }
+    let (x, z) = HOUSE.local(me.x, me.z)
+    if std.f32.abs(x) > 1.0 || z < 0.0 || z > 1.5 { return }
+    let with = on && h.step == CARRYING && (h.held == SHOULDER || h.held == BIKE && quests.away(me, me.ride.x, me.ride.z) < 16.0 || h.held == DOWN && quests.away(me, h.lies.0, h.lies.2) < 14.0)
+    if s.prompt(if with { "Carry the tree in" } else if on && h.step == CARRYING { "Go in without the tree" } else { "Go in, you're home" }) {
+        if with { h.held = SHOULDER }
+        h.going = 1
+        let _ = s.play_here(h.sounds.door, 0.7, 1.0)
+    }
+    let _ = stand
+}
+
+fn Home.in_parlor(mut h: Home, mut s: quests.Stage, mut me: player.Player, on: bool) needs { engine.Host } {
+    let (x, z) = HOUSE.local(me.x, me.z)
+    let here = v3(x, 0.0, z)
+    let tree = v3(TREE_X, 0.0, TREE_Z)
+    if h.fire_voice == 0 && h.sounds.fire != 0 { h.fire_voice = engine.Host.sound_play(h.sounds.fire, 0.01, 1.0, 0.0, 1) }
+    if h.fire_voice != 0 {
+        let d = here.distance(v3(X1 - 0.5, 0.0, FIRE_Z))
+        engine.Host.sound_set(h.fire_voice, (0.34 / (1.0 + d * d * 0.18)) * (1.0 - s.dark), 1.0, 0.0)
+    }
+    h.string_up(mut s, mut me)
+    if h.eve >= 0.0 || h.stringing >= 0.0 || h.going != 0 || h.rising >= 0.0 && h.rising < 2.6 { return }
+    // Out again.
+    if x < 1.0 && x > -0.9 && z > -1.35 && faces(me, here, v3(0.0, 0.0, 0.2)) > 0.55 {
+        if s.prompt("Go out") {
+            h.going = 2
+            let _ = s.play_here(h.sounds.door, 0.7, 0.96)
+        }
+        return
+    }
+    let by_tree = here.distance(tree)
+    if h.step == CARRYING {
+        if h.held == SHOULDER && on && by_tree < 2.6 && s.prompt("Stand the tree up") {
+            h.step = STANDING
+            h.rising = 0.0
+            let _ = s.play_here(h.sounds.rustle, 0.9, 0.9)
+            h.keep(mut s)
+        }
+        return
+    }
+    let by_box = here.distance(v3(BOX_X, 0.0, BOX_Z)) < 1.35 && faces(me, here, v3(BOX_X, 0.0, BOX_Z)) > 0.6
+    if h.step < STANDING {
+        if by_box && s.quiet() && s.prompt("Look in the box") { s.say("", h.inventory()) }
+        return
+    }
+    if h.step == STANDING {
+        if by_tree < 2.6 && s.prompt("String the lights") {
+            if !on { s.begin(quests.HOME) }
+            h.stringing = 0.0
+            h.film = true
+            let _ = s.play_here(h.sounds.rustle, 0.4, 1.2)
+        }
+        return
+    }
+    // Ornaments, from the box to the hand to the tree.
+    if h.item != NOTHING {
+        let (high, a, ok) = h.aim(me)
+        h.spot = (high, a)
+        if by_tree < 2.5 && ok {
+            if s.prompt("Hang the ${keepsake(h.item).name} here") {
+                h.hung[h.item] = pack(high, a)
+                h.seen = h.item
+                h.hanging = 0.0
+                h.item = NOTHING
+                let _ = s.play_here(h.sounds.hang, 0.6, 0.94 + 0.12 * places.rand((h.time * 60.0).to_u32()))
+                if h.count() == 6 && h.eves == 0 { s.say("", "That's all of them. The chair by the tree looks comfortable.") }
+                if s.active == quests.HOME { s.end() }
+                h.keep(mut s)
+                return
+            }
+        } else if by_box && s.prompt("Put it back") { h.item = NOTHING }
+        if h.item != NOTHING && s.can_use("Something else") {
+            h.item = h.after(h.item)
+            h.speak(mut s)
+        }
+        return
+    }
+    let chair = v3(CHAIR_X, 0.0, CHAIR_Z)
+    if by_box && h.after(NOTHING) != NOTHING {
+        if s.prompt("Take something from the box") {
+            h.item = h.after(NOTHING)
+            let _ = s.play_here(h.sounds.rustle, 0.25, 1.4)
+            h.speak(mut s)
+        }
+    } else if h.count() == 6 && here.distance(chair) < 1.35 && faces(me, here, chair) > 0.2 && !h.guests {
+        if s.prompt("Sit down. It's Christmas Eve") { h.begin_eve(mut s) }
+    }
+    // What hangs in front of one's nose.
+    h.look_at(mut s, me, by_tree)
+}
+/// How squarely the player looks at a place of the house's, 1 straight at it.
+fn faces(me: player.Player, here: math.Vec3, to: math.Vec3) -> f32 { std.f32.cos(me.yaw - HOUSE.yaw - facing(here, to)) }
+
+fn Home.inventory(h: Home) -> str {
+    let n: u32 = 0
+    let last = NOTHING
+    for k in 0..KEEPSAKES { if h.earned[k] {
+        n += 1
+        last = k
+    } }
+    if n == 0 { return "Nine glass baubles in tissue paper, and room for whatever the city gives you. No tree yet." }
+    if n == 1 { return "Glass baubles in tissue paper, and a ${keepsake(last).name}. They're waiting for a tree." }
+    "Glass baubles in tissue paper, and $n things to remember the city by. They're waiting for a tree."
+}
+/// The next thing in the box: keepsakes first.
+fn Home.after(h: Home, k: u64) -> u64 {
+    let from = if k == NOTHING { THINGS - 1 } else { k }
+    for j in 1..=THINGS {
+        let i = (from + j) % THINGS
+        if h.hung[i] == 0 && i != k && (i >= KEEPSAKES || h.earned[i]) { return i }
+    }
+    if k != NOTHING { k } else { NOTHING }
+}
+fn Home.speak(mut h: Home, mut s: quests.Stage) {
+    s.hush()
+    let bit = 1u32 << std.num.min(h.item, KEEPSAKES).to_u32()
+    if h.item < KEEPSAKES || h.told & bit == 0 { s.say("", keepsake(h.item).line) }
+    h.told |= bit
+}
+/// Where the look meets the tree: height 0..1, angle, and whether it does. A look that goes by it means its near side.
+fn Home.aim(h: Home, me: player.Player) -> (f32, f32, bool) {
+    let f = fir(h.tree)
+    let (cx, cz) = HOUSE.local(me.cam.x, me.cam.z)
+    let from = v3(cx - TREE_X, (me.cam.y - HOUSE.y.to_f64()).to_f32() - BOWL, cz - TREE_Z)
+    let d = me.cam.forward()
+    let (s, c) = std.f32.sin_cos(HOUSE.yaw)
+    let dir = v3(c * d.x - s * d.z, d.y, s * d.x + c * d.z)
+    let best = v3(0.0, 0.0, 0.0)
+    let least: f32 = 100.0
+    let hit = false
+    for k in 0..220u32 {
+        let p = from.add(dir.scale(0.2 + k.to_f32() * 0.025))
+        let high = std.f32.clamp(p.y / f.tall, 0.17, 0.90)
+        let stem = f.stem(high)
+        let a = std.f32.atan2(p.z - stem.z, p.x - stem.x)
+        let over = std.f32.hypot(p.x - stem.x, p.z - stem.z) - f.reach(high, a) * 0.93
+        let gap = std.f32.max(over, 0.0) + std.f32.abs(p.y - high * f.tall)
+        if gap < least {
+            least = gap
+            best = v3(high, a, 0.0)
+        }
+        if gap <= 0.001 {
+            hit = true
+            break
+        }
+    }
+    (best.x, std.f32.rem_euclid(best.y, TAU), hit || least < 0.45)
+}
+/// Looking at something that hangs: its story, and taking it down.
+fn Home.look_at(mut h: Home, mut s: quests.Stage, me: player.Player, by_tree: f32) needs { engine.Host } {
+    h.seen = NOTHING
+    if by_tree > 2.4 { return }
+    let best: f32 = 0.993
+    let dir = me.cam.forward()
+    for k in 0..THINGS {
+        if h.hung[k] == 0 { continue }
+        let p = h.hook(k).0.sub(v3(0.0, 0.06, 0.0))
+        let to = v3((p.x.to_f64() - me.cam.x).to_f32(), (p.y.to_f64() - me.cam.y).to_f32(), (p.z.to_f64() - me.cam.z).to_f32())
+        let on = to.normalize_or_zero().dot(dir)
+        if on > best {
+            best = on
+            h.seen = k
+        }
+    }
+    if h.seen == NOTHING || h.hanging < 1.5 { return }
+    if h.seen < KEEPSAKES && s.quiet() && s.prompt("Remember the ${keepsake(h.seen).name}") { s.say("", keepsake(h.seen).line) }
+    if s.can_use("Take it down") {
+        h.item = h.seen
+        h.hung[h.seen] = 0
+        let _ = s.play_here(h.sounds.hang, 0.4, 1.1)
+        h.keep(mut s)
+    }
+}
+/// Where something hung has its loop, and which way it faces (world).
+fn Home.hook(h: Home, k: u64) -> (math.Vec3, f32) {
+    let (high, a) = unpacked(h.hung[k])
+    h.hook_at(high, a)
+}
+fn Home.hook_at(h: Home, high: f32, a: f32) -> (math.Vec3, f32) {
+    (HOUSE.world(v3(TREE_X, BOWL, TREE_Z).add(fir(h.tree).at(high, a, 0.98))), HOUSE.yaw + 1.5707963 - a)
+}
+
+/// The lights go round and up, and then on.
+const STRUNG: f32 = 6.2
+fn Home.string_up(mut h: Home, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    if h.stringing < 0.0 { return }
+    let was = h.stringing
+    h.stringing += s.dt
+    let t = h.stringing
+    if s.moving && t > 1.0 { h.film = false }
+    if h.film && t < STRUNG + 4.5 {
+        let k = std.f32.smoothstep(0.0, STRUNG + 4.0, t)
+        let a = std.f32.lerp(-2.60, -2.00, k)
+        let at = v3(TREE_X + 2.35 * std.f32.cos(a), std.f32.lerp(0.95, 1.55, k), TREE_Z + 2.35 * std.f32.sin(a))
+        s.film(shot(at, v3(TREE_X, std.f32.lerp(0.85, 1.25, k), TREE_Z), 0.98))
+    }
+    if was < STRUNG && t >= STRUNG {
+        let _ = s.play_here(h.sounds.click, 0.8, 1.0)
+        h.step = LIT
+        h.keep(mut s)
+        s.say("", "There. The whole street can see it.")
+    }
+    if t > STRUNG + 4.5 { h.stringing = -1.0 }
+}
+/// A camera in the house's space, looking at a place in it.
+fn shot(at: math.Vec3, to: math.Vec3, fov: f32) -> quests.Shot {
+    let p = HOUSE.world(at)
+    let d = to.sub(at)
+    quests.Shot { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), yaw: HOUSE.yaw + facing(at, to), pitch: std.f32.atan2(d.y, std.f32.hypot(d.x, d.z)), fov }
+}
+
+/// Tells the hands what they hold.
+fn Home.hold(mut h: Home, mut me: player.Player) {
+    let tree = h.step == CARRYING && h.held == SHOULDER && !me.on_bike
+    let small = h.item != NOTHING
+    let load = if h.step == CARRYING && h.held != DOWN { 0.55 + 0.20 * fir(h.tree).tall } else { 0.0 }
+    if tree || small || load > 0.0 || h.carrying {
+        me.hands.left.carry = if tree { .Shoulder } else { .None }
+        me.hands.right.carry = if small { .Palm } else { .None }
+        me.hands.right.lift = 0.0
+        me.hands.load = std.f32.min(load, 1.0)
+        h.carrying = tree || small || load > 0.0
+    }
+}
+fn Home.tell(h: Home, mut s: quests.Stage, me: player.Player, stand: f32, house: f32) {
+    match h.step {
+        CHOOSING => { s.goal(if h.seller.job == GIVE { "It's ready. Take it on your shoulder" } else if h.seller.job >= TAKE { "The tree is going through the net" } else { "Stop by a fir you like, and have it turned" }) }
+        CARRYING => {
+            if h.held == DOWN { s.goal("Your tree lies where you put it down") }
+            else if h.inside { s.goal("Stand the tree up by the windows") }
+            else if house < 45.0 { s.goal("Up the stoop with the red door") }
+            else if me.x < 566.0 { s.goal("Home with it: along W 78th Street, across Amsterdam Avenue") }
+            else { s.goal("Home with it: the red door on the north side of W 78th Street") }
+        }
+        STANDING => { s.goal("String the lights") }
+        LIT => { s.goal(if h.item != NOTHING { "Hang it where you like it best" } else { "Take something out of the box, and hang it on the tree" }) }
+        _ => {}
+    }
+    let _ = stand
+    if h.eve >= 0.0 { s.hide_goal = true }
+}
+
+/// What stands in a walker's way: the hut, the drum, the firs, our tree.
+pub fn Home.near(h: Home, x: f64, z: f64, mut things: Vec<player.Obstacle>) {
+    if h.inside {
+        if h.step >= STANDING {
+            let p = HOUSE.world(v3(TREE_X, 0.0, TREE_Z))
+            things.push(player.Obstacle { x: p.x.to_f64(), z: p.z.to_f64(), half_x: 0.34, half_z: 0.34, yaw: HOUSE.yaw })
+        }
+        return
+    }
+    if h.ground.len() == 0 || std.f64.hypot(x - STAND.x, z - STAND.z) > 24.0 { return }
+    let put = [(HUT_X, -0.15f32, 1.0f32, 0.85f32), (DRUM_X, DRUM_Z, 0.42, 0.42), (-3.3, -0.55, 4.1, 0.35), (3.75, 0.1, 0.17, 0.17)]
+    for (x, z, hx, hz) in put {
+        let p = h.stand(v3(x, 0.0, z))
+        things.push(player.Obstacle { x: p.x.to_f64(), z: p.z.to_f64(), half_x: hx, half_z: hz, yaw: STAND.yaw, low: p.y - 0.5, high: p.y + 2.2 })
+    }
+    for k in 0..FIRS {
+        if h.gone(k) || k == h.showing { continue }
+        let p = h.stand(v3(SPOTS[k].0, 0.0, SPOTS[k].1))
+        things.push(player.Obstacle { x: p.x.to_f64(), z: p.z.to_f64(), half_x: 0.26, half_z: 0.26, yaw: STAND.yaw, low: p.y - 0.5, high: p.y + 2.2 })
+    }
+}
+/// This fir isn't at the stand any more: it's ours.
+fn Home.gone(h: Home, k: u64) -> bool { h.step >= CARRYING && k == h.tree }
+
+/// The parlor's floor and walls are there while one is in it.
+pub fn Home.build(h: Home, mut world: engine.World) {
+    let there = world.has_solid(SOLID)
+    if h.inside && !there { world.solids.push(room_solid()) }
+    if !h.inside && there { world.solids.retain { s => s.id != SOLID } }
+}
+
+test "what other quests save earns an ornament only when they've been finished, whatever is missing" {
+    for k in 0..KEEPSAKES {
+        assert !earned(k, [])
+        assert !earned(k, [1])
+        assert !earned(k, [2, 9, 9, 9, 9, 9])
+        assert !earned(k, [1, 0, 0, 0, 0, 0, 0, 0])
+        assert !earned(k, [1, 1])  || k == SKATES
+    }
+    assert !earned(STAR, [1, 2, 77, 15, 1, 0, 0, 1]) && earned(STAR, [1, 3, 77, 15, 1, 1, 400, 0]) && earned(STAR, [1, 1, 78, 2, 0, 1, 400, 1])
+    assert !earned(SKATES, [1, 0, 60, 1, 1, 1]) && earned(SKATES, [1, 1, 60, 1, 1, 0])
+    assert !earned(DANCER, [1, 1, 0, 1]) && earned(DANCER, [1, 0, 1, 0])
+    assert !earned(BELL, [1, 63, 0, 4, 1, 63]) && earned(BELL, [1, 63, 1, 6, 0, 63])
+    assert !earned(SNOWBALL, [1, 0, 0, 5, 1]) && earned(SNOWBALL, [1, 0, 1, 0, 0])
+}
+test "where a thing hangs comes back as it was kept" {
+    for k in 0..40u32 {
+        let (high, a) = (k.to_f32() / 41.0, k.to_f32() * 0.155)
+        let (h2, a2) = unpacked(pack(high, a))
+        assert std.f32.abs(h2 - high) < 0.006 && std.f32.abs(a2 - a) < 0.026
+    }
+}

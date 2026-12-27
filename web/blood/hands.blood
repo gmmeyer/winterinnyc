@@ -15,6 +15,8 @@ pub enum Carry {
     Bag
     /// On the open palm: a snowball, a small present.
     Palm
+    /// Something long lying on the shoulder (a tree), the hand over it.
+    Shoulder
 }
 
 @derive(Copy)
@@ -34,6 +36,8 @@ pub struct Hand {
 pub struct Hands {
     pub left: Hand = Hand {}
     pub right: Hand = Hand {}
+    /// How heavy and awkward it all is, 0..1 (a tree): slower on foot, a little unsteady on the bike.
+    pub load: f32 = 0.0
     /// In first person: the view the hands follow, a little late.
     yaw: f32 = 0.0
     pitch: f32 = 0.0
@@ -155,14 +159,14 @@ priv fn Player.grasp(p: Player, rig: figure.Rig, mut pose: figure.Pose, mut h: H
     let mouth = rig.joint(pose, figure.HEAD).p.add(math.Vec3.new(-0.01 * side, 0.02, 0.145))
     let shoulder = rig.joint(pose, arm).p
     // Where the wrist goes, in model space.
-    let rest = if h.was == .Bag { HANG } else { CHEST }
+    let rest = match h.was { .Bag => HANG, .Shoulder => math.Vec3.new(0.36, 1.70, 0.33), _ => CHEST }
     let to = math.Vec3.new(rest.x * side, rest.y, rest.z)
     let up = match h.was {
         .Cup => mouth.add(math.Vec3.new(-0.075 * -side, -0.075, 0.045))
         .Bag => math.Vec3.new(0.15 * side, 1.20, 0.36)
         _ => shoulder.add(math.Vec3.new(h.to.x * side, h.to.y, h.to.z))
     }
-    let wrist = to.lerp(up, lift)
+    let wrist = to.lerp(up, if h.was == .Shoulder { 0.0 } else { lift })
     if own {
         // In first person, where the view's lower corner shows it. Looking up leaves it behind some.
         let look = engine.Camera { yaw: p.hands.yaw, pitch: std.f32.min(p.hands.pitch, 0.0) * 0.55 + std.f32.max(p.hands.pitch, 0.0) * 0.35 }
@@ -178,17 +182,18 @@ priv fn Player.grasp(p: Player, rig: figure.Rig, mut pose: figure.Pose, mut h: H
         let world = math.Vec3.new((p.cam.x - at.x).to_f32() + seen.x, (p.cam.y - at.y).to_f32() + seen.y, (p.cam.z - at.z).to_f32() + seen.z)
         let there = back.mul_vec3(world).scale(1.0 / SIZE)
         wrist = there
+        if h.was == .Shoulder { wrist = shoulder.add(facing.mul_vec3(math.Vec3.new(0.19 * side, 0.17, 0.42))) }
     }
     let pole = facing.mul_vec3(math.Vec3.new(side * 0.55, -1.0, -0.45))
     rig.reach(mut pose, arm, was.lerp(wrist, k), pole)
     // At rest the hand points out sideways, palm down. Ahead; then on its edge round a cup, palm up under a Palm.
     let ahead = math.Quat.from_rotation_y(side * (if h.was == .Bag { -1.45 } else { -1.15 }))
-    let roll: f32 = match h.was { .Cup => 1.50, .Palm => 2.75, _ => 0.0 }
+    let roll: f32 = match h.was { .Cup => 1.50, .Palm => 2.75, .Shoulder => 0.55, _ => 0.0 }
     let palm = facing.mul(math.Quat.from_rotation_z(side * -roll)).mul(ahead)
     let hand = rig.joint(pose, arm + 2).q
     rig.set_turn(mut pose, arm + 2, hand.nlerp(palm.mul(rig.rest_turn(arm + 2)), k))
     let across = palm.mul_vec3(math.Vec3.new(0.0, 0.0, 1.0))
-    let curl: f32 = match h.was { .Cup => 0.62, .Bag => 1.15, _ => 0.42 }
+    let curl: f32 = match h.was { .Cup => 0.62, .Bag => 1.15, .Shoulder => 0.30, _ => 0.42 }
     for f in 0..4u64 { for j in 0..3u64 { rig.twist(mut pose, first + f * 3 + j, math.Quat.from_axis_angle(across, side * -curl * k)) } }
     // The thumb goes round the other way.
     if h.was != .Palm { for j in 0..2u64 { rig.twist(mut pose, first + 12 + j, math.Quat.from_axis_angle(palm.mul_vec3(math.Vec3.new(side, 0.0, 0.0)), side * 0.30 * k)) } }
@@ -200,6 +205,8 @@ priv fn Player.grasp(p: Player, rig: figure.Rig, mut pose: figure.Pose, mut h: H
         _ => math.Vec3.new(side * 0.095, -0.036, 0.0)
     }
     let held = j.p.add(palm.mul_vec3(in_hand))
+    // (On the shoulder: where it rests beside the neck.)
+    if h.was == .Shoulder { held = shoulder.add(facing.mul_vec3(math.Vec3.new(0.05 * side, if own { 0.05 } else { 0.20 }, 0.02))) }
     let place = turn.mul_vec3(held.scale(SIZE))
     h.at = math.Vec3.new(at.x.to_f32() + place.x, at.y.to_f32() + place.y, at.z.to_f32() + place.z)
     let tip: f32 = if h.was == .Cup { std.f32.smoothstep(0.6, 1.0, h.lift) * -0.62 } else { 0.0 }

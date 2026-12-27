@@ -140,6 +140,10 @@ Night" (Franz Xaver Gruber, 1818, public domain) in our own arrangement.
 The skating's (`skate_*.m4a`) are made by `tools/winter/skating_sounds.py`; the
 rink's loudspeaker plays "The Blue Danube" (Johann Strauss II, 1866, public
 domain), synthesized in our own arrangement.
+The home tree's (`home_*.m4a`) are made by `tools/winter/home_sounds.py`; the
+far bells on Christmas Eve ring "Adeste Fideles" (attributed to John Francis
+Wade, about 1744, public domain), synthesized in our own arrangement. Its
+trees, ornaments, room and words are our own.
 
 ## Reference photos
 

@@ -23,8 +23,12 @@ struct Frame {
   quality: vec4f,            // tier 0..3, shadow cascades, reflections 0/1, bounce light 0/1
   lights: vec4f,             // how many, cluster depth scale, bias, shadow map size
   sky_sun: vec4f,            // the real sun's direction (also below the horizon), hour of day
+  wall: vec4f,               // indoors: the outer wall's plane (rel; positive on the room's side); 0 out of doors
+  room: vec4f,               // the light that wanders about in the room
 }
 @group(0) @binding(0) var<uniform> F: Frame;
+// Whether a place is in the room one is in (never, out of doors).
+fn in_room(rel: vec3f) -> bool { return dot(F.wall.xyz, rel) + F.wall.w > 0.0; }
 @group(0) @binding(1) var smooth_repeat: sampler;
 @group(0) @binding(2) var smooth_clamp: sampler;
 @group(0) @binding(3) var scan_detail: texture_2d_array<f32>;

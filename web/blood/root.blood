@@ -132,6 +132,7 @@ fn Game.hear(mut g: Game, cam: engine.Camera, dt: f32) needs { engine.Host } {
         on_bike: g.me.on_bike, pedalling: g.me.facts.pedalling > 0.0, braking: g.me.facts.braking > 0.1, bell: g.me.facts.bell
         foot_fall: g.me.facts.foot_fall, surface: g.me.facts.surface, landed: g.me.facts.landed, jolt: g.me.facts.jolt, skidding: g.me.facts.skidding
         hour: g.hour, falling: g.weather.falling, snow_cover: g.weather.snow_cover, wet: g.weather.wet
+        hush: std.f32.max(g.quests.stage.eve * 0.85, if g.quests.stage.indoors { 0.75 } else { 0.0 }), indoors: if g.quests.stage.indoors { 1.0 } else { 0.0 }
     }, dt)
 }
 
@@ -153,7 +154,10 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     if g.input.hit('K') { g.weather_kind = (g.weather_kind + 1) % 4 }
     if g.input.held('T') { g.hour = std.f32.rem_euclid(g.hour + dt * 1.5, 24.0) }
     if !g.still { g.hour = std.f32.rem_euclid(g.hour + dt / 240.0, 24.0) }
-    g.weather = g.weather.toward(engine.Weather.of(g.weather_kind), 1.0 - std.f32.exp(-dt * 0.4))
+    let eve = g.quests.stage.eve
+    let coming = if eve > 0.0 { engine.Weather { falling: 0.8, wind_x: 0.35, wind_z: 0.2, ..engine.Weather.of(2) } } else { engine.Weather.of(g.weather_kind) }
+    g.weather = g.weather.toward(coming, 1.0 - std.f32.exp(-dt * (if eve > 0.0 { 1.2 } else { 0.4 })))
+    g.traffic.calm = eve
     // Cars go by the signals' clock (the renderer's time), and stop for the player, walking or riding: their feet, or the
     // eye's while looking round near the ground.
     let from = g.me.cam
@@ -168,6 +172,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
         for o in g.people.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: o.x.to_f64(), z: o.z.to_f64(), half_x: 0.06, half_z: 0.06, low: o.y, high: o.y + 1.7 }) }
     }
     g.quests.update(mut g.input, mut g.me, g.world, g.places, g.hour, dt)
+    g.quests.build(mut g.world)
     g.me.update(g.world, g.input, g.weather, things.view_of(), g.fov, dt)
     if g.me.docking == 1 { let _ = g.props.dock(mut g.renderer, g.me.x, g.me.z, false) }
     else if g.me.docking == 2 && g.props.dock(mut g.renderer, g.me.ride.x, g.me.ride.z, true) { g.me.owned = false }

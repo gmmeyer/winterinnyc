@@ -31,6 +31,8 @@ export function takePlace(): Place | undefined {
   } catch { return undefined }
 }
 
-/** How far quests have come: the engine's own words (blood/quests.blood), kept as they are. */
-export const savedQuests = () => { try { return localStorage.getItem('winter.quests') ?? '' } catch { return '' } }
-export const saveQuests = (kept: string) => { try { localStorage.setItem('winter.quests', kept) } catch { /* private window */ } }
+/** How far quests have come: the engine's own words (blood/quests.blood), kept as they are. `&eve` in the address is for looking
+ *  at how it all ends: every quest done, and nothing of it remembered. */
+const eve = new URLSearchParams(location.search).has('eve')
+export const savedQuests = () => { try { return eve ? 'eve:1' : localStorage.getItem('winter.quests') ?? '' } catch { return '' } }
+export const saveQuests = (kept: string) => { try { if (!eve) localStorage.setItem('winter.quests', kept) } catch { /* private window */ } }

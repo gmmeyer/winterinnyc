@@ -69,10 +69,13 @@ fn stars(d: vec3f) -> vec3f {
   let ao = near.a; let base = g0.rgb * (1.0 - metal);
   let f0 = mix(vec3f(select(0.04, 0.05, kind == K_GLASS)), g0.rgb, metal);
 
+  let inside = in_room(rel);   // no sun, sky or street lamps in a room, and none of its lamps in the street
+
   // Sun.
   let nl = dot(n, F.sun.xyz);
   var sun = 0.0;
   if (nl > -0.35 || kind != K_PLAIN) { sun = sun_through(rel, n, away, noise0, F.quality.x > 0.5); }
+  if (inside) { sun = 0.0; }
   var facing = sat(nl);
   if (kind == K_SNOW) { facing = sat((nl + 0.18) / 1.18); }              // light wanders inside snow
   if (kind == K_LEAF) { facing = sat(nl) * 0.7 + 0.3 * abs(nl); }
@@ -88,7 +91,7 @@ fn stars(d: vec3f) -> vec3f {
   // Sky and bounce. Down a street the sky is a strip overhead; the rest is walls and snow.
   let up = ambient_from(n);
   let walls = (sky_ambient[2].rgb * 0.24 + F.sun_color.rgb * 0.05) * vec3f(1.04, 1.0, 0.94) * (0.6 + 0.4 * F.weather.x);
-  let sky = mix(walls, up, open);
+  let sky = select(mix(walls, up, open), F.room.rgb * (0.86 + 0.14 * n.y), inside);
   // Many bounces inside bright corners keep snow from going gray (Jimenez et al.).
   let lift = max(vec3f(ao), ((ao * (2.0404 * g0.rgb - 0.3324) - (4.7951 * g0.rgb - 0.6417)) * ao + (2.7552 * g0.rgb + 0.6903)) * ao);
   light += base * (sky * lift + near.rgb * F.quality.w);
@@ -98,7 +101,7 @@ fn stars(d: vec3f) -> vec3f {
   let count = min(clusters[cell], PER_CLUSTER - 1u);
   for (var k = 1u; k <= count; k++) {
     let l = lamps[clusters[cell + k]]; let to = l.rel - rel; let d2 = dot(to, to);
-    if (d2 < l.reach * l.reach) {
+    if (d2 < l.reach * l.reach && in_room(l.rel) == inside) {
       let e = lamp_light(l, to, d2); let dir = normalize(to);
       light += base * e * sat((dot(n, dir) + select(0.0, 0.25, kind != K_PLAIN)) / select(1.0, 1.25, kind != K_PLAIN)) * (0.4 + 0.6 * ao);
       shine += ggx(n, look, dir, max(rough, 0.12), f0) * e * PI;
@@ -111,7 +114,7 @@ fn stars(d: vec3f) -> vec3f {
   if (dot(m, n) < 0.02) { m = normalize(m + n * 0.05); }
   let roofline = (1.0 - open) * 0.95 + 0.02;
   let clear = smoothstep(roofline - 0.12 - rough * 0.4, roofline + 0.12 + rough * 0.4, m.y + select(0.0, 0.3, open > 0.97));
-  var mirrored = mix(walls * 0.55 + sky_ambient[3].rgb * 0.1, sky_mirror(m, rough), clear);
+  var mirrored = select(mix(walls * 0.55 + sky_ambient[3].rgb * 0.1, sky_mirror(m, rough), clear), F.room.rgb * 0.8, inside);
   if (F.quality.z > 0.5 && rough < 0.45 && max(share.r, max(share.g, share.b)) > 0.03) {
     let jitter = (vec3f(noise0, fract(noise0 * 13.7), fract(noise0 * 31.1)) - 0.5) * rough * rough * 0.9;
     let hit = trace(rel + n * 0.02 * (1.0 + away * 0.05), normalize(m + jitter), noise0);

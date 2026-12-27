@@ -2,8 +2,10 @@
 // Plays the quests in real Chrome as a visitor would, once by keys and once by thumbs, and (leave) stops halfway, reloads and
 // goes on. Checks every step and takes pictures. The parts run side by side, a browser each; about a minute.
 //   node tools/quests.mjs OUTDIR [keys] [touch] [leave] [skate] [skate-touch] [skate-leave] [show_keys] [show_touch] [show_leave] [show_whole]
+//     [tree] [tree_touch] [tree_back] [tree_leave] [eve]
 // (needs WINTER_CITY in a git worktree, as shot.mjs does). keys, touch, leave: Nora's list. skate*: the rink. show_*: the Merriwick; its show is
-// skipped through from the first scene to the last, but in show_whole (four minutes, by name only), which sits through it.
+// skipped through from the first scene to the last, but in show_whole (four minutes, by name only), which sits through it. tree*, eve: a tree home
+// and Christmas Eve (quests_home.mjs).
 // Env: TIME=17 WEATHER=snow (what the pictures show), VIEW=third, UPRIGHT=1 (the phone held so).
 // The player walks by real keys or touches; only the turning (keys) is handed to the engine as so much mouse.
 import puppeteer from 'puppeteer-core'
@@ -11,8 +13,9 @@ import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { home } from './quests_home.mjs'
 const [out = '/tmp/winter-quests', ...asked] = process.argv.slice(2)
-const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'show_keys', 'show_touch', 'show_leave']
+const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'show_keys', 'show_touch', 'show_leave', 'tree', 'tree_touch', 'tree_back', 'tree_leave', 'eve']
 mkdirSync(out, { recursive: true })
 const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
 // URL= uses a server that's already running.
@@ -139,7 +142,7 @@ async function visit({ touch, viewport }, name) {
     /** To a quest on the list, by its number there. */
     async there(which = 0) {
       await me.sheet()
-      await page.evaluate(k => [...document.querySelectorAll('.quest button')].filter(b => b.textContent === 'Take me there')[k].click(), which)
+      await page.evaluate(k => [...document.querySelectorAll('.quest')][k].querySelectorAll('button').forEach(b => { if (b.textContent === 'Take me there') b.click() }), which)
       await page.waitForFunction(() => !winter.page().travelling, { timeout: 20000 })
       await sleep(600)
     },
@@ -445,7 +448,7 @@ Object.assign(SCREENS, { skate: SCREENS.keys, 'skate-touch': SCREENS.touch, 'ska
 // JOBS= at once: more, and their steps come too late on a busy machine.
 const todo = [...parts]
 await Promise.all(Array.from({ length: Number(process.env.JOBS ?? 4) }, async () => { for (let part; (part = todo.shift());) {
-  try { await (part.startsWith('show') ? show : part.startsWith('skate') ? skating : market)(await visit(SCREENS[part] ?? SCREENS[{ show_touch: 'touch', show_leave: 'leave' }[part] ?? 'keys'], part), part) } catch (e) { failed++; console.log(`FAIL ${part}: stopped at ${e.message}`) }
+  try { await (/^tree|^eve/.test(part) ? (me, name) => home(me, name, { check, sleep }) : part.startsWith('show') ? show : part.startsWith('skate') ? skating : market)(await visit(SCREENS[part] ?? SCREENS[{ show_touch: 'touch', show_leave: 'leave', tree_touch: 'touch', tree_leave: 'leave' }[part] ?? 'keys'], part), part) } catch (e) { failed++; console.log(`FAIL ${part}: stopped at ${e.message}`) }
 } }))
 server?.kill()
 console.log(failed ? `${failed} failed` : 'all passed')

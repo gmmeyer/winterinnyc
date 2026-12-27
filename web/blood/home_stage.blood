@@ -1,0 +1,285 @@
+/// Drawing it: the stand and its firs, the tree on the way home, the parlor while one is in it, and its windows from the street.
+namespace home
+
+/// How much brighter things have to glow in the room by day, when the eye is set for snow in the sun.
+fn by_day(night: f32) -> f32 { std.f32.lerp(4.2, 1.0, night) }
+const DYES: [[f32; 4]; 9] = [[0.70, 0.08, 0.09, 1.0], [0.82, 0.62, 0.26, 1.0], [0.16, 0.36, 0.27, 1.0], [0.72, 0.76, 0.80, 1.0], [0.18, 0.28, 0.50, 1.0], [0.78, 0.36, 0.18, 1.0], [0.55, 0.10, 0.20, 1.0], [0.86, 0.74, 0.46, 1.0], [0.70, 0.08, 0.09, 1.0]]
+
+fn dot_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    places.orb(mut m, v3(0.0, 0.0, 0.0), v3(0.008, 0.008, 0.008), 8, 6, [1.0, 0.86, 0.60, 1.0], LAMP)
+    m
+}
+/// Two boards a tree is nailed to.
+fn cross_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    places.box_at(mut m, v3(0.0, 0.035, 0.0), v3(0.62, 0.05, 0.075), PINE, places.WOOD)
+    places.box_at(mut m, v3(0.0, 0.040, 0.0), v3(0.075, 0.05, 0.62), PINE, places.WOOD)
+    m
+}
+fn Home.make(mut h: Home, mut r: engine.Renderer) needs { engine.Host } {
+    let stuff = r.material("places_material", engine.MaterialOptions { two_sided: true })
+    let room = r.material("home_room", engine.MaterialOptions { two_sided: true, holes: true, shadow: false })
+    let wood = r.material("home_fir", engine.MaterialOptions { two_sided: true, holes: true })
+    let ornaments: Vec<quests.Thing> = []
+    for k in 0..=KEEPSAKES { ornaments.push(quests.Thing.new(mut r, stuff, ornament_mesh(k), 0.2, 14.0)) }
+    let firs: Vec<Vec<quests.Thing>> = []
+    let strings: Vec<Vec<quests.Thing>> = []
+    for _k in 0..FIRS {
+        firs.push([])
+        strings.push([])
+    }
+    h.models = .Some(Models { firs, strings, fir: wood, room, stuff, ornaments, inside: [], phone: r.tier.level == 0
+        stand: quests.Thing.new(mut r, stuff, stand_mesh(), 9.0, 170.0), needle: quests.Thing.new(mut r, stuff, needle_mesh(), 0.03, 7.0)
+        dot: quests.Thing.new(mut r, stuff, dot_mesh(), 0.02, 9.0), cross: quests.Thing.new(mut r, stuff, cross_mesh(), 0.5, 40.0)
+        window: quests.Thing.new(mut r, room, window_mesh(), 5.2, 130.0) })
+}
+/// The model of a fir, made when it's first wanted; one a frame.
+fn Models.need(mut a: Models, mut r: engine.Renderer, k: u64) needs { engine.Host } {
+    if a.firs[k].len() == 0 { a.firs[k].push(quests.Thing.new(mut r, a.fir, fir_mesh(k, a.phone), 2.7, 150.0)) }
+}
+fn Models.fir_put(mut a: Models, k: u64, h: Held, size: f32) {
+    for t in mut a.firs[k] { t.put(h.at, h.turn, size, [h.net, h.sky, h.front, 1.0]) }
+}
+
+pub fn Home.draw(mut h: Home, mut s: quests.Stage, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, me: player.Player, night: f32) needs { engine.Host } {
+    let cam = me.cam
+    let (sx, sz) = ((cam.x - STAND.x).to_f32(), (cam.z - STAND.z).to_f32())
+    let (hx, hz) = ((cam.x - HOUSE.x).to_f32(), (cam.z - HOUSE.z).to_f32())
+    let stand = std.f32.hypot(sx, sz)
+    let house = std.f32.hypot(hx, hz)
+    let out = h.step == CARRYING
+    crowd.berth = if out && h.held == SHOULDER && s.active == quests.HOME { 0.6 } else { 0.0 }
+    if h.models is .None {
+        if stand > 230.0 && house > 190.0 && !out { return }
+        h.make(mut r)
+    }
+    let .Some(a) = std.mem.take(mut h.models) else { return }
+    if out || h.step >= STANDING && house < 60.0 { a.need(mut r, h.tree) }
+    if stand < 190.0 && h.ground.len() > 0 {
+        for k in 0..FIRS { if a.firs[k].len() == 0 {
+            a.need(mut r, k)
+            break
+        } }
+        h.draw_stand(mut a, s, mut r, mut crowd, me, night, stand)
+    }
+    if out || h.rising >= 0.0 && h.rising < 4.0 { h.draw_carried(mut a, s, mut r, me) } else { h.kind = 99 }
+    let (x, z) = HOUSE.local(cam.x, cam.z)
+    let y = (cam.y - HOUSE.y.to_f64()).to_f32()
+    let within = h.inside && x > X0 - 0.3 && x < X1 + 0.3 && z < Z1 + 0.2 && z > Z0 - 0.3 && y > -0.3 && y < HIGH + 0.3
+    s.indoors = within
+    if within { h.draw_room(mut a, mut r, mut crowd, me, night) }
+    // From the street: warm windows, with the tree in them.
+    if !within && h.step >= STANDING && house < 130.0 {
+        a.window.put(HOUSE.world(v3(0.0, 0.0, PANE_Z)), HOUSE.turn(0.0), 1.0, [0.0, if h.guests { 1.0 } else { 0.0 }, 0.0, 1.0])
+        if night > 0.03 && house < 60.0 {
+            let p = HOUSE.world(v3(3.2, 0.9, 1.5))
+            r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: 5.5, color: v3(1.5, 0.74, 0.27).scale(night * std.f32.smoothstep(60.0, 45.0, house)) })
+        }
+    }
+    for t in mut a.firs { for f in mut t { f.send(mut r) } }
+    for t in mut a.strings { for f in mut t { f.send(mut r) } }
+    for t in mut a.ornaments { t.send(mut r) }
+    a.stand.send(mut r)
+    a.needle.send(mut r)
+    a.dot.send(mut r)
+    a.cross.send(mut r)
+    a.window.send(mut r)
+    for i in mut a.inside {
+        i.shell.send(mut r)
+        i.furniture.send(mut r)
+        i.door.send(mut r)
+    }
+    h.models = .Some(move a)
+    let _ = world
+}
+
+fn Home.draw_stand(mut h: Home, mut a: Models, s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32, away: f32) {
+    let low = h.stand(v3(-7.0, 0.0, 0.0))
+    let high = h.stand(v3(7.0, 0.0, 0.0))
+    let mid = low.lerp(high, 0.5)
+    let tilt = math.Quat.from_rotation_z(std.f32.atan2(high.y - low.y, 14.0))
+    a.stand.put(mid, STAND.turn(0.0).mul(tilt), 1.0, places.WHITE)
+    // The firs one chooses from; the baled ones behind them, leaning on the rack.
+    for k in 0..FIRS {
+        if h.gone(k) { continue }
+        let (x, z) = SPOTS[k]
+        let job = h.seller.job
+        let his = h.seller.tree == k && (job == SHOW || job == TAKE || job == NET || job == GIVE)
+        a.cross.put(h.stand(v3(x, 0.0, z)), STAND.turn(k.to_f32() * 0.4), 1.0, places.WHITE)
+        if his { continue }
+        a.fir_put(k, Held { at: h.stand(v3(x, 0.06, z)), turn: STAND.turn(k.to_f32() * 1.7) }, 1.0)
+    }
+    let bales: u32 = if a.phone { 6 } else { 11 }
+    for j in 0..bales {
+        let x = -6.85 + 7.1 * j.to_f32() / (bales - 1).to_f32()
+        let k: u64 = match j % 4 { 0 => 4, 1 => 0, 2 => 3, _ => 5 }
+        let lean = math.Quat.from_rotation_x(-0.20 - 0.05 * places.rand(j + 30)).mul(math.Quat.from_rotation_z(0.10 * (places.rand(j + 40) - 0.5))).mul(math.Quat.from_rotation_y(j.to_f32() * 2.1))
+        a.fir_put(k, Held { at: h.stand(v3(x, 0.02, -0.02 + 0.08 * places.rand(j))), turn: STAND.turn(0.0).mul(lean), net: 1.0 }, 0.82 + 0.16 * places.rand(j + 9))
+    }
+    // Luc.
+    let (px, pz) = STAND.local(me.x, me.z)
+    h.seller.to = std.f32.atan2(px - h.seller.at.x, pz - h.seller.at.z)
+    h.seller.near = std.f32.hypot(px - h.seller.at.x, pz - h.seller.at.z)
+    let b = h.seller
+    if b.job >= SHOW {
+        let t = b.tree_at()
+        let up = h.stand(v3(t.at.x, t.at.y, t.at.z))
+        a.fir_put(b.tree, Held { at: up, turn: STAND.turn(0.0).mul(t.turn), ..t }, 1.0)
+    }
+    if away < 110.0 {
+        let at = h.stand(b.at)
+        let pose: Option<figure.Pose> = if crowd.rig.ready() && crowd.due(at, me.cam, r.frame) { .Some(b.pose(crowd.rig, h.time, !s.quiet() && b.near < 6.0)) } else { .None }
+        crowd.act(r, me.cam, at, STAND.yaw + b.yaw, luc_look(), move pose)
+    }
+    if night > 0.03 && away < 90.0 {
+        let k = night * std.f32.smoothstep(90.0, 70.0, away)
+        for (x, y, z, reach, c) in [(-5.4f32, 2.25f32, 0.7f32, 6.0f32, 1.9f32), (-1.6, 2.25, 0.7, 6.0, 1.9), (2.6, 2.3, 0.8, 5.5, 1.7), (HUT_X, 1.80, 0.15, 3.2, 1.4), (-2.0, 2.6, 3.4, 5.0, 1.0)] {
+            let p = h.stand(v3(x, y, z))
+            r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach, color: v3(c, c * 0.60, c * 0.28).scale(k) })
+        }
+    }
+}
+
+/// The tree on its way: on the shoulder, on the bike, lying, or being stood up. It goes from one to the next, not in a blink.
+fn Home.draw_carried(mut h: Home, mut a: Models, s: quests.Stage, mut r: engine.Renderer, me: player.Player) {
+    let f = fir(h.tree)
+    let (kind, now) = if h.step >= STANDING {
+        (4u32, Held { at: HOUSE.world(v3(TREE_X, BOWL, TREE_Z)), turn: HOUSE.turn(0.0), net: 1.0 - std.f32.smoothstep(1.5, 2.9, h.rising), sky: 0.0 })
+    } else if h.held == BIKE {
+        let b = me.shown_ride
+        let turn = b.turn()
+        let p = turn.mul_vec3(v3(0.0, 0.97, -0.40))
+        (2u32, Held { at: v3(b.x.to_f32() + p.x, b.y.to_f32() + p.y, b.z.to_f32() + p.z), turn: turn.mul(math.Quat.from_rotation_x(-1.5707963 - 0.09)), net: 1.0 })
+    } else if h.held == DOWN || s.active != quests.HOME {
+        let (x, y, z, yaw) = h.lies
+        (3u32, Held { at: v3(x.to_f32(), y + 0.17, z.to_f32()), turn: math.Quat.from_rotation_y(yaw).mul(math.Quat.from_rotation_x(1.5707963 - 0.03)), net: 1.0 })
+    } else {
+        let hand = me.hands.left
+        if !hand.holds() && h.kind != 1 && h.kind != 99 {
+            // (The arm isn't up yet: it waits where it was.)
+            (h.kind, h.last)
+        } else {
+            let (at, turn) = hand.grip()
+            // Butt first, the top trailing a little low; it nods with the walk.
+            let nod = -1.5707963 + 0.10 + 0.02 * std.f32.sin(h.time * 7.0) * std.f32.smoothstep(0.3, 1.2, me.gait)
+            let tree = turn.mul(math.Quat.from_rotation_x(nod))
+            (1u32, Held { at: at.add(v3(0.0, 0.13, 0.0)).sub(tree.mul_vec3(v3(0.0, f.tall * 0.42, 0.0))), turn: tree, net: 1.0, sky: if h.inside { 0.0 } else { 1.0 } })
+        }
+    }
+    if kind != h.kind {
+        h.was = h.last
+        h.blend = if h.kind == 99 || h.last.at.distance(now.at) > 6.0 { 1.0 } else { 0.0 }
+        h.kind = kind
+    }
+    h.blend = std.f32.min(h.blend + s.dt / 0.75, 1.0)
+    let k = std.f32.smoothstep(0.0, 1.0, h.blend)
+    // (Half a turn has no short way: lerp the axis' lift by a little hop.)
+    let show = Held { at: h.was.at.lerp(now.at, k).add(v3(0.0, 0.35 * k * (1.0 - k), 0.0)), turn: h.was.turn.nlerp(now.turn, k), ..now }
+    if k >= 1.0 { show = now }
+    let moved = show.at.distance(h.last.at)
+    h.last = show
+    a.fir_put(h.tree, show, 1.0)
+    // Needles shake loose.
+    let most: u64 = if a.phone { 24 } else { 70 }
+    let rate = if h.rising >= 0.0 { 24.0f32 } else if moved > 0.004 { 7.0 } else { 0.0 }
+    if places.rand((h.time * 997.0).to_u32()) < rate * s.dt || h.blend < 0.3 {
+        let id = (h.time * 1013.0).to_u32()
+        let y = f.tall * (0.2 + 0.75 * places.rand(id + 1))
+        let at = show.at.add(show.turn.mul_vec3(v3(0.0, y, 0.0))).add(places.polar(0.16, places.rand(id + 2) * TAU, -0.08))
+        let n = Needle { at, v: places.polar(0.15, places.rand(id + 3) * TAU, 0.0), floor: if h.held == BIKE { me.ride.y.to_f32() } else { me.y.to_f32() }, age: 0.0, turn: places.rand(id + 4) * TAU }
+        if h.needles.len() < most { h.needles.push(n) } else { h.needles[h.next % most] = n }
+        h.next += 1
+    }
+    for n in mut h.needles {
+        n.age += s.dt
+        if n.age > 25.0 { continue }
+        let falling = n.at.y > n.floor + 0.012
+        if falling {
+            n.v.y = std.f32.max(n.v.y - 9.0 * s.dt, -1.5)
+            n.at = n.at.add(n.v.scale(s.dt))
+            n.at.y = std.f32.max(n.at.y, n.floor + 0.012)
+        }
+        let turn = math.Quat.from_rotation_y(n.turn).mul(math.Quat.from_rotation_x(if falling { n.age * 9.0 } else { 1.52 }))
+        a.needle.put(n.at, turn, std.f32.min((25.0 - n.age) * 0.5, 1.0) * 1.15, places.WHITE)
+    }
+}
+
+fn Home.draw_room(mut h: Home, mut a: Models, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32) needs { engine.Host } {
+    if a.inside.len() == 0 {
+        a.inside.push(Inside { shell: quests.Thing.new(mut r, a.room, shell_mesh(), 9.0, 40.0), furniture: quests.Thing.new(mut r, a.stuff, furniture_mesh(), 9.0, 40.0), door: quests.Thing.new(mut r, a.stuff, door_mesh(), 3.0, 40.0) })
+    }
+    let t = h.time
+    let here = HOUSE.world(places.ZERO)
+    let lit = if h.step == LIT { 1.0f32 } else { 0.0 }
+    let up = if h.step == LIT { 1.0f32 } else if h.stringing >= 0.0 { std.f32.smoothstep(0.3, STRUNG - 0.7, h.stringing) } else { 0.0 }
+    for i in mut a.inside {
+        i.shell.put(here, HOUSE.turn(0.0), 1.0, places.WHITE)
+        i.furniture.put(here, HOUSE.turn(0.0), 1.0, places.WHITE)
+        // The door stands open while they come in.
+        let open = if h.eve > 0.0 { std.f32.smoothstep(EVE_ROOM + 1.0, EVE_ROOM + 1.9, h.eve) * (1.0 - std.f32.smoothstep(23.6, 24.8, h.eve)) } else { 0.0 }
+        i.door.put(HOUSE.world(v3(-0.61, 0.0, -0.17)), HOUSE.turn(open * 1.45), 1.0, places.WHITE)
+    }
+    if h.step >= STANDING {
+        let foot = HOUSE.world(v3(TREE_X, BOWL, TREE_Z))
+        if h.rising < 0.0 || h.rising >= 4.0 { a.fir_put(h.tree, Held { at: foot, turn: HOUSE.turn(0.0), sky: 0.0 }, 1.0) }
+        if up > 0.0 {
+            if a.strings[h.tree].len() == 0 { a.strings[h.tree].push(quests.Thing.new(mut r, a.room, string_mesh(h.tree, a.phone), 2.7, 30.0)) }
+            for l in mut a.strings[h.tree] { l.put(foot, HOUSE.turn(0.0), 1.0, [up, lit, 0.0, 1.0]) }
+        }
+        for k in 0..THINGS {
+            if h.hung[k] == 0 { continue }
+            let (at, yaw) = h.hook(k)
+            // It swings a moment when it's let go.
+            let sway = if k == h.seen && h.hanging < 4.0 { 0.35 * std.f32.exp(-h.hanging * 1.3) * std.f32.sin(h.hanging * 9.0) } else { 0.02 * std.f32.sin(t * 0.7 + k.to_f32()) }
+            a.ornament(k, at, math.Quat.from_rotation_y(yaw + 1.5 * sway).mul(math.Quat.from_rotation_z(sway)))
+        }
+    }
+    if h.item != NOTHING && me.hands.right.holds() {
+        let (at, turn) = me.hands.right.grip()
+        a.ornament(h.item, at.add(v3(0.0, 0.12, 0.0)), turn.mul(math.Quat.from_rotation_y(3.14159)))
+        let (at, _) = h.hook_at(h.spot.0, h.spot.1)
+        if at.distance(v3(me.x.to_f32(), at.y, me.z.to_f32())) < 2.6 { a.dot.put(at, math.Quat.IDENTITY, 1.0 + 0.25 * std.f32.sin(t * 5.0), places.WHITE) }
+    }
+    // The room's own light: two lamps, the fire, the tree; the windows by day.
+    let k = by_day(night)
+    let (s, c) = std.f32.sin_cos(HOUSE.yaw)
+    let (_, z) = HOUSE.local(me.cam.x, me.cam.z)
+    r.wall = math.Vec4.new(-s, 0.0, -c, -(z + 0.16))
+    r.room = v3(0.040, 0.029, 0.020).scale(k).lerp(v3(0.36, 0.37, 0.40), 0.55 * (1.0 - night)).add(v3(0.012, 0.007, 0.003).scale(lit * k))
+    let flick = 1.0 + 0.10 * std.f32.sin(t * 9.1) + 0.07 * std.f32.sin(t * 23.7) + 0.06 * std.f32.sin(t * 5.3)
+    for (p, reach, color) in [(LAMPS[0].add(v3(0.12, 0.02, 0.10)), 5.2f32, v3(1.55, 0.98, 0.52)), (LAMPS[1].add(v3(-0.10, 0.02, -0.08)), 4.6, v3(1.25, 0.78, 0.40)), (v3(X1 - 0.62, 0.42, FIRE_Z), 4.6, v3(1.75, 0.68, 0.18).scale(flick))
+        (v3(TREE_X - 0.75, 1.25, TREE_Z - 0.75), 3.8, v3(0.85, 0.52, 0.26).scale(lit)), (v3((X0 + X1) * 0.5, 2.75, -3.6), 6.5, v3(0.62, 0.42, 0.25))] {
+        let at = HOUSE.world(p)
+        r.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach, color: color.scale(k) })
+    }
+    if night < 0.97 {
+        for w in WINDOWS {
+            let at = HOUSE.world(v3((w.0 + w.1) * 0.5, 1.75, -0.42))
+            let dir = HOUSE.turn(0.0).mul_vec3(v3(0.0, -0.30, -1.0)).normalize_or_zero()
+            r.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach: 6.5, color: v3(5.6, 5.9, 6.5).scale(1.0 - night), dir, cone: 0.1, soft: 0.9 })
+        }
+    }
+    if !h.guests { return }
+    // Once they're here they stay until one goes out.
+    let now = if h.eve >= 0.0 { h.eve } else { 1000.0 }
+    let many = if a.phone { 5u64 } else { GUESTS }
+    for j in 0..many {
+        // (Fewer on a phone: one from each quest that has somebody.)
+        let g = guest(if a.phone { [0u64, 1, 2, 5, 7][j] } else { j })
+        let (p, yaw, speed, gone, settled) = g.when(now)
+        let at = HOUSE.world(p)
+        if now < g.at { at.y -= 60.0 }
+        let pose: Option<figure.Pose> = if crowd.rig.ready() { .Some(g.pose(j, crowd.rig, t, speed, gone, settled)) } else { .None }
+        crowd.act(r, me.cam, at, HOUSE.yaw + yaw, g.look, move pose)
+    }
+    crowd.cast_fog.clear()
+}
+/// One of the things in the box, by its loop.
+fn Models.ornament(mut a: Models, k: u64, at: math.Vec3, turn: math.Quat) {
+    let kind = std.num.min(k, KEEPSAKES)
+    // (The star's loop is at the end of its string.)
+    let p = if kind == STAR { at.sub(turn.mul_vec3(v3(0.0, 0.115, 0.0))) } else { at }
+    let color = if k >= KEEPSAKES { DYES[k - KEEPSAKES] } else { places.WHITE }
+    a.ornaments[kind].put(p, turn, if k >= KEEPSAKES { 0.85 + 0.3 * places.rand(k.to_u32() + 77) } else { 1.0 }, color)
+}
