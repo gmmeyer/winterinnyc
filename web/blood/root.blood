@@ -266,6 +266,8 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
         let (x, z) = g.quests.stage.above ?? (g.me.x, g.me.z)
         let line = "state=${g.hour},$x,$z,${g.me.yaw * 57.29578},${mode},${g.weather_kind},${g.world.awaiting(city_x, city_z)},${if g.quests.subway.below() { 1u32 } else { 0 }},${if g.me.bike_near() { 1u32 } else if g.me.docked is .Some(_) { 2 } else { 0 }}"
         engine.Host.page(line)
+        // (For the map: one's own bike, where it was left.)
+        engine.Host.page(if g.me.owned && !g.me.on_bike { "bike=${g.me.ride.x},${g.me.ride.z}" } else { "bike=" })
     }
     g.input.next()
 }

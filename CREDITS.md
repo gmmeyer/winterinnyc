@@ -53,6 +53,9 @@ lines below wherever a license asks for one (the aerial photos do).
   Service's Statue of Liberty, Ellis Island and Governors Island national
   monuments and Gateway National Recreation Area, and New York State's
   parks); street names from the street centerline (inkn-q76z).
+- **The winter game's folding map** (`web/host/map/`, made by
+  `tools/winter/make_map.py`): drawn from the city tiles above (streets,
+  parks, water, bridges, bike docks); its pictures and lettering are its own.
 - **The Unisphere's continents:** Natural Earth 1:110m land (public
   domain, naturalearthdata.com), reduced to 7.5-degree cells in
   `tools/citygen/landmarks.py`.

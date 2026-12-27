@@ -91,7 +91,7 @@ keep wreaths, garlands and towers. The stoop's door is called from `facade()`, n
   drag and buttons; `where.ts` corners, temperature and the Go to list; `prefs.ts` saved settings and the device's tier.
 - Input kinds (`blood/input.blood`): 1/2 key down/up, 3 look, 4 stick, 5 wheel, 6 button, 7 pointer lock, 8 set
   (code 1 hour, 2 weather, 3 go to x z, 4 yaw in degrees, 5 look sensitivity, 6 leave quest x). Keys the player answers:
-  Shift run, Space hop or bell, E bike, V first or third person; and see Quests for E, Q, X and L.
+  Shift run, Space hop or bell, E bike, V first or third person, M the map; and see Quests for E, Q, X and L.
 - `blood/player.blood` is one's own person: on foot, on the bike (`bike.blood` rides, `bike_model.blood` draws any number of
   bikes with `Bikes.add`), the camera, tracks and slush (`marks.blood`). `Player.facts` says what one does each frame. What
   moves and should stop a player goes into `things` in `game_frame` (`player.Obstacle`: cars and people do); `player.body` draws
@@ -113,6 +113,26 @@ keep wreaths, garlands and towers. The stoop's door is called from `facade()`, n
   `node tools/page.mjs OUTDIR` drives the page on a desktop and a phone and checks it.
 - Made offline: `tools/winter/make_corners.py` (`public/corners.json`, again when the tiles' street signs change) and
   `tools/winter/web_sounds.py` (`public/audio`).
+
+## The map
+
+M, the button under the settings', or the settings unfold it (not on the first morning, over the album or a letter, or while one is on the
+way somewhere). `host/map.ts` is the small part that's always there: opening and closing, and the red arrow of the way one chose. The sheet
+(`host/map/sheet.ts` and `.css`, its pictures in `pictures.ts`, and `map.bin`, 163 KB and gzip already) is fetched the first time it opens;
+all of it has hashed names of the page's own, nothing to do with the city pack. Folded up it draws nothing.
+
+It is turned 29 degrees, so uptown is up: in `sheet.ts` u runs across the island and v downtown, in meters. Two canvases: `ink` is the
+printed sheet, drawn again when the view changes, `marks` what's pinned on it and oneself. What's in `marks` gives way by rank: names move
+aside, then go. Stations are dots, and far off only the three nearest. Quests come from `quests.known()`, the rule of the settings' list, so a
+small one isn't there before it's met; the running one's ring is at the place its goal line names (`sentTo`), or else where it began. "Take me there" is
+the settings' own `go`. A place in `where.ts` is where one stands to look at a thing: `ITSELF` in `sheet.ts` has where the thing is, so a new place
+needs a line there and a picture. The engine sends `bike=x,z` with every `state=`, or `bike=` when there's none standing anywhere. In the
+subway the map shows the street above.
+
+`tools/winter/make_map.py` draws `map.bin` from the built tiles (land, water, blocks, parks, bridges), `corners.json` (names), `subway*.blood` (stops)
+and `docks.json` (stations); names of parks, rivers and neighborhoods are written in it. Run it again when any of those change; `--check` only says
+whether the stops and stations still agree. `node tools/map.mjs OUTDIR [keys] [touch] [places]` checks all this and takes pictures;
+`winter.map()` in the console tells the state.
 
 ## Quests
 
