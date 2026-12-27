@@ -246,6 +246,15 @@ Each file's Commons page is in `tools/reference/views.json` (`photo.page`).
   invented brands, lettered in Overpass (SIL Open Font License 1.1). The sign and street name images beside them are
   conversions of `assets/signs`.
 
+## The winter web game's Bethesda Terrace
+
+- Models and paint: made by code (`web/blood/bethesda*.blood`, `web/shaders/bethesda.wgsl`), the bronze too (`web/tools/bethesda`).
+  Nothing downloaded is in the game. The real ones: Angel of the Waters by Emma Stebbins (1873), the terrace by Calvert Vaux and
+  Jacob Wrey Mould, all in the public domain.
+- Where things stand: OpenStreetMap and the city data above. Sizes: read off photos, and NYC Parks' pages on the fountain.
+- Looked at while modelling, not copied: photos of Wikimedia Commons' categories Bethesda Fountain, Bethesda Terrace and Bethesda
+  Terrace Arcade, by their contributors under the licenses given there.
+
 ## The winter web game's holiday show
 
 - "First Snow", the Frostlarks and the Merriwick are invented, with choreography, costumes, hall and scenery made for this game by

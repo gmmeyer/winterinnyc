@@ -364,6 +364,40 @@ const parts = {
   park30: ok => far(ok, 'riding through Central Park', 30, PARK, `at=473,24,-852,${north},0&bike&walk`, [], 4.5, 9),
   park144: ok => far(ok, 'riding through Central Park', 144, PARK, `at=473,24,-852,${north},0&bike&walk`, [], 4.5, 9),
   parkfoot: ok => far(ok, 'running through Central Park', 30, PARK, `at=473,24,-852,${north},0&walk`, [KEY.shift], 3.8, 6.6),
+  /// Bethesda Terrace: down one great stair and up the other, through the arcade up to the Mall, and round the fountain, on foot and by bike.
+  async bethesda(ok) {
+    const [C, S] = [0.958820, 0.284015], at = (u, w) => [1236.75 + u * C - w * S, -1813.25 + u * S + w * C]
+    const here = s => [(s.x - 1236.75) * C + (s.z + 1813.25) * S, (s.z + 1813.25) * C - (s.x - 1236.75) * S, s.y - 16.95]
+    const ring = r => Array.from({ length: 17 }, (_, k) => at(Math.sin(k * Math.PI / 8) * r, Math.cos(k * Math.PI / 8) * r))
+    const start = (u, w) => `at=${at(u, w)[0]},24,${at(u, w)[1]},163.5,0`
+    // What the way is, how high it ends, how many meters of it may be in the air.
+    const WAYS = [
+      ['up the east stairs, along the balustrade and down the west ones', [17.6, 36], [[17.6, 44], [17.6, 60], [0, 60], [-17.6, 60], [-17.6, 44], [-17.6, 36]], 0, 4.2],
+      ['through the arcade and up to the Mall', [0, 34], [[0, 46], [0, 53], [0, 60], [0, 68], [0, 80], [0, 104], [0, 112]], 5.8, 5.6],
+      ['round the fountain', [0, 18.5], ring(18.5).map(([x, z]) => here({ x, z, y: 0 })), 0, 0.2],
+    ]
+    await each(rates.flatMap(f => WAYS.map(w => [f, w])), async ([fps, [what, from, way, ends, top]]) => {
+      const p = await open(`${start(...from)}&walk`)
+      await p.to(...at(...from), 163.5, fps)
+      const r = await p.run({ fps, seconds: 90, path: way.map(([u, w]) => at(u, w)), near: 0.8, walls: true, keep: 4 })
+      const [u, w, y] = here(r.to), high = Math.max(...r.log.map(s => s.y)) - 16.95
+      ok(`${fps} fps: walks ${what}`, r.done && Math.abs(y - ends) < 0.5 && high > top - 0.35 && high < Math.max(top, ends) + 0.5 && r.minY > 16.6 && r.walls === 0 && r.air < 0.6,
+        `${n(r.far, 0)} m in ${n(r.time, 0)} s to ${n(u, 1)}, ${n(w, 1)} at ${n(y)} m, highest ${n(high)} m, ${n(r.air)} s in the air, through ${r.walls} walls, camera ${n(r.camJump, 3)} m`)
+      if (what !== WAYS[2][0]) return p.close()
+      // The basin's rim is knee high: one can stand on its step, not hop over it.
+      await p.to(...at(0, 18), -16.5, fps)
+      const rim = await p.run({ fps, seconds: 4, keys: ['W'], look: -16.5, walls: true }), [, , step] = here(rim.to)
+      const hop = await p.run({ fps, seconds: 4, keys: ['W', KEY.shift], steps: [[0.3, KEY.space], [1.6, KEY.space], [2.8, KEY.space]], walls: true }), [u1, w1] = here(hop.to)
+      ok(`${fps} fps: up on the rim's step and no farther`, Math.abs(step - 0.16) < 0.03 && Math.hypot(u1, w1) > 15.1 && Math.hypot(u1, w1) < 16.5 && rim.walls + hop.walls === 0, `${n(Math.hypot(u1, w1))} m out, ${n(step)} m up`)
+      await p.close()
+    })
+    await each(rates, async fps => {
+      const p = await open(`${start(0, 20)}&walk&bike`)
+      const r = await p.run({ fps, seconds: 60, path: [...ring(20), ...ring(20).slice(0, 9)], near: 2.5, walls: true })
+      ok(`${fps} fps: rides round the fountain`, r.done && r.walls === 0 && r.to.bike && r.air < 0.3, `${n(r.far, 0)} m in ${n(r.time, 0)} s, ${r.walls} times through a wall, ${n(r.air)} s in the air`)
+      await p.close()
+    })
+  },
   async bike(ok) {
     await each([20, ...rates], async fps => {
       const p = await open(`at=-133.2,14,1445.5,${north},0&walk`), say = t => `${fps} fps: ${t}`
