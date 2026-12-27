@@ -1,0 +1,90 @@
+namespace places
+
+fn pool() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    box_at(mut m, v3(0.0, 0.13, 0.0), v3(6.44, 0.51, 3.43), STONE, MASONRY)
+    box_at(mut m, v3(0.0, 0.386, 0.0), v3(6.08, 0.042, 3.04), [0.27, 0.41, 0.50, 1.0], ICE)
+    for s in [-1.0f32, 1.0] {
+        box_at(mut m, v3(0.0, 0.445, s * 1.58), v3(6.53, 0.13, 0.30), STONE, MASONRY)
+        box_at(mut m, v3(s * 3.13, 0.445, 0.0), v3(0.29, 0.13, 2.97), STONE, MASONRY)
+        box_at(mut m, v3(0.08, 0.22, s * 2.20), v3(4.8, 0.48, 0.41), NEEDLES[1], FIR)
+        for k in 0..18 {
+            let x = -2.24 + k.to_f32() * 0.262
+            round_light(mut m, v3(x, 0.42 + 0.075 * std.f32.cos(x * 3.3), s * 2.36), 0.031, WARM, BULB)
+        }
+    }
+    m
+}
+
+fn floodlight() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.tube(ZERO, v3(0.0, 6.10, 0.0), 0.082, 0.061, 8, DARK, METAL)
+    box_at(mut m, v3(0.0, 6.0, 0.0), v3(0.91, 0.091, 0.09), DARK, METAL)
+    for x in [-0.32f32, 0.32] {
+        box_at(mut m, v3(x, 5.95, 0.11), v3(0.51, 0.23, 0.19), DARK, METAL)
+        box_at(mut m, v3(x, 5.94, 0.212), v3(0.41, 0.15, 0.028), WHITE, [6.0, 0.13, 0.0, 1.05])
+    }
+    m
+}
+
+fn snowman(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let snow: [f32; 4] = [0.88, 0.92, 0.95, 1.0]
+    let orange: [f32; 4] = [0.91, 0.41, 0.09, 1.0]
+    let n: u32 = if detail == 0 { 11 } else { 20 }
+    orb(mut m, v3(0.0, 0.44, 0.0), v3(0.44, 0.47, 0.43), n, 9, snow, MASONRY)
+    orb(mut m, v3(0.0, 0.98, 0.0), v3(0.34, 0.34, 0.34), n, 8, snow, MASONRY)
+    orb(mut m, v3(0.0, 1.36, 0.02), v3(0.245, 0.24, 0.24), n, 8, snow, MASONRY)
+    m.tube(v3(0.0, 1.35, 0.23), v3(0.028, 1.38, 0.48), 0.055, 0.004, 7, orange, PAINT)
+    m.tube(v3(0.0, 1.17, 0.02), v3(0.0, 1.25, 0.019), 0.262, 0.237, n, RED, CLOTH)
+    box_at(mut m, v3(0.15, 1.04, 0.25), v3(0.10, 0.27, 0.055), RED, CLOTH)
+    for s in [-1.0f32, 1.0] {
+        orb(mut m, v3(s * 0.089, 1.43, 0.228), v3(0.033, 0.035, 0.027), 8, 4, DARK, PAINT)
+        let hand = v3(s * 0.75, 1.27, 0.0)
+        m.tube(v3(s * 0.27, 0.99, 0.0), hand, 0.024, 0.015, 5, TIMBER, WOOD)
+        m.tube(hand, hand.add(v3(s * 0.19, 0.14, 0.17)), 0.013, 0.007, 5, TIMBER, WOOD)
+    }
+    for j in 0..3 { round_light(mut m, v3(0.0, 0.82 + j.to_f32() * 0.13, 0.322 + 0.025 * (1 - j.to_i32()).to_f32()), 0.048, DARK, PAINT) }
+    m
+}
+
+fn chandelier(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let glow: [f32; 4] = [6.0, 0.14, 0.0, 0.92]
+    for plane in 0..2 {
+        let axis = if plane == 0 { v3(1.0, 0.0, 0.0) } else { v3(0.0, 0.0, 1.0) }
+        for k in 0..6 {
+            let a = TAU * k.to_f32() / 6.0
+            let (s, c) = std.f32.sin_cos(a)
+            let dir = axis.scale(s).add(UP.scale(c))
+            let side = axis.scale(c).sub(UP.scale(s))
+            m.tube(dir.scale(0.28), dir.scale(3.51), 0.077, 0.019, 5, WHITE, glow)
+            for j in 0..3 {
+                let l = 1.0 + j.to_f32() * 0.85
+                for wing in [-1.0f32, 1.0] {
+                    let tip = dir.scale(l + 0.62).add(side.scale(wing * (0.71 - 0.14 * j.to_f32())))
+                    m.tube(dir.scale(l), tip, 0.048, 0.010, 5, WHITE, glow)
+                    if detail > 0 { round_light(mut m, tip, 0.079, WHITE, glow) }
+                }
+            }
+        }
+    }
+    m.tube(v3(0.0, -4.12, 0.0), v3(0.0, 4.41, 0.0), 0.044, 0.040, 7, WHITE, glow)
+    orb(mut m, ZERO, v3(0.38, 0.49, 0.38), 13, 8, WHITE, glow)
+    m
+}
+
+fn strings(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let segments: u32 = if detail == 0 { 25 } else { 45 }
+    for j in 0..segments {
+        let t = j.to_f32() / segments.to_f32()
+        let u = (j + 1).to_f32() / segments.to_f32()
+        let a = v3((t - 0.5) * 24.0, -1.14 * t * (1.0 - t) * 4.0, 0.0)
+        let b = v3((u - 0.5) * 24.0, -1.14 * u * (1.0 - u) * 4.0, 0.0)
+        m.tube(a, b, 0.016, 0.016, 4, DARK, METAL)
+        m.tube(a, a.sub(v3(0.0, 0.081, 0.0)), 0.019, 0.019, 4, DARK, METAL)
+        round_light(mut m, a.sub(v3(0.0, 0.13, 0.0)), 0.059, if j % 4 == 0 { CREAM } else { WARM }, BULB)
+    }
+    m
+}

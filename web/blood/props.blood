@@ -110,7 +110,7 @@ pub fn Props.new(mut r: engine.Renderer) -> Props needs { engine.Host } {
     let bind = engine.Host.bind_new(layout, [0, engine.TEX, engine.Host.view_new(names, ""), 0, 1, engine.TEX, engine.Host.view_new(glyphs, ""), 0,
         2, engine.TEX, engine.Host.view_new(streets, ""), 0, 3, engine.TEX, engine.Host.view_new(art, ""), 0])
     let paint = r.material("props", engine.MaterialOptions { layout, bind })
-    let wire = r.material("props", engine.MaterialOptions { layout, bind, holes: true, two_sided: true, extra: "props_holes" })
+    let wire = r.material_sharing("props", "'props_holes',", engine.MaterialOptions { layout, bind, holes: true, two_sided: true })
     let glass = r.glass_material("props_glass", engine.MaterialOptions {})
     let strung = r.material("props_wire", engine.MaterialOptions { shadow: false })
     let sign = r.material("props_sign", engine.MaterialOptions { layout, bind, two_sided: true })
@@ -129,7 +129,7 @@ pub fn Props.new(mut r: engine.Renderer) -> Props needs { engine.Host } {
             if (phone && l == 0) || (kind == FAR_TOWER && l > 0) { continue }
             let parts: Vec<engine.Part> = []
             if is_sign {
-                parts.push(engine.Part { mesh: engine.upload(sign_model(kind, l)), material: sign })
+                parts.push(engine.Part { mesh: engine.upload(sign_model(kind, l)), material: if kind == SHOP + 2 { cut } else { sign } })
                 // A share of the sign's size, with room for what's in meters.
                 radius = 0.95
                 if kind == SHOP + 3 || kind >= AWNING && kind < STREET { center = v3(0.0, 0.5, 0.4) }
@@ -242,7 +242,7 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
             17 => {
                 let kind = std.num.clamp(variant, 0, 4).to_u64()
                 let name = std.f32.floor(extra + 0.01)
-                stand(mut out[SHOP + kind], engine.Inst { pos: pos.add(front.scale(0.5)), size: v3(width, height, width), data: [name + 64.0 * kind.to_f32(), width, height, 0.0], ..it })
+                stand(mut out[SHOP + kind], engine.Inst { size: v3(width, height, width), data: [name + 64.0 * kind.to_f32(), width, height, 0.0], ..it })
                 if kind == 0 && seed < 0.5 && !phone {
                     let n = std.f32.max(std.f32.round(width / 1.5), 1.0)
                     for k in 0..n.to_u32() {

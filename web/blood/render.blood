@@ -23,13 +23,13 @@ pub struct Tier {
 pub fn Tier.of(level: u32) -> Tier {
     match level {
         0 => Tier { level: 0, reach: [260.0, 1300.0, 7000.0], cascades: 2, shadow_size: 1024, scans: 512, occlusion: false, reflections: false,
-            bounce: false, detail: 0.5, lamps: 48, flakes: 2500 }
+            bounce: false, detail: 0.5, lamps: 48, flakes: 5000 }
         1 => Tier { level: 1, reach: [480.0, 2600.0, 12000.0], cascades: 3, shadow_size: 2048, scans: 1024, occlusion: true, reflections: false,
-            bounce: false, detail: 0.75, lamps: 128, flakes: 7000 }
+            bounce: false, detail: 0.75, lamps: 128, flakes: 14000 }
         2 => Tier { level: 2, reach: [800.0, 4200.0, 18000.0], cascades: 4, shadow_size: 2048, scans: 1024, occlusion: true, reflections: true,
-            bounce: true, detail: 1.0, lamps: 256, flakes: 14000 }
+            bounce: true, detail: 1.0, lamps: 256, flakes: 32000 }
         _ => Tier { level: 3, reach: [1300.0, 6500.0, 24000.0], cascades: 4, shadow_size: 4096, scans: 1024, occlusion: true, reflections: true,
-            bounce: true, detail: 1.5, lamps: 512, flakes: 24000 }
+            bounce: true, detail: 1.5, lamps: 512, flakes: 60000 }
     }
 }
 
@@ -168,15 +168,16 @@ const CITY_VERTEX: str = "'buffers':[{'stride':24,'attributes':[['uint16x4',0],[
 /// A material for the city's own meshes: shaders/<name>.wgsl beside city.wgsl.
 /// The tiles wind their triangles clockwise (Godot's way); our own models wind them counter-clockwise.
 priv fn city_material(l: Layouts, name: str, cull: str, shadow: bool, holes: bool, bias: str) -> Material needs { Host } {
-    let surface = Host.pipeline_new("{'label':'$name','shaders':['common','city','gbuffer','$name','keep_default?keep'],'layouts':[${l.frame},${l.city}],$CITY_VERTEX,$GBUFFER,'cull':'$cull','front':'cw','depth':{'compare':'greater'$bias}}")
+    let surface = Host.pipeline_new("{'label':'$name','shaders':['common','city','gbuffer','city_patterns','$name','keep_default?keep'],'layouts':[${l.frame},${l.city}],$CITY_VERTEX,$GBUFFER,'cull':'$cull','front':'cw','depth':{'compare':'greater'$bias}}")
     let fragment = if holes { "'fs_shadow'" } else { "null" }
     let cast = if shadow {
-        Host.pipeline_new("{'label':'$name shadow','shaders':['common','city','city_shadow','gbuffer','$name','keep_default?keep'],'layouts':[${l.frame},${l.city},0,${l.cascade}],$CITY_VERTEX,'vertex':'vs_shadow','fragment':$fragment,'depth':{'compare':'less','slope':1.5,'bias':1}}")
+        Host.pipeline_new("{'label':'$name shadow','shaders':['common','city','city_shadow','gbuffer','city_patterns','$name','keep_default?keep'],'layouts':[${l.frame},${l.city},0,${l.cascade}],$CITY_VERTEX,'vertex':'vs_shadow','fragment':$fragment,'depth':{'compare':'less','slope':1.5,'bias':1}}")
     } else { 0u32 }
     Material { surface, shadow: cast, bind: 0 }
 }
 
 /// How a model's material is drawn.
+@derive(Copy)
 pub struct MaterialOptions {
     /// Both sides show.
     pub two_sided: bool = false
@@ -186,8 +187,8 @@ pub struct MaterialOptions {
     /// A layout and bind group of its own at group 2 (0: none).
     pub layout: u32 = 0
     pub bind: u32 = 0
-    /// Another of shaders/ to go with it (holes for a surface other materials share).
-    pub extra: str = ""
+    /// Bent by bones (figure.blood): layout and bind are its Skins'; shaders/skin.wgsl comes along.
+    pub skinned: bool = false
 }
 
 pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { Host } {
@@ -242,11 +243,15 @@ pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { 
     let cluster_buffer = Host.buffer_new(16 * 9 * 24 * 32 * 4, STORAGE | COPY_DST)
     let basis_buffer = Host.buffer_new(48, UNIFORM | COPY_DST)
     let city: Map<u32, Material> = Map.new<u32, Material>()
-    let facade = city_material(l, "building", "back", true, false, "")
-    for kind in [KIND_BUILDINGS, KIND_LANDMARKS, KIND_CHURCHES, KIND_WATERFRONT, KIND_PLACES] { city.insert(kind, facade) }
-    let ground = city_material(l, "ground", "none", true, false, "")
-    city.insert(KIND_GROUND, Material { shadow: 0, ..ground })
-    city.insert(KIND_STRUCTURES, ground)
+    city.insert(KIND_BUILDINGS, city_material(l, "building", "back", true, false, ""))
+    city.insert(KIND_GROUND, city_material(l, "ground", "none", false, false, ""))
+    city.insert(KIND_STRUCTURES, city_material(l, "structures", "none", true, true, ""))
+    city.insert(KIND_LANDMARKS, city_material(l, "landmark", "back", true, false, ""))
+    city.insert(KIND_CHURCHES, city_material(l, "church", "back", true, false, ""))
+    city.insert(KIND_FRONTS, city_material(l, "fronts", "none", true, true, ""))
+    city.insert(KIND_WATERFRONT, city_material(l, "waterfront", "back", true, false, ""))
+    city.insert(KIND_PLACES, city_material(l, "places", "none", true, true, ""))
+    city.insert(KIND_LANDMARK_PARTS, city_material(l, "landmark_parts", "back", true, false, ""))
     city.insert(KIND_WATER, city_material(l, "water", "none", false, false, ""))
     city.insert(KIND_MARKINGS, city_material(l, "markings", "none", false, false, ",'write':true,'bias':80,'slope':1"))
     city.insert(KIND_BANKS, city_material(l, "bank", "none", true, true, ""))
@@ -277,22 +282,43 @@ pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { 
         p_final: screen_pipeline(l, "'final'", l.three, "fs", "'canvas'")
         snow: Veil { pipeline: snow_pipeline, bind: 0, vertices: 4, instances: tier.flakes }
     }
+    r.add_sea()
     r.resize(w, h)
     r
+}
+/// The rivers and the bay: a sheet at sea level under the whole city (the tiles only bring ponds).
+priv fn Renderer.add_sea(mut r: Renderer) needs { Host } {
+    let m = Mesh.new()
+    let step: f32 = 2000.0
+    for z in 0..24 {
+        for x in 0..24 {
+            let a = (x.to_f32() - 12.0) * step
+            let b = (z.to_f32() - 12.0) * step
+            m.quad(math.Vec3.new(a, 0.0, b + step), math.Vec3.new(a + step, 0.0, b + step), math.Vec3.new(a + step, 0.0, b), math.Vec3.new(a, 0.0, b),
+                [1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 0.0])
+        }
+    }
+    let material = r.material("water", MaterialOptions { shadow: false })
+    let sea = r.set_new(SetSpec { levels: [Level { far: 1000000.0, parts: [Part { mesh: upload(m), material }] }], center: math.Vec3.ZERO, radius: 40000.0, shadow_far: 0.0 })
+    let at: Vec<f32> = []
+    Inst { pos: math.Vec3.new(0.0, 0.0, 0.0) }.push_to(mut at)
+    r.set_block(sea, 0, move at)
 }
 priv fn screen_pipeline(l: Layouts, shaders: str, group: u32, entry: str, target: str) -> u32 needs { Host } {
     Host.pipeline_new("{'label':'${shaders.replace("'", "")}','shaders':['common','screen',$shaders],'layouts':[${l.frame},$group,0,${l.lit}],'fragment':'$entry','targets':[$target]}")
 }
 
 /// A material for models: shaders/<name>.wgsl beside model.wgsl.
-pub fn Renderer.material(r: Renderer, name: str, o: MaterialOptions) -> Material needs { Host } {
+pub fn Renderer.material(r: Renderer, name: str, o: MaterialOptions) -> Material needs { Host } { r.material_sharing(name, "", o) }
+/// The same, with a file of helpers it shares with other materials: shared is "'<file>',".
+pub fn Renderer.material_sharing(r: Renderer, name: str, shared: str, o: MaterialOptions) -> Material needs { Host } {
     let l = r.layouts
     let cull = if o.two_sided { "none" } else { "back" }
-    let own = if o.extra.len() > 0 { "$name','${o.extra}" } else { "$name" }
-    let surface = Host.pipeline_new("{'label':'$name','shaders':['common','model','gbuffer','$own','keep_default?keep','deform_default?deform'],'layouts':[${l.frame},${l.inst},${o.layout}],'buffers':[$VERTEX_SPEC],$GBUFFER,'cull':'$cull','depth':{'compare':'greater'}}")
+    let deform = if o.skinned { "'skin','deform_skin?deform'" } else { "'deform_default?deform'" }
+    let surface = Host.pipeline_new("{'label':'$name','define':{'SHADOW':false},'shaders':['common','model','gbuffer',$shared'$name','keep_default?keep',$deform],'layouts':[${l.frame},${l.inst},${o.layout}],'buffers':[$VERTEX_SPEC],$GBUFFER,'cull':'$cull','depth':{'compare':'greater'}}")
     let fragment = if o.holes { "'fs_shadow'" } else { "null" }
     let shadow = if o.shadow {
-        Host.pipeline_new("{'label':'$name shadow','shaders':['common','model','model_shadow','gbuffer','$own','keep_default?keep','deform_default?deform'],'layouts':[${l.frame},${l.inst},${o.layout},${l.cascade}],'buffers':[$VERTEX_SPEC],'vertex':'vs_shadow','fragment':$fragment,'depth':{'compare':'less','slope':1.5,'bias':1}}")
+        Host.pipeline_new("{'label':'$name shadow','define':{'SHADOW':true},'shaders':['common','model','model_shadow','gbuffer',$shared'$name','keep_default?keep',$deform],'layouts':[${l.frame},${l.inst},${o.layout},${l.cascade}],'buffers':[$VERTEX_SPEC],'vertex':'vs_shadow','fragment':$fragment,'depth':{'compare':'less','slope':1.5,'bias':1}}")
     } else { 0u32 }
     Material { surface, shadow, bind: o.bind }
 }
@@ -661,7 +687,7 @@ priv fn Renderer.write_chunks(mut r: Renderer, world: World, cam: Camera) -> Vec
 }
 
 priv fn Renderer.draw_city(r: Renderer, mut c: Cmd, world: World, cam: Camera, planes: [math.Vec4; 6], starts: Vec<u32>, shadow: bool, far: f32) {
-    for kind in [KIND_BUILDINGS, KIND_LANDMARKS, KIND_CHURCHES, KIND_WATERFRONT, KIND_PLACES, KIND_STRUCTURES, KIND_BANKS, KIND_GROUND, KIND_WATER, KIND_MARKINGS] {
+    for kind in [KIND_BUILDINGS, KIND_LANDMARK_PARTS, KIND_LANDMARKS, KIND_CHURCHES, KIND_FRONTS, KIND_WATERFRONT, KIND_PLACES, KIND_STRUCTURES, KIND_BANKS, KIND_GROUND, KIND_WATER, KIND_MARKINGS] {
         let .Some(m) = r.city.lookup(kind) else { continue }
         let pipeline = if shadow { m.shadow } else { m.surface }
         if pipeline == 0 { continue }

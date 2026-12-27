@@ -2,21 +2,19 @@
 // blood/) and lends it what WebAssembly can't reach by itself: the GPU, tiles, input, sound and the page.
 import { openGpu, type Gpu } from './gpu'
 import TileWorker from './tile.worker?worker'
+import { autoTier, loadPrefs, phone, takePlace, TIERS } from './prefs'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
-const hud = document.querySelector<HTMLElement>('#hud')!
-const cover = document.querySelector<HTMLElement>('#cover')!
 const status = document.querySelector<HTMLElement>('#status')!
 const params = new URLSearchParams(location.search)
 const base = new URL('.', location.href).pathname
 export const errors: string[] = []
 const fail = (message: string) => { if (errors.length < 40) { errors.push(message); console.error(message) } }
 
-const phone = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900
-// 0 phone, 1 medium, 2 high, 3 ultra
-const TIERS = ['phone', 'medium', 'high', 'ultra']
-const saved = localStorage.getItem('winter.quality')
-const tier = Math.max(0, TIERS.indexOf(params.get('quality') ?? saved ?? (phone ? 'phone' : 'high')))
+const prefs = loadPrefs()
+// 0 phone, 1 medium, 2 high, 3 ultra: asked for by ?quality=, else chosen in the settings, else by device.
+const asked = TIERS.indexOf(params.get('quality') ?? prefs.quality)
+const tier = asked < 0 ? autoTier() : asked
 const scale = Number(params.get('scale') ?? [0.62, 0.8, 1, 1][tier])
 
 async function start() {
@@ -95,8 +93,13 @@ async function start() {
     },
   }
   const files: [number, Uint8Array][] = []
+  const settled = () => frames > 5 && !queue.length && !arrived.length && workers.every(w => !w.busy) && !gpu.waiting && !gpu.loading
+  let frames = 0
   const { makePage } = await import('./ui')
-  const ui = makePage(hud, canvas, { tier: TIERS[tier], tiers: TIERS, send: (kind, code, x, y) => e.game_input(game, kind, code, x, y), sound })
+  // Pictures from tools (tools/shot.mjs) want the city alone; ?hud or ?cover to see the page in them.
+  const tool = navigator.webdriver && !params.has('cover')
+  const ui = makePage(canvas, { base, tier, prefs, sound, settled, skip: params.has('go') || tool, bare: tool && !params.has('hud'),
+    send: (kind, code, x, y) => e?.game_input(game, kind, code, x, y) })
   const page = (line: string) => ui.show(line)
 
   const module = await wasm
@@ -104,27 +107,32 @@ async function start() {
   e.__wasm_call_ctors?.()
 
   const size = () => {
-    const ratio = Math.min(devicePixelRatio, [2, 1.5, 1.75, 2][tier]) * Number(params.get('ratio') ?? 1)
+    const ratio = Math.min(devicePixelRatio, [2, 1.5, 1.75, 2][tier]) * Number(params.get('ratio') ?? 1) * prefs.res
     const w = Math.max(64, Math.round(innerWidth * ratio)), h = Math.max(64, Math.round(innerHeight * ratio))
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h }
     return [w, h]
   }
   const [w, h] = size()
-  // Start: ?at=x,y,z,yaw,pitch looks from there (flying); otherwise on foot. ?time=14.5 ?weather=snow
+  // Start: ?at=x,y,z,yaw,pitch looks from there (flying; with &walk, on foot); otherwise on foot at Fifth Avenue. ?time=14.5 ?weather=snow
   const at = (params.get('at') ?? '').split(',').map(Number)
-  const options = new Float32Array([tier, scale, w, h, at.length > 2 ? 1 : 0, ...[0, 1, 2, 3, 4].map(k => at[k] || 0),
-    Number(params.get('time') ?? 14.6), ['clear', 'flurries', 'snow', 'storm'].indexOf(params.get('weather') ?? 'flurries'),
+  const kept = takePlace()
+  const options = new Float32Array([tier, scale, w, h, at.length > 2 ? params.has('walk') ? 2 : 1 : 0, ...[0, 1, 2, 3, 4].map(k => at[k] || 0),
+    kept?.hour ?? Number(params.get('time') ?? 14.6), kept?.weather ?? ['clear', 'flurries', 'snow', 'storm'].indexOf(params.get('weather') ?? 'flurries'),
     params.has('still') ? 1 : 0, params.has('bike') ? 1 : 0, Number(params.get('fov') ?? 0), 0])
   const city = await index
   const tiles = new Int32Array(['lod0', 'lod1', 'lod2'].flatMap((l, k) => city[l].tiles.flatMap(([i, j]: number[]) => [k, i, j])))
   game = lend([options, tiles], (a, b) => e.game_new(a, options.length, b, tiles.length))
 
-  let last = performance.now(), frames = 0, busy = 0
+  // Back where we were before the reload that changed the quality.
+  e.game_input(game, 8, 5, prefs.sens, 0)
+  if (kept) { e.game_input(game, 8, 3, kept.x, kept.z); e.game_input(game, 8, 4, kept.yaw, 0) }
+
+  let last = performance.now(), busy = 0, shown = false
   const stats = { fps: 0, cpu: 0 }
   const report = () => ({ fps: stats.fps, cpu: stats.cpu, draws: gpu.draws, triangles: Math.round(gpu.triangles), gpuMB: gpu.bytes >> 20,
     wasmMB: memory().byteLength >> 20, passes: Object.fromEntries([...gpu.times].map(([k, v]) => [k, +v.toFixed(2)])) })
   Object.assign(window, { winter: { errors, report, gpu, engine: e, game,
-    settled: () => frames > 5 && !queue.length && !arrived.length && workers.every(w => !w.busy) && !gpu.waiting && !gpu.loading,
+    settled, sound, page: () => ui.state(),
     input: (kind: number, code: number, x = 0, y = 0) => e.game_input(game, kind, code, x, y) } })
 
   const frame = (now: number) => {
@@ -134,7 +142,7 @@ async function start() {
     try {
       while (files.length) { const [id, bytes] = files.shift()!; lend([bytes], p => e.file_ready(game, id, p, bytes.length)) }
       // One tile a frame while playing, more before the curtain rises.
-      for (let k = cover.classList.contains('gone') ? 1 : 8; k > 0 && arrived.length; k--) takeTile()
+      for (let k = ui.covered() ? 8 : 1; k > 0 && arrived.length; k--) takeTile()
       const [w, h] = size()
       e.game_frame(game, params.has('still') ? 1 / 60 : dt, w, h)
     } catch (error) {
@@ -144,12 +152,13 @@ async function start() {
     }
     busy += performance.now() - t0
     if (++frames % 30 === 0) { stats.fps = Math.round(1 / Math.max(dt, 1e-3)); stats.cpu = +(busy / 30).toFixed(2); busy = 0; if (params.has('perf')) ui.stats(report()) }
-    if (!cover.classList.contains('gone') && (window as any).winter.settled()) { cover.classList.add('gone'); ui.start() }
+    if (!shown && settled()) { shown = true; ui.ready() }
   }
   requestAnimationFrame(frame)
 }
 start().catch(error => {
   fail(String(error?.stack ?? error))
+  document.querySelector<HTMLElement>('#progress')!.hidden = true
   status.textContent = String(error.message) === 'no-webgpu'
-    ? 'This needs a browser with WebGPU: a recent Chrome, Edge, Safari or Firefox.' : `Something went wrong: ${error.message}`
+    ? 'This needs a browser with WebGPU: a recent Chrome, Edge, Safari or Firefox.' : `Something went wrong: ${error.message}. Reload to try again.`
 })

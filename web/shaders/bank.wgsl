@@ -2,10 +2,11 @@
 fn bank_lumps(p: vec2f) -> f32 { return noise(p * 2.3) * 0.5 + noise(p * 6.1 + 4.0) * 0.3 + noise(p * 17.0) * 0.2; }
 fn keep(v: V) -> bool {
   let edge = min(v.uv.x, 1.0 - v.uv.x) * 2.0;
-  return edge * 1.6 + v.uv.y * 1.2 - 0.1 >= bank_lumps(v.world.xz) * 0.9;
+  return edge * 5.0 + v.uv.y * 1.2 - 0.1 >= bank_lumps(v.world.xz) * 0.9;
 }
 fn surface(v: V) -> Surface {
-  let p = v.world.xz; let pixel = max(fwidth(p.x), fwidth(p.y)); let lumps = bank_lumps(p);
+  // Laid out along the slope, so nothing smears down the steep side.
+  let lean = v.normal.xz * sign(v.normal.y + 1e-4); let p = v.world.xz - lean / max(length(lean), 0.3) * v.uv.y; let pixel = max(fwidth(p.x), fwidth(p.y)); let lumps = bank_lumps(p);
   var n = normalize(v.normal); n *= sign(n.y + 1e-4);
   let d = 0.06; let near = visible(0.25, pixel);
   let b = noise(p * 5.0) + 0.5 * noise(p * 13.0);

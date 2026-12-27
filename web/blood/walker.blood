@@ -11,7 +11,7 @@ pub struct Walker {
     vx: f32
     vz: f32
     vy: f32
-    grounded: bool
+    pub grounded: bool
     /// Flying about freely, for looking (F), not for playing.
     pub fly: bool
     placed: bool
@@ -19,6 +19,20 @@ pub struct Walker {
 pub fn Walker.new(x: f64, y: f64, z: f64, yaw: f32, pitch: f32, fly: bool) -> Walker {
     Walker { x, y, z, yaw, pitch, vx: 0.0, vz: 0.0, vy: 0.0, grounded: false, fly, placed: fly }
 }
+/// Goes to another part of town, to stand there once its ground has arrived.
+pub fn Walker.go(mut w: Walker, x: f64, z: f64) {
+    w.x = x
+    w.z = z
+    w.vx = 0.0
+    w.vy = 0.0
+    w.vz = 0.0
+    w.pitch = 0.03
+    w.fly = false
+    w.grounded = false
+    w.placed = false
+}
+/// Over the ground, m/s.
+pub fn Walker.speed(w: Walker) -> f32 { std.f32.sqrt(w.vx * w.vx + w.vz * w.vz) }
 pub fn Walker.update(mut w: Walker, world: engine.World, input: engine.Input, dt: f32) {
     w.yaw -= input.look_x * 0.0022
     w.pitch = std.f32.clamp(w.pitch - input.look_y * 0.0022, -1.45, 1.45)

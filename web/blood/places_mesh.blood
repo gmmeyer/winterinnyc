@@ -1,0 +1,103 @@
+namespace places
+
+const TAU: f32 = 6.283185307
+const RAD: f32 = 0.017453293
+const UP: math.Vec3 = math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+const ZERO: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+
+const STONE: [f32; 4] = [0.66, 0.60, 0.52, 1.0]
+const CREAM: [f32; 4] = [0.91, 0.88, 0.78, 1.0]
+const WHITE: [f32; 4] = [0.94, 0.96, 0.98, 1.0]
+const RED: [f32; 4] = [0.72, 0.075, 0.10, 1.0]
+const GREEN: [f32; 4] = [0.12, 0.24, 0.19, 1.0]
+const DARK: [f32; 4] = [0.16, 0.19, 0.20, 1.0]
+const GOLD: [f32; 4] = [0.96, 0.68, 0.25, 1.0]
+const BRASS: [f32; 4] = [0.73, 0.53, 0.24, 1.0]
+const SILVER: [f32; 4] = [0.66, 0.71, 0.72, 1.0]
+const TIMBER: [f32; 4] = [0.43, 0.28, 0.17, 1.0]
+const WARM: [f32; 4] = [1.0, 0.78, 0.43, 1.0]
+
+const PAINT: [f32; 4] = [0.0, 0.63, 0.0, 0.8]
+const MASONRY: [f32; 4] = [1.0, 0.74, 0.0, 1.0]
+const WOOD: [f32; 4] = [2.0, 0.68, 0.0, 0.9]
+const METAL: [f32; 4] = [3.0, 0.35, 0.83, 0.7]
+const CLOTH: [f32; 4] = [4.0, 0.82, 0.0, 0.75]
+const FIR: [f32; 4] = [5.0, 0.8, 0.0, 0.65]
+const BULB: [f32; 4] = [6.0, 0.24, 0.0, 0.75]
+const PANEL: [f32; 4] = [6.0, 0.39, 0.0, 0.17]
+const ICE: [f32; 4] = [7.0, 0.15, 0.0, 0.0]
+const COVER: [f32; 4] = [8.0, 0.53, 0.46, 0.0]
+const NET_FIR: [f32; 4] = [9.0, 0.76, 0.0, 0.65]
+const UNLIT: [f32; 4] = [0.0, 0.74, 0.0, 0.0]
+
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+fn polar(r: f32, a: f32, y: f32) -> math.Vec3 {
+    let (s, c) = std.f32.sin_cos(a)
+    v3(r * c, y, r * s)
+}
+fn at_offset(at: math.Vec3, x: f32, y: f32, z: f32, yaw: f32) -> math.Vec3 {
+    let (s, c) = std.f32.sin_cos(yaw)
+    at.add(v3(c * x + s * z, y, c * z - s * x))
+}
+fn blend(a: math.Vec3, b: math.Vec3, t: f32) -> math.Vec3 { a.add(b.sub(a).scale(t)) }
+
+fn box_at(mut m: engine.Mesh, at: math.Vec3, size: math.Vec3, color: [f32; 4], finish: [f32; 4]) {
+    m.box(at.sub(size.scale(0.5)), at.add(size.scale(0.5)), color, finish)
+}
+fn triangle(mut m: engine.Mesh, a: math.Vec3, b: math.Vec3, c: math.Vec3, color: [f32; 4], data: [f32; 4]) {
+    let n = b.sub(a).cross(c.sub(a)).normalize_or_zero()
+    let k = m.add(engine.Vertex { p: a, n, color, data })
+    let _ = m.add(engine.Vertex { p: b, n, u: 1.0, color, data })
+    let _ = m.add(engine.Vertex { p: c, n, u: 0.5, v: 1.0, color, data })
+    m.tri(k, k + 1, k + 2)
+}
+fn orb(mut m: engine.Mesh, at: math.Vec3, radii: math.Vec3, sides: u32, bands: u32, color: [f32; 4], data: [f32; 4]) {
+    let first = m.count()
+    for j in 0..=bands {
+        let (yr, rr) = std.f32.sin_cos((j.to_f32() / bands.to_f32() - 0.5) * TAU * 0.5)
+        for k in 0..=sides {
+            let w = k.to_f32() / sides.to_f32()
+            let p = polar(rr, TAU * w, yr)
+            let n = v3(p.x / radii.x, p.y / radii.y, p.z / radii.z).normalize_or_zero()
+            let _ = m.add(engine.Vertex { p: at.add(v3(p.x * radii.x, p.y * radii.y, p.z * radii.z)), n, u: w, v: j.to_f32() / bands.to_f32(), color, data })
+        }
+    }
+    for j in 0..bands {
+        for k in 0..sides {
+            let i = first + j * (sides + 1) + k
+            let b = i + sides + 1
+            if j < bands - 1 { m.tri(i, b, b + 1) }
+            if j > 0 { m.tri(i, b + 1, i + 1) }
+        }
+    }
+}
+/// Four triangles are enough to give a tiny lamp a visible silhouette from either side.
+fn lightpoint(mut m: engine.Mesh, at: math.Vec3, r: f32, color: [f32; 4], data: [f32; 4]) {
+    let n = v3(0.0, 0.0, 1.0)
+    let k = m.add(engine.Vertex { p: at.add(v3(-r, -r * 0.6, r)), n, color, data })
+    let _ = m.add(engine.Vertex { p: at.add(v3(r, -r * 0.6, -r)), n, color, data })
+    let _ = m.add(engine.Vertex { p: at.add(v3(-r, -r * 0.6, -r)), n, color, data })
+    let _ = m.add(engine.Vertex { p: at.add(v3(r * 0.27, r, r * 0.38)), n, color, data })
+    m.tri(k, k + 2, k + 1)
+    m.tri(k, k + 1, k + 3)
+    m.tri(k + 1, k + 2, k + 3)
+    m.tri(k + 2, k, k + 3)
+}
+fn disk(mut m: engine.Mesh, center: math.Vec3, radius: f32, sides: u32, color: [f32; 4], data: [f32; 4]) {
+    for i in 0..sides {
+        let a = center.add(polar(radius, i.to_f32() * TAU / sides.to_f32(), 0.0))
+        let b = center.add(polar(radius, (i + 1).to_f32() * TAU / sides.to_f32(), 0.0))
+        triangle(mut m, center, b, a, color, data)
+    }
+}
+
+@overflow(wrap)
+fn rand(k: u32) -> f32 {
+    let n = (k ^ 0xa69fa3a1) * 0x45d9f3b
+    n = ((n >> 16) ^ n) * 0x45d9f3b
+    ((n >> 16) ^ n).to_f32() / 4294967295.0
+}
+
+fn round_light(mut m: engine.Mesh, at: math.Vec3, r: f32, color: [f32; 4], data: [f32; 4]) {
+    orb(mut m, at, v3(r, r, r), 6, 3, color, data)
+}

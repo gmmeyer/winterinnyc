@@ -1,10 +1,14 @@
 // Sounds by number, played as voices the engine can steer.
+// A url ending "#loop=SECONDS" holds that much loop with PAD seconds of it repeated on either side
+// (tools/winter/web_sounds.py), so an encoder's lead-in can't put a gap in it.
+const PAD = 0.25
 export class Sound {
   context?: AudioContext
   private master?: GainNode
   private urls: string[] = ['']
+  private loops: number[] = [0]
   private data: (AudioBuffer | Promise<AudioBuffer> | undefined)[] = []
-  private voices = new Map<number, { source: AudioBufferSourceNode; gain: GainNode; pan: StereoPannerNode }>()
+  private voices = new Map<number, { name: string; source: AudioBufferSourceNode; gain: GainNode; pan: StereoPannerNode }>()
   private next = 1
   volume = 0.8
   constructor(private base: string) {
@@ -16,27 +20,39 @@ export class Sound {
         this.master.connect(new DynamicsCompressorNode(this.context)).connect(this.context.destination)
         this.urls.forEach((_, id) => { if (id) this.fetch(id) })
       }
-      this.context.resume()
+      if (!document.hidden) this.context.resume()
     }
-    for (const type of ['pointerup', 'keydown', 'touchend']) addEventListener(type, wake, { passive: true })
+    for (const type of ['pointerup', 'keydown', 'touchend', 'click']) addEventListener(type, wake, { capture: true, passive: true })
+    document.addEventListener('visibilitychange', () => { document.hidden ? this.context?.suspend() : this.context?.resume() })
   }
+  // How many voices are sounding, and how many files are decoded (for tests).
+  report() { return { state: this.context?.state ?? 'off', voices: this.voices.size, decoded: this.data.filter(d => d instanceof AudioBuffer).length, files: this.urls.length - 1,
+    playing: [...this.voices.values()].map(v => `${v.name}:${v.gain.gain.value.toFixed(2)}`) } }
   setVolume(v: number) { this.volume = v; if (this.master) this.master.gain.value = v }
   private fetch(id: number) {
-    this.data[id] ??= fetch(this.base + this.urls[id]).then(r => r.arrayBuffer()).then(b => this.context!.decodeAudioData(b)).then(b => (this.data[id] = b))
+    this.data[id] ??= fetch(this.base + this.urls[id]).then(r => { if (!r.ok) throw new Error(`${r.status}`); return r.arrayBuffer() }).then(b => this.context!.decodeAudioData(b)).then(b => (this.data[id] = b))
+      .catch(e => { console.warn(`no sound ${this.urls[id]}: ${e.message}`); return undefined as unknown as AudioBuffer })
   }
-  load(url: string) { const id = this.urls.push(url) - 1; if (this.context) this.fetch(id); return id }
+  load(url: string) {
+    const [path, loop] = url.split('#loop=')
+    const id = this.urls.push(path) - 1
+    this.loops[id] = Number(loop ?? 0)
+    if (this.context) this.fetch(id)
+    return id
+  }
   // Returns the voice, or 0 while there's no sound yet (ask again later).
   play(id: number, gain: number, rate: number, pan: number, loop: boolean) {
     const buffer = this.data[id]
     if (!this.context || this.context.state !== 'running' || !(buffer instanceof AudioBuffer)) return 0
-    const source = new AudioBufferSourceNode(this.context, { buffer, loop, playbackRate: rate })
+    const length = loop ? this.loops[id] || buffer.duration : 0, start = this.loops[id] ? PAD : 0
+    const source = new AudioBufferSourceNode(this.context, { buffer, loop, playbackRate: rate, loopStart: start, loopEnd: start + length })
     const g = new GainNode(this.context, { gain: loop ? 0 : gain }), p = new StereoPannerNode(this.context, { pan })
     if (loop) g.gain.setTargetAtTime(gain, this.context.currentTime, 0.2)
     source.connect(g).connect(p).connect(this.master!)
     const voice = this.next++
-    this.voices.set(voice, { source, gain: g, pan: p })
+    this.voices.set(voice, { name: this.urls[id].replace(/^audio\/|\.m4a$/g, ''), source, gain: g, pan: p })
     source.onended = () => this.voices.delete(voice)
-    source.start(0, loop ? Math.random() * buffer.duration : 0)
+    source.start(0, loop ? start + Math.random() * length : 0)
     return voice
   }
   set(voice: number, gain: number, rate: number, pan: number) {
