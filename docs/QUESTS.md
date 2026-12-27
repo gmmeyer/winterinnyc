@@ -38,3 +38,25 @@ Rules
   and the people the player helped come round the tree. Afterward the city stays open to walk, and quests can be done again.
 - It's offered, never sprung: with all six on the tree, the chair beside it says "Sit down. It's Christmas Eve". Walking ends it early.
 - Order never matters, and nothing pushes the player along.
+
+## Small quests and the album (asked for by the user)
+
+Small quests take one to three minutes, are met by chance while walking or riding, and end in a warm moment. They're listed under
+"Small things" only once met. None counts toward Christmas Eve.
+
+| Number | Quest | Where | What you do | File |
+| --- | --- | --- | --- | --- |
+| 7 | The lost mitten | The Village | Follow small footprints in the snow to the child who dropped it | `errands.blood` |
+| 8 | Three parcels | From a shop on the Upper West Side | Deliver by bike, reading door numbers; no timer | `errands.blood` |
+| 9 | A push | A side street | Help push a taxi out of a snowbank | `errands.blood` |
+| 10 | The stoop | Harlem | Shovel an old neighbor's steps | `errands.blood` |
+| 11 | Build a snowman | Central Park | Roll three balls, find a hat, a scarf and a carrot; it stays there | `snowplay.blood` |
+| 12 | Sledding | Pilgrim Hill | Borrow a sled, steer down, walk it back up | `snowplay.blood` |
+| 13 | Holiday windows | Fifth Avenue | Hot chestnuts from a cart, then moving scenes in five windows | `windows.blood` |
+| 14 | The photograph | By the big tree | Take a family's picture for them, framed by you | `windows.blood` |
+
+**The album** (achievements, `album.blood`): a scrapbook of about 40 postage stamps, on the page under "Album" and as a real book on
+the parlor table. A stamp comes with one quiet line and a soft sound, never a banner. They reward noticing, wandering and kindness, not
+grinding: every quest, big and small; places reached on foot; long walks and rides; all three rinks; weather and hours; small jokes. A
+few are blank with a hint until found. Ones already earned by saved progress are given at once. Each small quest finished also hangs a
+paper snowflake in the parlor window.
