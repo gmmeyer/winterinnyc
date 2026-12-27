@@ -809,30 +809,75 @@ fn shed(l: u64) -> Kit {
     k
 }
 
-/// Four bike share docks on their plate (0.8 m apart); the bikes are a set of their own.
+/// Something with flat sides between two rectangles, `b` above `a`: each [x0, z0, x1, z1] at its height (`tops`: b's height at z0 and at z1).
+priv fn Kit.taper(mut k: Kit, a: [f32; 4], y: f32, b: [f32; 4], tops: [f32; 2]) {
+    let p = [v3(a[0], y, a[1]), v3(a[2], y, a[1]), v3(a[2], y, a[3]), v3(a[0], y, a[3]), v3(b[0], tops[0], b[1]), v3(b[2], tops[0], b[1]), v3(b[2], tops[1], b[3]), v3(b[0], tops[1], b[3])]
+    k.panel_of([p[1], p[0], p[4], p[5]])
+    k.panel_of([p[3], p[2], p[6], p[7]])
+    k.panel_of([p[0], p[3], p[7], p[4]])
+    k.panel_of([p[2], p[1], p[5], p[6]])
+    k.panel_of([p[7], p[6], p[5], p[4]])
+}
+/// A flat face with these corners, counter-clockwise as seen from outside, its uv in meters.
+priv fn Kit.panel_of(mut k: Kit, p: [math.Vec3; 4]) {
+    let n = p[1].sub(p[0]).cross(p[3].sub(p[0])).normalize_or_zero()
+    let (wide, high) = (p[0].distance(p[1]), p[0].distance(p[3]))
+    let a = k.put(p[0], n, 0.0, 0.0)
+    let b = k.put(p[1], n, wide, 0.0)
+    let c = k.put(p[2], n, wide, high)
+    let d = k.put(p[3], n, 0.0, high)
+    k.four(a, b, c, d)
+}
+
+/// How far the plate reaches each way from the docks' line (m); tools/winter/make_docks.py lays them by it.
+const PLATE_HALF: f32 = 0.42
+/// Four bike share docks, 0.8 m apart, on a wide steel plate with sloping edges; the bikes are a set of their own
+/// (`docked`). A dock is a tapering sheet-metal post with a slot right through it, which a bike's front wheel stands in.
 fn docks(l: u64) -> Kit {
     let k = Kit.new()
     k.open(0.8)
-    k.paint(GALV, 0.36, 0.37, 0.38)
-    k.box(v3(-1.6, 0.0, -0.32), v3(1.6, 0.045, 0.36), round_by(l, 0.012))
+    k.paint(GALV, 0.44, 0.45, 0.455)
+    k.taper([-1.6, -PLATE_HALF, 1.6, PLATE_HALF], 0.0, [-1.595, -PLATE_HALF + 0.07, 1.595, PLATE_HALF - 0.07], [0.045, 0.045])
+    if l == 0 {
+        // Bolts, and the slot between this plate and the next.
+        k.paint(IRON, 0.2, 0.2, 0.2)
+        for q in 0..8u32 {
+            let x = -1.48 + (q / 2).to_f32() * 0.987
+            k.turned(v3(x, 0.045, if q % 2 == 0 { -0.30 } else { 0.30 }), [v2(0.018, 0.0), v2(0.018, 0.008), v2(0.0, 0.010)], 6, false)
+        }
+    }
     for q in 0..4u32 {
         let x = (q.to_f32() - 1.5) * 0.8
-        k.paint(PAINT, 0.48, 0.5, 0.52)
-        k.box(v3(x - 0.09, 0.04, -0.16), v3(x + 0.09, 0.74, 0.03), round_by(l, 0.03))
-        k.paint(PAINT, 0.09, 0.25, 0.55)
-        k.frame(v3(x, 0.74, -0.065), v3(1.0, 0.0, 0.0), v3(0.0, 0.94, 0.342), v3(0.0, -0.342, 0.94))
-        k.box(v3(-0.092, -0.06, -0.12), v3(0.092, 0.09, 0.1), round_by(l, 0.025))
-        k.home()
+        k.paint(PAINT, 0.47, 0.48, 0.49)
+        // Its two cheeks, the slot between them, and the head they carry, which slopes to the back.
+        for side in 0..2u32 {
+            let out: f32 = if side == 0 { -0.112 } else { 0.112 }
+            let inner: f32 = if side == 0 { -0.043 } else { 0.043 }
+            let high: f32 = if side == 0 { -0.095 } else { 0.095 }
+            k.taper([std.f32.min(out, inner) + x, -0.185, std.f32.max(out, inner) + x, 0.185], 0.04, [std.f32.min(high, inner) + x, -0.130, std.f32.max(high, inner) + x, 0.130], [0.70, 0.70])
+        }
+        k.taper([x - 0.095, -0.130, x + 0.095, 0.130], 0.70, [x - 0.088, -0.118, x + 0.088, 0.118], [0.80, 0.865])
+        k.panel_of([v3(x - 0.043, 0.70, -0.129), v3(x + 0.043, 0.70, -0.129), v3(x + 0.043, 0.70, 0.129), v3(x - 0.043, 0.70, 0.129)])
         if l < 2 {
-            k.paint(RUBBER, 0.05, 0.05, 0.055)
-            k.box(v3(x - 0.045, 0.5, 0.025), v3(x + 0.045, 0.68, 0.05), 0.0)
+            // The seam down each cheek, the lock on the bikes' side, its light, and the number on the head.
+            k.paint(RUBBER, 0.10, 0.10, 0.105)
+            for side in [-1.0f32, 1.0] { k.rod(v3(x + side * 0.113, 0.05, 0.03), v3(x + side * 0.096, 0.70, 0.022), 0.003, 3) }
+            k.box(v3(x - 0.055, 0.715, 0.118), v3(x + 0.055, 0.80, 0.138), 0.0)
             k.paint(LIT, 0.25, 1.0, 0.4)
             k.extra(1.6)
-            k.box(v3(x + 0.05, 0.66, 0.026), v3(x + 0.072, 0.682, 0.036), 0.0)
+            k.box(v3(x + 0.062, 0.79, 0.112), v3(x + 0.080, 0.808, 0.127), 0.0)
         }
-        k.snow(v3(x - 0.09, 0.8, -0.19), x + 0.09, 0.02, 0.075, by(l, 8, 6, 2), by(l, 8, 6, 2))
+        // Snow on the head, thicker where a bike's basket doesn't keep it off.
+        k.frame(v3(x, 0.8325, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, 0.964, -0.265), v3(0.0, 0.265, 0.964))
+        k.snow(v3(-0.086, 0.0, -0.118), 0.086, 0.118, 0.07, by(l, 8, 6, 2), by(l, 8, 6, 2))
+        k.home()
     }
-    k.snow(v3(-1.6, 0.045, -0.32), 1.6, -0.17, 0.06, by(l, 20, 8, 3), by(l, 6, 4, 2))
+    // What the shovels left on the plate: along its back edge, and thin between the wheels.
+    k.snow(v3(-1.59, 0.04, -PLATE_HALF + 0.05), 1.59, -0.21, 0.05, by(l, 24, 10, 3), by(l, 6, 4, 2))
+    for q in 0..3u32 {
+        let x = (q.to_f32() - 1.0) * 0.8
+        k.snow(v3(x - 0.24, 0.043, -0.16), x + 0.21, 0.30, 0.028, by(l, 8, 4, 2), by(l, 8, 4, 2))
+    }
     k
 }
 /// The docks' station: a pillar with its map and a screen, a solar panel on a mast.
@@ -892,6 +937,22 @@ fn bike(l: u64) -> Kit {
         k.pipe(guard.view_of(), 0.03, 0.03, by(l, 6, 4, 3), false)
         k.snow_line(guard.view_of()[1..guard.len() - 1], 0.03, 0.055, by(l, 6, 4, 2))
     }
+    // The back wheel's skirts, over its upper half on both sides.
+    if l < 2 {
+        k.tinted(PAINT, 1.12)
+        let hub = axles[1]
+        let n = by(l, 14, 7, 1)
+        for side in [-1.0f32, 1.0] {
+            for q in 0..n {
+                let (s0, c0) = std.f32.sin_cos(0.30 + q.to_f32() / n.to_f32() * 2.35)
+                let (s1, c1) = std.f32.sin_cos(0.30 + (q + 1).to_f32() / n.to_f32() * 2.35)
+                let p = [hub.add(v3(side * 0.046, s0 * 0.17, c0 * 0.17)), hub.add(v3(side * 0.036, s0 * 0.338, c0 * 0.338)),
+                    hub.add(v3(side * 0.036, s1 * 0.338, c1 * 0.338)), hub.add(v3(side * 0.046, s1 * 0.17, c1 * 0.17))]
+                if side > 0.0 { k.panel_of([p[0], p[3], p[2], p[1]]) } else { k.panel_of(p) }
+                if side > 0.0 { k.panel_of(p) } else { k.panel_of([p[0], p[3], p[2], p[1]]) }
+            }
+        }
+    }
     // The step-through frame: one fat tube down from the head and back to the hub, the seat's post, the stays.
     k.tinted(PAINT, 1.0)
     k.pipe([v3(0.0, 0.88, 0.5), v3(0.0, 0.7, 0.56), v3(0.0, 0.42, 0.72), v3(0.0, 0.33, 0.86), v3(0.0, 0.32, 1.0)], 0.036, 0.042, by(l, 14, 8, 4), false)
@@ -924,11 +985,12 @@ fn bike(l: u64) -> Kit {
     k.pipe([v3(-0.3, 1.05, 0.62), v3(-0.24, 1.07, 0.52), v3(-0.1, 1.07, 0.44), v3(0.1, 1.07, 0.44), v3(0.24, 1.07, 0.52), v3(0.3, 1.05, 0.62)], 0.014, 0.016, n, false)
     k.tinted(PAINT, 1.0)
     k.frame(v3(0.0, 0.8, 0.27), v3(1.0, 0.0, 0.0), v3(0.0, 0.985, -0.17), v3(0.0, 0.17, 0.985))
-    k.box(v3(-0.17, 0.0, -0.17), v3(0.17, 0.02, 0.17), round_by(l, 0.006))
-    k.box(v3(-0.18, 0.0, 0.16), v3(0.18, 0.24, 0.185), round_by(l, 0.01))
-    k.box(v3(-0.18, 0.0, -0.17), v3(-0.165, 0.12, 0.17), 0.0)
-    k.box(v3(0.165, 0.0, -0.17), v3(0.18, 0.12, 0.17), 0.0)
-    k.snow(v3(-0.165, 0.02, -0.17), 0.165, 0.16, 0.12, by(l, 8, 6, 2), by(l, 8, 6, 2))
+    // A deep tray, wider at its rim: blue in front, black inside.
+    k.taper([-0.13, -0.15, 0.13, 0.14], -0.02, [-0.18, -0.20, 0.18, 0.17], [0.13, 0.20])
+    k.paint(RUBBER, 0.055, 0.055, 0.06)
+    k.pipe([v3(-0.18, 0.13, -0.20), v3(0.18, 0.13, -0.20), v3(0.18, 0.20, 0.17), v3(-0.18, 0.20, 0.17)], 0.011, 0.011, by(l, 6, 4, 3), true)
+    k.frame(v3(0.0, 0.8, 0.27).add(v3(0.0, 0.985, -0.17).scale(0.166)), v3(1.0, 0.0, 0.0), v3(0.0, 0.947, -0.32), v3(0.0, 0.32, 0.947))
+    k.snow(v3(-0.172, 0.0, -0.19), 0.172, 0.17, 0.12, by(l, 8, 6, 2), by(l, 8, 6, 2))
     k.home()
     k.paint(STAINLESS, 0.6, 0.61, 0.62)
     if l < 2 { k.rod(v3(0.0, 0.7, 1.075), v3(0.0, 0.86, 1.12), 0.014, n) }

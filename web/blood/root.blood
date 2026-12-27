@@ -75,7 +75,7 @@ pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
     if kind == engine.KIND_PROPS {
         let kept = places.off_the_ice(t, data)
         g.lamps.tile(id, t, kept.view_of())
-        g.me.tile(g.world, id, t, kept.view_of())
+        g.me.tile(g.renderer.tier.level == 0, id, t, kept.view_of())
         g.cars.tile(mut g.renderer, id, t, kept.view_of())
         g.traffic.parked(id, t, kept.view_of())
         g.props.tile(mut g.renderer, g.world, id, t, kept.view_of())
@@ -176,6 +176,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
         for c in g.traffic.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: c.x.to_f64(), z: c.z.to_f64(), half_x: c.half_width, half_z: c.half_length, yaw: c.yaw, vx: c.vx, vz: c.vz, low: c.y, high: c.y + c.height }) }
         g.places.near(g.me.x, g.me.z, 6.0, mut things)
         g.quests.near(g.me.x, g.me.z, mut things)
+        g.props.near(g.me.x, g.me.z, mut things)
         for o in g.people.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: o.x.to_f64(), z: o.z.to_f64(), half_x: 0.06, half_z: 0.06, low: o.y, high: o.y + 1.7 }) }
     }
     g.quests.snowballs.about(g.traffic, mut g.people, g.me)
@@ -186,7 +187,11 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     g.me.update(g.world, g.input, g.weather, things.view_of(), g.fov, dt)
     let docked = g.me.docking == 2
     if g.me.docking == 1 { let _ = g.props.dock(mut g.renderer, g.me.x, g.me.z, false) }
-    else if g.me.docking == 2 && g.props.dock(mut g.renderer, g.me.ride.x, g.me.ride.z, true) { g.me.owned = false }
+    else if g.me.docking == 2 && g.props.dock(mut g.renderer, g.me.ride.x, g.me.ride.z, true) {
+        g.me.owned = false
+        // (It may have gone into the dock one got off in.)
+        g.me.clear_of_things(g.world)
+    }
     g.me.docking = 0
     g.quests.film(mut g.me, dt)
     if !g.alone { g.notice(docked) }

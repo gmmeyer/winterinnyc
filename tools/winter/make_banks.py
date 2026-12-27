@@ -1,7 +1,8 @@
 """Plowed snowbanks along the curbs, from the built city tiles.
 
 Run: uv run --with numpy --with zstandard python tools/winter/make_banks.py [i_j ...]
-Reads data/tiles/nyc/lod0/*.nyct, writes data/tiles/banks/I_J.bank (zstd):
+Reads data/tiles/nyc/lod0/*.nyct and data/tiles/docks (make_docks.py: run it first), writes data/tiles/banks/I_J.bank (zstd;
+NYC_DATA_DIR overrides data, DOCKS and BANKS the last two):
 u32 vertex count, u32 index count, positions f32x3 (tile-local), normals
 f32x3, uv f32x2 (0 street side .. 1 sidewalk side, height of the bank here m),
 indices u32. scripts/world/snow_banks.gd draws them (shaders/snow_bank.gdshader).
@@ -10,14 +11,21 @@ A bank runs along each curb (the ground's vertical CONCRETE faces, whose
 normals point into the street), pushed up by plows and shovels: lumpy, 0.2 to
 0.9 m high, lower and pushed back where cars are parked, highest near corners;
 open at crosswalks, hydrants, bus stops and the odd gap people have dug.
+Crews clear the bike share's docks: no bank along a station. Round a bike
+rack only a little is left, so that it stands out of the snow.
 """
 import multiprocessing as mp, os, struct, sys
 import numpy as np, zstandard
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data", "tiles")
+ROOT = os.path.join(os.environ.get("NYC_DATA_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data")), "tiles")
+DOCKED, OUT = os.environ.get("DOCKS", f"{ROOT}/docks"), os.environ.get("BANKS", f"{ROOT}/banks")
 STEP = 1.1
 # (across: m from the curb into the street, share of the height)
 PROFILE = [(1.25, -0.06), (0.8, 0.34), (0.35, 0.86), (-0.05, 1.0), (-0.45, 0.72), (-0.95, -0.06)]
-CARS, HYDRANTS, SHELTERS, SIGNALS, STAIRS = 15, 5, 6, 10, 9
+CARS, HYDRANTS, SHELTERS, SIGNALS, STAIRS, RACKS, DOCKS = 15, 5, 6, 10, 9, 12, 20
+# Round a rack the snow is at most this high (m), as far as this from its middle, and back to what it was over the next so many.
+RACK_SNOW, RACK_ROOM, RACK_SLOPE = 0.13, 0.9, 1.6
+# And no snow so near a row of docks' middle line (its posts to its bikes' tails), or its ends.
+DOCK_ROOM, DOCK_SLOPE = 0.7, 1.6
 
 def surfaces(path):
     d = zstandard.ZstdDecompressor().decompress(open(path, "rb").read(), max_output_size=1 << 29)
@@ -40,6 +48,26 @@ def h2(x, y):
 def noise(x, y):
     fx, fy = x - np.floor(x), y - np.floor(y); u, w = fx * fx * (3 - 2 * fx), fy * fy * (3 - 2 * fy)
     return (h2(x, y) * (1 - u) + h2(x + 1, y) * u) * (1 - w) + (h2(x, y + 1) * (1 - u) + h2(x + 1, y + 1) * u) * w
+
+def laid(name):
+    """The tile's props (n, 10) as make_docks.py left them, its own numbers; None where it changed nothing."""
+    path = f"{DOCKED}/{name}.npz"
+    if not os.path.exists(path): return None
+    with np.load(path) as z: return z["props"] if "props" in z else None
+
+def docks_round(i, j):
+    """Points (n, 2) along the rows of docks of a tile and its neighbors, in the tile's own meters."""
+    out = [np.zeros((0, 2))]
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            p = laid(f"{i + di}_{j + dj}")
+            if p is None: continue
+            p = p[np.floor(p[:, 8] + 0.5) == DOCKS].astype(float)
+            s, c = np.sin(p[:, 5]), np.cos(p[:, 5]); half = np.where(p[:, 6] < 0.5, 1.6, 0.5)
+            for along in (-1.0, -0.6, -0.2, 0.2, 0.6, 1.0):
+                for ahead in (0.0, 0.7, 1.4):
+                    out.append(np.stack([p[:, 0] + c * half * along + s * ahead + di * 500.0, p[:, 2] - s * half * along + c * ahead + dj * 500.0], 1))
+    return np.concatenate(out)
 
 def nearest(p, q):
     """Distance from each of p (n, 2) to the closest of q (m, 2)."""
@@ -80,11 +108,13 @@ def build(name):
         while q is not None and q not in used:
             used.add(q); run.append(q); q = starts.get(key(b[q]))
         if run: runs.append(run)
-    prop = s.get(5); mark = s.get(6)
+    prop = s.get(5); mark = s.get(6); again = laid(name)
+    if again is not None: prop = [again[:, :3], None, None, again[:, 8:]]
     def props(kind):
         if prop is None: return np.zeros((0, 2))
         return prop[0][np.floor(prop[3][:, 0] + 0.5) == kind][:, [0, 2]]
     cars = props(CARS); clear = np.concatenate([props(HYDRANTS), props(STAIRS)]); shelters = props(SHELTERS)
+    racks = props(RACKS); docks = docks_round(i, j)
     walks = np.zeros((0, 2))
     if mark is not None:
         mk = np.floor(mark[3][:, 0] + 0.02).astype(int); t = mark[4].reshape(-1, 3); t = t[mk[t[:, 0]] == 13]
@@ -113,7 +143,9 @@ def build(name):
         gate = np.clip((corner - 2.0) / 1.6, 0, 1) * np.clip((nearest(xz, clear) - 1.1) / 1.0, 0, 1) * np.clip((nearest(xz, shelters) - 3.5) / 1.5, 0, 1)
         gate *= np.clip((noise(w[:, 0] * 0.055 + 40, w[:, 1] * 0.055 + 11) - 0.2) * 9, 0, 1)
         gate *= np.clip(np.minimum(t, d[-1] - t) / 1.5, 0, 1)
+        gate *= np.clip((nearest(xz, docks) - DOCK_ROOM) / DOCK_SLOPE - 0.4, 0, 1)
         size *= gate
+        size = np.minimum(size, RACK_SNOW + np.clip((nearest(xz, racks) - RACK_ROOM) / RACK_SLOPE, 0, 1) * 1.2)
         rows = len(PROFILE); pos = np.zeros((count, rows, 3)); uv = np.zeros((count, rows, 2))
         for r, (across, share) in enumerate(PROFILE):
             wob = (noise(w[:, 0] * 0.7 + r * 9.1, w[:, 1] * 0.7) - 0.5)
@@ -135,11 +167,12 @@ def build(name):
     V, NN, UV = (np.concatenate(z).astype("<f4") for z in (V, NN, UV)); IX = np.array(IX, dtype="<u4").reshape(-1)
     live, IX = np.unique(IX, return_inverse=True); V, NN, UV = V[live], NN[live], UV[live]
     raw = struct.pack("<II", len(V), len(IX)) + V.tobytes() + NN.tobytes() + UV.tobytes() + IX.astype("<u4").tobytes()
-    with open(f"{ROOT}/banks/{name}.bank", "wb") as f: f.write(struct.pack("<I", len(raw)) + zstandard.ZstdCompressor(6).compress(raw))
+    with open(f"{OUT}/{name}.bank", "wb") as f: f.write(struct.pack("<I", len(raw)) + zstandard.ZstdCompressor(6).compress(raw))
     return len(V)
 
 if __name__ == "__main__":
-    os.makedirs(f"{ROOT}/banks", exist_ok=True)
+    if not os.path.isdir(DOCKED): sys.exit(f"{DOCKED} isn't there: run make_docks.py first")
+    os.makedirs(OUT, exist_ok=True)
     names = sys.argv[1:] or sorted(f[:-5] for f in os.listdir(f"{ROOT}/nyc/lod0") if f.endswith(".nyct"))
     with mp.Pool(max(os.cpu_count() // 2, 1)) as pool: n = pool.map(build, names, chunksize=2)
     print(len(names), "tiles,", sum(n), "vertices, largest", max(n))
