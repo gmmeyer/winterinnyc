@@ -268,3 +268,45 @@ fn rink_deck(mut b: Batch, world: engine.World, at: math.Vec3, outline: [[f32; 2
     }
     b.deck = .Some(engine.Deck { x: at.x.to_f64(), z: at.z.to_f64(), radius: 52.0, triangles: move tris })
 }
+
+@derive(Copy, Eq)
+pub enum Rink { Rockefeller, Bryant, Wollman }
+
+/// Rink-local XZ vertices in walking order, without a repeated closing point.
+/// The local +Z axis faces (sin(yaw), cos(yaw)) in world XZ. Add the world origin after rotation.
+pub struct RinkPlan {
+    pub x: f64
+    pub z: f64
+    pub yaw: f32
+    pub outline: Vec<[f32; 2]>
+    /// Index of the boundary segment with the walk-on ramp.
+    pub gate: u64
+}
+
+pub fn Rink.plan(rink: Rink) -> RinkPlan {
+    let (site, yaw, outline, gate) = match rink {
+        .Rockefeller => (ROCKEFELLER_SITE, 0.0f32, ROCK_ICE.to_vec(), 2u64)
+        .Bryant => (BRYANT_SITE, GRID_YAW, bryant_outline(), 4u64)
+        .Wollman => (WOLLMAN_SITE, 0.0f32, WOLLMAN_ICE.to_vec(), 7u64)
+    }
+    RinkPlan { x: SITES[site].x, z: SITES[site].z, yaw, outline, gate }
+}
+
+/// The ice elevation in metres after the ground under the rink has streamed.
+pub fn RinkPlan.ice_y(plan: RinkPlan, world: engine.World) -> Option<f32> {
+    let base = ground(world, plan.x, plan.z, 39.0)?
+    rink_height(world, base, plan.outline.view_of(), plan.yaw)
+}
+
+fn rink_model(rink: Rink) -> engine.Mesh {
+    let plan = rink.plan()
+    rink_mesh(plan.outline.view_of(), plan.gate, rink == .Rockefeller)
+}
+
+fn stage_rink(mut b: Batch, world: engine.World, rink: Rink, set: u64) -> Option<math.Vec3> {
+    let plan = rink.plan()
+    let ice = v3(plan.x.to_f32(), plan.ice_y(world)?, plan.z.to_f32())
+    b.add(set, ice, plan.yaw)
+    rink_deck(mut b, world, ice, plan.outline.view_of(), plan.gate, plan.yaw)
+    .Some(ice)
+}

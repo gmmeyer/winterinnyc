@@ -27,7 +27,11 @@ const POOL: u64 = 22
 const FLOODLIGHT: u64 = 23
 const RAMP: u64 = 24
 const GARLAND: u64 = 25
-const SET_COUNT: u64 = 26
+const ORNAMENT_DISPLAY: u64 = 26
+const KNIT_DISPLAY: u64 = 27
+const TOY_DISPLAY: u64 = 28
+const COCOA_DISPLAY: u64 = 29
+const SET_COUNT: u64 = 30
 const NO_SET: u64 = 999
 
 @derive(Copy)
@@ -42,11 +46,12 @@ struct Batch {
     puffs: Vec<Puff>
     panes: Vec<Pane>
     deck: Option<engine.Deck> = .None
+    shops: Vec<BryantShop>
 }
 fn Batch.new() -> Batch {
     let words: Vec<Vec<f32>> = []
     for _k in 0..SET_COUNT { words.push([]) }
-    Batch { words, lamps: [], puffs: [], panes: [] }
+    Batch { words, lamps: [], puffs: [], panes: [], shops: [] }
 }
 fn Batch.place(mut b: Batch, set: u64, inst: engine.Inst) {
     inst.push_to(mut b.words[set])
@@ -112,15 +117,19 @@ fn model(set: u64, detail: u32) -> engine.Mesh {
         ANGEL => angel(detail)
         FLAG => flag(detail)
         SNOWMAN => snowman(detail)
-        ROCK_ICE_SET => rink_mesh(ROCK_ICE, 2, true)
-        BRYANT_ICE_SET => rink_mesh(bryant_outline().view_of(), 4, false)
-        WOLLMAN_ICE_SET => rink_mesh(WOLLMAN_ICE, 7, false)
+        ROCK_ICE_SET => rink_model(.Rockefeller)
+        BRYANT_ICE_SET => rink_model(.Bryant)
+        WOLLMAN_ICE_SET => rink_model(.Wollman)
         ROCK_PLAZA => plaza()
         CRYSTAL => chandelier(detail)
         POOL => pool()
         FLOODLIGHT => floodlight()
         RAMP => ramp_mesh()
         GARLAND => post_garland()
+        ORNAMENT_DISPLAY => stock(.Ornaments, detail)
+        KNIT_DISPLAY => stock(.Knitwear, detail)
+        TOY_DISPLAY => stock(.Toys, detail)
+        COCOA_DISPLAY => stock(.Cocoa, detail)
         _ => strings(detail)
     }
 }
@@ -142,6 +151,7 @@ fn dimensions(set: u64) -> (f32, f32, f32, f32) {
         FLOODLIGHT => (2.95, 3.75, 0.0, 230.0)
         RAMP => (0.0, 1.48, 0.0, 160.0)
         GARLAND => (0.6, 0.68, 0.0, 172.0)
+        ORNAMENT_DISPLAY | KNIT_DISPLAY | TOY_DISPLAY | COCOA_DISPLAY => (1.55, 1.9, 38.0, 146.0)
         ROCK_ICE_SET => (0.35, 22.0, 0.0, 300.0)
         BRYANT_ICE_SET => (0.4, 33.0, 0.0, 300.0)
         WOLLMAN_ICE_SET => (0.4, 46.0, 0.0, 345.0)
@@ -153,7 +163,7 @@ fn Places.ensure(mut p: Places, mut r: engine.Renderer, set: u64) needs { engine
     if p.sets[set] != NO_SET { return }
     if p.material.surface == 0 { p.material = r.material("places_material", .{ two_sided: true }) }
     let (y, radius, near, far) = dimensions(set)
-    let no_shadow = set == STAR || set == CRYSTAL || set == MANHOLE || set == WREATH || set == STRING
+    let no_shadow = set == STAR || set == CRYSTAL || set == MANHOLE || set == WREATH || set == STRING || (set >= ORNAMENT_DISPLAY && set <= COCOA_DISPLAY)
     let mat = if no_shadow { engine.Material { shadow: 0, ..p.material } } else { p.material }
     let levels: Vec<engine.Level> = []
     if near > 0.0 && r.tier.level > 0 {
