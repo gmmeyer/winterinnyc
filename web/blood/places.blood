@@ -78,6 +78,7 @@ pub struct Places {
     vapor: Layer = Layer {}
     glass: Layer = Layer {}
     arch: u64 = NO_SET
+    gracie: Gracie
 }
 pub fn Places.new() -> Places {
     let sets: Vec<u64> = []
@@ -85,7 +86,7 @@ pub fn Places.new() -> Places {
     let batches: Vec<Batch> = []
     for _k in 0..SET_COUNT { sets.push(NO_SET) }
     for _k in 0..SITES.len() { active.push(false); batches.push(Batch.new()) }
-    Places { sets, active, batches, posts: [] }
+    Places { sets, active, batches, posts: [], gracie: Gracie.new() }
 }
 
 fn ground(world: engine.World, x: f64, z: f64, ceiling: f32) -> Option<math.Vec3> {
@@ -193,6 +194,7 @@ fn Places.ensure(mut p: Places, mut r: engine.Renderer, set: u64) needs { engine
 
 pub fn Places.update(mut p: Places, mut r: engine.Renderer, mut world: engine.World, cam: engine.Camera, night: f32, dt: f32) needs { engine.Host } {
     p.arch_update(mut r, cam)
+    p.gracie_update(mut r, mut world, cam, night)
     p.phase -= dt
     if p.phase <= 0.0 {
         p.phase = 0.20

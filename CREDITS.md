@@ -255,6 +255,16 @@ Each file's Commons page is in `tools/reference/views.json` (`photo.page`).
   Cantiones, 1582), "God Rest Ye Merry, Gentlemen" (traditional English), "Jingle Bells" (James Pierpont, 1857) and "Joy to the
   World" ("Antioch", Lowell Mason, 1839). The applause, bells and taps are synthesized too.
 
+## The winter web game's Gracie Mansion
+
+- Modeled for this game by code (`web/blood/places_gracie*.blood`, `web/shaders/gracie.wgsl`). Nothing downloaded is in the game; these
+  were looked at only.
+- Plan and drive: OpenStreetMap contributors (ODbL), the building's outline and the paths of Carl Schurz Park.
+- Heights, bays, railings and the front door: Historic American Buildings Survey, HABS NY-461 (Library of Congress, public domain).
+- Colors, chimneys, walls and gate, on Wikimedia Commons: "Gracie Mansion snow jeh" (CC0); "Gracie Mansion", LCCN 2011632135
+  (Carol M. Highsmith Archive, Library of Congress, public domain); "Gracie-mansion-2007" (CC BY-SA 3.0); "Gracie Mansion"
+  3570483518, 3570483716 and 4906895387 (CC BY-SA 2.0) and 4572240397 (CC BY 2.0), first on Flickr.
+
 ## Engine
 
 - Godot Engine 4.7 (MIT license), https://godotengine.org.

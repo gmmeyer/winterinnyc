@@ -1,0 +1,429 @@
+/// Gracie Mansion's grounds: walk, drive, fence and gates, lamps, hedges, the lit tree; and what stops one's feet there.
+/// They follow the city's ground, so they're made when its tile has come, once.
+namespace places
+
+const GRACIE_FAR: f32 = 750.0
+/// Its number among the world's solids: no tile's (home_room.blood has the one before).
+const GRACIE_SOLID: u32 = 4000000001
+const GRACIE_KEY: u64 = 990001
+/// The drive (OpenStreetMap), in the world: in at the gate, and round the circle.
+const DRIVE: [[f32; 2]; 15] = [
+    [3530.5, -2022.2], [3538.5, -2019.2], [3547.3, -2020.6], [3555.5, -2024.2], [3563.5, -2028.4], [3572.0, -2031.6], [3581.0, -2034.9], [3587.4, -2039.4]
+    [3587.6, -2044.6], [3582.8, -2048.6], [3576.4, -2047.6], [3570.0, -2044.2], [3564.6, -2040.0], [3561.6, -2034.4], [3563.5, -2028.4]
+]
+/// The iron fence and the brick wall, on the house's own plan (x, z). A gap between runs is a gate.
+const FENCE: [[f32; 4]; 7] = [
+    [-19.0, 25.0, -2.35, 26.4], [1.05, 26.6, 18.3, 30.6], [18.3, 30.6, 42.0, 10.0], [42.0, 10.0, 43.5, -17.0], [43.5, -17.0, 27.0, -42.6], [16.3, -40.4, -7.0, -40.4], [-1000.0, 0.0, 0.0, 0.0]
+]
+const WALL: [[f32; 4]; 3] = [[-19.0, -4.6, -19.0, 25.0], [-19.0, -36.0, -19.0, -7.8], [-7.0, -40.4, -19.0, -36.0]]
+const PIERS: [[f32; 2]; 7] = [[-2.35, 26.4], [1.05, 26.6], [27.0, -42.6], [20.0, -42.6], [-19.0, -4.6], [-19.0, -7.8], [-19.0, 25.0]]
+const LAMP_POSTS: [[f32; 2]; 4] = [[-3.0, 7.0], [1.7, 7.0], [17.2, -24.0], [30.5, -4.0]]
+/// Hedges: from x, z to x, z, half their depth, their height.
+const BEDS: [[f32; 6]; 8] = [[-12.4, 0.95, -2.75, 0.95, 0.42, 0.62], [1.45, 0.95, 12.4, 0.95, 0.42, 0.62], [-13.6, -0.6, -13.6, -6.9, 0.40, 0.62], [-13.6, -11.4, -13.6, -18.0, 0.40, 0.62], [-4.0, -23.6, -4.0, -38.2, 0.45, 0.75], [13.95, -7.8, 13.95, -14.2, 0.42, 0.7], [-17.9, -9.6, -17.9, -34.5, 0.5, 0.95], [-17.9, -3.2, -17.9, 1.2, 0.5, 0.95]]
+const TREE_X: f32 = -15.6
+const TREE_Z: f32 = 4.6
+
+pub struct Gracie { house: u64 = NO_SET, grounds: u64 = NO_SET, lamps: Vec<engine.Lamp> }
+fn Gracie.new() -> Gracie { Gracie { lamps: [] } }
+
+/// Where a place in the world is on the house's plan.
+fn on_gracie(x: f64, z: f64) -> (f32, f32) {
+    let (dx, dz) = ((x - GRACIE_X).to_f32(), (z - GRACIE_Z).to_f32())
+    let (s, c) = std.f32.sin_cos(GRACIE_YAW)
+    (dx * c - dz * s, dx * s + dz * c)
+}
+/// Whether something of the tiles' points (what it is, how wide its crown) stands in the house, on the drive or before the front.
+fn in_gracies_way(x: f64, z: f64, what: f32, wide: f32) -> bool {
+    if std.f64.abs(x - GRACIE_X) > 90.0 || std.f64.abs(z - GRACIE_Z) > 90.0 { return false }
+    let (a, b) = on_gracie(x, z)
+    let tree = what < 3.0 || what == 16.0
+    let room = if tree { 0.6 + std.f32.min(wide * 0.28, 3.4) } else { 0.6 }
+    if a > -VERANDA - room && a < 13.3 + room && b > -39.0 - room && b < 2.6 + room { return true }
+    if !tree { return a > -20.0 && a < 20.0 && b > 0.0 && b < 27.0 }
+    if std.f32.abs(a) < 16.0 + room && b > 0.0 && b < 38.0 { return true }
+    for k in 0..DRIVE.len() - 1 {
+        if from_line(x.to_f32(), z.to_f32(), DRIVE[k][0], DRIVE[k][1], DRIVE[k + 1][0], DRIVE[k + 1][1]) < 3.4 { return true }
+    }
+    for f in FENCE { if from_line(a, b, f[0], f[1], f[2], f[3]) < 0.7 { return true } }
+    for f in WALL { if from_line(a, b, f[0], f[1], f[2], f[3]) < 0.8 { return true } }
+    false
+}
+fn from_line(x: f32, z: f32, ax: f32, az: f32, bx: f32, bz: f32) -> f32 {
+    let (dx, dz) = (bx - ax, bz - az)
+    let t = std.f32.clamp(((x - ax) * dx + (z - az) * dz) / std.f32.max(dx * dx + dz * dz, 0.001), 0.0, 1.0)
+    std.f32.hypot(x - ax - dx * t, z - az - dz * t)
+}
+/// The ground's height on the plan, by the city's tiles.
+fn land(world: engine.World, x: f32, z: f32) -> f32 {
+    let p = by_gracie(x, 0.0, z)
+    if world.terrain_under(p.x.to_f64(), GRACIE_Y + 5.0, p.z.to_f64(), 12.0) is .Some(f) { f.y - GRACIE_Y } else { 0.0 }
+}
+
+pub fn Places.gracie_update(mut p: Places, mut r: engine.Renderer, mut world: engine.World, cam: engine.Camera, night: f32) needs { engine.Host } {
+    let far = std.f64.sqrt(away(GRACIE_X, GRACIE_Z, cam))
+    if far > GRACIE_FAR.to_f64() { return }
+    let phone = r.tier.level == 0
+    if p.gracie.house == NO_SET {
+        let stone = r.material("gracie", .{ two_sided: true })
+        if p.fir.surface == 0 { p.fir = r.material("places_fir", engine.MaterialOptions { two_sided: true, holes: true }) }
+        let levels: Vec<engine.Level> = []
+        for detail in [2u32, 1, 0] {
+            if detail == 2 && phone { continue }
+            let d = mansion_mesh(detail)
+            levels.push(engine.Level { far: [GRACIE_FAR, 135.0, 54.0][detail.to_u64()], parts: [engine.Part { mesh: engine.upload(d.stone), material: stone }, engine.Part { mesh: engine.upload(d.green), material: p.fir }] })
+        }
+        p.gracie.house = r.set_new(engine.SetSpec { levels, center: v3(0.0, 4.5, -19.0), radius: 27.0, shadow_far: 260.0, cast: if phone { 0 } else { 1 } })
+        p.gracie.grounds = r.set_new(engine.SetSpec { levels: [engine.Level { far: 60.0, parts: [engine.Part { mesh: NO_MESH, material: stone }] }, engine.Level { far: 230.0, parts: [engine.Part { mesh: NO_MESH, material: stone }] }], center: v3(12.0, 1.0, -6.0), radius: 52.0, shadow_far: 120.0, cast: 1 })
+        let out: Vec<f32> = []
+        engine.Inst.standing(by_gracie(0.0, 0.0, 0.0), GRACIE_YAW).push_to(mut out)
+        r.set_block(p.gracie.house, 0, out)
+    }
+    if p.gracie.lamps.len() == 0 && far < 330.0 && site_loaded(world, Site { x: GRACIE_X - 14.0, z: GRACIE_Z }, 56.0) {
+        for k in 0..2u64 {
+            let mesh = engine.upload(grounds_mesh(world, if k == 0 && !phone { 1 } else { 0 }))
+            r.sets[p.gracie.grounds].spec.levels[k].parts[0].mesh = mesh
+        }
+        let out: Vec<f32> = []
+        engine.Inst.standing(by_gracie(0.0, 0.0, 0.0), GRACIE_YAW).push_to(mut out)
+        r.set_block(p.gracie.grounds, 0, out)
+        // The tree on the lawn.
+        let at = by_gracie(TREE_X, land(world, TREE_X, TREE_Z), TREE_Z)
+        let (high, wide) = (7.6f32, 2.15f32)
+        p.ensure(mut r, SMALL_SPRUCE)
+        let tree: Vec<f32> = []
+        engine.Inst { pos: at, size: v3(wide / TREE_RADIUS, high / TREE_HEIGHT, wide / TREE_RADIUS) }.push_to(mut tree)
+        r.set_block(p.sets[SMALL_SPRUCE], GRACIE_KEY, tree)
+        p.ensure(mut r, STAR)
+        let star: Vec<f32> = []
+        engine.Inst { pos: at.add(v3(0.10, high + 0.12, -0.14)), scale: 0.36 }.push_to(mut star)
+        r.set_block(p.sets[STAR], GRACIE_KEY, star)
+        p.gracie.lamps = gracie_lamps(world)
+        world.add_solid(gracie_solid(world))
+    }
+    if night > 0.025 && far < (if phone { 80.0 } else { 150.0 }) {
+        for l in p.gracie.lamps { r.lamps.push(engine.Lamp { color: l.color.scale(night), ..l }) }
+    }
+}
+
+fn gracie_lamps(world: engine.World) -> Vec<engine.Lamp> {
+    let out: Vec<engine.Lamp> = []
+    let warm = v3(1.0, 0.70, 0.38)
+    // On the veranda, at the wing's door, on the posts and piers, in the tree.
+    for (x, y, z, reach, k) in [(DOOR_X, CEIL - 0.55, -1.5f32, 7.5f32, 5.0f32), (-6.4, CEIL - 0.55, -1.5, 7.0, 3.6), (6.4, CEIL - 0.55, -1.5, 7.0, 3.6), (-11.0, CEIL - 0.55, -9.2, 7.5, 3.2), (14.0, 3.0, -30.5, 7.0, 3.6)] { out.push(gracie_lamp(x, y, z, reach, warm.scale(k))) }
+    for q in LAMP_POSTS { out.push(gracie_lamp(q[0], land(world, q[0], q[1]) + 2.75, q[1], 9.0, warm.scale(4.2))) }
+    for q in [PIERS[0], PIERS[1], PIERS[2], PIERS[3]] { out.push(gracie_lamp(q[0], land(world, q[0], q[1]) + 2.7, q[1], 8.0, warm.scale(3.2))) }
+    out.push(gracie_lamp(TREE_X + 1.2, 2.2, TREE_Z + 2.4, 9.0, warm.scale(4.4)))
+    // Two low floods in the beds bring the clapboards out of the dark.
+    for x in [-7.6f32, 7.0] {
+        let way = by_gracie(-x * 0.05, 0.55, -0.84).sub(by_gracie(0.0, 0.0, 0.0)).normalize_or_zero()
+        out.push(engine.Lamp { dir: way, cone: 0.30, soft: 0.65, ..gracie_lamp(x, 0.8, 9.5, 26.0, v3(1.0, 0.76, 0.50).scale(11.0)) })
+    }
+    out
+}
+fn gracie_lamp(x: f32, y: f32, z: f32, reach: f32, color: math.Vec3) -> engine.Lamp {
+    let p = by_gracie(x, y, z)
+    engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach, color }
+}
+
+// --- What's drawn.
+
+fn grounds_mesh(world: engine.World, detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    // The walk from the front steps to the gate, a turn of it to the south steps' foot, and the wing's step to the drive.
+    ribbon(mut m, world, [math.Vec2.new(DOOR_X, STEPS_OUT - 0.1), math.Vec2.new(DOOR_X, 15.0), math.Vec2.new(DOOR_X, 30.0)], 1.35, FLAGS)
+    ribbon(mut m, world, [math.Vec2.new(-15.0, -9.1), math.Vec2.new(-17.0, -8.2), math.Vec2.new(-19.0, -6.2), math.Vec2.new(-22.0, -5.0)], 1.0, FLAGS)
+    ribbon(mut m, world, [math.Vec2.new(15.0, -5.6), math.Vec2.new(19.0, -5.8), math.Vec2.new(24.0, -9.0), math.Vec2.new(29.0, -11.0)], 1.0, FLAGS)
+    let drive: Vec<math.Vec2> = []
+    for q in DRIVE {
+        let (x, z) = on_gracie(q[0].to_f64(), q[1].to_f64())
+        drive.push(math.Vec2.new(x, z))
+    }
+    ribbon(mut m, world, drive.view_of(), 2.3, TARMAC)
+    for f in FENCE { if f[0] > -900.0 { iron(mut m, world, f, detail) } }
+    for f in WALL { brick_wall(mut m, world, f, detail) }
+    for q in PIERS { pier(mut m, world, q[0], q[1], detail) }
+    // The gates stand open.
+    let leaves: [[f32; 4]; 6] = [[27.0, -42.6, 26.2, -39.3], [20.0, -42.6, 20.6, -39.4], [-2.35, 26.4, -3.2, 25.0], [1.05, 26.6, 1.9, 25.2], [-19.0, -4.6, -17.5, -4.2], [-19.0, -7.8, -17.5, -8.2]]
+    for g in leaves { iron(mut m, world, g, detail) }
+    for q in LAMP_POSTS { lamp_post(mut m, v3(q[0], land(world, q[0], q[1]), q[1]), detail) }
+    booth(mut m, v3(17.9, land(world, 17.9, -41.2), -41.2))
+    // Box hedges in the beds, snow on them and lights in them.
+    for k in 0..BEDS.len() { hedge(mut m, world, BEDS[k], detail, k.to_u32() * 300, k < 4) }
+    m
+}
+
+/// A path over the ground along points of the plan.
+fn ribbon(mut m: engine.Mesh, world: engine.World, line: [math.Vec2], half: f32, t: [f32; 4]) {
+    let along: f32 = 0.0
+    let last: Option<u32> = .None
+    for k in 0..line.len() - 1 {
+        let (a, b) = (line[k], line[k + 1])
+        let long = b.sub(a).length()
+        let n = std.num.max((long / 1.1 + 0.5).to_u32(), 1u32)
+        for j in 0..=n {
+            if j == 0 && k > 0 { continue }
+            let u = j.to_f32() / n.to_f32()
+            let p = a.add(b.sub(a).scale(u))
+            // At a corner, across the way between both.
+            let way = b.sub(a).scale(1.0 / std.f32.max(long, 0.01))
+            if j == n && k + 2 < line.len() { way = way.add(line[k + 2].sub(b).normalize_or_zero()).normalize_or_zero() }
+            let first = m.count()
+            for i in 0..5u32 {
+                let s = (i.to_f32() - 2.0) * 0.5
+                let (x, z) = (p.x + way.y * s * half, p.y - way.x * s * half)
+                let _ = m.add(engine.Vertex { p: v3(x, land(world, x, z) + (if i == 0 || i == 4 { 0.0 } else { 0.05 }), z), u: s, v: along + long * u, color: G_GRANITE, data: t })
+            }
+            if last is .Some(q) { for i in 0..4u32 { m.tri(q + i, first + i, first + i + 1); m.tri(q + i, first + i + 1, q + i + 1) } }
+            last = .Some(first)
+        }
+        along += long
+    }
+}
+/// The face of a run of fence from (x0, z0) to (x1, z1), with u 0 at its start, and its length.
+fn run_of(f: [f32; 4]) -> (Face, f32) {
+    let (dx, dz) = (f[2] - f[0], f[3] - f[1])
+    let long = std.f32.hypot(dx, dz)
+    (face(f[0], f[1], -dz / long, dx / long), long)
+}
+fn iron(mut m: engine.Mesh, world: engine.World, f: [f32; 4], detail: u32) {
+    let (side, long) = run_of(f)
+    let high: f32 = 1.35
+    let n = std.num.max((long / 2.4 + 0.5).to_u32(), 1u32)
+    for k in 0..n {
+        let (u0, u1) = (long * k.to_f32() / n.to_f32(), long * (k + 1).to_f32() / n.to_f32())
+        let (a, b) = (side.at(u0, 0.0, 0.0), side.at(u1, 0.0, 0.0))
+        let (ya, yb) = (land(world, a.x, a.z), land(world, b.x, b.z))
+        for (y, half) in [(0.16f32, 0.018f32), (high - 0.2, 0.022)] { stick(mut m, side, math.Vec2.new(u0, ya + y), math.Vec2.new(u1, yb + y), half, detail + 1, G_IRON, IRONWORK) }
+        let bars = std.num.max(((u1 - u0) / (if detail > 0 { 0.145 } else { 0.40 })).to_u32(), 1u32)
+        for j in 1..bars {
+            let t = j.to_f32() / bars.to_f32()
+            let (u, y) = (std.f32.lerp(u0, u1, t), std.f32.lerp(ya, yb, t))
+            stick(mut m, side, math.Vec2.new(u, y + 0.05), math.Vec2.new(u, y + high), if detail > 0 { 0.0095 } else { 0.013 }, detail + 1, G_IRON, IRONWORK)
+        }
+        let post = v3(a.x, ya, a.z)
+        m.box(post.sub(v3(0.035, 0.3, 0.035)), post.add(v3(0.035, high + 0.06, 0.035)), G_IRON, IRONWORK)
+        if detail > 0 { orb(mut m, post.add(v3(0.0, high + 0.11, 0.0)), v3(0.05, 0.06, 0.05), 6, 4, G_IRON, IRONWORK) }
+    }
+}
+fn brick_wall(mut m: engine.Mesh, world: engine.World, f: [f32; 4], detail: u32) {
+    let (side, long) = run_of(f)
+    let n = std.num.max((long / 3.2 + 0.5).to_u32(), 1u32)
+    for k in 0..n {
+        let (u0, u1) = (long * k.to_f32() / n.to_f32(), long * (k + 1).to_f32() / n.to_f32())
+        let a = side.at((u0 + u1) * 0.5, 0.0, 0.0)
+        let y = land(world, a.x, a.z)
+        board(mut m, side, u0, u1, y - 0.9, y + 0.98, -0.17, 0.17, G_BRICK, [2.0, 0.0, 0.0, 0.0], true)
+        board(mut m, side, u0, u1, y - 0.9, y + 0.12, -0.20, 0.20, G_GRANITE, STONES, true)
+        board(mut m, side, u0, u1, y + 0.98, y + 1.16, -0.23, 0.23, G_GRANITE, STONES, true)
+        board(mut m, side, u0 - 0.13, u0 + 0.13, y - 0.9, y + 0.98, -0.21, 0.21, G_BRICK, [2.0, 0.0, 0.0, 0.0], true)
+        if detail > 0 { drift(mut m, side, u0, u1, y + 1.16, 0.0, 0.21, 0.13, 500 + k) }
+    }
+}
+fn pier(mut m: engine.Mesh, world: engine.World, x: f32, z: f32, detail: u32) {
+    let y = land(world, x, z)
+    let gate = z < -40.0 || z > 25.5
+    let high: f32 = if gate { 2.05 } else { 1.45 }
+    m.box(v3(x - 0.27, y - 0.6, z - 0.27), v3(x + 0.27, y + high, z + 0.27), G_BRICK, BRICKS)
+    m.box(v3(x - 0.31, y - 0.6, z - 0.31), v3(x + 0.31, y + 0.22, z + 0.31), G_GRANITE, STONES)
+    m.box(v3(x - 0.33, y + high, z - 0.33), v3(x + 0.33, y + high + 0.12, z + 0.33), G_GRANITE, STONES)
+    if gate { lantern(mut m, v3(x, y + high + 0.12, z)) } else { drift(mut m, face(x, z, 0.0, 1.0), -0.3, 0.3, y + high + 0.12, 0.0, 0.3, 0.12, 77) }
+    if gate && detail > 0 { bow(mut m, face(x, z, 0.0, if z > 0.0 { 1.0 } else { -1.0 }), 0.0, y + 1.6, 0.27, 1.2, detail) }
+}
+/// A square lantern on its foot.
+fn lantern(mut m: engine.Mesh, at: math.Vec3) {
+    m.tube(at, at.add(v3(0.0, 0.14, 0.0)), 0.07, 0.03, 6, G_IRON, IRONWORK)
+    m.tube(at.add(v3(0.0, 0.14, 0.0)), at.add(v3(0.0, 0.50, 0.0)), 0.095, 0.15, 6, G_CANDLE, LANTERN)
+    m.tube(at.add(v3(0.0, 0.50, 0.0)), at.add(v3(0.0, 0.66, 0.0)), 0.18, 0.03, 6, G_IRON, IRONWORK)
+    m.tube(at.add(v3(0.0, 0.66, 0.0)), at.add(v3(0.0, 0.76, 0.0)), 0.03, 0.005, 5, G_IRON, IRONWORK)
+}
+fn lamp_post(mut m: engine.Mesh, at: math.Vec3, detail: u32) {
+    m.tube(at.sub(v3(0.0, 0.3, 0.0)), at.add(v3(0.0, 0.34, 0.0)), 0.13, 0.085, 8, G_IRON, IRONWORK)
+    m.tube(at.add(v3(0.0, 0.34, 0.0)), at.add(v3(0.0, 2.35, 0.0)), 0.052, 0.038, 8, G_IRON, IRONWORK)
+    lantern(mut m, at.add(v3(0.0, 2.35, 0.0)))
+    if detail == 0 { return }
+    m.tube(at.add(v3(-0.26, 2.16, 0.0)), at.add(v3(0.26, 2.16, 0.0)), 0.015, 0.015, 5, G_IRON, IRONWORK)
+    bow(mut m, face(at.x, at.z, 0.0, 1.0), 0.0, at.y + 1.98, 0.05, 1.3, detail)
+}
+/// The guard's booth by the gate: eight sides, glass above, a little copper roof.
+fn booth(mut m: engine.Mesh, at: math.Vec3) {
+    let r: f32 = 1.05
+    for k in 0..8u32 {
+        let a = (k.to_f32() + 0.5) * TAU / 8.0
+        let (s, c) = std.f32.sin_cos(a)
+        let f = Face { o: at.add(v3(s * r, 0.0, c * r)), n: v3(s, 0.0, c) }
+        let half: f32 = 0.435
+        board(mut m, f, -half, half, -0.6, 0.14, -0.1, 0.05, G_GRANITE, STONES)
+        board(mut m, f, -half, half, 0.14, 1.02, -0.1, 0.0, G_YELLOW, TRIM_DRY)
+        board(mut m, f, -half + 0.1, half - 0.1, 0.28, 0.90, 0.0, 0.02, G_YELLOW, TRIM_DRY)
+        m.quad(f.at(-half, 1.02, -0.02), f.at(half, 1.02, -0.02), f.at(half, 2.12, -0.02), f.at(-half, 2.12, -0.02), G_WHITE, [4.0, 1.0, 2.0, 0.5])
+        for e in [-half, half] { board(mut m, f, e - 0.07, e + 0.07, 0.14, 2.12, -0.08, 0.035, G_WHITE, TRIM_DRY) }
+        board(mut m, f, -half - 0.05, half + 0.05, 2.12, 2.36, -0.1, 0.10, G_WHITE, TRIM_DRY)
+        let (s0, c0) = std.f32.sin_cos(k.to_f32() * TAU / 8.0)
+        let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() * TAU / 8.0)
+        triangle(mut m, at.add(v3(s0 * 1.36, 2.36, c0 * 1.36)), at.add(v3(s1 * 1.36, 2.36, c1 * 1.36)), at.add(v3(0.0, 2.98, 0.0)), [0.36, 0.52, 0.46, 1.0], SEAMS)
+    }
+    m.tube(at.add(v3(0.0, 2.95, 0.0)), at.add(v3(0.0, 3.22, 0.0)), 0.05, 0.01, 6, BRASS, TRIM)
+}
+/// b: from x, z to x, z, half its depth, its height. Clipped box, never quite straight.
+fn hedge(mut m: engine.Mesh, world: engine.World, b: [f32; 6], detail: u32, seed: u32, lit: bool) {
+    let (side, long) = run_of([b[0], b[1], b[2], b[3]])
+    let step: f32 = if detail > 0 { 0.16 } else { 0.6 }
+    let n = (long / step).to_u32()
+    let across: u32 = if detail > 0 { 12 } else { 5 }
+    let first = m.count()
+    for k in 0..=n {
+        let u = long * k.to_f32() / n.to_f32()
+        let p = side.at(u, 0.0, 0.0)
+        let y = land(world, p.x, p.z)
+        let end = std.f32.min(1.0, std.f32.min(u, long - u) / 0.3 + 0.15)
+        for i in 0..=across {
+            let (s, c) = std.f32.sin_cos((i.to_f32() / across.to_f32() - 0.5) * 3.3)
+            // Squarer than a circle.
+            let q = std.f32.max(std.f32.abs(s), std.f32.abs(c))
+            let bump = 0.90 + 0.20 * rand(seed + k * 17 + i)
+            let k2 = std.f32.lerp(1.0, 1.0 / q, 0.72) * bump * end
+            let _ = m.add(engine.Vertex { p: side.at(u + 0.09 * (rand(seed + k * 23 + i) - 0.5), y + b[5] * std.f32.max(c * k2, -0.1), -s * k2 * b[4]), n: side.at(0.0, c + 0.15, -s).sub(side.o).add(v3(rand(seed + k * 5 + i) - 0.5, 0.0, rand(seed + k * 7 + i) - 0.5).scale(0.7)).normalize_or_zero()
+                u, v: i.to_f32() / across.to_f32(), color: G_BOX, data: LEAVES })
+        }
+    }
+    let wide = across + 1
+    for k in 0..n { for i in 0..across {
+        let a = first + k * wide + i
+        m.tri(a, a + 1, a + wide + 1)
+        m.tri(a, a + wide + 1, a + wide)
+    } }
+    if !lit { return }
+    let bulbs = (long * (if detail > 0 { 7.0 } else { 3.0 })).to_u32()
+    for k in 0..bulbs {
+        let u = long * (k.to_f32() + 0.5) / bulbs.to_f32()
+        let p = side.at(u, 0.0, 0.0)
+        let (s, c) = std.f32.sin_cos((rand(seed + k * 3) - 0.35) * 2.0)
+        lightpoint(mut m, side.at(u, land(world, p.x, p.z) + b[5] * (0.15 + 0.92 * std.f32.max(c, 0.0)), s * b[4] * 1.06), 0.013, G_CANDLE, LIGHTS)
+    }
+}
+
+// --- What's solid.
+
+struct Blocks { all: Vec<([math.Vec3; 3], u32)> }
+fn Blocks.quad(mut t: Blocks, a: math.Vec3, b: math.Vec3, c: math.Vec3, d: math.Vec3, what: u32) {
+    t.all.push(([a, b, c], what))
+    t.all.push(([a, c, d], what))
+}
+/// Four walls and a top.
+fn Blocks.block(mut t: Blocks, x0: f32, x1: f32, z0: f32, z1: f32, y0: f32, y1: f32, what: u32) {
+    t.fence(x0, z0, x1, z0, y0, y1, what)
+    t.fence(x1, z0, x1, z1, y0, y1, what)
+    t.fence(x1, z1, x0, z1, y0, y1, what)
+    t.fence(x0, z1, x0, z0, y0, y1, what)
+    t.floor(x0, x1, z0, z1, y1, y1, what)
+}
+fn Blocks.fence(mut t: Blocks, x0: f32, z0: f32, x1: f32, z1: f32, y0: f32, y1: f32, what: u32) { t.quad(v3(x0, y0, z0), v3(x1, y0, z1), v3(x1, y1, z1), v3(x0, y1, z0), what) }
+/// A floor, at ya along z0 and yb along z1.
+fn Blocks.floor(mut t: Blocks, x0: f32, x1: f32, z0: f32, z1: f32, ya: f32, yb: f32, what: u32) { t.quad(v3(x0, ya, z0), v3(x1, ya, z0), v3(x1, yb, z1), v3(x0, yb, z1), what) }
+
+fn gracie_solid(world: engine.World) -> engine.Solid {
+    let wood = engine.KIND_STRUCTURES | (15 << 8)
+    let stone = engine.KIND_BUILDINGS
+    let (v, low) = (VERANDA, -2.5f32)
+    let t = Blocks { all: [] }
+    // House, gabled piece, passage and wing.
+    t.block(-HOUSE, HOUSE, BACK, FRONT, low, EAVE + 1.0, stone)
+    t.block(HOUSE, 13.25, -14.5, -7.6, low, EAVE, stone)
+    t.block(HOUSE - 0.1, 12.45, -23.0, -14.5, low, LINK_EAVE + 0.8, stone)
+    t.block(-1.9, HOUSE, -23.0, BACK, low, LINK_EAVE + 0.8, stone)
+    t.block(-2.8, 13.0, -38.7, -23.0, low, WING_EAVE + 0.9, stone)
+    // The veranda: floors, roof, and its rail with the gaps of the steps.
+    let rail_top = FLOOR + 0.85
+    for (x0, x1, z0, z1) in [(-v, v, FRONT, 0.0f32), (-v, -HOUSE, BACK, FRONT), (HOUSE, v, -7.6f32, FRONT)] {
+        t.floor(x0, x1, z0, z1, FLOOR, FLOOR, wood)
+        t.floor(x0, x1, z0, z1, CEIL, CEIL, stone)
+        t.floor(x0, x1, z0, z1, CEIL + 0.7, CEIL + 0.7, stone)
+    }
+    let edge: f32 = 0.19
+    let (left, right) = (DOOR_X - STEPS_HALF, DOOR_X + STEPS_HALF)
+    t.fence(-v + edge, -edge, left, -edge, low, rail_top, wood)
+    t.fence(right, -edge, v - edge, -edge, low, rail_top, wood)
+    t.fence(-v + edge, BACK, -v + edge, -10.70, low, rail_top, wood)
+    t.fence(-v + edge, -7.60, -v + edge, -edge, low, rail_top, wood)
+    t.fence(-v + edge, BACK, -HOUSE, BACK, low, rail_top, wood)
+    t.fence(v - edge, -edge, v - edge, -4.07, low, rail_top, wood)
+    t.fence(v - edge, -7.17, v - edge, -7.6, low, rail_top, wood)
+    // Columns, for the shoulders of whoever leans over.
+    for x in COLUMNS { t.fence(x - 0.15, -edge, x + 0.15, -edge, FLOOR, CEIL, wood) }
+    // Steps, as slopes down to the ground and a little under it, with their rails.
+    let foot = STEPS_OUT + 0.25
+    let g = land(world, DOOR_X, STEPS_OUT) - 0.12
+    t.floor(left, right, -edge, foot, FLOOR, g, wood)
+    for x in [left, right] { t.quad(v3(x, low, -edge), v3(x, low, STEPS_OUT), v3(x, g + 1.0, STEPS_OUT), v3(x, FLOOR + 0.9, -edge), wood) }
+    for (s, za, zb) in [(-1.0f32, -10.70f32, -7.60f32), (1.0, -7.17, -4.07)] {
+        let (x0, x1) = (s * (v - edge), s * (v + foot))
+        let y = land(world, s * (v + STEPS_OUT), (za + zb) * 0.5) - 0.12
+        t.quad(v3(x0, FLOOR, za), v3(x1, y, za), v3(x1, y, zb), v3(x0, FLOOR, zb), wood)
+        for z in [za, zb] { t.quad(v3(x0, low, z), v3(s * (v + STEPS_OUT), low, z), v3(s * (v + STEPS_OUT), y + 1.0, z), v3(x0, FLOOR + 0.9, z), wood) }
+    }
+    // Tubs by the door.
+    for s in [-1.0f32, 1.0] { t.block(DOOR_X + s * 1.75 - 0.24, DOOR_X + s * 1.75 + 0.24, FRONT, FRONT + 0.66, FLOOR, FLOOR + 1.3, wood) }
+    // The wing's portico: a step, its columns.
+    t.block(13.0, 15.05, -32.45, -28.55, low, 0.12, wood)
+    t.block(15.05, 15.40, -32.45, -28.55, low, -0.05, wood)
+    for z in [-32.13f32, -28.87] { t.block(14.55, 14.85, z - 0.15 + (if z < -30.0 { 0.0 } else { -0.5 }), z + 0.15 + (if z < -30.0 { 0.5 } else { 0.0 }), 0.12, 3.6, wood) }
+    // The grounds.
+    for f in FENCE { if f[0] > -900.0 { t.along(world, f, 0.0, 1.4) } }
+    for f in WALL { for s in [-0.18f32, 0.18] { t.along(world, f, s, 1.2) } }
+    for q in PIERS { t.post(world, q[0], q[1], 0.30, 2.1) }
+    for q in LAMP_POSTS { t.post(world, q[0], q[1], 0.09, 2.6) }
+    t.post(world, 17.9, -41.2, 1.02, 2.9)
+    for g in [[27.0f32, -42.6, 26.2, -39.3], [20.0, -42.6, 20.6, -39.4]] { t.along(world, g, 0.0, 1.4) }
+    for b in BEDS {
+        let y = land(world, (b[0] + b[2]) * 0.5, (b[1] + b[3]) * 0.5)
+        let (hx, hz) = if b[0] == b[2] { (b[4], 0.0f32) } else { (0.0f32, b[4]) }
+        t.block(std.f32.min(b[0], b[2]) - hx, std.f32.max(b[0], b[2]) + hx, std.f32.min(b[1], b[3]) - hz, std.f32.max(b[1], b[3]) + hz, low, y + b[5], wood)
+    }
+    // The tree: as wide as its lowest boughs, near enough.
+    for k in 0..8u32 {
+        let (a, b) = (polar(1.45, k.to_f32() * TAU / 8.0, 0.0), polar(1.45, (k + 1).to_f32() * TAU / 8.0, 0.0))
+        t.fence(TREE_X + a.x, TREE_Z + a.z, TREE_X + b.x, TREE_Z + b.z, low, 3.0, wood)
+    }
+    // As unpack.blood lays a tile out: the triangles, where each square's list starts, the lists, no snowbanks.
+    let (ox, oz) = (GRACIE_X - 250.0, GRACIE_Z - 250.0)
+    let words: Vec<f32> = [f32.from_bits(t.all.len().to_u32())]
+    let squares = unpack.GRID * unpack.GRID
+    let lists: Vec<Vec<u32>> = []
+    for _k in 0..squares { lists.push([]) }
+    for k in 0..t.all.len() {
+        let lo = math.Vec2.new(1000.0, 1000.0)
+        let hi = math.Vec2.new(-1000.0, -1000.0)
+        for c in t.all[k].0 {
+            let p = by_gracie(c.x, c.y, c.z)
+            let q = v3((p.x.to_f64() - ox).to_f32(), p.y, (p.z.to_f64() - oz).to_f32())
+            for x in [q.x, q.y, q.z] { words.push(x) }
+            lo = lo.min(math.Vec2.new(q.x, q.z))
+            hi = hi.max(math.Vec2.new(q.x, q.z))
+        }
+        words.push(f32.from_bits(t.all[k].1))
+        for z in unpack.square(lo.y)..=unpack.square(hi.y) { for x in unpack.square(lo.x)..=unpack.square(hi.x) { lists[z * unpack.GRID + x].push(k.to_u32()) } }
+    }
+    let n: u32 = 0
+    for k in 0..squares {
+        words.push(f32.from_bits(n))
+        n += lists[k].len().to_u32()
+    }
+    words.push(f32.from_bits(n))
+    for l in lists { for k in l { words.push(f32.from_bits(k)) } }
+    for _k in 0..squares { words.push(0.0) }
+    engine.Solid.new(GRACIE_SOLID, ox, oz, words.view_of())
+}
+/// A run of the plan's fence, by the ground's height, a little to one side of its line.
+fn Blocks.along(mut t: Blocks, world: engine.World, f: [f32; 4], off: f32, high: f32) {
+    let (side, long) = run_of(f)
+    let n = std.num.max((long / 4.0 + 0.5).to_u32(), 1u32)
+    for k in 0..n {
+        let (a, b) = (side.at(long * k.to_f32() / n.to_f32(), 0.0, off), side.at(long * (k + 1).to_f32() / n.to_f32(), 0.0, off))
+        let y = (land(world, a.x, a.z) + land(world, b.x, b.z)) * 0.5
+        t.fence(a.x, a.z, b.x, b.z, y - 0.8, y + high, engine.KIND_STRUCTURES)
+    }
+}
+fn Blocks.post(mut t: Blocks, world: engine.World, x: f32, z: f32, half: f32, high: f32) {
+    let y = land(world, x, z)
+    t.block(x - half, x + half, z - half, z + half, y - 0.6, y + high, engine.KIND_STRUCTURES)
+}
