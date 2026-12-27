@@ -1,0 +1,53 @@
+/// The people of the city. (First cut: a few mannequins trying their paces; the crowd takes over from here.)
+namespace people
+
+pub const FILE_FIGURE: u32 = 100
+pub const FILE_BODY: u32 = 101
+
+pub struct People {
+    pub rig: figure.Rig
+    pub skins: figure.Skins
+    material: engine.Material
+    set: Option<u64>
+    phase: [f32; 8]
+    time: f32
+}
+pub fn People.new(r: engine.Renderer) -> People needs { engine.Host } {
+    let skins = figure.Skins.new(if r.tier.level == 0 { 32 } else { 128 })
+    let material = r.material("mannequin", engine.MaterialOptions { skinned: true, layout: skins.layout, bind: skins.bind })
+    engine.Host.file_load(FILE_FIGURE, "people/figure.bin")
+    engine.Host.file_load(FILE_BODY, "people/mannequin.bin")
+    People { rig: figure.Rig.none(), skins, material, set: .None, phase: [0.0; 8], time: 0.0 }
+}
+pub fn People.file(mut p: People, mut r: engine.Renderer, id: u32, data: [u8]) needs { engine.Host } {
+    match id {
+        100 => { p.rig = figure.Rig.read(data) }
+        101 => {
+            let mesh = engine.upload(engine.Mesh.read(data))
+            p.set = .Some(r.set_new(engine.SetSpec { levels: [engine.Level { far: 120.0, parts: [engine.Part { mesh, material: p.material }] }],
+                center: math.Vec3.new(0.0, 0.95, 0.0), radius: 1.3, shadow_far: 60.0, moving: true }))
+        }
+        _ => {}
+    }
+}
+const SPEEDS: [f32; 8] = [0.0, 0.7, 1.0, 1.45, 2.4, 3.4, 4.6, 6.0]
+pub fn People.update(mut p: People, mut r: engine.Renderer, world: engine.World, cam: engine.Camera, dt: f32) needs { engine.Host } {
+    if !p.rig.ready() { return }
+    let .Some(set) = p.set else { return }
+    p.time += dt
+    let out: Vec<f32> = []
+    for k in 0..8u64 {
+        let v = SPEEDS[k]
+        p.phase[k] = std.f32.rem_euclid(p.phase[k] + p.rig.stride_rate(v) * dt, 1.0)
+        let pose = if k == 0 { p.rig.pose(figure.IDLE, p.time) } else { p.rig.stride(v, p.phase[k]) }
+        p.skins.put(p.rig, k, p.rig.joints(pose))
+        let x = -131.0 + k.to_f64() * 1.1
+        let z: f64 = 1438.0
+        let y = if world.floor_under(x, cam.y.to_f32() + 1.0, z, 8.0) is .Some(f) { f.y } else { 0.0f32 }
+        let i = engine.Inst.standing(math.Vec3.new(x.to_f32(), y, z.to_f32()), -1.2)
+        i.data[0] = k.to_f32()
+        i.push_to(mut out)
+    }
+    r.set_all(set, out)
+    p.skins.send()
+}

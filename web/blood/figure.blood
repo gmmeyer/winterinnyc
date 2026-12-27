@@ -1,0 +1,256 @@
+/// People's bones: the skeleton, its recorded moves, poses made of them, reaching for things, and the skin's
+/// bone buffer. Shared by everyone in the city; who they are and what they wear is `people`'s business.
+///
+///     let pose = rig.pose(figure.WALK, seconds)          // or rig.stride for walking at any speed
+///     rig.reach(mut pose, figure.ARM_L, target, pole)    // a hand on a handlebar
+///     skins.put(slot, rig.joints(pose))                  // then an instance whose data[0] is the slot
+///
+/// Model space: the feet at 0, y up, facing +z, 1.83 m tall, left hand on +x. A bone's own +y runs along it.
+namespace figure
+
+pub const BONES: u64 = 53
+pub const HIPS: u64 = 1
+pub const SPINE: u64 = 2
+pub const SPINE_2: u64 = 3
+pub const CHEST: u64 = 4
+pub const NECK: u64 = 5
+pub const HEAD: u64 = 6
+pub const SHOULDER_L: u64 = 7
+pub const UPPER_ARM_L: u64 = 8
+pub const FOREARM_L: u64 = 9
+pub const HAND_L: u64 = 10
+/// Index, middle, pinky, ring and thumb, three joints each.
+pub const FINGERS_L: u64 = 11
+pub const SHOULDER_R: u64 = 26
+pub const UPPER_ARM_R: u64 = 27
+pub const FOREARM_R: u64 = 28
+pub const HAND_R: u64 = 29
+pub const FINGERS_R: u64 = 30
+pub const THIGH_L: u64 = 45
+pub const SHIN_L: u64 = 46
+pub const FOOT_L: u64 = 47
+pub const TOE_L: u64 = 48
+pub const THIGH_R: u64 = 49
+pub const SHIN_R: u64 = 50
+pub const FOOT_R: u64 = 51
+pub const TOE_R: u64 = 52
+
+/// Limbs, by their first bone, for `reach`.
+pub const ARM_L: u64 = 8
+pub const ARM_R: u64 = 27
+pub const LEG_L: u64 = 45
+pub const LEG_R: u64 = 49
+
+/// Clips, in tools/winter/pack_figure.py's order.
+pub const IDLE: u64 = 0
+pub const WALK: u64 = 1
+pub const WALK_FORMAL: u64 = 2
+pub const JOG: u64 = 3
+pub const SPRINT: u64 = 4
+pub const TALK: u64 = 5
+pub const SIT: u64 = 6
+pub const JUMP_START: u64 = 7
+pub const JUMP: u64 = 8
+pub const JUMP_LAND: u64 = 9
+pub const INTERACT: u64 = 10
+pub const PUSH: u64 = 11
+pub const SIT_TALK: u64 = 12
+
+/// A bone's place and turn in model space.
+@derive(Copy)
+pub struct Joint { pub p: math.Vec3, pub q: math.Quat }
+
+@derive(Copy)
+struct Bone { parent: i32, p: math.Vec3, q: math.Quat, back_q: math.Quat, back_p: math.Vec3 }
+@derive(Copy)
+pub struct Clip { at: u64, pub frames: u64, pub speed: f32 }
+
+pub struct Rig { bones: Vec<Bone>, pub clips: Vec<Clip>, hips: Vec<math.Vec3>, turns: Vec<math.Quat> }
+
+/// Every bone's turn in its parent, and where the hips are.
+pub struct Pose { pub hips: math.Vec3, pub turns: Vec<math.Quat> }
+
+/// Before its file is here: nobody yet.
+pub fn Rig.none() -> Rig { Rig { bones: [], clips: [], hips: [], turns: [] } }
+pub fn Rig.ready(r: Rig) -> bool { r.bones.len() > 0 }
+/// From people/figure.bin.
+pub fn Rig.read(d: [u8]) -> Rig {
+    let r = Rig { bones: [], clips: [], hips: [], turns: [] }
+    let clips = engine.word(d, 4).to_u64()
+    let at: u64 = 8
+    for _b in 0..BONES {
+        let f: [f32; 14] = [0.0; 14]
+        for k in 0..14u64 { f[k] = f32.from_bits(engine.word(d, at + 4 + k * 4)) }
+        r.bones.push(Bone { parent: engine.word(d, at).to_i32(), p: math.Vec3.new(f[0], f[1], f[2]), q: math.Quat.from_xyzw(f[3], f[4], f[5], f[6]),
+            back_q: math.Quat.from_xyzw(f[7], f[8], f[9], f[10]), back_p: math.Vec3.new(f[11], f[12], f[13]) })
+        at += 60
+    }
+    let first: u64 = 0
+    for _c in 0..clips {
+        let frames = engine.word(d, at).to_u64()
+        r.clips.push(Clip { at: first, frames, speed: f32.from_bits(engine.word(d, at + 4)) })
+        first += frames
+        at += 16
+    }
+    for _f in 0..first {
+        r.hips.push(math.Vec3.new(f32.from_bits(engine.word(d, at)), f32.from_bits(engine.word(d, at + 4)), f32.from_bits(engine.word(d, at + 8))))
+        at += 12
+        for _b in 0..BONES {
+            let c: [f32; 4] = [0.0; 4]
+            for k in 0..4u64 {
+                let w = d[at + k * 2].to_i32() | (d[at + k * 2 + 1].to_i32() << 8)
+                c[k] = (if w > 32767 { w - 65536 } else { w }).to_f32() / 32767.0
+            }
+            r.turns.push(math.Quat.from_xyzw(c[0], c[1], c[2], c[3]))
+            at += 8
+        }
+    }
+    r
+}
+
+pub fn Rig.rest(r: Rig) -> Pose {
+    let turns = Vec.with_capacity<math.Quat>(BONES)
+    for b in r.bones { turns.push(b.q) }
+    Pose { hips: r.bones[HIPS].p, turns }
+}
+/// How long a clip lasts (s).
+pub fn Rig.length(r: Rig, clip: u64) -> f32 { (r.clips[clip].frames - 1).to_f32() / 30.0 }
+/// A clip at a time (s), around and around.
+pub fn Rig.pose(r: Rig, clip: u64, time: f32) -> Pose { r.pose_at(clip, std.f32.rem_euclid(time / r.length(clip), 1.0)) }
+/// A clip at a share 0..1 of its length.
+pub fn Rig.pose_at(r: Rig, clip: u64, share: f32) -> Pose {
+    let c = r.clips[clip]
+    let f = std.f32.clamp(share, 0.0, 1.0) * (c.frames - 1).to_f32()
+    let k = std.num.min(f.to_u64(), c.frames - 2)
+    let t = f - k.to_f32()
+    let a = c.at + k
+    let turns = Vec.with_capacity<math.Quat>(BONES)
+    for b in 0..BONES { turns.push(r.turns[a * BONES + b].nlerp(r.turns[(a + 1) * BONES + b], t)) }
+    Pose { hips: r.hips[a].lerp(r.hips[a + 1], t), turns }
+}
+/// Toward another pose by k 0..1.
+pub fn Pose.blend(mut p: Pose, to: Pose, k: f32) {
+    p.hips = p.hips.lerp(to.hips, k)
+    for b in 0..BONES { p.turns[b] = p.turns[b].nlerp(to.turns[b], k) }
+}
+
+/// Walking, jogging and running at a speed (m/s). phase: strides so far, which `stride_rate` advances.
+/// All three moves put the same foot down at the same share of their length, so they blend.
+pub fn Rig.stride(r: Rig, speed: f32, phase: f32) -> Pose {
+    let share = std.f32.rem_euclid(phase, 1.0)
+    let walk = r.clips[WALK].speed * 1.35
+    let jog = r.clips[JOG].speed * 0.8
+    if speed <= walk { return r.pose_at(WALK, share) }
+    let pose = r.pose_at(WALK, share)
+    pose.blend(r.pose_at(JOG, share), std.f32.clamp((speed - walk) / (jog - walk), 0.0, 1.0))
+    pose
+}
+/// Strides (two steps) a second at a speed.
+pub fn Rig.stride_rate(r: Rig, speed: f32) -> f32 {
+    let walk = r.clips[WALK].speed * r.length(WALK)
+    let jog = r.clips[JOG].speed * r.length(JOG)
+    let slow = r.clips[WALK].speed * 1.35
+    let fast = r.clips[JOG].speed * 0.8
+    let k = std.f32.clamp((speed - slow) / (fast - slow), 0.0, 1.0)
+    // Longer strides as one hurries, not only quicker ones.
+    speed / (std.f32.lerp(walk * std.f32.clamp(0.75 + speed * 0.2, 0.6, 1.25), jog, k))
+}
+
+/// Every bone in model space.
+pub fn Rig.joints(r: Rig, pose: Pose) -> Vec<Joint> {
+    let out = Vec.with_capacity<Joint>(BONES)
+    for b in 0..BONES {
+        let bone = r.bones[b]
+        let p = if b == HIPS { pose.hips } else { bone.p }
+        if bone.parent < 0 { out.push(Joint { p, q: pose.turns[b] }) }
+        else {
+            let up = out[bone.parent.to_u64()]
+            out.push(Joint { p: up.p.add(up.q.mul_vec3(p)), q: up.q.mul(pose.turns[b]).normalize_or_identity() })
+        }
+    }
+    out
+}
+/// One bone in model space.
+pub fn Rig.joint(r: Rig, pose: Pose, b: u64) -> Joint {
+    let bone = r.bones[b]
+    let j = Joint { p: if b == HIPS { pose.hips } else { bone.p }, q: pose.turns[b] }
+    let up = bone.parent
+    while up >= 0 {
+        let k = up.to_u64()
+        let q = pose.turns[k]
+        j = Joint { p: (if k == HIPS { pose.hips } else { r.bones[k].p }).add(q.mul_vec3(j.p)), q: q.mul(j.q) }
+        up = r.bones[k].parent
+    }
+    j
+}
+/// A bone's turn at rest, in model space.
+pub fn Rig.rest_turn(r: Rig, b: u64) -> math.Quat { r.bones[b].back_q.conjugate() }
+/// Gives a bone a turn in model space.
+pub fn Rig.set_turn(r: Rig, mut pose: Pose, b: u64, q: math.Quat) {
+    let up = r.bones[b].parent
+    pose.turns[b] = if up < 0 { q } else { r.joint(pose, up.to_u64()).q.conjugate().mul(q).normalize_or_identity() }
+}
+/// Turns a bone (and what hangs on it) about its joint, by a turn in model space.
+pub fn Rig.twist(r: Rig, mut pose: Pose, b: u64, q: math.Quat) { r.set_turn(mut pose, b, q.mul(r.joint(pose, b).q)) }
+
+/// Bends an arm or leg so its end (hand, foot) comes to a point in model space, elbow or knee toward `pole`.
+pub fn Rig.reach(r: Rig, mut pose: Pose, limb: u64, to: math.Vec3, pole: math.Vec3) {
+    let start = r.joint(pose, limb).p
+    let l1 = r.bones[limb + 1].p.length()
+    let l2 = r.bones[limb + 2].p.length()
+    let way = to.sub(start)
+    let axis = way.normalize_or_zero()
+    let d = std.f32.clamp(way.length(), std.f32.abs(l1 - l2) + 0.001, l1 + l2 - 0.001)
+    let along = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
+    let out = pole.sub(axis.scale(pole.dot(axis))).normalize_or_zero()
+    let bend = start.add(axis.scale(along)).add(out.scale(std.f32.sqrt(std.f32.max(0.0, l1 * l1 - along * along))))
+    r.aim(mut pose, limb, bend)
+    r.aim(mut pose, limb + 1, start.add(axis.scale(d)))
+}
+/// Turns a bone so the next one lies toward a point.
+pub fn Rig.aim(r: Rig, mut pose: Pose, b: u64, at: math.Vec3) {
+    let j = r.joint(pose, b)
+    let now = j.q.mul_vec3(r.bones[b + 1].p).normalize_or_zero()
+    let want = at.sub(j.p).normalize_or_zero()
+    if want.length_sq() < 0.5 { return }
+    r.set_turn(mut pose, b, math.Quat.from_rotation_arc(now, want).mul(j.q))
+}
+
+/// The bones of everyone near, on the GPU (shaders/skin.wgsl). A slot is a person's as long as they're here.
+pub struct Skins { pub layout: u32, pub bind: u32, buffer: u32, slots: u64, now: Vec<f32>, odd: bool, used: u64 }
+
+/// Words a slot takes: a turn and a place per bone.
+const SLOT: u64 = 53 * 8
+
+pub fn Skins.new(slots: u64) -> Skins needs { engine.Host } {
+    let layout = engine.Host.layout_new("[{'at':'v','read':1}]")
+    let buffer = engine.Host.buffer_new((16 + slots * SLOT * 8).to_u32(), engine.STORAGE | engine.COPY_DST)
+    Skins { layout, bind: engine.Host.bind_new(layout, [0, engine.BUF, buffer, 0]), buffer, slots, now: Vec.filled<f32>(slots * SLOT, 0.0), odd: false, used: 0 }
+}
+/// Poses a slot for this frame. Slots that aren't put keep their last pose.
+pub fn Skins.put(mut s: Skins, r: Rig, slot: u64, joints: Vec<Joint>) {
+    if slot >= s.slots { return }
+    s.used = std.num.max(s.used, slot + 1)
+    let at = slot * SLOT
+    for b in 0..BONES {
+        let q = joints[b].q.mul(r.bones[b].back_q)
+        let p = joints[b].p.add(joints[b].q.mul_vec3(r.bones[b].back_p))
+        s.now[at] = q.x
+        s.now[at + 1] = q.y
+        s.now[at + 2] = q.z
+        s.now[at + 3] = q.w
+        s.now[at + 4] = p.x
+        s.now[at + 5] = p.y
+        s.now[at + 6] = p.z
+        at += 8
+    }
+}
+/// Once a frame, after every put and before the renderer draws. Last frame's bones stay in the buffer's other half.
+pub fn Skins.send(mut s: Skins) needs { engine.Host } {
+    if s.used == 0 { return }
+    s.odd = !s.odd
+    let half = (s.slots * SLOT / 4).to_u32()
+    let (now, before) = if s.odd { (1 + half, 1u32) } else { (1u32, 1 + half) }
+    engine.Host.buffer_u32(s.buffer, 0, [now, before, 0, 0])
+    engine.Host.buffer_f32(s.buffer, now * 16, s.now[0..s.used * SLOT])
+}
