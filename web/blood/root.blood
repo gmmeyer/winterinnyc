@@ -104,6 +104,8 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     g.people.update(mut g.renderer, g.world, cam, dt)
     g.me.draw(mut g.renderer, g.world, g.people.rig, light.night, dt)
     g.lamps.shine(mut g.renderer, cam, light.night)
+    let screen_time = (g.renderer.time + dt.to_f64()).to_f32()
+    screens.Screens.shine(mut g.renderer, cam, light.night, screen_time)
     g.renderer.draw(g.world, cam, g.hour, light, g.weather, dt)
     g.input.next()
 }

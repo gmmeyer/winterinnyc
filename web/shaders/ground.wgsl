@@ -1,23 +1,14 @@
-// Streets, sidewalks, parks and bridges under snow. uv: world x/z on flat ground, (along, up) on walls;
-// uv2.x: kind + (1 + unseen sky in 15ths) / 40; uv2.y: a structure's palette and flags, or a detail's direction.
+// Streets, sidewalks, parks and their curbs under snow. uv: world x/z on flat ground, (along, up) on walls.
+// uv2.x: kind + (1 + unseen sky in 15ths) / 40; uv2.y: a paving pattern's direction.
 const G_PAVEMENT = 0; const G_ROAD = 1; const G_PARK = 2; const G_SEAWALL = 3; const G_SAND = 4; const G_MARSH = 5;
-const G_CONCRETE = 6; const G_CABLE = 7; const G_STONE = 8; const G_YARD = 9; const G_STEEL = 14; const G_WALKWAY = 15;
-const G_RAIL = 16; const G_SHRUBS = 20; const G_PAVERS = 21; const G_COBBLES = 22;
-fn ground_color(kind: i32, palette: i32) -> vec3f {
+const G_YARD = 9; const G_SHRUBS = 20; const G_PAVERS = 21; const G_COBBLES = 22;
+fn ground_color(kind: i32) -> vec3f {
   switch kind {
     case 1: { return vec3f(0.105, 0.105, 0.108); }                 // asphalt
     case 2, 9, 5, 20: { return vec3f(0.13, 0.11, 0.055); }         // winter grass and earth
     case 3: { return srgb(vec3f(0.50, 0.49, 0.46)); }
     case 4: { return srgb(vec3f(0.80, 0.72, 0.56)); }
     case 6: { return srgb(vec3f(0.60, 0.595, 0.58)); }
-    case 7: { return srgb(vec3f(0.55, 0.56, 0.58)); }
-    case 8: { return srgb(vec3f(0.66, 0.60, 0.50)); }
-    case 14: {
-      switch palette { case 1: { return srgb(vec3f(0.57, 0.55, 0.52)); } case 2: { return srgb(vec3f(0.40, 0.48, 0.56)); }
-        case 3: { return srgb(vec3f(0.55, 0.23, 0.20)); } default: { return srgb(vec3f(0.42, 0.47, 0.46)); } }
-    }
-    case 15: { return srgb(vec3f(0.50, 0.46, 0.41)); }
-    case 16: { return srgb(vec3f(0.42, 0.39, 0.36)); }
     case 21: { return srgb(vec3f(0.44, 0.43, 0.42)); }
     case 22: { return srgb(vec3f(0.45, 0.42, 0.39)); }
     default: { return srgb(vec3f(0.56, 0.555, 0.54)); }             // concrete flags
@@ -29,11 +20,9 @@ fn slope_noise(p: vec2f, k: f32, d: f32) -> vec2f {
 fn surface(v: V) -> Surface {
   let kind = i32(v.code.x + 0.001);
   let n = normalize(v.normal); let p = v.world.xz;
-  let foot = max(fwidth(v.uv), vec2f(1e-4)); let pixel = max(foot.x, foot.y);
-  let structure = select(0, i32(v.code.y + 0.5), kind < G_SHRUBS);
-  let palette = structure % 8;
+  let foot = max(fwidth(v.uv), vec2f(1e-4));
   let unseen = (v.uv2.x - f32(kind)) * 40.0;
-  var s = plain(ground_color(kind, palette), n, 0.85);
+  var s = plain(ground_color(kind), n, 0.85);
   s.open = select(1.0, 1.0 - 0.92 * sat((unseen - 1.0) / 15.0), unseen > 0.5);
   let flat = n.y > 0.7;
   let street = kind == G_ROAD || kind == G_COBBLES;
@@ -43,26 +32,14 @@ fn surface(v: V) -> Surface {
   let base = scan_ground(select(select(M_SIDEWALK, M_ASPHALT, street), M_COBBLES, kind == G_COBBLES), p);
   let lying = scan_ground(select(M_SLUSH, M_SNOW, natural), p);
   let clumps = scan(M_SNOW_CLUMPS, p * 0.83 + 3.0);
-  let wall = scan(select(M_CONCRETE, M_STONE, kind == G_STONE || kind == G_SEAWALL), v.uv);
+  let wall = scan(select(M_CONCRETE, M_STONE, kind == G_SEAWALL), v.uv);
   if (!flat) {
-    if (kind == G_STEEL) {
-      let lattice = (structure / 8) % 2 == 1;
-      if (lattice) {
-        let q = v.uv.x / 2.4; let f = fract(q); let r = v.uv.y;
-        let d = min(abs(r - f), abs(r - (1.0 - f)));
-        let bars = max(max(band(r, -1.0, 0.14, foot.y), band(r, 0.86, 2.0, foot.y)), max(centered_stripes(q, 0.07, foot.x / 2.4), 1.0 - smoothstep(0.03, 0.07, d)));
-        s.color *= mix(0.25, 1.0, mix(0.5, bars, visible(0.7, foot.x)));
-      }
-      s.rough = 0.55; s.color *= 0.85 + 0.3 * noise(v.uv * vec2f(0.7, 2.0));
-    } else {
-      s.color *= mix(vec3f(1), wall.tint, 0.85) * mix(1.0, wall.ao, 0.7);
-      if (kind == G_STONE || kind == G_SEAWALL) {
-        let b = select(vec2f(1.4, 0.7), vec2f(1.8, 0.9), kind == G_STONE); let row = v.uv.y / b.y;
-        let joint = max(stripes(row, 0.03 / b.y, foot.y / b.y), stripes(v.uv.x / b.x + 0.5 * modulo(floor(row), 2.0), 0.03 / b.x, foot.x / b.x));
-        s.color *= 1.0 - 0.4 * joint;
-      }
-      s.rough = wall.rough;
+    s.color *= mix(vec3f(1), wall.tint, 0.85) * mix(1.0, wall.ao, 0.7);
+    if (kind == G_SEAWALL) {
+      let joint = city_joints(v.uv, foot, vec2f(1.4, 0.7), 0.03);
+      s.color *= 1.0 - 0.40 * joint.x;
     }
+    s.rough = wall.rough;
     let cap = snow_amount(n, v.world, 0.9);
     s.color = mix(s.color, snow_color(v.world), cap); s.rough = mix(s.rough, 0.85, cap);
     if (cap > 0.5) { s.kind = K_SNOW; }
@@ -88,11 +65,6 @@ fn surface(v: V) -> Surface {
     let patched = smoothstep(0.55, 0.6, noise(p * 0.07 + 13.0));
     s.color *= 1.0 - 0.18 * patched;
     relief = 0.35; dirt = 0.6;
-  } else if (kind == G_RAIL) {
-    let ties = stripes(v.uv.x / 0.6 + 0.2, 0.4, foot.x / 0.6) * band(abs(v.uv.y), 0.0, 1.3, foot.y);
-    let rails = band(abs(v.uv.y), 0.68, 0.78, foot.y);
-    snow = (1.0 - ties * 0.6) * (0.55 + 0.45 * noise(p * 2.0)) * cover * (1.0 - rails);
-    s.color = mix(mix(s.color, vec3f(0.07, 0.05, 0.035), ties), vec3f(0.35), rails); s.metal = rails; s.rough = mix(0.9, 0.35, rails);
   } else {
     // Flags along the street grid; shovelled and salted, with trodden snow left in patches.
     let g = vec2f(0.8746 * p.x + 0.4848 * p.y, -0.4848 * p.x + 0.8746 * p.y) / 1.5;
@@ -112,7 +84,7 @@ fn surface(v: V) -> Surface {
     relief = 0.5; dirt = 0.22;
   }
   // Falling hard, fresh snow covers everything.
-  let fresh = smoothstep(0.55, 1.0, F.weather.y) * 0.9 * (0.7 + 0.3 * noise(p * 1.1));
+  let fresh = smoothstep(0.2, 0.9, F.weather.y) * 0.92 * (0.7 + 0.3 * noise(p * 1.1));
   dirt *= 1.0 - fresh; snow = max(snow, fresh); wet *= 1.0 - snow;
   if (snow > 0.01) {
     var white = snow_color(v.world);
