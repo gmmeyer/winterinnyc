@@ -69,7 +69,7 @@ pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
         g.sounds.tile(id, t, data)
         g.places.tile(id, t, data)
     }
-    let _ = index
+    g.people.tile(id, t, kind, data, index)
 }
 @export("tile_solid")
 pub fn tile_solid(handle: u64, id: u32, data: [f32]) {
@@ -111,6 +111,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     if !g.still { g.hour = std.f32.rem_euclid(g.hour + dt / 240.0, 24.0) }
     g.weather = g.weather.toward(engine.Weather.of(g.weather_kind), 1.0 - std.f32.exp(-dt * 0.4))
     g.me.update(g.world, g.input, dt)
+    if !g.me.fly { g.people.bump(g.world, mut g.me.x, g.me.y, mut g.me.z, dt) }
     let cam = g.me.camera(g.fov)
     g.world.update(cam.x, cam.z)
     for id in g.world.gone {
@@ -118,10 +119,11 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
         g.trees.gone(mut g.renderer, id)
         g.sounds.gone(id)
         g.places.gone(mut g.renderer, id)
+        g.people.gone(id)
     }
     g.world.gone.clear()
     let light = engine.light_at(g.hour, g.weather)
-    g.people.update(mut g.renderer, g.world, cam, dt)
+    g.people.update(mut g.renderer, g.world, cam, g.hour, dt)
     g.lamps.shine(mut g.renderer, cam, light.night)
     let screen_time = (g.renderer.time + dt.to_f64()).to_f32()
     screens.Screens.shine(mut g.renderer, cam, light.night, screen_time)
