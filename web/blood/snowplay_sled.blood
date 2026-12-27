@@ -462,7 +462,7 @@ fn Sled.signing(mut p: Sled, mut s: quests.Stage, mut me: player.Player) needs {
     s.goal("Sign the cast")
     if away > 16.0 { me.hands.right.carry = .None; me.hands.right.lift = 0.0; p.finish(mut s); return }
     if p.sign <= 0.0 {
-        if s.speaking() < 2.0 && away < 2.6 && s.prompt("Sign her cast") { p.sign = 0.01; s.hush() }
+        if s.speaking() < 2.0 && away < 3.8 && s.prompt("Sign her cast") { p.sign = 0.01; s.hush() }
         return
     }
     p.sign += s.dt
