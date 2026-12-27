@@ -3,7 +3,8 @@
     uv run --with numpy python tools/winter/pack_web.py [--only lod0:-1,2]
 
 Reads data/tiles/nyc/<lod>/I_J.nyct and data/tiles/banks/I_J.bank, writes
-data/web/<lod>/I_J.bin and data/web/index.json. A .bin is a gzip of:
+data/web/<lod>/I_J.bin and data/web/index.json. NYC_DATA_DIR overrides the
+data root, and OUT overrides the output directory. A .bin is a gzip of:
 
     u32 length of the JSON header (padded with spaces to 4 bytes), the header,
     then the sections it lists, back to back.
@@ -22,11 +23,14 @@ import argparse, gzip, json, os, struct, subprocess, sys
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data")
-SRC, BANKS, OUT = (os.path.join(ROOT, p) for p in ("tiles/nyc", "tiles/banks", "web"))
+ROOT = os.environ.get("NYC_DATA_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data"))
+SRC, BANKS = (os.path.join(ROOT, p) for p in ("tiles/nyc", "tiles/banks"))
+OUT = os.environ.get("OUT", os.path.join(ROOT, "web"))
 SIZE = {"lod0": 500, "lod1": 1000, "lod2": 4000}
 CELL = {"lod0": 125, "lod1": 250, "lod2": 1000}
 POINTS = {2, 5, 7, 9}
+KIND_BUILDINGS = 0
+KIND_LANDMARK_PARTS = 14
 KIND_BANK = 20
 
 
@@ -119,6 +123,13 @@ def pack(job):
         if kind in POINTS:
             points.append(dict(k=int(kind), n=len(pos), ni=len(index)))
             blobs.append(np.hstack([pos, nor, uv, uv2]).astype("<f4").tobytes() + index.astype("<u4").tobytes())
+        elif kind == KIND_BUILDINGS and len(index):
+            # Use the same corner as the flat material code in city.wgsl.
+            triangles = index.reshape(-1, 3)
+            archetype = np.rint(uv2[triangles[:, 0], 0]).astype(np.int32) % 64
+            landmark = archetype >= 16
+            chunks += list(cut(kind, pos, nor, uv, uv2, triangles[~landmark].ravel(), CELL[lod]))
+            chunks += list(cut(KIND_LANDMARK_PARTS, pos, nor, uv, uv2, triangles[landmark].ravel(), CELL[lod]))
         elif len(index):
             chunks += list(cut(kind, pos, nor, uv, uv2, index, CELL[lod]))
     heads = [c[0] for c in chunks]

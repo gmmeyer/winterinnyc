@@ -168,10 +168,10 @@ const CITY_VERTEX: str = "'buffers':[{'stride':24,'attributes':[['uint16x4',0],[
 /// A material for the city's own meshes: shaders/<name>.wgsl beside city.wgsl.
 /// The tiles wind their triangles clockwise (Godot's way); our own models wind them counter-clockwise.
 priv fn city_material(l: Layouts, name: str, cull: str, shadow: bool, holes: bool, bias: str) -> Material needs { Host } {
-    let surface = Host.pipeline_new("{'label':'$name','shaders':['common','city','gbuffer','$name','keep_default?keep'],'layouts':[${l.frame},${l.city}],$CITY_VERTEX,$GBUFFER,'cull':'$cull','front':'cw','depth':{'compare':'greater'$bias}}")
+    let surface = Host.pipeline_new("{'label':'$name','shaders':['common','city','gbuffer','city_patterns','$name','keep_default?keep'],'layouts':[${l.frame},${l.city}],$CITY_VERTEX,$GBUFFER,'cull':'$cull','front':'cw','depth':{'compare':'greater'$bias}}")
     let fragment = if holes { "'fs_shadow'" } else { "null" }
     let cast = if shadow {
-        Host.pipeline_new("{'label':'$name shadow','shaders':['common','city','city_shadow','gbuffer','$name','keep_default?keep'],'layouts':[${l.frame},${l.city},0,${l.cascade}],$CITY_VERTEX,'vertex':'vs_shadow','fragment':$fragment,'depth':{'compare':'less','slope':1.5,'bias':1}}")
+        Host.pipeline_new("{'label':'$name shadow','shaders':['common','city','city_shadow','gbuffer','city_patterns','$name','keep_default?keep'],'layouts':[${l.frame},${l.city},0,${l.cascade}],$CITY_VERTEX,'vertex':'vs_shadow','fragment':$fragment,'depth':{'compare':'less','slope':1.5,'bias':1}}")
     } else { 0u32 }
     Material { surface, shadow: cast, bind: 0 }
 }
@@ -241,11 +241,15 @@ pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { 
     let cluster_buffer = Host.buffer_new(16 * 9 * 24 * 32 * 4, STORAGE | COPY_DST)
     let basis_buffer = Host.buffer_new(48, UNIFORM | COPY_DST)
     let city: Map<u32, Material> = Map.new<u32, Material>()
-    let facade = city_material(l, "building", "back", true, false, "")
-    for kind in [KIND_BUILDINGS, KIND_LANDMARKS, KIND_CHURCHES, KIND_WATERFRONT, KIND_PLACES] { city.insert(kind, facade) }
-    let ground = city_material(l, "ground", "none", true, false, "")
-    city.insert(KIND_GROUND, Material { shadow: 0, ..ground })
-    city.insert(KIND_STRUCTURES, ground)
+    city.insert(KIND_BUILDINGS, city_material(l, "building", "back", true, false, ""))
+    city.insert(KIND_GROUND, city_material(l, "ground", "none", false, false, ""))
+    city.insert(KIND_STRUCTURES, city_material(l, "structures", "none", true, true, ""))
+    city.insert(KIND_LANDMARKS, city_material(l, "landmark", "back", true, false, ""))
+    city.insert(KIND_CHURCHES, city_material(l, "church", "back", true, false, ""))
+    city.insert(KIND_FRONTS, city_material(l, "fronts", "none", true, true, ""))
+    city.insert(KIND_WATERFRONT, city_material(l, "waterfront", "back", true, false, ""))
+    city.insert(KIND_PLACES, city_material(l, "places", "none", true, true, ""))
+    city.insert(KIND_LANDMARK_PARTS, city_material(l, "landmark_parts", "back", true, false, ""))
     city.insert(KIND_WATER, city_material(l, "water", "none", false, false, ""))
     city.insert(KIND_MARKINGS, city_material(l, "markings", "none", false, false, ",'write':true,'bias':80,'slope':1"))
     city.insert(KIND_BANKS, city_material(l, "bank", "none", true, true, ""))
@@ -651,7 +655,7 @@ priv fn Renderer.write_chunks(mut r: Renderer, world: World, cam: Camera) -> Vec
 }
 
 priv fn Renderer.draw_city(r: Renderer, mut c: Cmd, world: World, cam: Camera, planes: [math.Vec4; 6], starts: Vec<u32>, shadow: bool, far: f32) {
-    for kind in [KIND_BUILDINGS, KIND_LANDMARKS, KIND_CHURCHES, KIND_WATERFRONT, KIND_PLACES, KIND_STRUCTURES, KIND_BANKS, KIND_GROUND, KIND_WATER, KIND_MARKINGS] {
+    for kind in [KIND_BUILDINGS, KIND_LANDMARK_PARTS, KIND_LANDMARKS, KIND_CHURCHES, KIND_FRONTS, KIND_WATERFRONT, KIND_PLACES, KIND_STRUCTURES, KIND_BANKS, KIND_GROUND, KIND_WATER, KIND_MARKINGS] {
         let .Some(m) = r.city.lookup(kind) else { continue }
         let pipeline = if shadow { m.shadow } else { m.surface }
         if pipeline == 0 { continue }

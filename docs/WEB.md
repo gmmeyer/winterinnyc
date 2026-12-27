@@ -29,6 +29,10 @@ is only a reference to port from (never edit it), and its shaders and scripts kn
 **Look at your pictures**, compare them with real photos of winter New York in your mind, and keep going until they hold
 up: at eye level, close and far, noon, dusk (time=16.8), night (time=19), clear and snowing. Zero errors printed.
 
+The browser tile packer puts hand-modeled building materials in kind 14. Repack older browser tiles to use
+`landmark_parts.wgsl`. Set `NYC_DATA_DIR` to the source data directory and `OUT` to the test pack's output directory
+when running `tools/winter/pack_web.py` in a worktree, then point `WINTER_CITY` to that output.
+
 Handy views: Fifth Ave/29th `-127,14.2,1445,3.8,4`; Times Square `13,16.1,-67,159.5,10`; Flatiron
 `-291,13.8,1711,167.1,8`; Broadway/72nd `350,27,-2333,118,0`; Central Park from the air `600,120,-1200,-30,-15`.
 
