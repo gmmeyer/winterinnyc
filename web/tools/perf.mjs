@@ -57,6 +57,9 @@ for (const [view, query] of views) {
     await page.setViewport({ width, height, deviceScaleFactor: PHONE ? 3 : 1, isMobile: !!PHONE, hasTouch: !!PHONE, isLandscape: true })
     await page.goto(`${url}?${query}&still&perf&quality=${PHONE ? 'phone' : 'high'}${EXTRA}`)
     for (let calm = 0, k = 0; calm < 6 && k < 600; k++) { calm = await page.evaluate(() => window.winter?.settled()) ? calm + 1 : 0; await new Promise(r => setTimeout(r, 100)) }
+    // (cue=a,b in a view's address: one of the rehearsal's places, as an observation deck; decks.blood.)
+    const cue = /cue=(\d+),(\d+)/.exec(query)
+    if (cue) { await page.evaluate((a, b) => winter.input(8, 20, a, b), +cue[1], +cue[2]); await new Promise(r => setTimeout(r, 4000)) }
     if (without) await page.evaluate(w => { for (const p of winter.gpu.pipelines) if (p.render && new RegExp(w).test(p.render.label)) p.render = undefined }, without)
     await page.evaluate(async () => { for (let k = 0; k < 60; k++) await new Promise(requestAnimationFrame); stand(true) })
     const errors = await page.evaluate(() => winter.errors)

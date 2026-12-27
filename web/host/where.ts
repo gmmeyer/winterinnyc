@@ -20,11 +20,19 @@ export const PLACES: Spot[] = [
   { name: 'Washington Square', x: -968.4, z: 2959, yaw: 140, pitch: 8 },
   facing('Union Square', -429, 2571, -450, 2530),
   facing('Columbus Circle', 317, -1170, 375, -1160),
+  { name: 'Bethesda Fountain', x: 1230.2, z: -1792.2, yaw: -17, pitch: 7 },
   { name: 'Wollman Rink', x: 905, z: -1050, yaw: -50, pitch: -2 },
-  facing('City Hall', -1571, 4970, -1735, 5120),
+  { name: 'Gracie Mansion', x: 3615, z: -2022, yaw: 112, pitch: 4 },
   // (The Stock Exchange; Trinity Church shows on turning right.)
   { name: 'Wall Street', x: -2114.8, z: 5657.1, yaw: 117.4, pitch: 16 },
 ]
+
+// Whether that's in the parlor on W 78th St (home.blood's HOUSE, home_room.blood's walls): nobody can be there but indoors.
+export function atHome(x: number, z: number) {
+  const dx = x - 654.99, dz = z + 2679.405, c = Math.cos(-0.5088), s = Math.sin(-0.5088)
+  const across = c * dx - s * dz, deep = s * dx + c * dz
+  return across > -1.02 && across < 4.86 && deep > -6.9 && deep < -0.3
+}
 
 type CornerFile = { names: string[]; at: number[] }
 export class Corners {

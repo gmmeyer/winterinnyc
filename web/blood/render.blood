@@ -56,9 +56,12 @@ struct Cascade {
     up: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 1.0 }
     sun: math.Vec3 = math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }
     radius: f32 = 1.0
+    depth: f32 = 1400.0
 }
 /// Where the cascades end (m).
 const SPLITS: [f32; 4] = [14.0, 55.0, 190.0, 750.0]
+/// And from a tower's top, where the whole city lies in the sun: by how many cascades there are (2, 3, 4).
+const SPLITS_ALOFT: [[f32; 4]; 3] = [[45.0, 2400.0, 2400.0, 2400.0], [22.0, 420.0, 3600.0, 3600.0], [16.0, 170.0, 1100.0, 4800.0]]
 const BLOOMS: u64 = 7
 const SHADOW_DEPTH: f32 = 1400.0
 
@@ -130,6 +133,10 @@ pub struct Renderer {
     /// Set it every frame the camera is in a room (home_stage.blood): the outer wall's plane, camera-relative, and the room's own light.
     pub wall: math.Vec4
     pub room: math.Vec3
+    /// How far up over the roofs the camera is, 0 (street) .. 1 (an observation deck): the far city gets its shadows, lights and haze.
+    pub aloft: f32
+    /// Through a long lens, 0..1: it cuts through some of the haze.
+    pub lens: f32
     city: Map<u32, Material>
     cascades: [Cascade; 4]
     before: Camera
@@ -185,8 +192,8 @@ const CITY_VERTEX: str = "'buffers':[{'stride':24,'attributes':[['uint16x4',0],[
 /// A material for the city's own meshes: shaders/<name>.wgsl beside city.wgsl.
 /// The tiles wind their triangles clockwise (Godot's way); our own models wind them counter-clockwise.
 priv fn city_material(l: Layouts, name: str, cull: str, shadow: bool, holes: bool, bias: str) -> Material needs { Host } {
-    // The buildings' December shop windows are a file of their own.
-    let more = if name == "building" { "'holiday_shops'," } else { "" }
+    // The buildings' December windows, shops' and homes', are files of their own.
+    let more = if name == "building" { "'holiday_shops','holiday_homes'," } else { "" }
     let surface = Host.pipeline_new("{'label':'$name','shaders':['common','city','gbuffer','city_patterns',$more'$name','keep_default?keep'],'layouts':[${l.frame},${l.city}],$CITY_VERTEX,$GBUFFER,'cull':'$cull','front':'cw','depth':{'compare':'greater'$bias}}")
     let fragment = if holes { "'fs_shadow'" } else { "null" }
     let cast = if shadow {
@@ -280,7 +287,7 @@ pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { 
     city.insert(KIND_BANKS, city_material(l, "bank", "none", true, true, ""))
     let snow_pipeline = Host.pipeline_new("{'label':'snowfall','shaders':['common','lit','snowfall'],'layouts':[${l.frame},0,0,${l.lit}],'topology':'triangle-strip','targets':[{'format':'rgba16float','blend':'premultiplied'}],'depth':{'write':false,'compare':'greater'}}")
     let r = Renderer {
-        tier, scale, width: 0, height: 0, out_width: 0, out_height: 0, frame: 0, time: 0.0, layouts, sets: [], lamps: [], indoors: false, veils: [], wall: math.Vec4.ZERO, room: math.Vec3.ZERO, city
+        tier, scale, width: 0, height: 0, out_width: 0, out_height: 0, frame: 0, time: 0.0, layouts, sets: [], lamps: [], indoors: false, veils: [], wall: math.Vec4.ZERO, room: math.Vec3.ZERO, aloft: 0.0, lens: 0.0, city
         cascades: [Cascade {}, Cascade {}, Cascade {}, Cascade {}], before: Camera {}, before_jitter: math.Vec2.ZERO
         cmd: Cmd.new(), data: [], chunk_data: [], chunk_cap: 0, chunk_buffer: 0, chunk_bind: 0, shop_buffer: Host.buffer_new(SHOP_BYTES, STORAGE | COPY_DST), frame_buffer, frame_bind
         cascade_bind: Host.bind_new(l.cascade, [0, BUF, which, 16])
@@ -496,16 +503,16 @@ priv fn Cascade.fit(cam: Camera, aspect: f32, near: f32, far: f32, sun: math.Vec
     let texel = (radius * 2.0 / size.to_f32()).to_f64()
     let dot = std.f64.floor((dot64(right, cam) + right.dot(c).to_f64()) / texel) * texel
     let dot_up = std.f64.floor((dot64(up, cam) + up.dot(c).to_f64()) / texel) * texel
-    Cascade { x: dot, y: dot_up, z: dot64(sun, cam) + sun.dot(c).to_f64(), right, up, sun, radius }
+    Cascade { x: dot, y: dot_up, z: dot64(sun, cam) + sun.dot(c).to_f64(), right, up, sun, radius, depth: if radius < 1000.0 { SHADOW_DEPTH } else { std.f32.max(3000.0, radius * 1.15) } }
 }
 priv fn dot64(a: math.Vec3, c: Camera) -> f64 { a.x.to_f64() * c.x + a.y.to_f64() * c.y + a.z.to_f64() * c.z }
 /// rel -> the cascade's clip space for this frame's camera.
 priv fn Cascade.matrix(c: Cascade, cam: Camera) -> math.Mat4 {
     let ox = (dot64(c.right, cam) - c.x).to_f32() / c.radius
     let oy = (dot64(c.up, cam) - c.y).to_f32() / c.radius
-    let oz = 0.5 - (dot64(c.sun, cam) - c.z).to_f32() / (2.0 * SHADOW_DEPTH)
+    let oz = 0.5 - (dot64(c.sun, cam) - c.z).to_f32() / (2.0 * c.depth)
     let k = 1.0 / c.radius
-    let d = -1.0 / (2.0 * SHADOW_DEPTH)
+    let d = -1.0 / (2.0 * c.depth)
     math.Mat4.from_cols(math.Vec4.new(c.right.x * k, c.up.x * k, c.sun.x * d, 0.0), math.Vec4.new(c.right.y * k, c.up.y * k, c.sun.y * d, 0.0),
         math.Vec4.new(c.right.z * k, c.up.z * k, c.sun.z * d, 0.0), math.Vec4.new(ox, oy, oz, 1.0))
 }
@@ -523,9 +530,11 @@ pub fn Renderer.draw(mut r: Renderer, world: World, cam: Camera, hour: f32, ligh
     // Far cascades change slowly: draw them every few frames.
     let due: [bool; 4] = [true, r.tier.level > 0 || r.frame % 2 == 0, r.frame % 2 == 0, r.frame % 4 == 1]
     if r.frame < 4 { due = [true, true, true, true] }
+    let splits = SPLITS
+    if r.aloft > 0.0 { for k in 0..4u64 { splits[k] = std.f32.lerp(SPLITS[k], SPLITS_ALOFT[count - 2][k], r.aloft) } }
     let texel: [f32; 4] = [1.0, 1.0, 1.0, 1.0]
     for k in 0..count {
-        if due[k] { r.cascades[k] = Cascade.fit(cam, aspect, if k == 0 { 0.1 } else { SPLITS[k - 1] }, SPLITS[k], light.dir, r.tier.shadow_size) }
+        if due[k] { r.cascades[k] = Cascade.fit(cam, aspect, if k == 0 { 0.1 } else { splits[k - 1] }, splits[k], light.dir, r.tier.shadow_size) }
         texel[k] = r.cascades[k].radius * 2.0 / r.tier.shadow_size.to_f32()
     }
     let mats: [math.Mat4; 4] = [math.Mat4.IDENTITY, math.Mat4.IDENTITY, math.Mat4.IDENTITY, math.Mat4.IDENTITY]
@@ -548,18 +557,18 @@ pub fn Renderer.draw(mut r: Renderer, world: World, cam: Camera, hour: f32, ligh
     put4(mut d, light.dir.x, light.dir.y, light.dir.z, 1.0 + weather.clouds * 2.0)
     put4(mut d, light.color.x, light.color.y, light.color.z, light.night)
     put4(mut d, weather.snow_cover, weather.falling, weather.wind_x, weather.wind_z)
-    put4(mut d, weather.haze, 220.0, weather.clouds, weather.wet)
+    put4(mut d, weather.haze * std.f32.lerp(1.0, 0.42, r.aloft) * (1.0 - 0.5 * r.lens), std.f32.lerp(220.0, 900.0, r.aloft), weather.clouds, weather.wet)
     let ty = std.f32.tan(cam.fov * 0.5)
     put4(mut d, NEAR, ty * aspect, ty, light.exposure)
     for m in mats { put_mat(mut d, m) }
-    put4(mut d, SPLITS[0], SPLITS[1], SPLITS[2], SPLITS[3])
+    put4(mut d, splits[0], splits[1], splits[2], splits[3])
     put4(mut d, texel[0], texel[1], texel[2], texel[3])
     put4(mut d, r.tier.level.to_f32(), count.to_f32(), if r.tier.reflections { 1.0 } else { 0.0 }, if r.tier.bounce { 1.0 } else { 0.0 })
     let lamp_n = r.write_lamps(cam)
     put4(mut d, lamp_n.to_f32(), 2.677, 2.677, r.tier.shadow_size.to_f32())
     put4(mut d, light.sun.x, light.sun.y, light.sun.z, hour)
     put4(mut d, r.wall.x, r.wall.y, r.wall.z, r.wall.w)
-    put4(mut d, r.room.x, r.room.y, r.room.z, 0.0)
+    put4(mut d, r.room.x, r.room.y, r.room.z, r.aloft)
     r.wall = math.Vec4.ZERO
     Host.buffer_f32(r.frame_buffer, 0, d.view_of())
     // Every view's planes, for culling sets.
@@ -614,8 +623,8 @@ pub fn Renderer.draw(mut r: Renderer, world: World, cam: Camera, hour: f32, ligh
         cmd.bind(1, r.chunk_bind)
         // (What the nearer cascade has wholly inside, the light never looks for in this one.)
         let room = if k > 0 { r.cascades[k - 1].radius * 0.2 } else { 1.0e9 }
-        if !r.indoors { r.draw_city(mut cmd, world, cam, planes[k + 1], starts, true, if k == 3 { 1200.0 } else { 700.0 }, planes[k], room, k == 0 || (k == 1 && r.tier.level > 0)) }
-        for s in r.sets { if (!r.indoors || s.spec.indoors) && (k == 0 || SPLITS[k - 1] < s.spec.shadow_far * r.tier.detail) { s.draw(mut cmd, k.to_u32() + 1, r.args, cam, r.tier.detail) } }
+        if !r.indoors { r.draw_city(mut cmd, world, cam, planes[k + 1], starts, true, std.f32.max(if k == 3 { 1200.0 } else { 700.0 }, splits[k] * 1.3 * r.aloft), planes[k], room, k == 0 || (k == 1 && r.tier.level > 0)) }
+        for s in r.sets { if (!r.indoors || s.spec.indoors) && (k == 0 || splits[k - 1] < s.spec.shadow_far * r.tier.detail) { s.draw(mut cmd, k.to_u32() + 1, r.args, cam, r.tier.detail) } }
         cmd.end()
     }
     // Surfaces.

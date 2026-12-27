@@ -3,6 +3,7 @@
 /// (`story:1,1`), and again when asked for (the settings' "Start from the beginning"; `?story`). Nothing of anybody's progress is touched:
 /// whoever has something on the tree, or earned for it, wakes in a room that's lived in.
 ///
+///     Home.begin_home    a visit once that's been seen: standing in the room, everything free
 ///     Home.begin_story   lies down; dark until the page says the visitor is there (`Home.wake`)
 ///     Home.morning       its rules, every frame in the room
 ///     Home.step_out      through the door, once the street is there
@@ -79,6 +80,7 @@ fn Home.begin_story(mut h: Home, mut s: quests.Stage, mut me: player.Player) nee
     me.placed = true
     h.lived_in = h.at_home()
     h.inside = true
+    h.waits = true
     h.going = 0
     h.dark = 0.0
     h.guests = false
@@ -98,6 +100,25 @@ fn Home.begin_story(mut h: Home, mut s: quests.Stage, mut me: player.Player) nee
     s.shot_k = 1.0
     h.lie(mut s, 0.0)
 }
+/// Any other day: up, dressed, by the door.
+fn Home.begin_home(mut h: Home, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    h.read(s)
+    me.go(HOUSE.x, HOUSE.z)
+    me.placed = true
+    h.lived_in = h.at_home()
+    h.inside = true
+    h.waits = true
+    // A tree on its way here waits by the stoop, and still has to be carried up.
+    if h.step == CARRYING && h.held != DOWN {
+        let p = HOUSE.world(TREE_LIES)
+        h.held = DOWN
+        h.lies = (p.x.to_f64(), p.y, p.z.to_f64(), HOUSE.yaw + 1.5707963)
+    }
+    let at = v3(1.25, 0.0, -3.5)
+    set(mut me, at, facing(at, v3(0.1, 0.0, 0.0)))
+    me.pitch = -0.04
+}
+const TREE_LIES: math.Vec3 = math.Vec3 { x: -1.4, y: -1.6, z: 4.6 }
 /// The visitor is there.
 fn Home.wake(mut h: Home) { if h.story.on { h.story.awake = true } }
 
@@ -225,18 +246,20 @@ fn Home.drop_story(mut h: Home, mut s: quests.Stage) needs { engine.Host } {
 }
 /// Whether the door may open yet. While it doesn't, it sticks.
 fn Home.street_there(mut h: Home, mut s: quests.Stage, me: player.Player, world: engine.World) -> bool {
-    if !h.story.on || s.city && world.awaiting(me.x, me.z) == 0 { return true }
+    if !h.waits || s.city && world.awaiting(me.x, me.z) == 0 { return true }
     let was = h.story.stuck
     h.story.stuck += s.dt
     if was < 0.7 && h.story.stuck >= 0.7 { s.say("", "The lock sticks. It always has. Give it a moment.") }
     false
 }
-/// On the stoop, in the snow, the bike beside it.
+/// Out for the first time this visit: on the stoop, the bike beside it.
 fn Home.step_out(mut h: Home, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
     if h.story.stuck > 0.7 { s.hush() }
+    h.waits = false
+    let first = h.story.on
     h.story.on = false
     h.story.coat = true
-    h.story.out = 0.0
+    if first { h.story.out = 0.0 }
     h.story.film = false
     s.shot_k = 0.0
     s.shot_for = 0.0
@@ -252,7 +275,11 @@ fn Home.step_out(mut h: Home, mut s: quests.Stage, mut me: player.Player, world:
         me.shown_ride = me.ride
         me.owned = true
     }
-    h.say_story(3)
+    let t = HOUSE.world(TREE_LIES)
+    if !first && h.step == CARRYING && h.held == DOWN && std.f64.abs(h.lies.0 - t.x.to_f64()) < 0.1 && std.f64.abs(h.lies.2 - t.z.to_f64()) < 0.1 {
+        if world.floor_under(t.x.to_f64(), HOUSE.y + 0.3, t.z.to_f64(), 4.0) is .Some(f) { h.lies.1 = f.y }
+    }
+    if first { h.say_story(3) }
 }
 /// Where the bike is chained: by the foot of the stoop.
 const BIKE_X: f32 = 1.55

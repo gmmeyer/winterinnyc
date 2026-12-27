@@ -20,13 +20,15 @@ type Setup = {
   skip: boolean; bare: boolean
   // The game begins in bed, on the first morning (blood/home_story.blood).
   story: boolean
+  // It begins at home, up and dressed.
+  home: boolean
 }
 // Physical keys by number: letters are their capital's character code.
 const KEYS: Record<string, number> = { Space: 32, ShiftLeft: 16, ShiftRight: 16, ControlLeft: 17, ArrowUp: 87, ArrowLeft: 65, ArrowDown: 83, ArrowRight: 68, Tab: 9, Enter: 13 }
 const codeOf = (e: KeyboardEvent) => KEYS[e.code] ?? (e.code.startsWith('Key') ? e.code.charCodeAt(3) : e.code.startsWith('Digit') ? e.code.charCodeAt(5) : 0)
 const $ = <T extends Element = HTMLElement>(q: string) => document.querySelector<T>(q)!
 
-export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, send, settled, skip, bare, story }: Setup) {
+export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, send, settled, skip, bare, story, home }: Setup) {
   const cover = $('#cover'), status = $('#status'), bar = $<HTMLProgressElement>('#progress'), walk = $<HTMLButtonElement>('#walk')
   const hud = $('#hud'), where = $('#where'), street = $('#street'), cross = $('#cross'), when = $('#when')
   const sheet = $<HTMLDialogElement>('#sheet'), veil = $('#veil')
@@ -38,7 +40,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
   // The first morning: 'bed', 'up' and about, 'out' of the door, or over ('').
   let telling = '', room = false
   const tell = (now: string) => { telling = now; if (now) document.body.dataset.story = now; else delete document.body.dataset.story }
-  const home = () => telling === 'bed' || telling === 'up'
+  const indoors = () => telling === 'bed' || telling === 'up'
   if (story) { tell('bed'); cover.classList.add('asleep') }
   if (touchFirst) document.body.classList.add('touch')
   addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true, passive: true })
@@ -176,7 +178,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
     before: () => { close(); release(); if (document.pointerLockElement) document.exitPointerLock() },
     after: () => { canvas.focus(); show_again(); lock() },
   })
-  const skipStory = () => { if (home() && playing()) press(88) }
+  const skipStory = () => { if (indoors() && playing()) press(88) }
   $('#skip').addEventListener('click', skipStory)
   $('#again').addEventListener('click', () => {
     close()
@@ -227,7 +229,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
   // ---- Keys and mouse ----
   addEventListener('keydown', e => {
     if (!started || sheet.open || album.isOpen() || letter.isOpen()) return
-    if (e.code === 'Escape') { if (!e.repeat) home() ? skipStory() : open(); e.preventDefault(); return }
+    if (e.code === 'Escape') { if (!e.repeat) open(); e.preventDefault(); return }
     // Leave the browser's shortcuts, and a focused button's own keys, alone.
     if (e.metaKey || (e.ctrlKey && e.code !== 'ControlLeft')) return
     if (e.target instanceof HTMLButtonElement && (e.code === 'Space' || e.code === 'Enter')) return
@@ -245,8 +247,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
   document.addEventListener('pointerlockchange', () => {
     const now = !!document.pointerLockElement
     send(7, 0, now ? 1 : 0, 0)
-    // (In the story Esc skips; but looking at another window isn't Esc.)
-    if (locked && !now && !travelling) { if (!home()) open(); else if (document.hasFocus()) skipStory() }
+    if (locked && !now && !travelling) open()
     locked = now
   })
   addEventListener('mousemove', e => {
@@ -304,9 +305,9 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
       progress(1)
       if (skip) return start()
       cover.classList.add('ready')
-      status.textContent = telling ? 'It snowed all night' : 'The city is ready'
+      status.textContent = telling ? 'It snowed all night' : home ? 'Good to have you back' : 'The city is ready'
       bar.hidden = true
-      walk.textContent = `${document.body.classList.contains('touch') ? 'Tap' : 'Click'} to ${telling ? 'wake up' : 'walk'}`
+      walk.textContent = `${document.body.classList.contains('touch') ? 'Tap' : 'Click'} to ${telling ? 'wake up' : home ? 'come in' : 'walk'}`
       walk.hidden = false
       walk.focus({ preventScroll: true })
     },

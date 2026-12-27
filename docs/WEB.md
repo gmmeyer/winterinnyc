@@ -161,12 +161,14 @@ an ornament earned or a paper snowflake: `at_home`), decided as one comes in: `s
 `moving_mesh` (cartons, a mattress) with `MOVED`; what's in both is `furniture_mesh` and `FIXED`. The engine tells the page `story=room` (there's
 something to wake up to: the button comes then, the rest of the city streams in behind the room), `up`, `out` (the title) and nothing; the page sets
 `body[data-story]` (`bed`, `up`, `out`), by which `letter.css` hides what isn't of use, and sends settings 8 (from the beginning), 9 (awake) and
-10 (all of the city has come). The door sticks until then (`street_there`). Esc, X and the touch Skip put one on the stoop at any point (so Esc
-opens the settings only once outside). It saves `story:1,1` on going out or skipping, not before: a reload in the middle begins again.
+10 (all of the city has come). The door sticks until then (`street_there`). X and the touch Skip put one on the stoop at any point (Esc
+frees the mouse and opens the settings, as everywhere). It saves `story:1,1` on going out or skipping, not before: a reload in the middle begins again.
 It's shown once to everybody, unless the address has `at`, `eve`, `go`, `time`, `weather`, `bike`, `still`, `fly`, `walk` or `fov`, or a tool looks (no
-`?cover`); `?story` shows it, and so does "Start from the beginning" in the settings, which loses nothing. After it the game starts on Fifth Avenue,
-as it always has. The letter and the card that comes after Christmas Eve lie on the table for good (Q). Sounds: `tools/winter/story_sounds.py`.
-`quests.mjs` parts: `story-keys`, `story-touch`, `story-leave` (`quests_story.mjs`).
+`?cover`); `?story` shows it, and so does "Start from the beginning" in the settings, which loses nothing. **Every other plain visit starts in the same
+room**, up, dressed and facing the door (`begin_home`, setting 8 with 1; the page's button says "Click to come in"), with everything free at once; a tree
+on its way home waits by the stoop. So does a change of quality made in there (`atHome` in `where.ts`). With any of those words in the address, and for
+tools, it's Fifth Avenue. The letter and the card that comes after Christmas Eve lie on the table for good (Q). Sounds: `tools/winter/story_sounds.py`.
+`quests.mjs` parts: `story-keys`, `story-touch`, `story-home`, `story-leave` (`quests_story.mjs`).
 
 The choir (`carols.blood`, `carols_stage.blood`) has a recording for each corner, sung again and again to whoever comes near (`Heard.once`).
 At the arch `choir_few` (the middle of a recording) and `choir_room` (its sides, with echo) start in the same frame, or not yet: how
@@ -175,7 +177,7 @@ loud the second is makes the choir small or full. `Outfit.sings` opens someone's
 The page's side is `host/quests.ts`, `quests.css` and `handwriting.ts` (the note's letters). The engine sends it `prompt=`, `use=`,
 `goal=`, `say=who|text`, `note=`, `keep=` and `quest=` lines; saved progress comes back as file 700 before the first frame.
 `winter.quests()` in the console says what's shown. `node tools/quests.mjs OUTDIR` plays every quest from start to end by keys and by touch, and stops
-halfway, reloads and goes on; name parts for less (`keys`, `skate-touch`, `lights-leave`, `carols-keys`, `tree`, `eve`, `windows-keys`, `photo-touch`, `album-old`, ...; `FULL=1` walks the tree all the way home); add a part for yours. `show_keys`, `show_touch` and
+halfway, reloads and goes on; name parts for less (`keys`, `skate-touch`, `lights-leave`, `carols-keys`, `tree`, `eve`, `windows-keys`, `photo-touch`, `album-old`, `decks-empire`, ...; `FULL=1` walks the tree all the way home); add a part for yours. `show_keys`, `show_touch` and
 `show_leave` do the same for the show, and `show_whole` sits through all of it.
 
 **The album** (`album.blood` what earns a stamp, `album_street.blood` the street's part of it, `people_wave.blood` waving back,
@@ -263,6 +265,30 @@ same numbers) lays them in stone.
 steps and porch one can walk up, what's solid of them, and the people sitting and taking pictures there (`GUESTS`). Its bronze Washington is
 `tools/winter/washington.py`, carved with the rest; run it with a file name's start for pictures of him alone.
 
+`places_gracie*.blood` are Gracie Mansion in Carl Schurz Park: the house, its parts (`Face`, `board`, `window`, `rail`), and its grounds with the
+`Solid` one walks on (`World.add_solid`). All are laid out on the house's own plan (`by_gracie`, `on_gracie`). `gracie.wgsl` paints by the tag in a
+vertex's data. `CUTS` takes out the city's block there and a second one before the wing's door; `in_gracies_way` keeps the tiles' trees and lamps off
+the house, the drive and the view of the front.
+
+### Bethesda Terrace
+
+The fountain, the terrace, the arcade and the stairs to the Mall, at 1236.75, -1813.25 (`/?at=1239.6,18.7,-1797.5,24,7&walk&time=12`).
+
+- Space: x along the terrace's front (east), z from the Lake to the Mall, y from the plaza's bricks, turned 16.5 degrees from the city's; the
+  fountain is the origin. `bethesda_terrace.blood` has every height and distance (`COURT`, `UPPER`, `MALL`, `FOOT`, `FRONT`, ...).
+- `bethesda_ground.blood` cuts the snowfield, the false brick block, kerbs and snowbanks out of the city's one tile there as it's unpacked
+  (`BETHESDA_CUTS`; `unpack.blood` calls it). New corners and indices go to the end of the tile's. `lanes` and `furnish` in `bethesda.blood` do the
+  same for the traffic's paths, the lamps and the benches.
+- `bethesda_build.blood` is the stonework's `Build`: `sweep`, `lathe`, `arcade`, `steps`, `floor`, `drift`, and `hit` for what one bumps into. Give
+  whatever one can touch both a face and a `hit`.
+- `bethesda_fountain.blood` is the stone basin and its snow, `bethesda_pieces.blood` balustrades and piers, `bethesda_people.blood` who's there.
+- `shaders/bethesda.wgsl` paints all of it, by the tag in `data.x` (`T_*` in `bethesda_build.blood` are its `case`s). `trodden()` says where
+  people walk, and is in Blood too (for footsteps): change both.
+- The bronze is sculpted by code: `tools/bethesda/make.py` (its header has the command) writes `public/bethesda/near.bin` and `far.bin`,
+  loaded within 650 m. Phones do without `near.bin`.
+- `node tools/move.mjs bethesda` walks and rides all over it.
+- `bethesda_washington.blood` is Washington Square's fountain, on the arch's line, of the same `Build` and paint (`node tools/move.mjs washington`).
+
 ## Street furniture
 
 - `props.blood` places what stands on sidewalks and roofs (prop types 3 to 26 but trees), a set per kind; `props_shapes.blood` is the
@@ -309,6 +335,15 @@ steps and porch one can walk up, what's solid of them, and the people sitting an
 - Commit in your worktree's branch as you go (plain-English subject, no push). End with a short report: what works, how you checked
   it, picture paths, what's left, engine changes.
 
+## Holiday windows of homes
+
+`shaders/holiday_homes.wgsl` (in the buildings' material only) puts December in about a third of the homes above the
+street: more in houses and brownstones, fewer in big towers. One choice per flat (the same flats the night lighting
+uses), fixed by the building's seed: wreaths, warm or colored strings of lights (some twinkle), a tree behind the glass,
+electric candles, a paper star or snowflakes, a menorah or a kinara. They glow while the flat is lit, and in most homes on
+an evening timer. Phones draw only the wreaths and strings. To look at one kind, set `sort` in `holiday_flat` by hand
+for a moment.
+
 ## On the web
 
 `web/deploy.sh` builds and uploads the page, the packed city and the credits to https://www.winterinnyc.com (Cloudflare, only
@@ -316,3 +351,15 @@ files; `web/wrangler.jsonc`); `--dry-run` uploads nothing. It's apart from nyche
 
 The list of places to go (`web/host/where.ts`): each puts one in sight of the thing itself. After changing it, `URL=... node tools/places.mjs OUTDIR` goes to every
 one by its button and takes a picture; look at them.
+
+**The observation decks** (`decks.blood` what they share: doors, elevator, viewers, looking closer; `decks_empire.blood`,
+`decks_trade.blood`, `decks_edge.blood` a story each; `decks_build.blood` every mesh, solid, lamp and visitor; `shaders/decks_*.wgsl`)
+stand on the city's own towers, drawn over them only when one is up there. `decks.top(k)`: a deck's middle and turn, +x toward Fifth, +z
+downtown; `walkable` says where one may stand. The elevator is a set of its own under the streets (y -50; below -60 the player counts as
+lost). Sounds: `tools/winter/deck_sounds.py`. For pictures, `winter.input(8, 20, 860 + k, n)` puts one on deck k (0 Empire State, 1
+World Trade, 2 sky deck): n 0 by the elevator, 1 riding up, 2 down, or 10 + 1000 (10 x + 500) + 10 z + 500; in `perf.mjs` add `&cue=860,n`
+to a view. Tests: `quests.mjs` `decks-empire`, `decks-trade`, `decks-edge` (keys), `decks-touch`, `decks-leave`, `decks-look` (only the view).
+
+**From high up** `Renderer.aloft` goes from 0 to 1 between 140 and 240 m: wider shadow cascades, thinner haze, lit windows and street
+light in the far tiles, and the far shores (`shore.blood`). On the street it is 0, and none of it is drawn. `Renderer.lens` thins the haze
+for a long lens.

@@ -1,7 +1,8 @@
 // The first morning, for quests.mjs: how the game begins (blood/home_story.blood, docs/QUESTS.md).
 //   story-keys    somebody new, by keys: every small thing, the letter, the coat, the stoop, the neighbor; then never again but from the settings
 //   story-touch   by thumbs: the letter on a phone, Skip
-//   story-leave   skipped while waking, up and about, and from the letter; reloaded halfway; with an old save; asked for again; taken elsewhere
+//   story-home    any visit after that: in the room, up and dressed, and straight out of the door; with progress; with a tree on its way
+//   story-leave   skipped while waking and up and about, Esc only opens the settings; reloaded halfway; with an old save; asked for again; taken elsewhere
 const local = (X, Z, yaw) => (x, z) => [X + Math.cos(yaw) * x + Math.sin(yaw) * z, Z + Math.cos(yaw) * z - Math.sin(yaw) * x]
 const house = local(654.99, -2679.405, -0.5088), HOUSE = -0.5088
 const old = 'market:1,3,77,15,1,1,400,0;skating:1,2,60,1,1,0;home:1,4,0,0,0,0,0,0,0,0,0,38265,40040,0,0,0,0,0,0,0,0,0,0,0,0,0;album:1;someday:4,5'
@@ -30,16 +31,24 @@ export async function story(me, name, { check, sleep, url }) {
     if (wake) await (me.touch ? page.tap('#walk') : page.click('#walk'))
     return page.$eval('#walk', b => b.textContent)
   }
-  const esc = async () => { await page.evaluate(() => document.exitPointerLock()); await sleep(250); if (['bed', 'up'].includes((await ui()).story)) await page.keyboard.press('Escape') }
+  /** As Esc does: the mouse comes free, and with it the settings. */
+  const esc = async () => { await page.evaluate(() => document.exitPointerLock()); await sleep(300); if (!(await ui()).open) await page.keyboard.press('Escape'); await sleep(300) }
+  const inRoom = async what => {
+    const p = await me.at(), [x, z] = house(1.25, -3.5)
+    check(Math.hypot(p.x - x, p.z - z) < 0.6 && (await ui()).story === '', `${name}: ${what}: in the room, up (${Math.hypot(p.x - x, p.z - z).toFixed(2)} m)`)
+  }
   const done = async () => { check(!me.bad.length, `${name}: no errors ${me.bad.slice(0, 4).join(' | ')}`); await me.context.close() }
 
   if (name === 'story-leave') {
     check(/wake up/.test(await come()), `${name}: somebody new begins in bed`)
-    await sleep(500); await esc(); await outNow()
-    check((await ui()).open === false, `${name}: Esc skips, and opens nothing`)
-    check(/to walk/.test(await come()), `${name}: skipped, it doesn't come again`)
-    let p = await me.at()
-    check(Math.hypot(p.x + 121.8, p.z - 1447.9) < 3, `${name}: the game starts where it always has`)
+    await sleep(900); await esc()
+    check((await ui()).open && (await ui()).story === 'bed', `${name}: Esc opens the settings, and skips nothing`)
+    await me.picture('esc'); await page.click('#back'); await sleep(400); await upNow(); await sleep(400); await esc()
+    check((await ui()).open && (await ui()).story === 'up', `${name}: up and about too`)
+    await page.click('#back'); await sleep(400); await page.keyboard.press('KeyX'); await outNow()
+    check(/come in/.test(await come()), `${name}: skipped, it doesn't come again`)
+    let p
+    await sleep(500); await inRoom('the next visit')
     // From the settings, and then X.
     const before = await store()
     await me.sheet(); await page.click('#again'); await upNow(); await sleep(500); await me.picture('again')
@@ -69,12 +78,42 @@ export async function story(me, name, { check, sleep, url }) {
     await page.keyboard.press('KeyX'); await outNow()
     const now = await store()
     check(old.split(';').every(e => e.startsWith('album') || now.includes(e)), `${name}: all of it kept (${now})`)
-    check(/to walk/.test(await come(false)), `${name}: and only once`)
+    check(/come in/.test(await come(false)), `${name}: and only once`)
     // What tools and links ask for goes before it.
     await page.evaluate(() => localStorage.clear())
     for (const q of ['&at=634,0,-51,61,7&walk', '&time=17', '&eve']) check(/to walk/.test(await come(false, q)), `${name}: ${q} skips it`)
     await page.evaluate(() => localStorage.setItem('winter.quests', 'story:1,1'))
     check(/wake up/.test(await come(false, '&story')), `${name}: &story shows it`)
+    return done()
+  }
+
+  if (name === 'story-home') {
+    await remember('story:1,1')
+    check(/come in/.test(await come(false)), `${name}: a later visit begins at home`); await sleep(400); await me.picture('00_cover')
+    await page.click('#walk'); await sleep(1800); await me.picture('01_room'); await inRoom('at once')
+    let q = await me.quest(); check(!q.say && !q.goal && !q.prompt, `${name}: nothing said, nothing asked`)
+    await page.keyboard.press('KeyV'); await sleep(900); await me.picture('02_third'); await page.keyboard.press('KeyV')
+    // Straight out.
+    const from = Date.now()
+    await page.keyboard.down('KeyW'); await me.offered('Go out'); await page.keyboard.up('KeyW'); await me.act()
+    await page.waitForFunction(([x, z]) => Math.hypot(winter.page().x - x, winter.page().z - z) < 0.6, { timeout: 30000 }, house(0, 0.62)); await sleep(900); await me.picture('03_out')
+    check(true, `${name}: out on the stoop ${((Date.now() - from) / 1000).toFixed(1)} s later`)
+    // The quality changed from in here: still in here.
+    await come(); await sleep(600); await esc()
+    await Promise.all([page.waitForNavigation(), page.click('#quality input[value="medium"] + span')]); await page.waitForSelector('#walk:not([hidden])', { timeout: 40000 }); await page.click('#walk'); await sleep(500)
+    await inRoom('a change of quality')
+    // With progress, and in the middle of Nora's list.
+    await page.evaluate(t => { localStorage.setItem('winter.quests', t + ';story:1,1'); localStorage.removeItem('winter.settings') }, old)
+    await come(); await sleep(1800); await me.picture('04_lived_in'); await inRoom('with progress')
+    await page.evaluate(() => localStorage.setItem('winter.quests', 'story:1,1;home:1,2,1,0,0,0,0,0,0,0,1' + ',0'.repeat(15)))
+    await come(); await sleep(900); await inRoom('with a tree on its way')
+    q = await me.quest(); check(/outside/.test(q.goal), `${name}: "${q.goal}"`)
+    await me.walk(...house(0.05, -1.05), 0.35); await me.turn(HOUSE + Math.PI); await me.offered('Go out'); await me.act(); await sleep(2500)
+    await me.walk(...house(0, 4.2), 0.5); await look(house(-1.4, 4.6)); await me.offered('Pick up your tree'); await up(260); await sleep(300); await me.picture('05_tree'); await up(-260); await me.act()
+    await me.until('on the shoulder', q => q.use === 'Put it down')
+    await page.evaluate(() => localStorage.setItem('winter.quests', 'story:1,1'))
+    check(/to walk/.test(await come(false, '&time=17')), `${name}: with a time in the address it's the street`)
+    const p = await me.at(); check(Math.hypot(p.x + 121.8, p.z - 1447.9) < 3, `${name}: Fifth Avenue, as before`)
     return done()
   }
 

@@ -30,7 +30,11 @@ pub const SNOWMAN: u64 = 11
 pub const SLEDDING: u64 = 12
 pub const WINDOWS: u64 = 13
 pub const PHOTO: u64 = 14
-const COUNT: u64 = 15
+// (The observation decks: decks.blood has all three.)
+pub const EMPIRE: u64 = 15
+pub const HARBOR: u64 = 16
+pub const SKYDECK: u64 = 17
+const COUNT: u64 = 18
 const FIRST_SMALL: u64 = 7
 
 /// What the page's list says of a quest. id: a short word, never changed (progress is saved under it). x, z, yaw (degrees, as
@@ -285,17 +289,19 @@ pub struct Quests {
     sled: snowplay.Sled
     windows: windows.Windows
     photo: photo.Photo
+    decks: decks.Decks
     album: album.Album
 }
 pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new(), show: show.Show.new(), snowballs: snowballs.Snowballs.new(), home: home.Home.new(), lighting: lighting.Lighting.new(), carols: carols.Carols.new()
     mitten: errands.Mitten.new(), parcels: errands.Parcels.new(), push: errands.Push.new(), stoop: errands.Stoop.new()
-    snowman: snowplay.Snowman.new(), sled: snowplay.Sled.new(), windows: windows.Windows.new(), photo: photo.Photo.new(), album: album.Album.new() } }
+    snowman: snowplay.Snowman.new(), sled: snowplay.Sled.new(), windows: windows.Windows.new(), photo: photo.Photo.new(), decks: decks.Decks.new(), album: album.Album.new() } }
 
 fn Quests.card(k: u64) -> Card {
     // A line per quest.
     match k { SKATING => skating.Skating.card(), SHOW => show.Show.card(), HOME => home.Home.card(), SNOWBALLS => snowballs.Snowballs.card(), LIGHTING => lighting.Lighting.card(), CAROLS => carols.Carols.card()
         MITTEN => errands.Mitten.card(), PARCELS => errands.Parcels.card(), PUSH => errands.Push.card(), STOOP => errands.Stoop.card()
         SNOWMAN => snowplay.Snowman.card(), SLEDDING => snowplay.Sled.card(), WINDOWS => windows.Windows.card(), PHOTO => photo.Photo.card()
+        EMPIRE | HARBOR | SKYDECK => decks.Decks.card(k)
         _ => market.Market.card() }
 }
 fn Quests.progress(q: Quests, k: u64) -> str {
@@ -303,6 +309,7 @@ fn Quests.progress(q: Quests, k: u64) -> str {
     match k { SKATING => q.skating.progress(), SHOW => q.show.progress(), HOME => q.home.progress(), SNOWBALLS => q.snowballs.progress(), LIGHTING => q.lighting.progress(), CAROLS => q.carols.progress()
         MITTEN => q.mitten.progress(), PARCELS => q.parcels.progress(), PUSH => q.push.progress(), STOOP => q.stoop.progress()
         SNOWMAN => q.snowman.progress(), SLEDDING => q.sled.progress(), WINDOWS => q.windows.progress(), PHOTO => q.photo.progress()
+        EMPIRE | HARBOR | SKYDECK => q.decks.progress(k)
         _ => q.market.progress() }
 }
 /// Whether the list has it: a small one only once it has saved something, which it does when it's first noticed.
@@ -313,6 +320,7 @@ fn Quests.leave(mut q: Quests, k: u64, mut me: player.Player) needs { engine.Hos
     match k { MARKET => { q.market.leave(mut q.stage, mut me) }, SKATING => { q.skating.leave(mut q.stage, mut me) }, SHOW => { q.show.leave(mut q.stage, mut me) }, HOME => { q.home.leave(mut q.stage, mut me) }, SNOWBALLS => { q.snowballs.leave(mut q.stage, mut me) }, LIGHTING => { q.lighting.leave(mut q.stage, mut me) }, CAROLS => { q.carols.leave(mut q.stage, mut me) }
         MITTEN => { q.mitten.leave(mut q.stage, mut me) }, PARCELS => { q.parcels.leave(mut q.stage, mut me) }, PUSH => { q.push.leave(mut q.stage, mut me) }, STOOP => { q.stoop.leave(mut q.stage, mut me) }
         SNOWMAN => { q.snowman.leave(mut q.stage, mut me) }, SLEDDING => { q.sled.leave(mut q.stage, mut me) }, WINDOWS => { q.windows.leave(mut q.stage, mut me) }, PHOTO => { q.photo.leave(mut q.stage, mut me) }
+        EMPIRE | HARBOR | SKYDECK => { q.decks.leave(k, mut q.stage, mut me) }
         _ => {} }
     q.stage.hush()
     q.stage.no_note()
@@ -374,6 +382,10 @@ pub fn Quests.kept(mut q: Quests, data: [u8]) {
     q.windows.load(mut q.stage, was.view_of())
     let was = q.stage.kept("photo")
     q.photo.load(was.view_of())
+    for k in EMPIRE..=SKYDECK {
+        let was = q.stage.kept(Quests.card(k).id)
+        q.decks.load(mut q.stage, k, was.view_of())
+    }
     let was = q.stage.kept("album")
     let strolls = q.stage.kept("strolls")
     q.album.load(mut q.stage, was.view_of(), strolls.view_of())
@@ -417,7 +429,7 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     let active = q.stage.active
     for s in input.settings {
         if s.code == 6 { q.leave(s.x.to_u64(), mut me) }
-        if s.code == 8 { q.from_the_beginning(mut me) }
+        if s.code == 8 { if s.x > 0.5 { q.home.begin_home(mut q.stage, mut me) } else { q.from_the_beginning(mut me) } }
         if s.code == 9 { q.home.wake() }
         if s.code == 10 { q.stage.city = true }
         if s.code == 7 { q.stage.today = s.x.to_u32() }
@@ -443,6 +455,9 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     q.sled.update(mut q.stage, mut me, world)
     q.windows.update(mut q.stage, mut me, world)
     q.photo.update(mut q.stage, mut me, world)
+    q.decks.update(mut q.stage, mut me, world)
+    // (Nor in an elevator.)
+    if q.decks.away() { for k in [69u8, 66, engine.BIKE] { input.take(k) } }
     if active != q.stage.active && active != NONE && q.stage.active != NONE {
         let now = q.stage.active
         q.leave(active, mut me)
@@ -477,6 +492,7 @@ pub fn Quests.film(mut q: Quests, mut me: player.Player, dt: f32) {
     // A line per quest that films by where the player looks.
     q.show.film(mut q.stage, me.cam)
     q.photo.film(mut me)
+    q.decks.film(mut me, dt)
     let s = q.stage.shot
     q.stage.shot_for -= dt
     let on = q.stage.shot_for > 0.0 && !me.fly
@@ -509,6 +525,7 @@ pub fn Quests.draw(mut q: Quests, mut r: engine.Renderer, world: engine.World, m
     q.sled.draw(mut q.stage, mut r, mut crowd, me, world)
     q.windows.draw(mut q.stage, mut r, mut crowd, me, night)
     q.photo.draw(q.stage, mut r, mut crowd, me, night)
+    q.decks.draw(mut q.stage, mut r, mut crowd, me, night)
 }
 /// A quest's own file has come (root.blood's file_ready; 800 and up).
 pub fn Quests.file(mut q: Quests, id: u32, data: [u8]) { q.show.file(id, data) }
@@ -525,6 +542,7 @@ pub fn Quests.near(q: Quests, x: f64, z: f64, mut things: Vec<player.Obstacle>) 
     q.sled.near(x, z, mut things)
     q.windows.near(x, z, mut things)
     q.photo.near(x, z, mut things)
+    q.decks.near(x, z, mut things)
 }
 fn Stage.ducking(mut s: Stage, input: engine.Input) {
     if !s.duck_ask || input.hit(32) { s.ducked = false }
@@ -539,7 +557,10 @@ fn Stage.ducking(mut s: Stage, input: engine.Input) {
     s.duck_ask = false
 }
 /// What quests build: floors and walls of rooms (after update).
-pub fn Quests.build(mut q: Quests, mut world: engine.World) { q.home.build(mut world) }
+pub fn Quests.build(mut q: Quests, mut world: engine.World) {
+    q.home.build(mut world)
+    q.decks.build(mut world)
+}
 
 /// Tells the page what changed.
 fn Stage.tell(mut s: Stage) needs { engine.Host } {

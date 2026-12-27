@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // How long until the opening's button is there: a fresh browser each time, the builds (or addresses) turn about.
 //   node tools/load.mjs before=http://localhost:5301/?cover after=http://localhost:5302/?cover
-// Env: TURNS=5, MBPS=50 (a visitor's line; else as fast as the disk), PHONE=1.
+// Env: TURNS=5, MBPS=50 (a visitor's line; else as fast as the disk), PHONE=1, SEEN=1 (someone who has seen the first morning).
 import puppeteer from 'puppeteer-core'
 const turns = Number(process.env.TURNS ?? 5), phone = !!process.env.PHONE, all = {}
 for (let t = 0; t < turns; t++) for (const a of process.argv.slice(2)) {
@@ -14,6 +14,7 @@ for (let t = 0; t < turns; t++) for (const a of process.argv.slice(2)) {
   await page.setViewport({ width: phone ? 844 : 1600, height: phone ? 390 : 900, deviceScaleFactor: phone ? 3 : 1, isMobile: phone, hasTouch: phone, isLandscape: true })
   await cdp.send('Network.enable')
   if (process.env.MBPS) await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 30, downloadThroughput: process.env.MBPS * 125000, uploadThroughput: 1e6 })
+  if (process.env.SEEN) await page.evaluateOnNewDocument(() => localStorage.setItem('winter.quests', 'story:1,1'))
   const from = Date.now()
   await page.goto(url, { waitUntil: 'domcontentloaded' })
   await page.waitForSelector('#walk:not([hidden])', { timeout: 180000 })

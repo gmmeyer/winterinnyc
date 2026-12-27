@@ -6,7 +6,8 @@ namespace unpack
 pub const GRID: u64 = 125
 pub const SQUARE: f32 = 4.0
 
-struct Unpacked { vertices: Vec<u32>, solid: Vec<u32> }
+/// table, indices: a tile's that was cut (bethesda_ground.blood), else empty: the host's own still hold.
+struct Unpacked { vertices: Vec<u32>, solid: Vec<u32>, table: Vec<f32>, indices: Vec<u8> }
 
 priv fn u16_at(d: [u8], at: u64) -> u32 { d[at].to_u32() | (d[at + 1].to_u32() << 8) }
 priv fn u32_at(d: [u8], at: u64) -> u32 { u16_at(d, at) | (u16_at(d, at + 2) << 16) }
@@ -20,10 +21,13 @@ priv fn is_solid(kind: u32) -> bool {
 
 /// Buildings the city's data has wrong and the game models itself: middle, half length and depth, the length's direction, and between which
 /// numbers (uv2.y, modulo 64) theirs is, for one that shares its walls with others.
-/// (Washington Square Arch comes as a brick house: places_arch.blood. The Stock Exchange of 1903 and its tower, and Federal Hall: broad.blood.)
-const CUTS: [[f32; 8]; 4] = [[-980.13, 2972.19, 9.95, 4.25, 0.84377, 0.53671, -1.0, 65.0],
+/// (Washington Square Arch comes as a brick house: places_arch.blood. The Stock Exchange of 1903 and its tower, and Federal Hall: broad.blood.
+/// Gracie Mansion as a block, and one before its wing's door: places_gracie.blood. Bethesda Terrace as two brick blocks: bethesda.blood.)
+const CUTS: [[f32; 8]; 8] = [[-980.13, 2972.19, 9.95, 4.25, 0.84377, 0.53671, -1.0, 65.0],
     [-2177.56, 5672.53, 24.0, 24.5, 0.44107, -0.89747, 33.5, 35.1], [-2162.35, 5641.57, 17.0, 24.5, 0.44107, -0.89747, 46.2, 46.9],
-    [-2091.45, 5625.93, 14.7, 28.2, 0.8031, 0.5959, -1.0, 65.0]]
+    [-2091.45, 5625.93, 14.7, 28.2, 0.8031, 0.5959, -1.0, 65.0],
+    [3581.68, -2009.33, 14.0, 20.4, -0.36930, -0.92930, -1.0, 65.0], [3562.69, -2020.83, 6.6, 1.9, 0.91360, -0.40670, -1.0, 65.0],
+    [1220.98, -1762.12, 28.5, 16.5, 0.95882, 0.284015, -1.0, 65.0], [1210.34, -1724.08, 24.0, 14.0, 0.95882, 0.284015, -1.0, 65.0]]
 /// Draws such a building's corners together in one point, so nothing is left of it.
 priv fn cut(table: [f32], mut vertices: Vec<u32>, tx: f32, tz: f32) {
     for b in CUTS {
@@ -32,7 +36,8 @@ priv fn cut(table: [f32], mut vertices: Vec<u32>, tx: f32, tz: f32) {
             if table[t].to_bits() != engine.KIND_BUILDINGS { continue }
             let q = table[t + 7]
             let (x, z) = (b[0] - tx, b[1] - tz)
-            if x < table[t + 8] - 12.0 || x > table[t + 11] + 12.0 || z < table[t + 10] - 12.0 || z > table[t + 13] + 12.0 { continue }
+            let reach = b[2] + b[3]
+            if x < table[t + 8] - reach || x > table[t + 11] + reach || z < table[t + 10] - reach || z > table[t + 13] + reach { continue }
             let first = table[t + 2].to_bits().to_u64()
             let end = if c + 1 < table.len() / 16 { table[t + 18].to_bits().to_u64() } else { vertices.len() / 6 }
             for v in first..end {
@@ -129,6 +134,46 @@ priv fn close(table: [f32], mut vertices: Vec<u32>, tx: f32, tz: f32) {
     }
 }
 
+/// Two towers' tops, as one walks on them (decks.blood). The Empire State Building's walls behind its terrace stand back so far that there's
+/// a terrace: middle, then half length and depth as the city has them, and as they are here; the same between two heights only. The sky deck at
+/// Hudson Yards isn't left at all: decks_edge.blood draws it, with its hole for a pane. Near tiles only.
+const TERRACE: [f32; 6] = [-13.13, 1062.28, 21.1, 13.05, 18.6, 10.9]
+const SKY_DECK: [f32; 3] = [-1290.0, 464.0, 32.0]
+priv fn set_back(table: [f32], mut vertices: Vec<u32>, n: u64, x: f32, z: f32) {
+    for b in [(TERRACE[0], TERRACE[1]), (SKY_DECK[0], SKY_DECK[1])] {
+        if b.0 < x - 40.0 || b.0 > x + 540.0 || b.1 < z - 40.0 || b.1 > z + 540.0 { continue }
+        let terrace = b.0 == TERRACE[0]
+        for c in 0..table.len() / 16 {
+            let t = c * 16
+            if table[t].to_bits() != engine.KIND_LANDMARK_PARTS { continue }
+            let from = table[t + 2].to_bits().to_u64()
+            let to = if t + 16 < table.len() { table[t + 18].to_bits().to_u64() } else { n }
+            let q = table[t + 7]
+            for v in from..to {
+                let dx = x + table[t + 4] + (vertices[v * 6] & 65535).to_f32() * q - b.0
+                let dy = table[t + 5] + (vertices[v * 6] >> 16).to_f32() * q
+                let dz = z + table[t + 6] + (vertices[v * 6 + 1] & 65535).to_f32() * q - b.1
+                if !terrace {
+                    if dx * dx + dz * dz > SKY_DECK[2] * SKY_DECK[2] || dy < 335.0 || dy > 339.0 { continue }
+                    vertices[v * 6] = 0
+                    vertices[v * 6 + 1] &= 0xffff0000
+                    continue
+                }
+                if dy < 329.6 || dy > 337.2 { continue }
+                // Along the avenues and across them.
+                let a = dx * 0.8751 + dz * 0.4839
+                let d = dz * 0.8751 - dx * 0.4839
+                if std.f32.abs(a) > TERRACE[2] + 0.2 || std.f32.abs(d) > TERRACE[3] + 0.2 { continue }
+                let (e, f) = (a * TERRACE[4] / TERRACE[2], d * TERRACE[5] / TERRACE[3])
+                let px = std.f32.clamp((b.0 + e * 0.8751 - f * 0.4839 - x - table[t + 4]) / q, 0.0, 65535.0).to_u32()
+                let pz = std.f32.clamp((b.1 + e * 0.4839 + f * 0.8751 - z - table[t + 6]) / q, 0.0, 65535.0).to_u32()
+                vertices[v * 6] = (vertices[v * 6] & 0xffff0000) | px
+                vertices[v * 6 + 1] = (vertices[v * 6 + 1] & 0xffff0000) | pz
+            }
+        }
+    }
+}
+
 /// data: the planes; tile (i, j) and its side (m); table: 16 floats per chunk (kind, first index, base vertex, index count as bits; origin,
 /// quantum, bounds, cell).
 @export("unpack_new")
@@ -148,9 +193,17 @@ pub fn unpack_new(data: [u8], table: [f32], nv: u32, ni: u32, with_solid: u32, i
     mend(table, mut vertices, (i.to_f32() * size).to_f64(), (j.to_f32() * size).to_f64(), size.to_f64())
     if broad.about(i.to_f32() * size, j.to_f32() * size, size) { close(table, mut vertices, i.to_f32() * size, j.to_f32() * size) }
     let solid: Vec<u32> = []
-    if with_solid != 0 { drop_decks(table, mut vertices, n, i.to_f32() * 500.0, j.to_f32() * 500.0) }
-    if with_solid != 0 { sort_solid(data, table, vertices, n, ni.to_u64(), mut solid) }
-    std.hot.box_new<Unpacked>(Unpacked { vertices, solid })
+    if with_solid != 0 {
+        drop_decks(table, mut vertices, n, i.to_f32() * 500.0, j.to_f32() * 500.0)
+        set_back(table, mut vertices, n, i.to_f32() * 500.0, j.to_f32() * 500.0)
+    }
+    let carved = carve_bethesda(data, table, mut vertices, n * 24, ni.to_u64(), i, j, size)
+    if move carved is .Some(c) {
+        if with_solid != 0 { sort_solid(c.indices.view_of(), 0, c.table.view_of(), vertices, mut solid) }
+        return std.hot.box_new<Unpacked>(Unpacked { vertices, solid, table: move c.table, indices: move c.indices })
+    }
+    if with_solid != 0 { sort_solid(data, n * 24, table, vertices, mut solid) }
+    std.hot.box_new<Unpacked>(Unpacked { vertices, solid, table: [], indices: [] })
 }
 
 /// Words per triangle in a solid: its corners (tile-local) and what it is: surface kind + 256 * ground kind (G_* in ground.wgsl).
@@ -158,8 +211,7 @@ pub const TRI: u64 = 10
 
 /// solid: triangle count, then TRI words each, then GRID*GRID + 1 starts, then the triangles' numbers, then the
 /// snowbanks (see `sort_banks`).
-priv fn sort_solid(data: [u8], table: [f32], vertices: Vec<u32>, n: u64, ni: u64, mut solid: Vec<u32>) {
-    let index_at = n * 24
+priv fn sort_solid(data: [u8], index_at: u64, table: [f32], vertices: Vec<u32>, mut solid: Vec<u32>) {
     solid.push(0)
     let count: u64 = 0
     for c in 0..table.len() / 16 {
@@ -280,17 +332,22 @@ priv fn reach(solid: Vec<u32>, t: u64) -> (u64, u64, u64, u64) {
 /// The square a tile-local coordinate falls in (what hangs over the tile's edge counts with the edge).
 pub fn square(x: f32) -> u64 { std.f32.clamp(x / SQUARE, 0.0, (GRID - 1).to_f32()).to_u64() }
 
-/// Copies the vertices (0) or the solid (1) into the host's array of unpack_len(..) bytes.
+/// Copies the vertices (0), the solid (1), or a cut tile's table (2) or indices (3) into the host's array of unpack_len(..) bytes.
 @export("unpack_copy")
 pub fn unpack_copy(handle: u64, which: u32, mut out: [u32]) {
     let .Some(u) = std.hot.try_box_take<Unpacked>(handle) else { return }
     defer { std.hot.box_put<Unpacked>(handle, move u) }
-    if which == 0 { for i in 0..out.len() { out[i] = u.vertices[i] } } else { for i in 0..out.len() { out[i] = u.solid[i] } }
+    match which {
+        0 => { for i in 0..out.len() { out[i] = u.vertices[i] } }
+        1 => { for i in 0..out.len() { out[i] = u.solid[i] } }
+        2 => { for i in 0..out.len() { out[i] = u.table[i].to_bits() } }
+        _ => { for i in 0..out.len() { out[i] = u32_at(u.indices.view_of(), i * 4) } }
+    }
 }
 @export("unpack_len")
 pub fn unpack_len(handle: u64, which: u32) -> u32 {
     let .Some(u) = std.hot.try_box_take<Unpacked>(handle) else { return 0 }
-    let n = if which == 0 { u.vertices.len() } else { u.solid.len() }
+    let n = match which { 0 => u.vertices.len(), 1 => u.solid.len(), 2 => u.table.len(), _ => u.indices.len() / 4 }
     std.hot.box_put<Unpacked>(handle, move u)
     (n * 4).to_u32()
 }

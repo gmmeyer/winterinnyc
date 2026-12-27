@@ -24,7 +24,7 @@ struct Frame {
   lights: vec4f,             // how many, cluster depth scale, bias, shadow map size
   sky_sun: vec4f,            // the real sun's direction (also below the horizon), hour of day
   wall: vec4f,               // indoors: the outer wall's plane (rel; positive on the room's side); 0 out of doors
-  room: vec4f,               // the light that wanders about in the room
+  room: vec4f,               // the light that wanders about in the room; how far over the roofs one is, 0..1
 }
 @group(0) @binding(0) var<uniform> F: Frame;
 // Whether a place is in the room one is in (never, out of doors).

@@ -6,7 +6,7 @@
 namespace traffic
 
 const NONE: u32 = 0xffffffff
-const BREAK: u32 = 0xffffffff
+pub const BREAK: u32 = 0xffffffff
 
 /// The signals' clock wraps after this many seconds (a whole number of cycles).
 pub const CLOCK_WRAP: f64 = 3600.0

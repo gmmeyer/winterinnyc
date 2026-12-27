@@ -11,12 +11,14 @@ fn surface(v: V) -> Surface {
   let p = v.world.xz; let pond = v.world.y > 1.5;   // sea level water is the rivers
   let foot = max(length(dpdx(p)), length(dpdy(p)));
   let t = F.cam.w;
+  // From a tower's top the longest waves would line up into a weave.
+  let calm = 1.0 - F.room.w * smoothstep(220.0, 800.0, length(v.rel));
   var tilt = vec2f(0); var rough = 0.12;
   if (!pond) {
     // Wind waves of falling size; those too small to see turn into roughness, which keeps the sun's road wide.
     var k = 0.22; var steep = 0.085; var turn = 0.4; var lost = 0.0;
     for (var o = 0; o < 7; o++) {
-      let dir = vec2f(cos(turn), sin(turn)); let clear = visible(6.283 / k, foot * 2.0);
+      let dir = vec2f(cos(turn), sin(turn)); let clear = visible(6.283 / k, foot * 2.0) * calm;
       let bend = noise(p * k * 0.13 + f32(o) * 7.0) * 5.0;
       let phase = dot(p, dir) * k + sqrt(9.81 * k) * t + bend;
       tilt += dir * cos(phase) * steep * clear * (0.5 + noise(p * k * 0.09 - f32(o)));

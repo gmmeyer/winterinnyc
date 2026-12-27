@@ -1,0 +1,970 @@
+/// What stands up there and at the doors: models by code, and the walls that keep everybody on the deck. Spaces: a deck's own (`top`),
+/// a door's own (x to its left as it looks out, z out), the elevator's own (its doors at -z).
+namespace decks
+
+// ---- Shapes ----
+
+/// The terrace: from the tower's wall to the parapet. And the glass at the edge of the observatory.
+const WALL: (f32, f32) = (18.60, 10.90)
+const RAIL: (f32, f32) = (21.93, 13.73)
+const PANES: f32 = 23.30
+const CUT: f32 = 43.2
+const CORE: f32 = 8.5
+const CEILING: f32 = 4.6
+/// The sky deck's corners: uptown, the west end, the point; the tower's corner that stands in it; and the glass floor.
+const UPTOWN: (f32, f32) = (22.01, 0.74)
+const WEST: (f32, f32) = (-0.05, 25.74)
+const POINT: (f32, f32) = (45.98, 32.74)
+const TOWER: (f32, f32) = (21.97, 25.68)
+const PANE: [(f32, f32); 3] = [(29.44, 15.93), (37.12, 26.16), (29.44, 23.92)]
+
+/// How far (x, z) is to the left of the way from a to b, looking down (x to the right, z toward one).
+fn side(x: f32, z: f32, a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (dx, dz) = (b.0 - a.0, b.1 - a.1)
+    ((x - a.0) * dz - (z - a.1) * dx) / std.f32.hypot(dx, dz)
+}
+fn inside3(x: f32, z: f32, a: (f32, f32), b: (f32, f32), c: (f32, f32), margin: f32) -> bool {
+    let (p, q, r) = (side(x, z, a, b), side(x, z, b, c), side(x, z, c, a))
+    p > margin && q > margin && r > margin || p < -margin && q < -margin && r < -margin
+}
+/// Whether one can stand there.
+fn walkable(k: u64, x: f32, z: f32) -> bool {
+    let (ax, az) = (std.f32.abs(x), std.f32.abs(z))
+    match k {
+        EMPIRE => ax < RAIL.0 - 0.45 && az < RAIL.1 - 0.45 && (ax > WALL.0 + 0.4 || az > WALL.1 + 0.4)
+        TRADE => ax < PANES - 0.45 && az < PANES - 0.45 && ax + az < CUT - 0.6 && (ax > CORE + 0.4 || az > CORE + 0.4)
+        _ => side(x, z, UPTOWN, POINT) < -0.45 && side(x, z, POINT, WEST) < -0.45 && (x > TOWER.0 + 0.4 || z > TOWER.1 + 0.4)
+    }
+}
+
+// ---- People who came to look ----
+
+const VISITORS: u64 = 4
+@derive(Copy)
+struct Visitor { x: f32, z: f32, yaw: f32, look: people.Outfit }
+fn visitor(k: u64, j: u64) -> Visitor {
+    let looks: [people.Outfit; 4] = [people.Outfit { coat: 0x7d2f33, skin: 0xe8b797, cut: 0, hat: 3, seed: 0.13, scale: 0.94 }, people.Outfit { coat: 0x2d3b36, skin: 0xcb8d69, cut: 1, hat: 2, seed: 0.57, scale: 1.03 }
+        people.Outfit { coat: 0xc9c2b4, skin: 0x6f422e, cut: 2, hat: 4, scarf: false, seed: 0.81, scale: 0.98 }, people.Outfit { coat: 0x33456b, skin: 0xf0c1a4, cut: 0, hat: 2, bag: 1, seed: 0.35, scale: 0.72, width: 1.05 }]
+    let spots: [(f32, f32, f32); 4] = match k {
+        EMPIRE => [(-7.0, -13.0, PI + 0.15), (-7.8, -12.95, PI - 0.3), (21.4, -7.5, 1.5), (3.6, 13.0, 0.1)]
+        TRADE => [(-13.0, 22.1, 0.1), (-13.9, 21.9, 0.35), (22.0, -6.0, 1.5), (-22.1, 7.0, -1.6)]
+        _ => [(19.0, 27.4, 0.1), (18.0, 27.2, -0.2), (34.9, 20.0, 2.2), (28.2, 10.9, 2.1)]
+    }
+    let s = spots[j]
+    Visitor { x: s.0, z: s.1, yaw: s.2, look: looks[(j + k) % 4] }
+}
+
+// ---- Small helpers ----
+
+const LIME: [f32; 4] = [0.74, 0.70, 0.62, 1.0]
+const GRANITE: [f32; 4] = [0.30, 0.29, 0.29, 1.0]
+const SLATE: [f32; 4] = [0.44, 0.45, 0.47, 1.0]
+const STEEL: [f32; 4] = [0.60, 0.63, 0.65, 1.0]
+const IRON: [f32; 4] = [0.20, 0.22, 0.24, 1.0]
+const BRONZE: [f32; 4] = [0.52, 0.37, 0.18, 1.0]
+const GILT: [f32; 4] = [0.95, 0.72, 0.32, 1.0]
+const NUT: [f32; 4] = [0.34, 0.225, 0.145, 1.0]
+const ROSSO: [f32; 4] = [0.34, 0.20, 0.16, 1.0]
+const INK: [f32; 4] = [0.10, 0.11, 0.13, 1.0]
+const GLOWS: [f32; 4] = [1.0, 0.80, 0.52, 1.0]
+const COOL: [f32; 4] = [0.80, 0.90, 1.0, 1.0]
+const YELLOW: [f32; 4] = [1.0, 0.80, 0.12, 1.0]
+/// Finishes without snow (indoors), and with a lot.
+const DRY_STONE: [f32; 4] = [1.0, 0.42, 0.0, 0.0]
+const POLISHED: [f32; 4] = [0.0, 0.20, 0.0, 0.0]
+const DRY_WOOD: [f32; 4] = [2.0, 0.42, 0.0, 0.0]
+const DRY_METAL: [f32; 4] = [3.0, 0.30, 0.90, 0.0]
+/// Paving people have trodden the snow off (decks_floor.wgsl): data.y how many of them.
+const FLOOR: [f32; 4] = [20.0, 1.0, 0.0, 0.0]
+const LAMP: [f32; 4] = [6.0, 0.24, 0.0, 0.50]
+const LIT_GLASS: [f32; 4] = [6.0, 0.30, 0.0, 0.16]
+
+fn cube(mut m: engine.Mesh, x: f32, y: f32, z: f32, sx: f32, sy: f32, sz: f32, color: [f32; 4], finish: [f32; 4]) { places.box_at(mut m, v3(x, y, z), v3(sx, sy, sz), color, finish) }
+/// A flat piece with corners a, b, c, d on a height, facing up.
+fn flat(mut m: engine.Mesh, y: f32, a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32), color: [f32; 4], finish: [f32; 4]) {
+    let q = [v3(a.0, y, a.1), v3(b.0, y, b.1), v3(c.0, y, c.1), v3(d.0, y, d.1)]
+    if q[1].sub(q[0]).cross(q[2].sub(q[0])).y >= 0.0 { m.quad(q[0], q[1], q[2], q[3], color, finish) } else { m.quad(q[3], q[2], q[1], q[0], color, finish) }
+}
+/// A wall from a to b.
+fn wall(mut m: engine.Mesh, a: (f32, f32), b: (f32, f32), low: f32, high: f32, color: [f32; 4], finish: [f32; 4]) { m.quad(v3(a.0, low, a.1), v3(b.0, low, b.1), v3(b.0, high, b.1), v3(a.0, high, a.1), color, finish) }
+fn lerp2(a: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) { (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t) }
+fn piece(mut r: engine.Renderer, material: engine.Material, move mesh: engine.Mesh, size: f32, far: f32, shadow: f32) -> quests.Thing needs { engine.Host } {
+    let part = engine.Part { mesh: engine.upload(mesh), material }
+    quests.Thing { out: [], set: r.set_new(engine.SetSpec { levels: [engine.Level { far, parts: [part] }], center: math.Vec3.ZERO, radius: size, shadow_far: shadow, moving: true, indoors: true }) }
+}
+
+// ---- The doors on the street ----
+
+fn portal_mesh(k: u64) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let (skin, trim, finish) = match k { EMPIRE => (GRANITE, GILT, places.METAL), TRADE => (STEEL, COOL, places.METAL), _ => (IRON, places.WHITE, places.METAL) }
+    // Two piers and what they carry.
+    for s in [-1.0f32, 1.0] {
+        cube(mut m, s * 2.55, 1.9, 0.35, 0.62, 3.8, 0.75, skin, if k == EMPIRE { places.MASONRY } else { places.METAL })
+        if k == EMPIRE {
+            for j in 0..3u32 { cube(mut m, s * (2.35 + 0.19 * j.to_f32()), 2.1, 0.75, 0.05, 3.2 - 0.35 * j.to_f32(), 0.05, STEEL, places.METAL) }
+            places.orb(mut m, v3(s * 2.55, 2.75, 0.92), v3(0.11, 0.26, 0.09), 8, 6, GLOWS, LAMP)
+        } else { cube(mut m, s * 2.22, 1.9, 0.74, 0.05, 3.6, 0.04, if k == TRADE { COOL } else { places.WHITE }, LAMP) }
+    }
+    cube(mut m, 0.0, 4.02, 0.42, 5.72, 0.72, 0.92, skin, if k == EMPIRE { places.MASONRY } else { places.METAL })
+    if k == EMPIRE {
+        // Steps back like the building does, with a sun behind it.
+        for j in 0..4u32 { let f = j.to_f32(); cube(mut m, 0.0, 4.5 + 0.26 * f, 0.36, 4.4 - 1.05 * f, 0.28, 0.72 - 0.12 * f, if j % 2 == 0 { STEEL } else { LIME }, places.METAL) }
+        for j in 0..9u32 {
+            let a = (j.to_f32() - 4.0) * 0.17
+            let (sin, cos) = std.f32.sin_cos(a)
+            m.tube(v3(sin * 0.35, 4.62, 0.76), v3(sin * 0.95, 4.62 + cos * 0.78, 0.60), 0.018, 0.010, 4, GILT, places.METAL)
+        }
+    }
+    // The canopy: snow on top, lights under it.
+    cube(mut m, 0.0, 3.42, 1.35, 5.0, 0.16, 2.0, if k == EMPIRE { STEEL } else { skin }, places.METAL)
+    for x in 0..5u32 { places.orb(mut m, v3((x.to_f32() - 2.0) * 1.0, 3.33, 1.5), v3(0.075, 0.03, 0.075), 8, 4, GLOWS, LAMP) }
+    places.sign(mut m, match k { EMPIRE => "TERRACE", TRADE => "OBSERVATORY", _ => "SKY DECK" }, v3(0.0, 4.02, 0.895), 0.36, trim, LAMP)
+    // Warm behind the glass: the hall, no more than a glimpse.
+    let hall: [f32; 4] = match k { EMPIRE => [0.92, 0.60, 0.30, 1.0], TRADE => [0.62, 0.74, 0.86, 1.0], _ => [0.95, 0.90, 0.82, 1.0] }
+    m.quad(v3(-2.25, 0.0, 0.05), v3(2.25, 0.0, 0.05), v3(2.25, 3.4, 0.05), v3(-2.25, 3.4, 0.05), hall, LIT_GLASS)
+    if k == EMPIRE {
+        for j in 0..5u32 { let f = j.to_f32(); cube(mut m, (f - 2.0) * 0.55, 0.7 + 0.35 * (2.0 - std.f32.abs(f - 2.0)), 0.07, 0.30, 1.4 + 0.70 * (2.0 - std.f32.abs(f - 2.0)), 0.03, BRONZE, places.METAL) }
+    }
+    for x in [-2.24f32, -1.12, 0.0, 1.12, 2.24] { cube(mut m, x, 1.35, 0.20, 0.08, 2.7, 0.12, if k == EMPIRE { BRONZE } else { INK }, places.METAL) }
+    cube(mut m, 0.0, 2.72, 0.20, 4.5, 0.10, 0.12, if k == EMPIRE { BRONZE } else { INK }, places.METAL)
+    cube(mut m, 0.0, 0.10, 0.18, 4.5, 0.20, 0.10, if k == EMPIRE { BRONZE } else { INK }, places.METAL)
+    for x in [-0.12f32, 0.12] { m.tube(v3(x, 0.85, 0.32), v3(x, 1.45, 0.32), 0.018, 0.018, 6, GILT, places.METAL) }
+    // A carpet, and rope between posts.
+    cube(mut m, 0.0, 0.012, 1.7, 1.9, 0.03, 2.5, [0.34, 0.05, 0.07, 1.0], [4.0, 0.9, 0.0, 0.25])
+    for s in [-1.0f32, 1.0] {
+        for z in [1.25f32, 2.75] {
+            m.tube(v3(s * 1.45, 0.0, z), v3(s * 1.45, 0.95, z), 0.025, 0.025, 8, GILT, places.METAL)
+            places.orb(mut m, v3(s * 1.45, 0.99, z), v3(0.05, 0.05, 0.05), 8, 6, GILT, places.METAL)
+            cube(mut m, s * 1.45, 0.02, z, 0.26, 0.04, 0.26, INK, places.METAL)
+        }
+        let last = v3(s * 1.45, 0.88, 1.25)
+        for j in 1..=6u32 {
+            let f = j.to_f32() / 6.0
+            let p = v3(s * 1.45, 0.88 - 0.95 * f * (1.0 - f), 1.25 + 1.5 * f)
+            m.tube(last, p, 0.018, 0.018, 5, [0.45, 0.05, 0.08, 1.0], places.CLOTH)
+            last = p
+        }
+    }
+    m
+}
+
+// ---- The elevator ----
+
+const HALF: f32 = 1.15
+const DEEP: f32 = 1.10
+const TALL: f32 = 2.55
+const DOOR: f32 = 0.66
+fn cab_mesh(k: u64) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let (skin, finish) = match k { EMPIRE => (NUT, DRY_WOOD), TRADE => (INK, DRY_METAL), _ => ([0.52f32, 0.54, 0.57, 1.0], [0.0f32, 0.34, 0.0, 0.0]) }
+    flat(mut m, 0.0, (-HALF, -DEEP - 0.2), (HALF, -DEEP - 0.2), (HALF, DEEP), (-HALF, DEEP), if k == EMPIRE { ROSSO } else { INK }, POLISHED)
+    flat(mut m, TALL, (-HALF, -DEEP), (HALF, -DEEP), (HALF, DEEP), (-HALF, DEEP), if k == EMPIRE { [0.55, 0.40, 0.20, 1.0] } else { INK }, DRY_METAL)
+    if k != TRADE { for (a, b) in [((-HALF, -DEEP), (-HALF, DEEP)), ((-HALF, DEEP), (HALF, DEEP)), ((HALF, DEEP), (HALF, -DEEP))] { wall(mut m, a, b, 0.0, TALL, skin, finish) } }
+    // The front, round its door.
+    for s in [-1.0f32, 1.0] { wall(mut m, (s * DOOR, -DEEP), (s * HALF, -DEEP), 0.0, TALL, skin, finish) }
+    wall(mut m, (-DOOR, -DEEP), (DOOR, -DEEP), 2.12, TALL, skin, finish)
+    if k == EMPIRE {
+        // Rays of brass in the walnut, and the half moon over the door.
+        for s in [-1.0f32, 1.0] {
+            for j in 0..5u32 {
+                let f = (j.to_f32() - 2.0) * 0.30
+                m.tube(v3(s * (HALF - 0.012), 0.95, 0.0), v3(s * (HALF - 0.012), 2.35, f * 2.4), 0.010, 0.010, 4, GILT, DRY_METAL)
+            }
+            cube(mut m, s * (HALF - 0.03), 0.92, 0.0, 0.05, 0.06, 2.1, GILT, DRY_METAL)
+            cube(mut m, s * (HALF - 0.02), 0.06, 0.0, 0.04, 0.12, 2.2, BRONZE, DRY_METAL)
+            cube(mut m, s * (DOOR + 0.03), 1.06, -DEEP + 0.02, 0.06, 2.14, 0.05, BRONZE, DRY_METAL)
+        }
+        cube(mut m, 0.0, 0.92, DEEP - 0.03, 2.2, 0.06, 0.05, GILT, DRY_METAL)
+        for j in 0..5u32 { let f = (j.to_f32() - 2.0) * 0.42; m.tube(v3(0.0, 0.95, DEEP - 0.012), v3(f * 1.15, 2.4, DEEP - 0.012), 0.010, 0.010, 4, GILT, DRY_METAL) }
+        for j in 0..12u32 {
+            let (a, b) = (PI * j.to_f32() / 12.0, PI * (j + 1).to_f32() / 12.0)
+            let c = v3(0.0, 2.175, -DEEP + 0.02)
+            places.triangle(mut m, c, c.add(v3(std.f32.cos(a) * 0.27, std.f32.sin(a) * 0.27, 0.0)), c.add(v3(std.f32.cos(b) * 0.27, std.f32.sin(b) * 0.27, 0.0)), [0.95, 0.88, 0.70, 1.0], [6.0, 0.4, 0.0, 0.10])
+        }
+        for j in 0..=8u32 {
+            let (sin, cos) = std.f32.sin_cos(PI * j.to_f32() / 8.0)
+            m.tube(v3(cos * 0.21, 2.175 + sin * 0.21, -DEEP + 0.03), v3(cos * 0.26, 2.175 + sin * 0.26, -DEEP + 0.03), 0.006, 0.006, 4, INK, POLISHED)
+            m.tube(v3(cos * 0.28, 2.175 + sin * 0.28, -DEEP + 0.03), v3(std.f32.cos(PI * (j.to_f32() + 0.98) / 8.0) * 0.28, 2.175 + (if j < 8 { std.f32.sin(PI * (j.to_f32() + 0.98) / 8.0) } else { 0.0 }) * 0.28, -DEEP + 0.03), 0.012, 0.012, 5, GILT, DRY_METAL)
+        }
+        places.orb(mut m, v3(0.0, TALL - 0.03, 0.0), v3(0.30, 0.09, 0.30), 14, 6, GLOWS, [6.0, 0.24, 0.0, 0.34])
+    } else {
+        for s in [-1.0f32, 1.0] { cube(mut m, s * 0.62, TALL - 0.01, 0.0, 0.05, 0.02, 1.9, if k == TRADE { COOL } else { places.WHITE }, LAMP) }
+        if k == EDGE { for s in [-1.0f32, 1.0] { cube(mut m, s * (HALF - 0.04), 0.95, 0.0, 0.05, 0.05, 1.9, STEEL, DRY_METAL) } }
+    }
+    // The buttons.
+    cube(mut m, DOOR + 0.26, 1.15, -DEEP + 0.03, 0.22, 0.62, 0.03, if k == EMPIRE { GILT } else { STEEL }, DRY_METAL)
+    for j in 0..12u32 { places.orb(mut m, v3(DOOR + 0.21 + 0.10 * (j % 2).to_f32(), 0.92 + 0.088 * (j / 2).to_f32(), -DEEP + 0.05), v3(0.022, 0.022, 0.012), 6, 4, if j == 11 { GLOWS } else { places.CREAM }, if j == 11 { LAMP } else { POLISHED }) }
+    m
+}
+/// One leaf of the doors: x from its outer edge inward.
+fn leaf_mesh(k: u64) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    cube(mut m, 0.0, 1.06, 0.0, DOOR, 2.12, 0.04, if k == EMPIRE { BRONZE } else { STEEL }, DRY_METAL)
+    if k == EMPIRE {
+        for j in 0..4u32 { let f = j.to_f32(); cube(mut m, 0.0, 0.5 + 0.38 * f, 0.03, 0.46 - 0.10 * f, 0.30, 0.02, if j % 2 == 0 { GILT } else { STEEL }, DRY_METAL) }
+        for j in 0..3u32 { m.tube(v3((j.to_f32() - 1.0) * 0.05, 1.8, 0.03), v3((j.to_f32() - 1.0) * 0.20, 2.05, 0.03), 0.008, 0.008, 4, GILT, DRY_METAL) }
+    }
+    m
+}
+/// What one sees past the doors down there, for as long as they're open.
+fn lobby_mesh(k: u64) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let (w, h, far) = (3.2f32, 4.6f32, -17.0f32)
+    let near = -DEEP - 0.12
+    let (stone, floor) = match k { EMPIRE => ([0.66f32, 0.53, 0.42, 1.0], [0.24f32, 0.18, 0.15, 1.0]), TRADE => ([0.27f32, 0.29, 0.32, 1.0], [0.14f32, 0.15, 0.17, 1.0]), _ => ([0.86f32, 0.86, 0.85, 1.0], [0.42f32, 0.42, 0.42, 1.0]) }
+    flat(mut m, 0.0, (-w, near), (w, near), (w, far), (-w, far), floor, POLISHED)
+    flat(mut m, h, (-w, near), (w, near), (w, far), (-w, far), if k == EMPIRE { [0.80, 0.58, 0.24, 1.0] } else { stone }, if k == EMPIRE { DRY_METAL } else { DRY_STONE })
+    for s in [-1.0f32, 1.0] { wall(mut m, (s * w, near), (s * w, far), 0.0, h, stone, if k == TRADE { DRY_STONE } else { [1.0, 0.24, 0.0, 0.0] }) }
+    wall(mut m, (-w, far), (w, far), 0.0, h, stone, [1.0, 0.24, 0.0, 0.0])
+    // Its own side of the elevator's wall.
+    for s in [-1.0f32, 1.0] { wall(mut m, (s * DOOR, near), (s * w, near), 0.0, h, stone, [1.0, 0.24, 0.0, 0.0]) }
+    if k == EMPIRE {
+        for j in 0..5u32 {
+            let z = -3.0 - 3.0 * j.to_f32()
+            for s in [-1.0f32, 1.0] {
+                cube(mut m, s * (w - 0.06), h * 0.5, z, 0.14, h, 0.42, [0.36, 0.22, 0.17, 1.0], [1.0, 0.22, 0.0, 0.0])
+                cube(mut m, s * (w - 0.15), 2.7, z, 0.10, 0.9, 0.16, GLOWS, LAMP)
+            }
+            cube(mut m, 0.0, h - 0.04, z, w * 2.0, 0.08, 0.16, BRONZE, DRY_METAL)
+            // Stars and gears in gold leaf overhead.
+            for i in 0..3u32 {
+                let c = v3((i.to_f32() - 1.0) * 1.9, h - 0.03, z - 1.5)
+                for a in 0..6u32 { let (sin, cos) = std.f32.sin_cos(a.to_f32() * PI / 3.0); m.tube(c, c.add(v3(cos * 0.55, 0.0, sin * 0.55)), 0.05, 0.004, 4, GILT, DRY_METAL) }
+            }
+        }
+        // The building itself on the far wall, in steel, with the sun's rays behind it.
+        for j in 0..21u32 {
+            let a = (j.to_f32() - 10.0) * 0.135
+            let (sin, cos) = std.f32.sin_cos(a)
+            m.tube(v3(0.0, 2.9, far + 0.05), v3(sin * 2.9, 2.9 + cos * 1.65, far + 0.05), 0.012, 0.05, 4, if j % 2 == 0 { GILT } else { BRONZE }, DRY_METAL)
+        }
+        for (y, wide, high) in [(0.55f32, 2.3f32, 0.7f32), (1.1, 1.6, 0.5), (2.0, 1.0, 1.5), (2.95, 0.70, 0.5), (3.35, 0.42, 0.35), (3.62, 0.22, 0.25)] { cube(mut m, 0.0, y, far + 0.10, wide, high, 0.14, STEEL, DRY_METAL) }
+        m.tube(v3(0.0, 3.7, far + 0.10), v3(0.0, 4.3, far + 0.10), 0.03, 0.006, 6, STEEL, DRY_METAL)
+        cube(mut m, 0.0, 0.7, far + 1.0, 1.9, 1.1, 0.7, [0.26, 0.12, 0.09, 1.0], [1.0, 0.2, 0.0, 0.0])
+        places.orb(mut m, v3(0.0, 1.55, far + 1.0), v3(0.34, 0.30, 0.34), 12, 8, places.GREEN, [5.0, 0.8, 0.0, 0.0])
+    } else {
+        for j in 0..5u32 {
+            let z = -3.0 - 3.0 * j.to_f32()
+            cube(mut m, 0.0, h - 0.02, z, w * 1.7, 0.03, 0.12, if k == TRADE { COOL } else { places.WHITE }, LAMP)
+            if k == TRADE { for s in [-1.0f32, 1.0] { cube(mut m, s * (w - 0.2), 0.7 + 0.35 * places.rand(j + 3), z - 1.2, 0.5, 1.4 + places.rand(j), 1.5, [0.20, 0.21, 0.23, 1.0], DRY_STONE) } }
+        }
+        places.sign(mut m, if k == TRADE { "OBSERVATORY" } else { "SKY DECK" }, v3(0.0, 2.9, far + 0.04), 0.46, if k == TRADE { COOL } else { YELLOW }, LAMP)
+    }
+    m
+}
+fn needle_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.tube(v3(0.0, 0.0, 0.0), v3(0.0, 0.20, 0.0), 0.010, 0.003, 5, [0.55, 0.06, 0.06, 1.0], POLISHED)
+    places.orb(mut m, v3(0.0, 0.0, 0.0), v3(0.022, 0.022, 0.016), 8, 6, GILT, DRY_METAL)
+    m
+}
+/// The three walls the city grows on: u runs round them, v up.
+fn show_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let long = (DEEP * 4.0 + HALF * 2.0)
+    let u: f32 = 0.0
+    for (a, b) in [((-HALF, -DEEP), (-HALF, DEEP)), ((-HALF, DEEP), (HALF, DEEP)), ((HALF, DEEP), (HALF, -DEEP))] {
+        let w = std.f32.hypot(b.0 - a.0, b.1 - a.1) / long
+        let n = v3(a.1 - b.1, 0.0, b.0 - a.0).normalize_or_zero()
+        let i = m.add(engine.Vertex { p: v3(a.0, 0.0, a.1), n, u, v: 0.0 })
+        let _ = m.add(engine.Vertex { p: v3(b.0, 0.0, b.1), n, u: u + w, v: 0.0 })
+        let _ = m.add(engine.Vertex { p: v3(b.0, TALL, b.1), n, u: u + w, v: 1.0 })
+        let _ = m.add(engine.Vertex { p: v3(a.0, TALL, a.1), n, u, v: 1.0 })
+        m.tri(i, i + 1, i + 2)
+        m.tri(i, i + 2, i + 3)
+        u += w
+    }
+    m
+}
+
+// ---- The terrace on the eighty-sixth floor ----
+
+fn terrace_floor() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let (wx, wz, rx, rz) = (WALL.0 - 0.05, WALL.1 - 0.05, RAIL.0, RAIL.1)
+    for s in [-1.0f32, 1.0] {
+        flat(mut m, 0.0, (-rx, s * wz), (rx, s * wz), (rx, s * rz), (-rx, s * rz), SLATE, FLOOR)
+        flat(mut m, 0.0, (s * wx, -wz), (s * rx, -wz), (s * rx, wz), (s * wx, wz), SLATE, FLOOR)
+    }
+    m
+}
+/// How deep the snow lies along the parapet, -1..1 along a side: deepest in the corners.
+fn drift(f: f32, s: f32) -> f32 { 0.10 + 0.22 * places.rand((f * 1000.0 + 1000.0 * s + 3000.0).to_u32()) + 0.30 * ease(0.90, 1.0, std.f32.abs(f)) }
+fn terrace_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let (rx, rz) = RAIL
+    for s in [-1.0f32, 1.0] {
+        // The parapet: its inside, its top, and the snow along its foot.
+        wall(mut m, (-rx, s * rz), (rx, s * rz), 0.0, 0.92, LIME, places.MASONRY)
+        wall(mut m, (s * rx, -rz), (s * rx, rz), 0.0, 0.92, LIME, places.MASONRY)
+        cube(mut m, 0.0, 0.95, s * (rz + 0.24), rx * 2.0 + 0.98, 0.10, 0.52, LIME, places.MASONRY)
+        cube(mut m, s * (rx + 0.24), 0.95, 0.0, 0.52, 0.10, rz * 2.0 + 0.98, LIME, places.MASONRY)
+        // (It lies as the wind left it.)
+        let n: u32 = 44
+        for j in 0..n {
+            let (a, b) = (j.to_f32() / n.to_f32() * 2.0 - 1.0, (j + 1).to_f32() / n.to_f32() * 2.0 - 1.0)
+            let (da, db) = (drift(a, s), drift(b, s))
+            let snow: [f32; 4] = [0.0, 0.83, 0.0, 1.0]
+            m.quad(v3(a * rx, da, s * (rz + 0.01)), v3(b * rx, db, s * (rz + 0.01)), v3(b * rx, 0.005, s * (rz - 0.20 - 1.1 * db)), v3(a * rx, 0.005, s * (rz - 0.20 - 1.1 * da)), places.WHITE, snow)
+            m.quad(v3(s * (rx + 0.01), da, a * rz), v3(s * (rx + 0.01), db, b * rz), v3(s * (rx - 0.20 - 1.1 * db), 0.005, b * rz), v3(s * (rx - 0.20 - 1.1 * da), 0.005, a * rz), places.WHITE, snow)
+        }
+    }
+    // The tower's foot: granite, limestone piers, tall steel windows with the lights on.
+    for face in 0..4u64 {
+        let long = if face % 2 == 0 { WALL.0 } else { WALL.1 }
+        let out = if face % 2 == 0 { WALL.1 } else { WALL.0 }
+        let turn = math.Quat.from_rotation_y(face.to_f32() * 0.5 * PI)
+        let part = engine.Mesh.new()
+        let bays = if face % 2 == 0 { 11u32 } else { 7u32 }
+        let wide = long * 2.0 / bays.to_f32()
+        cube(mut part, 0.0, 0.22, out + 0.03, long * 2.0 + 0.12, 0.44, 0.12, GRANITE, places.MASONRY)
+        for j in 0..=bays { cube(mut part, -long + wide * j.to_f32(), 3.4, out + 0.05, 0.62, 6.8, 0.22, LIME, places.MASONRY) }
+        cube(mut part, 0.0, 6.55, out + 0.05, long * 2.0 + 0.2, 0.55, 0.24, LIME, places.MASONRY)
+        for j in 0..bays {
+            let x = -long + wide * (j.to_f32() + 0.5)
+            let door = face == 2 && j == bays / 2
+            let w = wide - 0.62
+            part.quad(v3(x - w * 0.5, 0.42, out + 0.025), v3(x + w * 0.5, 0.42, out + 0.025), v3(x + w * 0.5, 2.9, out + 0.025), v3(x - w * 0.5, 2.9, out + 0.025), if j % 3 == 1 { [0.56, 0.42, 0.28, 1.0] } else { [0.78, 0.62, 0.44, 1.0] }, [6.0, 0.16, 0.0, 0.11])
+            cube(mut part, x, 3.75, out + 0.03, w, 1.7, 0.05, STEEL, places.METAL)
+            for i in 0..3u32 { cube(mut part, x + (i.to_f32() - 1.0) * w * 0.27, 3.75, out + 0.06, 0.07, 1.7, 0.06, STEEL, places.METAL) }
+            part.quad(v3(x - w * 0.5, 4.6, out + 0.025), v3(x + w * 0.5, 4.6, out + 0.025), v3(x + w * 0.5, 6.3, out + 0.025), v3(x - w * 0.5, 6.3, out + 0.025), [0.30, 0.34, 0.40, 1.0], [0.0, 0.12, 0.0, 0.0])
+            if !door {
+                for i in 0..4u32 { cube(mut part, x + (i.to_f32() - 1.5) * w / 3.0, 1.66, out + 0.05, 0.045, 2.5, 0.05, IRON, places.METAL) }
+                for y in [0.44f32, 1.7, 2.88] { cube(mut part, x, y, out + 0.05, w, 0.05, 0.05, IRON, places.METAL) }
+            } else {
+                // The way back in.
+                for i in [-1.0f32, 0.0, 1.0] { cube(mut part, x + i * w * 0.5, 1.45, out + 0.10, 0.10, 2.9, 0.16, BRONZE, places.METAL) }
+                cube(mut part, x, 2.42, out + 0.10, w, 0.10, 0.16, BRONZE, places.METAL)
+                cube(mut part, x, 2.98, out + 0.45, w + 0.9, 0.12, 0.95, BRONZE, places.METAL)
+                cube(mut part, x, 0.24, out + 0.10, w, 0.42, 0.10, BRONZE, places.METAL)
+                places.sign(mut part, "ELEVATOR", v3(x, 3.26, out + 0.60), 0.26, GLOWS, LAMP)
+                cube(mut part, x, 3.26, out + 0.55, w + 0.5, 0.42, 0.06, INK, places.METAL)
+                for i in [-1.0f32, 1.0] { places.orb(mut part, v3(x + i * 0.95, 2.86, out + 0.5), v3(0.10, 0.05, 0.10), 8, 4, GLOWS, LAMP) }
+            }
+        }
+        for j in 0..=bays { if j % 2 == 1 { places.orb(mut part, v3(-long + wide * j.to_f32(), 2.35, out + 0.24), v3(0.09, 0.22, 0.09), 8, 6, GLOWS, LAMP) } }
+        add(mut m, part, turn)
+    }
+    m
+}
+fn signed(b: u32) -> f32 { let k = (b & 255).to_f32(); (if k > 127.5 { k - 256.0 } else { k }) / 127.0 }
+/// Adds a turned copy of a mesh.
+fn add(mut m: engine.Mesh, part: engine.Mesh, turn: math.Quat) {
+    let first = m.count()
+    let words = engine.VERTEX_WORDS
+    for v in 0..part.count().to_u64() {
+        let w = v * words
+        let p = turn.mul_vec3(v3(f32.from_bits(part.vertices[w]), f32.from_bits(part.vertices[w + 1]), f32.from_bits(part.vertices[w + 2])))
+        let packed = part.vertices[w + 3]
+        let n = turn.mul_vec3(v3(signed(packed), signed(packed >> 8), signed(packed >> 16)))
+        let i = m.add(engine.Vertex { p, n })
+        for j in 4..words { m.vertices[i.to_u64() * words + j] = part.vertices[w + j] }
+    }
+    for k in part.indices { m.indices.push(first + k) }
+}
+/// The steel fence on the parapet: bars that lean over one's head at the top.
+fn fence_mesh(gap: f32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let (rx, rz) = (RAIL.0 + 0.16, RAIL.1 + 0.16)
+    let bend: [(f32, f32); 6] = [(0.0, 0.98), (0.0, 2.25), (0.07, 2.52), (0.24, 2.76), (0.48, 2.90), (0.74, 2.94)]
+    for (a, b, n) in [((-rx, -rz), (rx, -rz), (0.0f32, 1.0f32)), ((rx, -rz), (rx, rz), (-1.0, 0.0)), ((rx, rz), (-rx, rz), (0.0, -1.0)), ((-rx, rz), (-rx, -rz), (1.0, 0.0))] {
+        let long = std.f32.hypot(b.0 - a.0, b.1 - a.1)
+        let count = (long / gap).to_u32()
+        for k in 0..count {
+            let p = lerp2(a, b, k.to_f32() / count.to_f32())
+            let post = k % 10 == 0
+            let r: f32 = if post { 0.019 } else { 0.0080 }
+            for j in 0..5u64 {
+                let (c, d) = (bend[j], bend[j + 1])
+                m.tube(v3(p.0 + n.0 * c.0, c.1, p.1 + n.1 * c.0), v3(p.0 + n.0 * d.0, d.1, p.1 + n.1 * d.0), r, if j == 4 { r * 0.5 } else { r }, if post { 6 } else { 3 }, STEEL, [3.0, 0.42, 0.7, 0.35])
+            }
+        }
+        for (inward, y) in [(0.0f32, 1.10f32), (0.0, 2.20), (0.24, 2.76)] {
+            let (c, d) = (lerp2(a, b, 0.0), lerp2(a, b, 1.0))
+            m.tube(v3(c.0 + n.0 * inward, y, c.1 + n.1 * inward), v3(d.0 + n.0 * inward, y, d.1 + n.1 * inward), 0.015, 0.015, 5, STEEL, [3.0, 0.42, 0.7, 0.6])
+        }
+    }
+    m
+}
+/// A coin viewer: it looks along +z, its eyepieces toward whoever comes up.
+fn viewer_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let steel: [f32; 4] = [3.0, 0.24, 0.9, 0.8]
+    m.tube(v3(0.0, 0.0, 0.0), v3(0.0, 0.06, 0.0), 0.19, 0.17, 14, IRON, steel)
+    m.tube(v3(0.0, 0.06, 0.0), v3(0.0, 1.10, 0.0), 0.062, 0.050, 12, IRON, places.METAL)
+    cube(mut m, 0.0, 1.13, 0.0, 0.20, 0.07, 0.12, STEEL, steel)
+    // The face everybody remembers: a wide steel brow over two round eyes.
+    places.orb(mut m, v3(0.0, 1.36, 0.0), v3(0.205, 0.185, 0.155), 18, 12, STEEL, steel)
+    for s in [-1.0f32, 1.0] {
+        m.tube(v3(s * 0.085, 1.39, 0.06), v3(s * 0.085, 1.39, 0.215), 0.074, 0.080, 14, STEEL, steel)
+        m.tube(v3(s * 0.085, 1.39, 0.18), v3(s * 0.085, 1.39, 0.20), 0.066, 0.0, 14, INK, [0.0, 0.08, 0.0, 0.0])
+        m.tube(v3(s * 0.036, 1.40, -0.10), v3(s * 0.036, 1.40, -0.185), 0.024, 0.027, 14, IRON, steel)
+        m.tube(v3(s * 0.036, 1.40, -0.1849), v3(s * 0.036, 1.40, -0.178), 0.024, 0.0, 14, INK, [0.0, 0.06, 0.0, 0.0])
+    }
+    cube(mut m, 0.0, 1.265, -0.150, 0.070, 0.055, 0.02, IRON, steel)
+    cube(mut m, 0.0, 1.268, -0.161, 0.005, 0.026, 0.004, INK, POLISHED)
+    m
+}
+/// What one sees round a lens's picture: black, with a round hole of radius 1.
+fn mask_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let n: u32 = 64
+    for k in 0..n {
+        let (a, b) = (std.f32.sin_cos(TAU * k.to_f32() / n.to_f32()), std.f32.sin_cos(TAU * (k + 1).to_f32() / n.to_f32()))
+        m.quad(v3(a.1, a.0, 0.0), v3(a.1 * 9.0, a.0 * 9.0, 0.0), v3(b.1 * 9.0, b.0 * 9.0, 0.0), v3(b.1, b.0, 0.0), [0.0, 0.0, 0.0, 1.0], places.UNLIT)
+    }
+    m
+}
+/// The cloth, from its upper edge; and the window she leans out of.
+fn cloth(a: u32, b: u32) -> math.Vec3 {
+    let (x, y) = (a.to_f32() / 4.0, b.to_f32() / 3.0)
+    v3((x - 0.5) * 1.9, -1.5 * y, 0.55 + 0.16 * std.f32.sin(x * 7.0 + y * 2.0) * y)
+}
+fn duster_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    for i in 0..4u32 { for j in 0..3u32 {
+        m.quad(cloth(i, j + 1), cloth(i + 1, j + 1), cloth(i + 1, j), cloth(i, j), YELLOW, [6.0, 0.8, 0.0, 0.20])
+    } }
+    m
+}
+fn sill_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.quad(v3(-1.3, -0.4, 0.05), v3(1.3, -0.4, 0.05), v3(1.3, 2.0, 0.05), v3(-1.3, 2.0, 0.05), [0.95, 0.66, 0.35, 1.0], LIT_GLASS)
+    cube(mut m, 0.0, -0.45, 0.2, 2.9, 0.14, 0.5, LIME, places.MASONRY)
+    places.orb(mut m, v3(0.45, 0.95, 0.3), v3(0.20, 0.24, 0.20), 8, 6, [0.45, 0.28, 0.20, 1.0], places.PAINT)
+    places.orb(mut m, v3(0.45, 0.35, 0.22), v3(0.38, 0.50, 0.28), 8, 6, [0.20, 0.42, 0.50, 1.0], places.CLOTH)
+    for s in [-1.0f32, 1.0] { m.tube(v3(0.45 + s * 0.3, 0.5, 0.3), v3(s * 0.75, 0.02, 0.55), 0.09, 0.07, 6, [0.20, 0.42, 0.50, 1.0], places.CLOTH) }
+    m
+}
+
+// ---- The observatory (decks_hall.wgsl: data.x is what it is) ----
+
+const H_FLOOR: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+const H_CEILING: [f32; 4] = [1.0, 0.0, 0.0, 0.0]
+const H_WOOD: [f32; 4] = [2.0, 0.0, 0.0, 0.0]
+const H_METAL: [f32; 4] = [3.0, 0.0, 0.0, 0.0]
+const H_LAMP: [f32; 4] = [4.0, 0.0, 0.0, 0.0]
+/// Its outline, corner by corner.
+fn outline(h: f32, cut: f32) -> Vec<(f32, f32)> {
+    let e = cut - h
+    [(-e, -h), (e, -h), (h, -e), (h, e), (e, h), (-e, h), (-h, e), (-h, -e)]
+}
+fn hall_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let ring = outline(PANES + 0.05, CUT + 0.07)
+    for k in 0..8u64 {
+        let (a, b) = (ring[k], ring[(k + 1) % 8])
+        flat(mut m, 0.0, (0.0, 0.0), a, lerp2(a, b, 0.5), b, [0.30, 0.31, 0.33, 1.0], H_FLOOR)
+        flat(mut m, CEILING, (0.0, 0.0), a, lerp2(a, b, 0.5), b, [0.20, 0.21, 0.23, 1.0], H_CEILING)
+        let long = std.f32.hypot(b.0 - a.0, b.1 - a.1)
+        let n = std.f32.round(long / 1.55).to_u32()
+        let turn = math.Quat.from_rotation_y(-std.f32.atan2(b.1 - a.1, b.0 - a.0))
+        let part = engine.Mesh.new()
+        for j in 0..n { let x = long * (j.to_f32() / n.to_f32() - 0.5); cube(mut part, x, CEILING * 0.5, 0.0, if j == 0 { 0.26 } else { 0.055 }, CEILING, if j == 0 { 0.26 } else { 0.13 }, [0.34, 0.36, 0.38, 1.0], H_METAL) }
+        cube(mut part, 0.0, 0.05, 0.0, long, 0.10, 0.20, [0.26, 0.27, 0.29, 1.0], H_METAL)
+        cube(mut part, 0.0, CEILING - 0.14, 0.0, long, 0.28, 0.24, [0.26, 0.27, 0.29, 1.0], H_METAL)
+        let first = m.count().to_u64()
+        add(mut m, part, turn)
+        let (cx, cz) = ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5)
+        for v in first..m.count().to_u64() {
+            let w = v * engine.VERTEX_WORDS
+            m.vertices[w] = (f32.from_bits(m.vertices[w]) + cx).to_bits()
+            m.vertices[w + 2] = (f32.from_bits(m.vertices[w + 2]) + cz).to_bits()
+        }
+    }
+    // The middle: walnut, with the elevators in it.
+    for s in [-1.0f32, 1.0] {
+        wall(mut m, (-CORE * s, s * CORE), (CORE * s, s * CORE), 0.0, CEILING, [0.36, 0.21, 0.12, 1.0], H_WOOD)
+        wall(mut m, (s * CORE, CORE * s), (s * CORE, -CORE * s), 0.0, CEILING, [0.36, 0.21, 0.12, 1.0], H_WOOD)
+        for x in [-4.4f32, 0.0, 4.4] {
+            cube(mut m, x, 1.25, s * (CORE + 0.02), 1.7, 2.5, 0.08, [0.55, 0.57, 0.60, 1.0], H_METAL)
+            cube(mut m, x, 1.25, s * (CORE + 0.065), 0.02, 2.4, 0.02, INK, H_METAL)
+            cube(mut m, x, 2.66, s * (CORE + 0.04), 0.5, 0.06, 0.05, GLOWS, H_LAMP)
+        }
+        cube(mut m, 0.0, 0.08, s * (CORE + 0.02), CORE * 2.0, 0.16, 0.06, INK, H_METAL)
+        cube(mut m, s * (CORE + 0.02), 0.08, 0.0, 0.06, 0.16, CORE * 2.0, INK, H_METAL)
+    }
+    places.sign(mut m, "ELEVATOR", v3(0.0, 3.05, CORE + 0.03), 0.24, places.CREAM, H_LAMP)
+    // Benches, and small lamps in the ceiling that leave the night alone.
+    for (x, z, long) in BENCHES {
+        cube(mut m, x, 0.42, z, if long { 2.8 } else { 0.55 }, 0.09, if long { 0.55 } else { 2.8 }, [0.42, 0.26, 0.15, 1.0], H_WOOD)
+        for s in [-1.0f32, 1.0] { cube(mut m, x + (if long { s * 1.1 } else { 0.0 }), 0.19, z + (if long { 0.0 } else { s * 1.1 }), 0.10, 0.38, 0.10, INK, H_METAL) }
+    }
+    for k in 0..28u32 {
+        let a = k.to_f32() / 28.0 * TAU
+        let (sin, cos) = std.f32.sin_cos(a)
+        let f = 14.0 / std.f32.max(std.f32.abs(sin), std.f32.abs(cos))
+        cube(mut m, cos * f, CEILING - 0.01, sin * f, 0.16, 0.02, 0.16, GLOWS, H_LAMP)
+    }
+    m
+}
+const BENCHES: [(f32, f32, bool); 4] = [(-6.0, 16.5, true), (7.0, 16.5, true), (16.5, 3.0, false), (-16.5, -3.0, false)]
+/// Panes: uv in meters.
+fn pane(mut m: engine.Mesh, a: math.Vec3, b: math.Vec3, c: math.Vec3, d: math.Vec3, long: f32, high: f32, kind: f32) {
+    let n = b.sub(a).cross(d.sub(a)).normalize_or_zero()
+    let data: [f32; 4] = [kind, 0.0, 0.0, 0.0]
+    let i = m.add(engine.Vertex { p: a, n, u: 0.0, v: 0.0, data })
+    let _ = m.add(engine.Vertex { p: b, n, u: long, v: 0.0, data })
+    let _ = m.add(engine.Vertex { p: c, n, u: long, v: high, data })
+    let _ = m.add(engine.Vertex { p: d, n, u: 0.0, v: high, data })
+    m.tri(i, i + 1, i + 2)
+    m.tri(i, i + 2, i + 3)
+}
+fn hall_glass_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let ring = outline(PANES, CUT)
+    for k in 0..8u64 {
+        let (a, b) = (ring[k], ring[(k + 1) % 8])
+        pane(mut m, v3(a.0, 0.1, a.1), v3(b.0, 0.1, b.1), v3(b.0, CEILING, b.1), v3(a.0, CEILING, a.1), std.f32.hypot(b.0 - a.0, b.1 - a.1), CEILING, 0.0)
+    }
+    m
+}
+fn boat_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let hull: [f32; 4] = [0.14, 0.26, 0.34, 1.0]
+    // Its bow along +z.
+    cube(mut m, 0.0, 1.1, 0.0, 9.0, 3.4, 30.0, hull, places.PAINT)
+    places.orb(mut m, v3(0.0, 1.1, 15.0), v3(4.5, 1.7, 5.5), 12, 6, hull, places.PAINT)
+    cube(mut m, 0.0, 4.6, -1.0, 7.8, 3.6, 25.0, places.CREAM, [6.0, 0.3, 0.0, 0.10])
+    cube(mut m, 0.0, 8.2, -2.0, 7.0, 3.2, 20.0, places.CREAM, [6.0, 0.3, 0.0, 0.10])
+    cube(mut m, 0.0, 11.4, 5.0, 5.0, 2.8, 5.0, places.CREAM, [6.0, 0.3, 0.0, 0.10])
+    m.tube(v3(0.0, 9.5, -7.0), v3(0.0, 14.5, -7.6), 1.3, 1.1, 10, [0.70, 0.24, 0.12, 1.0], places.PAINT)
+    m.tube(v3(0.0, 12.0, 2.0), v3(0.0, 17.5, 2.0), 0.16, 0.08, 6, IRON, places.METAL)
+    for s in [-1.0f32, 1.0] {
+        cube(mut m, s * 3.95, 4.9, -1.0, 0.1, 1.3, 23.5, GLOWS, [6.0, 0.3, 0.0, 0.75])
+        cube(mut m, s * 3.55, 8.5, -2.0, 0.1, 1.2, 18.5, GLOWS, [6.0, 0.3, 0.0, 0.75])
+    }
+    cube(mut m, 0.0, 8.5, -12.05, 6.0, 1.2, 0.1, GLOWS, [6.0, 0.3, 0.0, 0.75])
+    cube(mut m, 0.0, 4.9, -13.55, 6.6, 1.3, 0.1, GLOWS, [6.0, 0.3, 0.0, 0.75])
+    cube(mut m, 0.0, 11.8, 7.55, 4.4, 1.2, 0.1, GLOWS, [6.0, 0.3, 0.0, 0.5])
+    places.orb(mut m, v3(0.0, 17.6, 2.0), v3(1.3, 1.3, 1.3), 8, 6, places.WHITE, [6.0, 0.3, 0.0, 1.0])
+    m
+}
+/// Broken ice and foam behind it.
+fn wake_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    for k in 0..90u32 {
+        let f = places.rand(k)
+        let z = -16.0 - 190.0 * f * f
+        let wide = 4.0 + (-z - 16.0) * 0.10
+        let s: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+        let x = s * wide * (0.75 + 0.4 * places.rand(k + 100))
+        let r = (0.9 + 1.8 * places.rand(k + 200)) * (1.0 - 0.5 * f)
+        places.disk(mut m, v3(x, 0.02, z), r, 6, places.WHITE, [0.0, 0.7, 0.0, 0.6])
+    }
+    m
+}
+fn torch_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.tube(v3(0.0, 0.0, -0.09), v3(0.0, 0.0, 0.05), 0.015, 0.015, 10, [0.55, 0.08, 0.08, 1.0], places.METAL)
+    m.tube(v3(0.0, 0.0, 0.05), v3(0.0, 0.0, 0.09), 0.017, 0.025, 10, STEEL, places.METAL)
+    m
+}
+fn beam_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    places.orb(mut m, v3(0.0, 0.0, 0.0), v3(1.0, 1.0, 1.0), 10, 8, places.WHITE, [6.0, 0.3, 0.0, 1.0])
+    m
+}
+
+// ---- The sky deck ----
+
+/// A shade smaller than the city's own, which stands in the same place from far away.
+fn shrunk(p: (f32, f32)) -> (f32, f32) { (22.7 + (p.0 - 22.7) * 0.9990, 19.7 + (p.1 - 19.7) * 0.9990) }
+/// Its paving, round the hole.
+fn slab_floor() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let (u, w, p, t) = (shrunk(UPTOWN), shrunk(WEST), shrunk(POINT), shrunk(TOWER))
+    let outer = [u, p, t]
+    for k in 0..3u64 {
+        let j = (k + 1) % 3
+        flat(mut m, -0.02, outer[k], outer[j], PANE[j], PANE[k], SLATE, FLOOR)
+    }
+    flat(mut m, -0.02, t, p, lerp2(p, w, 0.5), w, SLATE, FLOOR)
+    m
+}
+fn slab_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let (u, w, p, t) = (shrunk(UPTOWN), shrunk(WEST), shrunk(POINT), shrunk(TOWER))
+    let hole = PANE
+    // Wider below, so one sees more than straight down.
+    let mid = ((hole[0].0 + hole[1].0 + hole[2].0) / 3.0, (hole[0].1 + hole[1].1 + hole[2].1) / 3.0)
+    let low = [lerp2(mid, hole[0], 1.42), lerp2(mid, hole[1], 1.42), lerp2(mid, hole[2], 1.42)]
+    let outer = [u, p, t]
+    for k in 0..3u64 {
+        let j = (k + 1) % 3
+        flat(mut m, -2.98, outer[k], outer[j], low[j], low[k], [0.42, 0.44, 0.46, 1.0], places.UNLIT)
+        m.quad(v3(hole[k].0, -0.02, hole[k].1), v3(hole[j].0, -0.02, hole[j].1), v3(low[j].0, -2.98, low[j].1), v3(low[k].0, -2.98, low[k].1), [0.50, 0.52, 0.54, 1.0], places.UNLIT)
+    }
+    flat(mut m, -2.98, t, p, lerp2(p, w, 0.5), w, [0.42, 0.44, 0.46, 1.0], places.UNLIT)
+    for (a, b) in [(u, p), (p, w)] { wall(mut m, a, b, -2.98, -0.02, [0.56, 0.60, 0.64, 1.0], [3.0, 0.4, 0.6, 0.0]) }
+    m
+}
+/// Steel under the glass, and what an ironworker wrote on it.
+fn beams_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    for x in [32.2f32, 35.0] {
+        let (from, to) = if x < 33.0 { (18.6f32, 25.2f32) } else { (22.6f32, 26.0f32) }
+        let z = (from + to) * 0.5
+        cube(mut m, x, -0.66, z, 0.42, 0.045, to - from, [0.45, 0.24, 0.17, 1.0], places.UNLIT)
+        cube(mut m, x, -0.92, z, 0.04, 0.50, to - from, [0.40, 0.21, 0.15, 1.0], places.UNLIT)
+        cube(mut m, x, -1.18, z, 0.42, 0.045, to - from, [0.45, 0.24, 0.17, 1.0], places.UNLIT)
+        for j in 0..14u32 { for s in [-1.0f32, 1.0] { let at = from + 0.3 + j.to_f32() * 0.24; if at < to - 0.2 && (x > 33.0 || at < NAME.2 - 0.95 || at > NAME.2 + 0.95) { places.orb(mut m, v3(x + s * 0.13, -0.633, at), v3(0.028, 0.02, 0.028), 6, 4, [0.42, 0.25, 0.18, 1.0], places.UNLIT) } } }
+    }
+    // By hand: no two letters alike.
+    let word = "JUNE"
+    for k in 0..4u64 {
+        let tilt = 0.10 * (places.rand(k.to_u32() + 7) - 0.5)
+        let right = v3(-tilt, 0.0, 1.0).normalize_or_zero()
+        let up = v3(1.0, 0.0, tilt).normalize_or_zero()
+        let l = match k { 0 => "J", 1 => "U", 2 => "N", _ => "E" }
+        show.letters(mut m, l, v3(NAME.0 + 0.02 * (places.rand(k.to_u32()) - 0.5), -0.6335, NAME.2 + (k.to_f32() - 1.5) * 0.36), right, up, 0.30, YELLOW, [6.0, 0.9, 0.0, 0.17])
+    }
+    let _ = word
+    m.tube(v3(NAME.0 - 0.185, -0.635, NAME.2 - 0.66), v3(NAME.0 - 0.175, -0.635, NAME.2 + 0.70), 0.010, 0.006, 4, YELLOW, [6.0, 0.9, 0.0, 0.17])
+    m
+}
+/// The leaning walls: how far in from the edge they stand, and how far out they lean.
+const STAND_IN: f32 = 0.28
+const LEAN: f32 = 0.34
+const HIGH: f32 = 2.75
+fn edges() -> [((f32, f32), (f32, f32), (f32, f32)); 2] { [(UPTOWN, POINT, (0.7998, -0.6003)), (POINT, WEST, (-0.1503, 0.9886))] }
+struct Side { a: (f32, f32), b: (f32, f32), n: (f32, f32) }
+/// A place along it, so far out from the walls' foot.
+fn Side.at(e: Side, f: f32, out: f32, y: f32) -> math.Vec3 { let p = lerp2(e.a, e.b, f); v3(p.0 + e.n.0 * (out - STAND_IN), y, p.1 + e.n.1 * (out - STAND_IN)) }
+fn blown(j: u32) -> f32 { 0.05 + 0.15 * places.rand(j + 300) * places.rand(j + 41) }
+fn walls_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    for (a, b, n) in edges() {
+        let long = std.f32.hypot(b.0 - a.0, b.1 - a.1)
+        let count = std.f32.round(long / 1.9).to_u32()
+        let e = Side { a, b, n }
+        for k in 0..count {
+            let (f, g) = (k.to_f32() / count.to_f32() + 0.012 / long, (k + 1).to_f32() / count.to_f32() - 0.012 / long)
+            pane(mut m, e.at(f, 0.0, 0.0), e.at(g, 0.0, 0.0), e.at(g, LEAN, HIGH), e.at(f, LEAN, HIGH), long / count.to_f32(), HIGH, 1.0)
+        }
+    }
+    pane(mut m, v3(PANE[0].0, -0.012, PANE[0].1), v3(PANE[1].0, -0.012, PANE[1].1), v3(PANE[2].0, -0.012, PANE[2].1), v3(PANE[2].0, -0.012, PANE[2].1), 8.0, 8.0, 2.0)
+    m
+}
+fn deck_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    for (a, b, n) in edges() {
+        let long = std.f32.hypot(b.0 - a.0, b.1 - a.1)
+        let count = std.f32.round(long / 1.9).to_u32()
+        let e = Side { a, b, n }
+        // A steel shoe the glass stands in, a light along it, and the glass's own green edges.
+        m.tube(e.at(0.0, -0.02, 0.05), e.at(1.0, -0.02, 0.05), 0.075, 0.075, 6, STEEL, places.METAL)
+        m.tube(e.at(0.0, -0.11, 0.035), e.at(1.0, -0.11, 0.035), 0.018, 0.018, 5, GLOWS, LAMP)
+        for k in 0..=count { let f = k.to_f32() / count.to_f32(); m.tube(e.at(f, 0.0, 0.05), e.at(f, LEAN, HIGH), 0.007, 0.007, 4, [0.30, 0.44, 0.42, 1.0], [0.0, 0.3, 0.0, 0.0]) }
+        m.tube(e.at(0.0, LEAN, HIGH), e.at(1.0, LEAN, HIGH), 0.011, 0.011, 4, [0.55, 0.70, 0.68, 1.0], [0.0, 0.3, 0.0, 0.3])
+        // Snow the wind has put along the foot.
+        let n2: u32 = 24
+        for k in 0..n2 {
+            let (da, db) = (blown(k), blown(k + 1))
+            let (f, g) = (k.to_f32() / n2.to_f32(), (k + 1).to_f32() / n2.to_f32())
+            m.quad(e.at(f, -0.06, da), e.at(g, -0.06, db), e.at(g, -0.30 - 2.2 * db, 0.0), e.at(f, -0.30 - 2.2 * da, 0.0), places.WHITE, [0.0, 0.83, 0.0, 1.0])
+        }
+    }
+    // A steel rim round the glass floor.
+    for k in 0..3u64 { let (a, b) = (PANE[k], PANE[(k + 1) % 3]); m.tube(v3(a.0, -0.012, a.1), v3(b.0, -0.012, b.1), 0.045, 0.045, 6, STEEL, [3.0, 0.4, 0.8, 0.2]) }
+    // The tower's side of it: a warm glass front, and the way back down.
+    let front = engine.Mesh.new()
+    let (from, to) = (1.2f32, 24.8f32)
+    front.quad(v3(-to, 0.15, 0.07), v3(-from, 0.15, 0.07), v3(-from, 3.3, 0.07), v3(-to, 3.3, 0.07), [0.90, 0.66, 0.40, 1.0], LIT_GLASS)
+    for j in 0..=10u32 { cube(mut front, -from - (to - from) * j.to_f32() / 10.0, 1.7, 0.10, 0.09, 3.4, 0.16, INK, places.METAL) }
+    cube(mut front, -(from + to) * 0.5, 3.45, 0.42, to - from + 0.4, 0.22, 0.95, IRON, places.METAL)
+    cube(mut front, -(from + to) * 0.5, 0.08, 0.12, to - from, 0.18, 0.14, INK, places.METAL)
+    for x in [-14.1f32, -13.0, -11.9] { cube(mut front, x, 1.3, 0.20, 0.10, 2.6, 0.20, STEEL, places.METAL) }
+    cube(mut front, -13.0, 2.64, 0.20, 2.3, 0.12, 0.22, STEEL, places.METAL)
+    cube(mut front, -13.0, 2.98, 0.24, 2.3, 0.44, 0.10, INK, places.METAL)
+    places.sign(mut front, "ELEVATOR", v3(-13.0, 2.98, 0.30), 0.24, GLOWS, LAMP)
+    // (Turned to look along +x: what was -x is now downtown.)
+    let turned = engine.Mesh.new()
+    add(mut turned, front, math.Quat.from_rotation_y(0.5 * PI))
+    for v in 0..turned.count().to_u64() { let w = v * engine.VERTEX_WORDS; turned.vertices[w] = (f32.from_bits(turned.vertices[w]) + 22.0).to_bits() }
+    add(mut m, turned, math.Quat.IDENTITY)
+    m.quad(v3(2.0, 0.15, 25.78), v3(21.4, 0.15, 25.78), v3(21.4, 3.3, 25.78), v3(2.0, 3.3, 25.78), [0.90, 0.66, 0.40, 1.0], LIT_GLASS)
+    for j in 0..=8u32 { cube(mut m, 2.0 + 19.4 * j.to_f32() / 8.0, 1.7, 25.80, 0.09, 3.4, 0.16, INK, places.METAL) }
+    // Steps to sit on, by the corner.
+    for j in 0..3u32 { let f = j.to_f32(); cube(mut m, 23.0 + 0.4 * f, 0.18 + 0.18 * (2.0 - f), 8.0 - 1.5, 0.42, 0.36 + 0.36 * (2.0 - f), 4.0, SLATE, places.MASONRY) }
+    m
+}
+
+// ---- Walls to bump into ----
+
+const SOLID: u32 = 4000000010
+struct Faces { all: Vec<([math.Vec3; 3], u32)> }
+fn Faces.quad(mut t: Faces, p: errands.Spot, a: math.Vec3, b: math.Vec3, c: math.Vec3, d: math.Vec3, what: u32) {
+    let q = [p.at(a.x, a.y, a.z), p.at(b.x, b.y, b.z), p.at(c.x, c.y, c.z), p.at(d.x, d.y, d.z)]
+    t.all.push(([q[0], q[1], q[2]], what))
+    t.all.push(([q[0], q[2], q[3]], what))
+}
+fn Faces.wall(mut t: Faces, p: errands.Spot, a: (f32, f32), b: (f32, f32), high: f32) {
+    // (In pieces: a wall is found by the squares it stands in.)
+    let n = std.f32.ceil(std.f32.hypot(b.0 - a.0, b.1 - a.1) / 6.0).to_u32()
+    for k in 0..n {
+        let (c, d) = (lerp2(a, b, k.to_f32() / n.to_f32()), lerp2(a, b, (k + 1).to_f32() / n.to_f32()))
+        t.quad(p, v3(c.0, -0.5, c.1), v3(d.0, -0.5, d.1), v3(d.0, high, d.1), v3(c.0, high, c.1), engine.KIND_STRUCTURES | (15 << 8))
+    }
+}
+fn Faces.floor(mut t: Faces, p: errands.Spot, x0: f32, z0: f32, x1: f32, z1: f32, what: u32) { t.quad(p, v3(x0, 0.0, z1), v3(x1, 0.0, z1), v3(x1, 0.0, z0), v3(x0, 0.0, z0), what) }
+
+fn solid_of(k: u64) -> engine.Solid {
+    let t = Faces { all: [] }
+    let c = cab(k)
+    let hard = engine.KIND_STRUCTURES | (15 << 8)
+    t.floor(c, -HALF - 0.3, -DEEP - 0.3, HALF + 0.3, DEEP + 0.3, hard)
+    for (a, b) in [((-HALF, -DEEP), (HALF, -DEEP)), ((HALF, -DEEP), (HALF, DEEP)), ((HALF, DEEP), (-HALF, DEEP)), ((-HALF, DEEP), (-HALF, -DEEP))] { t.wall(c, a, b, TALL) }
+    let p = top(k)
+    match k {
+        EMPIRE => {
+            let stone = engine.KIND_STRUCTURES
+            let (x, z) = (RAIL.0 + 0.3, RAIL.1 + 0.3)
+            t.floor(p, -x, -z, x, -WALL.1 + 0.4, stone)
+            t.floor(p, -x, WALL.1 - 0.4, x, z, stone)
+            t.floor(p, -x, -z, -WALL.0 + 0.4, z, stone)
+            t.floor(p, WALL.0 - 0.4, -z, x, z, stone)
+            let (rx, rz) = (RAIL.0 - 0.06, RAIL.1 - 0.06)
+            for (a, b) in [((-rx, -rz), (rx, -rz)), ((rx, -rz), (rx, rz)), ((rx, rz), (-rx, rz)), ((-rx, rz), (-rx, -rz))] { t.wall(p, a, b, 6.0) }
+            let (wx, wz) = (WALL.0 + 0.14, WALL.1 + 0.14)
+            for (a, b) in [((-wx, -wz), (wx, -wz)), ((wx, -wz), (wx, wz)), ((wx, wz), (-wx, wz)), ((-wx, wz), (-wx, -wz))] { t.wall(p, a, b, 6.0) }
+        }
+        TRADE => {
+            t.floor(p, -PANES - 0.3, -PANES - 0.3, PANES + 0.3, PANES + 0.3, hard)
+            t.quad(p, v3(-PANES, CEILING, -PANES), v3(PANES, CEILING, -PANES), v3(PANES, CEILING, PANES), v3(-PANES, CEILING, PANES), hard)
+            let ring = outline(PANES - 0.12, CUT - 0.17)
+            for j in 0..8u64 { t.wall(p, ring[j], ring[(j + 1) % 8], CEILING) }
+            let e = CORE + 0.08
+            for (a, b) in [((-e, -e), (e, -e)), ((e, -e), (e, e)), ((e, e), (-e, e)), ((-e, e), (-e, -e))] { t.wall(p, a, b, CEILING) }
+            for (x, z, long) in BENCHES {
+                let (hx, hz) = if long { (1.4f32, 0.28f32) } else { (0.28f32, 1.4f32) }
+                for (a, b) in [((x - hx, z - hz), (x + hx, z - hz)), ((x + hx, z - hz), (x + hx, z + hz)), ((x + hx, z + hz), (x - hx, z + hz)), ((x - hx, z + hz), (x - hx, z - hz))] { t.wall(p, a, b, 0.47) }
+            }
+        }
+        _ => {
+            t.floor(p, -2.0, 25.0, 48.0, 34.0, engine.KIND_STRUCTURES)
+            t.floor(p, 21.4, -1.0, 48.0, 25.0, engine.KIND_STRUCTURES)
+            for (a, b, n) in edges() {
+                let i = STAND_IN + 0.14
+                let (dx, dz) = (n.0 * i, n.1 * i)
+                t.wall(p, (a.0 - dx, a.1 - dz), (b.0 - dx, b.1 - dz), 6.0)
+            }
+            t.wall(p, (TOWER.0 + 0.24, -3.0), (TOWER.0 + 0.24, TOWER.1 + 0.24), 6.0)
+            t.wall(p, (TOWER.0 + 0.24, TOWER.1 + 0.24), (-4.0, TOWER.1 + 0.24), 6.0)
+            for (a, b) in [((22.0f32, 4.4f32), (24.05f32, 4.4f32)), ((24.05, 4.4), (24.05, 8.6)), ((24.05, 8.6), (22.0, 8.6))] { t.wall(p, a, b, 1.1) }
+        }
+    }
+    // As unpack.blood lays a tile out: the triangles, where each square's list starts, the lists, no snowbanks.
+    let (ox, oz) = (p.x - 250.0, p.z - 250.0)
+    let words: Vec<f32> = [f32.from_bits(t.all.len().to_u32())]
+    let squares = unpack.GRID * unpack.GRID
+    let lists: Vec<Vec<u32>> = []
+    for _k in 0..squares { lists.push([]) }
+    for i in 0..t.all.len() {
+        let lo = math.Vec2.new(1000.0, 1000.0)
+        let hi = math.Vec2.new(-1000.0, -1000.0)
+        for w in t.all[i].0 {
+            let q = v3((w.x.to_f64() - ox).to_f32(), w.y, (w.z.to_f64() - oz).to_f32())
+            for x in [q.x, q.y, q.z] { words.push(x) }
+            lo = lo.min(math.Vec2.new(q.x, q.z))
+            hi = hi.max(math.Vec2.new(q.x, q.z))
+        }
+        words.push(f32.from_bits(t.all[i].1))
+        for z in unpack.square(lo.y)..=unpack.square(hi.y) { for x in unpack.square(lo.x)..=unpack.square(hi.x) { lists[z * unpack.GRID + x].push(i.to_u32()) } }
+    }
+    let n: u32 = 0
+    for l in lists {
+        words.push(f32.from_bits(n))
+        n += l.len().to_u32()
+    }
+    words.push(f32.from_bits(n))
+    for l in lists { for i in l { words.push(f32.from_bits(i)) } }
+    for _k in 0..squares { words.push(0.0) }
+    engine.Solid.new(SOLID + k.to_u32(), ox, oz, words.view_of())
+}
+/// The walls of where one is (or is about to be), and only those.
+pub fn Decks.build(d: Decks, mut world: engine.World) {
+    let want = if d.place != STREET || d.going == 1 { SOLID + d.at.to_u32() } else { 0 }
+    for k in 0..3u32 { if SOLID + k != want && world.has_solid(SOLID + k) { world.solids.retain { s => s.id != SOLID + k } } }
+    if want != 0 && !world.has_solid(want) { world.solids.push(solid_of(d.at)) }
+}
+
+// ---- All of it together ----
+
+struct Models {
+    stuff: engine.Material
+    glass: engine.Material
+    slab: quests.Thing
+    paving: quests.Thing
+    floor: engine.Material
+    portals: Vec<Vec<quests.Thing>>
+    /// Each tower's top, made when one first goes near its door; the elevators'.
+    tops: Vec<Vec<quests.Thing>>
+    cabs: Vec<Vec<quests.Thing>>
+    viewer: quests.Thing
+    mask: quests.Thing
+    duster: quests.Thing
+    sill: quests.Thing
+    boat: quests.Thing
+    wake: quests.Thing
+    beam: quests.Thing
+    torch: quests.Thing
+    needle: quests.Thing
+    hall: engine.Material
+    show: engine.Material
+}
+fn Models.new(mut r: engine.Renderer) -> Models needs { engine.Host } {
+    let stuff = r.material("places_material", engine.MaterialOptions { two_sided: true })
+    let glass = r.glass_material("decks_glass", engine.MaterialOptions { two_sided: true })
+    let floor = r.material("decks_floor", engine.MaterialOptions { two_sided: true, shadow: false })
+    Models {
+        stuff, glass, floor, paving: piece(mut r, floor, slab_floor(), 60.0, 1700.0, 0.0), portals: [[], [], []], tops: [[], [], []], cabs: [[], [], []]
+        slab: piece(mut r, stuff, slab_mesh(), 60.0, 1700.0, 500.0), viewer: piece(mut r, stuff, viewer_mesh(), 1.6, 60.0, 40.0), mask: piece(mut r, engine.Material { shadow: 0, ..stuff }, mask_mesh(), 9.0, 50.0, 0.0)
+        duster: piece(mut r, stuff, duster_mesh(), 2.5, 3000.0, 0.0), sill: piece(mut r, stuff, sill_mesh(), 2.5, 3000.0, 0.0), boat: piece(mut r, stuff, boat_mesh(), 24.0, 9000.0, 0.0), wake: piece(mut r, engine.Material { shadow: 0, ..stuff }, wake_mesh(), 220.0, 9000.0, 0.0)
+        beam: piece(mut r, engine.Material { shadow: 0, ..stuff }, beam_mesh(), 1.1, 9000.0, 0.0), torch: piece(mut r, stuff, torch_mesh(), 0.2, 20.0, 8.0), needle: piece(mut r, stuff, needle_mesh(), 0.3, 20.0, 0.0)
+        hall: r.material("decks_hall", engine.MaterialOptions { two_sided: true, shadow: false }), show: r.material("decks_show", engine.MaterialOptions { two_sided: true, shadow: false })
+    }
+}
+/// The sky deck's slab: the city's own has no hole for its glass, so near by this stands in for it.
+fn Models.slab(mut a: Models, cam: engine.Camera) {
+    let p = top(EDGE)
+    let far = std.f32.hypot((cam.x - p.x).to_f32(), (cam.z - p.z).to_f32())
+    if far < 1700.0 { a.slab.put(p.at(0.0, 0.0, 0.0), math.Quat.from_rotation_y(p.yaw), 1.0, places.WHITE) }
+    if far < 1700.0 { a.paving.put(p.at(0.0, 0.0, 0.0), math.Quat.from_rotation_y(p.yaw), 1.0, places.WHITE) }
+}
+fn Models.portal(mut a: Models, mut r: engine.Renderer, k: u64, ground: f32, night: f32, far: f32) needs { engine.Host } {
+    if a.portals[k].len() == 0 { a.portals[k].push(piece(mut r, a.stuff, portal_mesh(k), 7.0, 270.0, 60.0)) }
+    let p = errands.Spot { y: ground.to_f64(), ..street(k) }
+    for t in mut a.portals[k] { t.put(p.at(0.0, 0.0, 0.0), math.Quat.from_rotation_y(p.yaw), 1.0, places.WHITE) }
+    if night > 0.03 && far < 90.0 {
+        let f = night * ease(90.0, 65.0, far)
+        for (x, y, z, reach, c) in [(0.0f32, 3.1f32, 1.7f32, 6.5f32, 3.4f32), (-2.5, 2.8, 1.3, 4.5, 1.1), (2.5, 2.8, 1.3, 4.5, 1.1)] {
+            let at = p.at(x, y, z)
+            r.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach, color: (if k == TRADE { v3(0.85, 0.95, 1.0) } else { v3(1.0, 0.70, 0.40) }).scale(c * f) })
+        }
+    }
+}
+fn shines(p: errands.Spot, color: math.Vec3, x: f32, y: f32, z: f32, reach: f32, c: f32) -> engine.Lamp {
+    let at = p.at(x, y, z)
+    engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach, color: color.scale(c) }
+}
+fn Decks.draw_cab(mut d: Decks, mut a: Models, mut s: quests.Stage, mut r: engine.Renderer, me: player.Player) needs { engine.Host } {
+    let k = d.at
+    if a.cabs[k].len() == 0 {
+        a.cabs[k].push(piece(mut r, a.stuff, cab_mesh(k), 3.0, 60.0, 0.0))
+        a.cabs[k].push(piece(mut r, a.stuff, leaf_mesh(k), 1.5, 60.0, 0.0))
+        a.cabs[k].push(piece(mut r, a.stuff, lobby_mesh(k), 20.0, 60.0, 0.0))
+        if k == TRADE { a.cabs[k].push(piece(mut r, a.show, show_mesh(), 3.0, 60.0, 0.0)) }
+    }
+    let p = cab(k)
+    let turn = math.Quat.from_rotation_y(p.yaw)
+    let open = d.doors()
+    let climb = d.climb()
+    a.cabs[k][0].put(p.at(0.0, 0.0, 0.0), turn, 1.0, places.WHITE)
+    for x in [-1.0f32, 1.0] { a.cabs[k][1].put(p.at(x * (0.5 + open * 0.94) * DOOR, 0.0, -DEEP - 0.05), turn, 1.0, places.WHITE) }
+    if open > 0.0 { a.cabs[k][2].put(p.at(0.0, 0.0, 0.0), turn, 1.0, places.WHITE) }
+    if k == TRADE { a.cabs[k][3].put(p.at(0.0, 0.0, 0.0), turn, 1.0, [climb, 0.0, 0.0, 1.0]) }
+    if k == EMPIRE { a.needle.put(p.at(0.0, 2.18, -DEEP + 0.05), turn.mul(math.Quat.from_rotation_z(1.45 - 2.9 * climb)), 1.0, places.WHITE) }
+    // Its lamp, the hall's while the doors stand open, and each floor's as it goes by.
+    let warm = match k { EMPIRE => v3(1.0, 0.72, 0.42), TRADE => v3(0.75, 0.88, 1.0), _ => v3(1.0, 0.95, 0.88) }
+    r.lamps.push(shines(p, warm, 0.0, 2.25, 0.0, 4.5, if k == TRADE { 0.8 } else { 2.6 }))
+    if open > 0.0 { for j in 0..3u32 { r.lamps.push(shines(p, warm, 0.0, 3.6, -3.5 - 5.0 * j.to_f32(), 11.0, 13.0)) } }
+    else {
+        let going = std.f32.abs(climb - 0.5) < 0.497
+        if going { let f = std.f32.rem_euclid(climb * 24.0, 1.0); r.lamps.push(shines(p, warm, 0.0, if d.up { 2.4 - 2.6 * f } else { -0.2 + 2.6 * f }, -DEEP + 0.03, 1.3, 1.1)) }
+    }
+    s.room = .Some(quests.Room {
+        light: engine.Light { dir: v3(0.0, 1.0, 0.0), color: v3(0.0, 0.0, 0.0), sun: v3(0.0, -1.0, 0.0), night: 1.0, exposure: 1.35 }
+        weather: engine.Weather { snow_cover: 0.0, falling: 0.0, clouds: 0.0, haze: 0.0, wind_x: 0.0, wind_z: 0.0, wet: 0.0 }
+    })
+    let _ = me
+}
+fn Decks.draw_top(mut d: Decks, mut a: Models, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, k: u64, night: f32) needs { engine.Host } {
+    let phone = r.tier.level == 0
+    if a.tops[k].len() == 0 {
+        match k {
+            EMPIRE => {
+                a.tops[k].push(piece(mut r, a.stuff, terrace_mesh(), 32.0, 200.0, 90.0))
+                a.tops[k].push(piece(mut r, a.floor, terrace_floor(), 32.0, 200.0, 0.0))
+                a.tops[k].push(piece(mut r, a.stuff, fence_mesh(if phone { 0.30 } else { 0.165 }), 30.0, 200.0, if phone { 0.0 } else { 60.0 }))
+            }
+            TRADE => {
+                a.tops[k].push(piece(mut r, a.hall, hall_mesh(), 36.0, 200.0, 0.0))
+                a.tops[k].push(piece(mut r, a.glass, hall_glass_mesh(), 36.0, 200.0, 0.0))
+            }
+            _ => {
+                a.tops[k].push(piece(mut r, a.stuff, deck_mesh(), 60.0, 200.0, 90.0))
+                a.tops[k].push(piece(mut r, a.stuff, beams_mesh(), 60.0, 200.0, 0.0))
+                a.tops[k].push(piece(mut r, a.glass, walls_mesh(), 60.0, 200.0, 0.0))
+            }
+        }
+    }
+    let p = top(k)
+    let turn = math.Quat.from_rotation_y(p.yaw)
+    for t in mut a.tops[k] { t.put(p.at(0.0, 0.0, 0.0), turn, 1.0, places.WHITE) }
+    let cam = me.cam
+    if k == TRADE && d.place == TOP {
+        // Indoors, high over everything else: what's above its floor is in the room.
+        s.indoors = true
+        r.wall = math.Vec4.new(0.0, 1.0, 0.0, (cam.y - p.y).to_f32() + 0.3)
+        r.room = v3(0.030, 0.027, 0.025).lerp(v3(0.34, 0.37, 0.42), 1.0 - night)
+        for (x, z) in [(-14.0f32, -14.0f32), (14.0, -14.0), (14.0, 14.0), (-14.0, 14.0)] {
+            let at = p.at(x, 4.2, z)
+            r.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach: 17.0, color: v3(1.0, 0.72, 0.45).scale(2.6 * (0.25 + 0.75 * night)) })
+        }
+    } else if k == EMPIRE {
+        for v in VIEWERS { if d.viewer == NONE || d.bent < 0.5 || VIEWERS[d.viewer].0 != v.0 { a.viewer.put(p.at(v.0, 0.0, v.1), math.Quat.from_rotation_y(p.yaw + v.2 + PI), 1.0, places.WHITE) } }
+        if night > 0.03 && d.bent < 0.9 {
+            for (x, z) in [(-12.0f32, -12.3f32), (0.0, -12.4), (12.0, -12.3), (-12.0, 12.3), (0.0, 12.3), (12.0, 12.3), (20.0, 0.0), (-20.0, 0.0)] {
+                let at = p.at(x, 2.5, z)
+                r.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach: 8.0, color: v3(1.0, 0.66, 0.34).scale(2.4 * night) })
+            }
+        }
+    } else if k == EDGE && night > 0.03 {
+        for (x, z, c) in [(24.0f32, 6.0f32, 2.4f32), (24.0, 13.0, 3.0), (24.0, 21.0, 2.4), (14.0, 27.2, 2.0), (4.0, 26.6, 1.4), (31.0, 12.5, 0.9), (38.0, 22.5, 0.9), (36.5, 29.5, 0.9), (43.5, 31.0, 0.9)] {
+            let at = p.at(x, if c > 1.2 { 3.0 } else { 0.35 }, z)
+            r.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach: 9.0, color: v3(1.0, 0.70, 0.40).scale(c * night) })
+        }
+    }
+    // Who else came up.
+    let t = d.time
+    for j in 0..VISITORS {
+        let g = visitor(k, j)
+        let at = p.at(g.x, 0.0, g.z)
+        let yaw = p.yaw + g.yaw
+        let pose: Option<figure.Pose> = .None
+        if crowd.rig.ready() && crowd.due(at, cam, r.frame) {
+            let f = j.to_f32() * 1.7
+            let q = errands.standing(crowd.rig, t + f * 3.0, 0.55 * std.f32.sin(t * 0.23 + f), 0.16 + 0.12 * std.f32.sin(t * 0.17 + f * 2.0), 0.0, 0.0)
+            // Every so often one points something out.
+            let shows = ease(0.75, 0.9, std.f32.sin(t * 0.21 + f * 1.3))
+            if shows > 0.0 { market.hand(crowd.rig, mut q, false, v3(-0.05, 1.09, 0.29).lerp(v3(-0.30, 1.47, 0.62), shows), 0.5) }
+            pose = .Some(q)
+        }
+        crowd.act(r, cam, at, yaw, g.look, move pose)
+    }
+    if k == EMPIRE && d.bent > 0.0 {
+        // The dark round the lens.
+        let f = ease(0.0, 1.0, d.bent)
+        let high = std.f32.tan(cam.fov * 0.5) * 0.4
+        let at = cam.forward().scale(0.4).add(v3(cam.x.to_f32(), cam.y.to_f32(), cam.z.to_f32()))
+        a.mask.put(at, math.Quat.from_rotation_y(cam.yaw).mul(math.Quat.from_rotation_x(cam.pitch)), high * std.f32.lerp(3.4, 0.92, f), places.WHITE)
+    }
+}
+fn Models.send(mut a: Models, mut r: engine.Renderer) {
+    for group in mut a.portals { for t in mut group { t.send(mut r) } }
+    for group in mut a.tops { for t in mut group { t.send(mut r) } }
+    for group in mut a.cabs { for t in mut group { t.send(mut r) } }
+    a.slab.send(mut r)
+    a.paving.send(mut r)
+    a.viewer.send(mut r)
+    a.mask.send(mut r)
+    a.duster.send(mut r)
+    a.sill.send(mut r)
+    a.boat.send(mut r)
+    a.wake.send(mut r)
+    a.beam.send(mut r)
+    a.torch.send(mut r)
+    a.needle.send(mut r)
+}
