@@ -23,13 +23,13 @@ pub struct Tier {
 pub fn Tier.of(level: u32) -> Tier {
     match level {
         0 => Tier { level: 0, reach: [260.0, 1300.0, 7000.0], cascades: 2, shadow_size: 1024, scans: 512, occlusion: false, reflections: false,
-            bounce: false, detail: 0.5, lamps: 48, flakes: 2500 }
+            bounce: false, detail: 0.5, lamps: 48, flakes: 5000 }
         1 => Tier { level: 1, reach: [480.0, 2600.0, 12000.0], cascades: 3, shadow_size: 2048, scans: 1024, occlusion: true, reflections: false,
-            bounce: false, detail: 0.75, lamps: 128, flakes: 7000 }
+            bounce: false, detail: 0.75, lamps: 128, flakes: 14000 }
         2 => Tier { level: 2, reach: [800.0, 4200.0, 18000.0], cascades: 4, shadow_size: 2048, scans: 1024, occlusion: true, reflections: true,
-            bounce: true, detail: 1.0, lamps: 256, flakes: 14000 }
+            bounce: true, detail: 1.0, lamps: 256, flakes: 32000 }
         _ => Tier { level: 3, reach: [1300.0, 6500.0, 24000.0], cascades: 4, shadow_size: 4096, scans: 1024, occlusion: true, reflections: true,
-            bounce: true, detail: 1.5, lamps: 512, flakes: 24000 }
+            bounce: true, detail: 1.5, lamps: 512, flakes: 60000 }
     }
 }
 
@@ -187,6 +187,8 @@ pub struct MaterialOptions {
     /// A layout and bind group of its own at group 2 (0: none).
     pub layout: u32 = 0
     pub bind: u32 = 0
+    /// Bent by bones (figure.blood): layout and bind are its Skins'; shaders/skin.wgsl comes along.
+    pub skinned: bool = false
 }
 
 pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { Host } {
@@ -291,10 +293,11 @@ priv fn screen_pipeline(l: Layouts, shaders: str, group: u32, entry: str, target
 pub fn Renderer.material(r: Renderer, name: str, o: MaterialOptions) -> Material needs { Host } {
     let l = r.layouts
     let cull = if o.two_sided { "none" } else { "back" }
-    let surface = Host.pipeline_new("{'label':'$name','shaders':['common','model','gbuffer','$name','keep_default?keep','deform_default?deform'],'layouts':[${l.frame},${l.inst},${o.layout}],'buffers':[$VERTEX_SPEC],$GBUFFER,'cull':'$cull','depth':{'compare':'greater'}}")
+    let deform = if o.skinned { "'skin','deform_skin?deform'" } else { "'deform_default?deform'" }
+    let surface = Host.pipeline_new("{'label':'$name','shaders':['common','model','gbuffer','$name','keep_default?keep',$deform],'layouts':[${l.frame},${l.inst},${o.layout}],'buffers':[$VERTEX_SPEC],$GBUFFER,'cull':'$cull','depth':{'compare':'greater'}}")
     let fragment = if o.holes { "'fs_shadow'" } else { "null" }
     let shadow = if o.shadow {
-        Host.pipeline_new("{'label':'$name shadow','shaders':['common','model','model_shadow','gbuffer','$name','keep_default?keep','deform_default?deform'],'layouts':[${l.frame},${l.inst},${o.layout},${l.cascade}],'buffers':[$VERTEX_SPEC],'vertex':'vs_shadow','fragment':$fragment,'depth':{'compare':'less','slope':1.5,'bias':1}}")
+        Host.pipeline_new("{'label':'$name shadow','shaders':['common','model','model_shadow','gbuffer','$name','keep_default?keep',$deform],'layouts':[${l.frame},${l.inst},${o.layout},${l.cascade}],'buffers':[$VERTEX_SPEC],'vertex':'vs_shadow','fragment':$fragment,'depth':{'compare':'less','slope':1.5,'bias':1}}")
     } else { 0u32 }
     Material { surface, shadow, bind: o.bind }
 }

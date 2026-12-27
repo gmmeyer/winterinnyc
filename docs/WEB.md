@@ -7,7 +7,7 @@ is only a reference to port from (never edit it), and its shaders and scripts kn
 - `web/blood/` the engine and game, in **Blood** (pre-alpha language, compiled to WebAssembly). `gpu.blood` what the
   host lends us and the command recorder; `render.blood` the renderer; `sets.blood` instanced models with levels of
   detail; `mesh.blood` building meshes; `world.blood` tiles; `solid.blood` collision; `daylight.blood` sun and
-  weather; `lamps.blood` a small example module; `root.blood` the game: exports, and the calls to every module.
+  weather; `figure.blood` people's skeleton, moves, poses, reaching and skinning; `lamps.blood` a small example module; `root.blood` the game: exports, and the calls to every module.
 - `web/shaders/` WGSL. `common.wgsl` (frame uniform `F`, noise, scanned materials, snow, `Surface`), `city.wgsl` and
   `model.wgsl` (the vertex stages your material file sits beside; read their headers), `lit.wgsl` (for see-through
   things). `ground.wgsl`, `bank.wgsl` and `snowfall.wgsl` are good examples.
@@ -25,7 +25,8 @@ is only a reference to port from (never edit it), and its shaders and scripts kn
     blood guide language | ownership | effects | traps | std | list      # read the first four before writing Blood
     blood map 'math.*' --sig                                             # a package's API
 
-`at` is x, y, z, yaw, pitch (degrees; yaw 0 looks north, positive turns left). `still` freezes the clock.
+`at` is x, y, z, yaw, pitch (degrees; yaw 0 looks north, positive turns left). `still` freezes the clock; `&walk`
+puts you there on foot (the engine finds the ground) instead of flying.
 **Look at your pictures**, compare them with real photos of winter New York in your mind, and keep going until they hold
 up: at eye level, close and far, noon, dusk (time=16.8), night (time=19), clear and snowing. Zero errors printed.
 
@@ -35,6 +36,9 @@ when running `tools/winter/pack_web.py` in a worktree, then point `WINTER_CITY` 
 
 Handy views: Fifth Ave/29th `-127,14.2,1445,3.8,4`; Times Square `13,16.1,-67,159.5,10`; Flatiron
 `-291,13.8,1711,167.1,8`; Broadway/72nd `350,27,-2333,118,0`; Central Park from the air `600,120,-1200,-30,-15`.
+
+`PERF=1` reports `frame`, the GPU's time for the whole frame: trust that one. Passes overlap on Apple GPUs, so theirs are
+only good for comparing with themselves.
 
 ## Rules
 
@@ -53,6 +57,8 @@ Handy views: Fifth Ave/29th `-127,14.2,1445,3.8,4`; Times Square `13,16.1,-67,15
   in `root.blood` in the spirit of `lamps`: `tile(id, info, data)`, `gone(id)`, `update/draw(...)`. Give its functions
   that make GPU things `needs { engine.Host }`. Touch only your files, those lines, and the smallest additions to the engine you
   need (say which in your report).
+- The tiles wind triangles clockwise (Godot's way); `Mesh` and glTF counter-clockwise. Files asked for with `Host.file_load`
+  come through `file_ready` by number: each module has a hundred of its own (people 100, player 200, trees 300, props 400, cars 500, places 600).
 - Your last level of polish is snow: `snow_amount(normal, world, exposure)` and `snow_color(world)` put it on what faces the sky.
 - Commit in your worktree's branch as you go (plain-English subject, no push). End with a short report: what works, how you checked
   it, picture paths, what's left, engine changes.

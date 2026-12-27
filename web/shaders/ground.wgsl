@@ -84,7 +84,7 @@ fn surface(v: V) -> Surface {
     relief = 0.5; dirt = 0.22;
   }
   // Falling hard, fresh snow covers everything.
-  let fresh = smoothstep(0.55, 1.0, F.weather.y) * 0.9 * (0.7 + 0.3 * noise(p * 1.1));
+  let fresh = smoothstep(0.2, 0.9, F.weather.y) * 0.92 * (0.7 + 0.3 * noise(p * 1.1));
   dirt *= 1.0 - fresh; snow = max(snow, fresh); wet *= 1.0 - snow;
   if (snow > 0.01) {
     var white = snow_color(v.world);
