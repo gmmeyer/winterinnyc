@@ -1,0 +1,356 @@
+/// What the city sounds like: footsteps by surface and pace, the bike, beds that change with place, height,
+/// hour and weather, and the far-off things (horns, sirens, the subway, a plow, skaters).
+///
+/// It knows nothing of the player or the renderer: each frame it's told plain `Facts`, and it asks the host to
+/// play the files in web/public/audio (made by tools/winter/web_sounds.py).
+namespace audio
+
+/// What the player is doing and what's around, for one frame. Whoever moves the player fills this in.
+@derive(Copy)
+pub struct Facts {
+    /// Where the ears are (m, world) and which way they face (radians; 0 north, positive turns left).
+    pub x: f64
+    pub z: f64
+    pub yaw: f32
+    /// Above the street (m): 0 on foot; the wind rises and the streets fall away with it.
+    pub height: f32
+    /// Over the ground (m/s). Steps come with the distance covered; over 2.5 they're a jog's.
+    pub speed: f32
+    /// Feet or wheels on the ground (coming down plays a landing).
+    pub grounded: bool
+    /// Riding: no footsteps, the bike's sounds instead. Changing it clacks the kickstand.
+    pub on_bike: bool
+    /// Turning the pedals (the chain), else coasting (the freewheel).
+    pub pedalling: bool
+    /// The brakes are on (squeals as they're first pulled).
+    pub braking: bool
+    /// The bell was rung this frame.
+    pub bell: bool
+    /// The clock, 0..24.
+    pub hour: f32
+    /// The weather: how hard it snows, how much lies, how wet the street is (each 0..1).
+    pub falling: f32
+    pub snow_cover: f32
+    pub wet: f32
+}
+
+/// The looping sounds, by their place in `Audio.loops`.
+const HUM: u64 = 0
+const DAY: u64 = 1
+const NIGHT: u64 = 2
+const SQUARE: u64 = 3
+const WIND: u64 = 4
+const HUSH: u64 = 5
+const SKATES: u64 = 6
+const PLOW: u64 = 7
+const CHAIN: u64 = 8
+const FREEWHEEL: u64 = 9
+const TIRES: u64 = 10
+
+/// A looping sound: its file and, while it can be heard, its voice.
+struct Loop { id: u32, voice: u32, gain: f32, rate: f32, pan: f32 }
+
+/// A tile's subway entrances, where trains are heard below.
+struct TileStairs { id: u32, at: Vec<(f64, f64)> }
+
+/// The prop type of a subway entrance (tools/citygen/common.py).
+const PROP_SUBWAY_ENTRANCE: f32 = 9.0
+/// How long the plow takes to come and go (s).
+const PLOW_PASS: f32 = 18.0
+
+pub struct Audio {
+    snow: Vec<u32>
+    slush: Vec<u32>
+    pavement: Vec<u32>
+    horns: Vec<u32>
+    sirens: Vec<u32>
+    bells: Vec<u32>
+    birds: Vec<u32>
+    rumble: u32
+    brake: u32
+    kickstand: u32
+    loops: Vec<Loop>
+    stairs: Vec<TileStairs>
+    seed: u32
+    /// Meters since the last step.
+    walked: f32
+    foot: bool
+    was_grounded: bool
+    was_bike: bool
+    was_braking: bool
+    /// Seconds until the next of each.
+    horn_in: f32
+    siren_in: f32
+    train_in: f32
+    bird_in: f32
+    plow_in: f32
+    /// Into the plow's pass (s), negative: none.
+    plow_at: f32
+    /// Seconds until the beds are next set (ten times a second is plenty).
+    mix_in: f32
+}
+
+priv fn load(name: str) -> u32 needs { engine.Host } { engine.Host.sound_load("audio/$name.m4a") }
+/// A loop's file holds a little more than the loop on either side; the host needs its length (s).
+priv fn looped(name: str, seconds: u32) -> Loop needs { engine.Host } {
+    Loop { id: engine.Host.sound_load("audio/$name.m4a#loop=$seconds"), voice: 0, gain: 0.0, rate: 1.0, pan: 0.0 }
+}
+priv fn set_of(name: str, count: u32) -> Vec<u32> needs { engine.Host } {
+    let out: Vec<u32> = []
+    for k in 1..=count { out.push(load("${name}_$k")) }
+    out
+}
+
+pub fn Audio.new() -> Audio needs { engine.Host } {
+    let loops: Vec<Loop> = [
+        looped("amb_city_far", 16), looped("amb_traffic_day", 20), looped("amb_traffic_night", 20),
+        looped("amb_times_square", 24), looped("amb_winter_wind", 12), looped("amb_snow_hush", 12),
+        looped("rink_skates", 6), looped("snow_plow", 4), looped("bike_chain", 2), looped("bike_freewheel", 1),
+        looped("bike_tire_snow", 3),
+    ]
+    Audio {
+        snow: set_of("step_snow", 6), slush: set_of("step_slush", 4), pavement: set_of("step_concrete", 5)
+        horns: set_of("horn", 5), sirens: set_of("siren", 2), bells: set_of("bike_bell", 2), birds: set_of("bird", 4)
+        rumble: load("train_rumble"), brake: load("bike_brake"), kickstand: load("bike_kickstand")
+        loops, stairs: [], seed: 0x5eed1234, walked: 0.0, foot: false, was_grounded: true, was_bike: false, was_braking: false
+        horn_in: 6.0, siren_in: 35.0, train_in: 4.0, bird_in: 5.0, plow_in: 25.0, plow_at: -1.0, mix_in: 0.0
+    }
+}
+
+pub fn Audio.tile(mut a: Audio, id: u32, t: engine.TileInfo, data: [f32]) {
+    if t.lod != 0 { return }
+    let at: Vec<(f64, f64)> = []
+    for k in 0..data.len() / 10 {
+        if data[k * 10 + 8] != PROP_SUBWAY_ENTRANCE { continue }
+        at.push((t.x + data[k * 10].to_f64(), t.z + data[k * 10 + 2].to_f64()))
+    }
+    if at.len() > 0 { a.stairs.push(TileStairs { id, at }) }
+}
+pub fn Audio.gone(mut a: Audio, id: u32) { a.stairs.retain { t => t.id != id } }
+
+/// A number from 0 to 1.
+@overflow(wrap)
+priv fn Audio.roll(mut a: Audio) -> f32 {
+    a.seed = a.seed * 1664525 + 1013904223
+    (a.seed >> 8).to_f32() / 16777216.0
+}
+priv fn Audio.between(mut a: Audio, lo: f32, hi: f32) -> f32 { lo + (hi - lo) * a.roll() }
+priv fn Audio.one_of(mut a: Audio, count: u64) -> u64 { std.num.min((a.roll() * count.to_f32()).to_u64(), count - 1) }
+/// The same patch of pavement always sounds the same: 0..1 by where it is.
+@overflow(wrap)
+priv fn patch(x: f64, z: f64) -> f32 {
+    let i = std.f64.floor(x / 2.5).to_i32()
+    let j = std.f64.floor(z / 2.5).to_i32()
+    let h = i * 374761393 + j * 668265263
+    let k = (h ^ (h >> 13)) * 1274126177
+    ((k >> 8) & 65535).to_f32() / 65536.0
+}
+
+/// Inside Central Park or one of the squares with trees (0 or 1).
+priv fn in_park(x: f64, z: f64) -> bool {
+    // Central Park, along the grid: u up the avenues from 59th at Fifth, v west along 59th.
+    let dx = (x - 1051.0).to_f32()
+    let dz = (z + 714.0).to_f32()
+    let u = dx * 0.485 - dz * 0.875
+    let v = -dx * 0.875 - dz * 0.485
+    if u > 10.0 && u < 4090.0 && v > 15.0 && v < 830.0 { return true }
+    for (px, pz, r) in [(-1030.0f64, 3040.0f64, 115.0f64), (-445.0, 2555.0, 85.0), (-235.0, 1715.0, 100.0), (165.0, 470.0, 75.0)] {
+        if (x - px) * (x - px) + (z - pz) * (z - pz) < r * r { return true }
+    }
+    false
+}
+
+priv fn distance(x: f64, z: f64, px: f64, pz: f64) -> f32 {
+    std.f64.sqrt((x - px) * (x - px) + (z - pz) * (z - pz)).to_f32()
+}
+/// Left to right (-1..1) for something at (px, pz).
+priv fn side_of(f: Facts, px: f64, pz: f64) -> f32 {
+    let dx = (px - f.x).to_f32()
+    let dz = (pz - f.z).to_f32()
+    let (s, c) = std.f32.sin_cos(f.yaw)
+    (dx * c - dz * s) / std.f32.max(std.f32.sqrt(dx * dx + dz * dz), 1.0) * 0.7
+}
+
+priv fn play(id: u32, gain: f32, rate: f32, pan: f32) needs { engine.Host } {
+    let _ = engine.Host.sound_play(id, gain, rate, pan, 0)
+}
+
+priv fn Audio.hold(mut a: Audio, k: u64, gain: f32, rate: f32, pan: f32) {
+    a.loops[k].gain = gain
+    a.loops[k].rate = rate
+    a.loops[k].pan = pan
+}
+
+priv fn Audio.step(mut a: Audio, f: Facts, park: bool, gain: f32) needs { engine.Host } {
+    let snowy = if park { 0.93 } else { std.f32.clamp((f.snow_cover - 0.6) * 1.5 + f.falling * 0.8, 0.05, 1.0) }
+    let p = patch(f.x, f.z)
+    a.foot = !a.foot
+    let pan: f32 = if a.foot { 0.07 } else { -0.07 }
+    let rate = a.between(0.92, 1.08)
+    let level = gain * a.between(0.85, 1.1)
+    if p < snowy {
+        let k = a.one_of(a.snow.len())
+        play(a.snow[k], level, rate, pan)
+    } else if p < snowy + f.wet * 0.6 {
+        let k = a.one_of(a.slush.len())
+        play(a.slush[k], level * 0.8, rate, pan)
+    } else {
+        let k = a.one_of(a.pavement.len())
+        play(a.pavement[k], level * 0.7, rate, pan)
+    }
+}
+
+priv fn Audio.feet(mut a: Audio, f: Facts, park: bool, dt: f32) needs { engine.Host } {
+    let run = f.speed > 2.5
+    if f.grounded && !a.was_grounded { a.step(f, park, 0.6) }
+    if f.grounded && !f.on_bike && f.speed > 0.3 {
+        a.walked += f.speed * dt
+        let stride: f32 = if run { 1.55 } else { 0.74 }
+        if a.walked >= stride {
+            a.walked = 0.0
+            a.step(f, park, if run { 0.5 } else { 0.3 })
+        }
+    } else {
+        // The first step comes soon after setting off.
+        a.walked = 0.5
+    }
+}
+
+priv fn Audio.bike(mut a: Audio, f: Facts) needs { engine.Host } {
+    if f.on_bike != a.was_bike { play(a.kickstand, 0.45, 1.0, 0.0) }
+    if f.on_bike && f.braking && !a.was_braking && f.speed > 1.5 { play(a.brake, 0.25, a.between(0.95, 1.05), 0.0) }
+    if f.on_bike && f.bell {
+        let k = a.one_of(a.bells.len())
+        play(a.bells[k], 0.55, 1.0, 0.0)
+    }
+    let rolling = f.on_bike && f.speed > 0.4
+    let pace = std.f32.clamp(f.speed / 4.5, 0.55, 1.7)
+    a.hold(CHAIN, if rolling && f.pedalling { 0.22 } else { 0.0 }, pace, 0.0)
+    a.hold(FREEWHEEL, if rolling && !f.pedalling { 0.16 } else { 0.0 }, pace, 0.0)
+    a.hold(TIRES, if rolling && f.grounded { std.f32.min(f.speed / 6.0, 1.0) * 0.4 * f.snow_cover } else { 0.0 }, pace, 0.0)
+}
+
+/// The beds under everything, by place, height, hour and weather.
+priv fn Audio.beds(mut a: Audio, f: Facts, park: bool) {
+    let high = std.f32.smoothstep(4.0, 120.0, f.height)
+    let day = std.f32.smoothstep(5.0, 8.5, f.hour) * (1.0 - std.f32.smoothstep(19.0, 23.0, f.hour))
+    // Falling snow swallows the city's noise.
+    let muffle = 1.0 - 0.65 * std.f32.smoothstep(0.05, 0.8, f.falling)
+    let street: f32 = (if park { 0.3 } else { 1.0 }) * (1.0 - high * 0.75) * muffle
+    a.hold(HUM, 0.26 * (1.0 - high * 0.35) * muffle, 1.0, 0.0)
+    a.hold(DAY, 0.3 * day * street, 1.0, 0.0)
+    a.hold(NIGHT, 0.2 * (1.0 - day) * street, 1.0, 0.0)
+    let square = 1.0 - std.f32.smoothstep(90.0, 320.0, distance(f.x, f.z, 0.0, -40.0))
+    a.hold(SQUARE, 0.34 * square * (1.0 - high * 0.8) * (1.0 - f.falling * 0.5), 1.0, side_of(f, 0.0, -40.0) * 0.5)
+    a.hold(WIND, 0.06 + f.falling * 0.1 + std.f32.smoothstep(0.55, 1.0, f.falling) * 0.34 + high * 0.4 + (if park { 0.05 } else { 0.0 }),
+        1.0 + high * 0.06, 0.0)
+    a.hold(HUSH, std.f32.smoothstep(0.02, 0.6, f.falling) * 0.34 + (if park { 0.12 } else { 0.0 }), 1.0, 0.0)
+    // The nearest rink: Rockefeller Center, Bryant Park, Wollman (docs/winter_places.json).
+    let open = std.f32.smoothstep(7.5, 9.0, f.hour) * (1.0 - std.f32.smoothstep(22.0, 23.0, f.hour))
+    let skates: f32 = 0.0
+    let pan: f32 = 0.0
+    for (px, pz) in [(598.0f64, -71.0f64), (165.0, 471.0), (931.0, -1086.0)] {
+        let near = 0.5 * open * (1.0 - std.f32.smoothstep(12.0, 110.0, distance(f.x, f.z, px, pz)))
+        if near > skates {
+            skates = near
+            pan = side_of(f, px, pz)
+        }
+    }
+    a.hold(SKATES, skates, 1.0, pan)
+}
+
+/// Things heard now and then.
+priv fn Audio.events(mut a: Audio, f: Facts, park: bool, dt: f32) needs { engine.Host } {
+    let day = f.hour > 6.5 && f.hour < 21.0
+    let muffle = 1.0 - 0.6 * f.falling
+    a.horn_in -= dt
+    if a.horn_in <= 0.0 {
+        a.horn_in = if day { a.between(5.0, 18.0) } else { a.between(18.0, 50.0) }
+        if !park && f.height < 60.0 {
+            let k = a.one_of(a.horns.len())
+            play(a.horns[k], a.between(0.04, 0.16) * muffle, a.between(0.9, 1.04), a.between(-0.9, 0.9))
+        }
+    }
+    a.siren_in -= dt
+    if a.siren_in <= 0.0 {
+        a.siren_in = a.between(70.0, 170.0)
+        let k = a.one_of(a.sirens.len())
+        play(a.sirens[k], a.between(0.05, 0.13) * muffle, a.between(0.96, 1.03), a.between(-0.8, 0.8))
+    }
+    a.train_in -= dt
+    if a.train_in <= 0.0 {
+        a.train_in = 2.0
+        let near: f32 = 18.0
+        let pan: f32 = 0.0
+        for t in a.stairs {
+            for (px, pz) in t.at {
+                let d = distance(f.x, f.z, px, pz)
+                if d < near {
+                    near = d
+                    pan = side_of(f, px, pz) * 0.5
+                }
+            }
+        }
+        if near < 18.0 && f.height < 8.0 {
+            play(a.rumble, 0.5 - near * 0.018, a.between(0.94, 1.05), pan)
+            a.train_in = a.between(25.0, 75.0)
+        }
+    }
+    a.bird_in -= dt
+    if a.bird_in <= 0.0 {
+        a.bird_in = a.between(4.0, 14.0)
+        if park && day && f.falling < 0.3 {
+            let k = a.one_of(a.birds.len())
+            play(a.birds[k], a.between(0.03, 0.1), a.between(0.92, 1.1), a.between(-0.9, 0.9))
+        }
+    }
+    // A plow goes by when it's really coming down.
+    if a.plow_at < 0.0 {
+        if f.falling > 0.3 { a.plow_in -= dt }
+        if a.plow_in <= 0.0 && !park {
+            a.plow_at = 0.0
+            a.plow_in = a.between(50.0, 110.0)
+        }
+    }
+    if a.plow_at >= 0.0 {
+        a.plow_at += dt
+        let k = a.plow_at / PLOW_PASS
+        let near = std.f32.sin_cos(std.f32.clamp(k, 0.0, 1.0) * 3.14159).0
+        a.hold(PLOW, 0.32 * near * near, 0.96 + 0.08 * (1.0 - k), -0.8 + 1.6 * k)
+        if k >= 1.0 {
+            a.plow_at = -1.0
+            a.hold(PLOW, 0.0, 1.0, 0.0)
+        }
+    }
+}
+
+/// Starts, steers and stops the loops' voices.
+priv fn Audio.mix(mut a: Audio) needs { engine.Host } {
+    for l in mut a.loops {
+        if l.voice == 0 {
+            // 0 again if the browser isn't letting sound play yet.
+            if l.gain > 0.008 { l.voice = engine.Host.sound_play(l.id, l.gain, l.rate, l.pan, 1) }
+        } else if l.gain <= 0.004 {
+            engine.Host.sound_stop(l.voice, 0.6)
+            l.voice = 0
+        } else {
+            engine.Host.sound_set(l.voice, l.gain, l.rate, l.pan)
+        }
+    }
+}
+
+pub fn Audio.update(mut a: Audio, f: Facts, dt: f32) needs { engine.Host } {
+    let park = in_park(f.x, f.z)
+    a.feet(f, park, dt)
+    a.bike(f)
+    a.events(f, park, dt)
+    a.was_grounded = f.grounded
+    a.was_bike = f.on_bike
+    a.was_braking = f.braking
+    a.mix_in -= dt
+    if a.mix_in <= 0.0 {
+        a.mix_in = 0.1
+        a.beds(f, park)
+        a.mix()
+    }
+}

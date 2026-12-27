@@ -32,6 +32,22 @@ up: at eye level, close and far, noon, dusk (time=16.8), night (time=19), clear 
 Handy views: Fifth Ave/29th `-127,14.2,1445,3.8,4`; Times Square `13,16.1,-67,159.5,10`; Flatiron
 `-291,13.8,1711,167.1,8`; Broadway/72nd `350,27,-2333,118,0`; Central Park from the air `600,120,-1200,-30,-15`.
 
+## The page, phones and sound
+
+- `web/host/`: `ui.ts` the opening sign, corner line, settings sheet, keys and mouse; `touch.ts` the walk stick, look
+  drag and buttons; `where.ts` corners, temperature and the Go to list; `prefs.ts` saved settings and the device's tier.
+- Input kinds (`blood/input.blood`): 1/2 key down/up, 3 look, 4 stick, 5 wheel, 6 button, 7 pointer lock, 8 set
+  (code 1 hour, 2 weather, 3 go to x z, 4 yaw in degrees, 5 look sensitivity). Keys the player module should answer:
+  Shift run, Space hop or bell, E bike, V first or third person.
+- The engine tells the page `state=hour,x,z,yaw,mode,weather,tiles awaited` four times a second (`root.blood`).
+  `mode` is `walk` or `fly`; say `bike` while riding and the Hop button reads Bell.
+- Sound is `blood/audio.blood`: each frame it takes `audio.Facts` (where, how fast, grounded, on the bike, pedalling,
+  braking, bell, hour, weather). `root.blood` fills it from the walker; whoever moves the player should fill the bike's.
+- In pictures from tools the page is left out; add `hud` to the query to see it, `cover` to see the opening.
+  `node tools/page.mjs OUTDIR` drives the page on a desktop and a phone and checks it.
+- Made offline: `tools/winter/make_corners.py` (`public/corners.json`, again when the tiles' street signs change) and
+  `tools/winter/web_sounds.py` (`public/audio`).
+
 ## Rules
 
 - Space: x east, y up, z south, meters, from Times Square (40.758, -73.9855). World positions are f64 in Blood; f32
