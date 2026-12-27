@@ -16,14 +16,15 @@ const UNDER_Y: f64 = 40.0
 const UNDER_Z: f64 = 0.0
 
 /// The stops from south to north, then the stations only passed: the order of the signs (tools/winter/subway_signs.py).
-const NAMES: [str; 19] = ["Wall St", "Chambers St", "14 St", "23 St", "34 St–Penn Station", "Times Sq–42 St", "59 St–Columbus Circle", "72 St", "96 St", "116 St", "125 St"
-    "Fulton St", "Canal St", "18 St", "28 St", "50 St", "66 St", "86 St", "110 St"]
+const NAMES: [str; 31] = ["Wall St", "Chambers St", "14 St", "23 St", "34 St–Penn Station", "Times Sq–42 St", "59 St–Columbus Circle", "72 St", "96 St", "116 St", "125 St"
+    "Fulton St", "Canal St", "18 St", "28 St", "50 St", "66 St", "86 St", "110 St"
+    "Canal St", "14 St–Union Sq", "34 St–Herald Sq", "Times Sq–42 St", "57 St–7 Av", "Lexington Av–63 St", "72 St", "86 St", "96 St", "Prince St", "23 St", "49 St"]
 
 /// The stairs in the streets that lead to them, as the tiles have them (props type 9): the first of a stop's is where one comes up
 /// having arrived by train. x and z are their middles, y the sidewalk, yaw as Inst.standing's; one goes in at the local +x end.
 @derive(Copy)
 struct Stair { stop: u64, x: f64, y: f32, z: f64, yaw: f32 }
-const STAIRS: [Stair; 27] = [
+const STAIRS: [Stair; 55] = [
     Stair { stop: 0, x: -2013.09, y: 7.77, z: 5732.07, yaw: -0.62 }, Stair { stop: 0, x: -2034.44, y: 8.10, z: 5715.20, yaw: -0.67 }
     Stair { stop: 0, x: -2027.54, y: 7.72, z: 5743.50, yaw: -3.13 }, Stair { stop: 0, x: -2040.32, y: 7.90, z: 5735.20, yaw: 0.99 }
     Stair { stop: 1, x: -2002.46, y: 7.15, z: 4731.33, yaw: -2.14 }, Stair { stop: 1, x: -1992.07, y: 7.00, z: 4712.47, yaw: -2.13 }
@@ -39,6 +40,21 @@ const STAIRS: [Stair; 27] = [
     Stair { stop: 8, x: 1048.40, y: 25.20, z: -3911.45, yaw: 1.05 }, Stair { stop: 9, x: 3042.94, y: 7.65, z: -4900.15, yaw: -2.07 }
     Stair { stop: 9, x: 3018.05, y: 7.77, z: -4912.80, yaw: 1.06 }, Stair { stop: 10, x: 3378.52, y: 7.70, z: -5505.44, yaw: -2.09 }
     Stair { stop: 10, x: 3353.88, y: 7.82, z: -5519.63, yaw: 1.06 }
+    // The yellow line.
+    Stair { stop: 19, x: -1380.93, y: 3.78, z: 4308.61, yaw: 2.38 }, Stair { stop: 19, x: -1386.32, y: 3.62, z: 4265.59, yaw: -0.75 }
+    Stair { stop: 19, x: -1407.37, y: 3.75, z: 4284.29, yaw: 2.34 }, Stair { stop: 20, x: -433.51, y: 12.27, z: 2408.73, yaw: -2.1 }
+    Stair { stop: 20, x: -402.50, y: 12.26, z: 2519.58, yaw: 0.83 }, Stair { stop: 20, x: -473.02, y: 12.15, z: 2523.46, yaw: -0.51 }
+    Stair { stop: 20, x: -416.84, y: 12.32, z: 2382.07, yaw: -2.08 }, Stair { stop: 21, x: -177.83, y: 13.87, z: 934.78, yaw: 2.64 }
+    Stair { stop: 21, x: -227.90, y: 13.53, z: 906.36, yaw: 2.64 }, Stair { stop: 21, x: -169.21, y: 13.93, z: 895.85, yaw: -2.06 }
+    Stair { stop: 21, x: -223.93, y: 13.59, z: 877.80, yaw: -0.52 }, Stair { stop: 22, x: -96.03, y: 17.40, z: 409.38, yaw: -0.51 }
+    Stair { stop: 22, x: -132.41, y: 16.92, z: 407.78, yaw: 2.66 }, Stair { stop: 22, x: -102.95, y: 17.34, z: 423.47, yaw: 2.63 }
+    Stair { stop: 23, x: 363.98, y: 23.19, z: -710.44, yaw: -0.51 }, Stair { stop: 23, x: 407.60, y: 22.54, z: -686.02, yaw: -0.5 }
+    Stair { stop: 23, x: 396.45, y: 22.23, z: -674.16, yaw: 2.63 }, Stair { stop: 23, x: 355.69, y: 22.90, z: -697.16, yaw: 2.63 }
+    Stair { stop: 23, x: 460.45, y: 24.23, z: -808.55, yaw: -2.09 }, Stair { stop: 24, x: 1599.76, y: 16.98, z: -748.46, yaw: 2.63 }
+    Stair { stop: 24, x: 1727.41, y: 18.57, z: -677.75, yaw: 2.64 }, Stair { stop: 24, x: 1771.15, y: 19.35, z: -685.09, yaw: -2.08 }
+    Stair { stop: 25, x: 2201.99, y: 17.48, z: -1022.35, yaw: -2.06 }, Stair { stop: 25, x: 2187.65, y: 17.84, z: -995.58, yaw: -2.14 }
+    Stair { stop: 26, x: 2874.63, y: 18.11, z: -2206.54, yaw: -0.51 }, Stair { stop: 26, x: 2927.11, y: 17.05, z: -2176.96, yaw: -0.5 }
+    Stair { stop: 27, x: 3215.98, y: 5.30, z: -2908.43, yaw: 2.64 }, Stair { stop: 27, x: 3185.89, y: 5.25, z: -2783.53, yaw: -2.08 }
 ]
 /// Stairs the tiles have halfway into a house, or out in the road (x, z): these stations have others, so they're left out.
 const BURIED: [(f64, f64); 8] = [(-2025.12, 4725.40), (-1225.46, 2159.46), (-879.59, 1553.91), (-872.84, 1518.52), (-454.93, 852.04), (-443.61, 754.70), (-71.34, 267.84), (286.04, -1175.15)]
@@ -77,7 +93,8 @@ pub fn on_the_street(t: engine.TileInfo, move data: Vec<f32>) -> Vec<f32> {
         let blocks = false
         if p[8] != 9.0 {
             let car = p[8] == 15.0
-            let (more, wide) = if car { (2.3f32, 0.9f32) } else { (0.0f32, 0.0f32) }
+            // (Up to 2 they're trees, whose branches reach.)
+            let (more, wide) = if car { (2.3f32, 0.9f32) } else if p[8] <= 2.0 { (0.8f32, 0.9f32) } else { (0.0f32, 0.0f32) }
             for st in ours {
                 let (along, across) = st.local(t.x + p[0].to_f64(), t.z + p[2].to_f64())
                 if along > -1.9 - more && along < 4.1 + more && std.f32.abs(across) < 0.95 + wide { blocks = true }
@@ -103,6 +120,9 @@ const BELOW: u32 = 2
 const GOING_UP: u32 = 3
 /// Not in a train.
 const NO_TRAIN: u64 = 2
+/// Times Square on the red line and on the yellow one: one can change here.
+const CROSS: u64 = 5
+const Q_CROSS: u64 = 22
 
 pub struct Subway {
     place: u32
@@ -153,7 +173,7 @@ pub fn Subway.new() -> Subway {
 }
 fn side_of(track: u64) -> f32 { if track == 0 { 1.0 } else { -1.0 } }
 /// The train on this track goes back the way it came: it's the end of the line.
-fn Subway.turns(w: Subway, track: u64) -> bool { track == 0 && w.stop == STOPS - 1 || track == 1 && w.stop == 0 }
+fn Subway.turns(w: Subway, track: u64) -> bool { track == 0 && w.stop == last_of(w.stop) || track == 1 && w.stop == first_of(w.stop) }
 /// Where the train on a track is, from its place at this stop's platform (m, + to the south).
 fn Subway.train_z(w: Subway, track: u64) -> f32 {
     let c = w.clock[track]
@@ -165,7 +185,7 @@ fn Subway.train_z(w: Subway, track: u64) -> f32 {
 fn Subway.slide(w: Subway) -> f32 { if w.aboard == NO_TRAIN { 0.0 } else { -w.train_z(w.aboard) } }
 fn Subway.rolling(w: Subway) -> bool { w.aboard != NO_TRAIN && (w.clock[w.aboard] < 0.0 || w.clock[w.aboard] > DWELL) }
 /// The stop after this one, the way our train goes.
-fn Subway.next(w: Subway) -> u64 { if w.up { std.num.min(w.stop + 1, STOPS - 1) } else if w.stop > 0 { w.stop - 1 } else { 0 } }
+fn Subway.next(w: Subway) -> u64 { beyond(w.stop, w.up) }
 /// The stop one would come up at.
 fn Subway.coming(w: Subway) -> u64 { if w.aboard != NO_TRAIN && w.clock[w.aboard] > DWELL - 1.0 { w.next() } else { w.stop } }
 pub fn Subway.below(w: Subway) -> bool { w.place == BELOW || w.place == GOING_UP && w.t < 0.9 }
@@ -205,6 +225,7 @@ pub fn Subway.update(mut w: Subway, mut s: quests.Stage, mut me: player.Player, 
     w.speak(mut s)
     w.errand(mut s, mut me)
     w.play(mut s, me)
+    w.change(mut me)
     w.sit(mut s, mut me)
     w.count(mut s)
     let st = STAIRS[w.stair_of(w.coming())]
@@ -214,6 +235,22 @@ pub fn Subway.update(mut w: Subway, mut s: quests.Stage, mut me: player.Player, 
         w.place = GOING_UP
         w.t = 0.0
         w.from = (me.x, me.z)
+    }
+}
+/// Through the passage at Times Square: at its middle one station gives way to the other. The passage is the same thing in both, on the
+/// red line's east and the yellow line's west, so it's only a step sideways, and nobody can see either station from its bend.
+fn Subway.change(mut w: Subway, mut me: player.Player) {
+    if w.stop != CROSS && w.stop != Q_CROSS || me.y < UNDER_Y + 3.0 { return }
+    let (x, z) = ((me.x - UNDER_X).to_f32(), (me.z - UNDER_Z).to_f32())
+    let from_red = w.stop == CROSS
+    if from_red && x > MEZZ_X && z > WAY_Z + 0.1 || !from_red && x < -MEZZ_X && z < WAY_Z - 0.1 {
+        me.follow_shift((if from_red { -2.0 * WAY_X } else { 2.0 * WAY_X }).to_f64())
+        w.stop = if from_red { Q_CROSS } else { CROSS }
+        w.stair = first_stair(w.stop)
+        w.clock = [-NEAR - 16.0, -NEAR - 30.0]
+        w.solid = 0
+        w.said = 0
+        w.run += 1
     }
 }
 fn Subway.stair_of(w: Subway, stop: u64) -> u64 { if STAIRS[w.stair].stop == stop { w.stair } else { first_stair(stop) } }
@@ -274,8 +311,8 @@ fn Subway.enter(mut w: Subway, mut s: quests.Stage) {
     w.side_was = true
     // The first train comes about when one gets to the platform; the other a while after.
     let first = if w.time * 7.0 % 2.0 < 1.0 { 0u64 } else { 1u64 }
-    if w.stop == 0 { first = 0 }
-    if w.stop == STOPS - 1 { first = 1 }
+    if w.stop == first_of(w.stop) { first = 0 }
+    if w.stop == last_of(w.stop) { first = 1 }
     w.clock[first] = -NEAR - 14.0
     w.clock[1 - first] = -NEAR - 48.0
     w.run += 1
@@ -358,9 +395,9 @@ pub fn Subway.leave(mut w: Subway, mut s: quests.Stage, mut me: player.Player) n
 /// The clocks go on; at the middle of a ride the stop one left becomes the one that's coming.
 fn Subway.run_trains(mut w: Subway, mut me: player.Player, dt: f32) {
     let x = (me.x - UNDER_X).to_f32()
-    let on_track: u64 = if x > PLAT + 0.03 { 0 } else if x < -PLAT - 0.03 { 1 } else { NO_TRAIN }
+    let on_track: u64 = if me.y > UNDER_Y + 1.5 { NO_TRAIN } else if x > PLAT + 0.03 { 0 } else if x < -PLAT - 0.03 { 1 } else { NO_TRAIN }
     let z = (me.z - UNDER_Z).to_f32()
-    let in_doorway = w.seat.is_none() && std.f32.abs(x) > PLAT - 0.27 && std.f32.abs(x) < PLAT + 0.47 && std.f32.abs(door_near(z) - z) < DOOR + 0.25
+    let in_doorway = w.seat.is_none() && me.y < UNDER_Y + 1.5 && std.f32.abs(x) > PLAT - 0.27 && std.f32.abs(x) < PLAT + 0.47 && std.f32.abs(door_near(z) - z) < DOOR + 0.25
     w.pull = 0.0
     w.speed = 0.0
     w.lights += (1.0 - w.lights) * (1.0 - std.f32.exp(-dt * 14.0))
@@ -428,7 +465,7 @@ fn Subway.count(mut w: Subway, mut s: quests.Stage) needs { engine.Host } {
         if w.hour < 4.5 { w.nights += 1 }
     }
     w.counted = w.ridden
-    if w.ridden == (STOPS - 1).to_u32() && (w.stop == 0 || w.stop == STOPS - 1) { w.ends += 1 }
+    if w.stop < Q && w.ridden == (STOPS - 1).to_u32() && (w.stop == 0 || w.stop == STOPS - 1) { w.ends += 1 }
     w.keep(mut s)
 }
 /// Standing in it one feels it: the pull, the joints, a little of every curve. After Player.update.
@@ -459,7 +496,7 @@ pub fn Subway.build(mut w: Subway, mut world: engine.World) {
     if key == w.solid && world.has_solid(SOLID) { return }
     w.solid = key
     let t = Tris { all: [] }
-    if !w.rolling() { t.station(open) }
+    if !w.rolling() { t.station(open, if w.stop == CROSS { 1.0 } else if w.stop == Q_CROSS { -1.0 } else { 0.0 }) }
     for i in 0..2u64 { if w.aboard == i || open[i] { t.train(i, open[i]) } }
     world.drop_solid(SOLID)
     world.add_solid(t.solid())
@@ -506,7 +543,7 @@ fn Subway.sit(mut w: Subway, mut s: quests.Stage, mut me: player.Player) {
         return
     }
     let (x, z) = ((me.x - UNDER_X).to_f32(), (me.z - UNDER_Z).to_f32())
-    let train = w.inside(x)
+    let train = if me.y > UNDER_Y + 1.5 { NO_TRAIN } else { w.inside(x) }
     if train == NO_TRAIN || w.lady.talking() { return }
     let (c, zc) = car_of(z)
     let mid = side_of(train) * TRACK
@@ -557,9 +594,9 @@ fn Subway.speak(mut w: Subway, mut s: quests.Stage) {
     // Each line once: `said` is the last one's number, which goes up through a stop's visit.
     let (what, line) = if w.aboard != NO_TRAIN {
         let c = w.clock[w.aboard]
-        let end = w.up && w.stop == STOPS - 1 || !w.up && w.stop == 0
+        let end = w.stop == if w.up { last_of(w.stop) } else { first_of(w.stop) }
         if c > DWELL + 1.5 && c < DWELL + 6.0 { (1u32, if w.turns(w.aboard) { "This train is going back ${if w.up { "uptown" } else { "downtown" }}. The next stop is ${NAMES[w.next()]}." } else { "The next stop is ${NAMES[w.next()]}." }) }
-        else if c > 0.4 && c < 4.0 { (2u32, if end { "This is ${NAMES[w.stop]}, the last stop. Everybody home." } else { "This is ${NAMES[w.stop]}." }) }
+        else if c > 0.4 && c < 4.0 { (2u32, if end { "This is ${NAMES[w.stop]}, the last stop. Everybody home." } else if w.stop == CROSS || w.stop == Q_CROSS { "This is ${NAMES[w.stop]}. Change upstairs for the ${if w.stop == CROSS { "Q" } else { "2" }}." } else { "This is ${NAMES[w.stop]}." }) }
         else if c > CHIME && c < CHIME + 1.0 { (3u32, "Please stand clear of the doors.") }
         else { (0u32, "") }
     } else {
@@ -578,7 +615,7 @@ fn Subway.speak(mut w: Subway, mut s: quests.Stage) {
 /// For tools (setting 21): x the stop (and tenths: seconds of the ride, below), y what to see: 0 the platform, 1 the train on its way
 /// uptown, 2 the train standing there, 3 the mezzanine.
 fn Subway.rehearse(mut w: Subway, mut s: quests.Stage, mut me: player.Player, x: f32, y: f32) needs { engine.Host } {
-    w.stop = std.num.min(std.f32.max(x, 0.0).to_u64(), STOPS - 1)
+    w.stop = std.num.min(std.f32.max(x, 0.0).to_u64(), Q + Q_STOPS - 1)
     w.stair = first_stair(w.stop)
     w.enter(mut s)
     w.t = 1.0

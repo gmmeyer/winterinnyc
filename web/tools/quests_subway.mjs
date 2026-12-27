@@ -2,6 +2,7 @@
 //   subway-keys, subway-touch   the whole errand from Times Square to 96th Street, with two stops between, a seat, and up into the street
 //   subway-leave                leaves it, takes it up again, reloads between two stations, and once gets off without her
 //   subway-30, subway-144       a ride at 30 and 144 frames a second; nobody gets onto the tracks
+//   subway-change               from the red line to the yellow one at Times Square, a stop on it, and up
 //   subway-end                  the whole line after midnight
 // Waiting goes faster than real time: the page's clock is this file's (`fast`), the frames between are as long as ever.
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -44,11 +45,11 @@ export async function subway(me, name, check) {
     await me.load(`&walk&at=${x},0,${z},${yaw},-6${more}`)
     await me.page.waitForFunction(() => winter.settled(), { timeout: 60000, polling: 100 })
   }
-  const down = async () => {
+  const down = async (platform = true) => {
     await me.offered('Down to the subway'); await me.picture('01_stairs'); await me.act()
     await me.until('below', async () => (await me.at()).x < -4000, 15000); await sleep(1300)
     check((await me.mode()) !== 'seat', `${name}: down there one is on foot (${await me.mode()})`)
-    await walk(0, 73); await walk(0, 67.8, .3); await me.picture('02_turnstiles'); await walk(0, 63.5); await walk(0, 57.2, .4); await walk(0, 48.6)
+    await walk(0, 73); await walk(0, 67.8, .3); await me.picture('02_turnstiles'); if (!platform) return; await walk(0, 63.5); await walk(0, 57.2, .4); await walk(0, 48.6)
     check(Math.abs((await where()).y) < .1, `${name}: through the turnstile and down on the platform`)
   }
   /** Leans toward the track until a train lets one in. */
@@ -113,6 +114,16 @@ export async function subway(me, name, check) {
     await me.until('the next stop', q => /This is Chambers/.test(q.say), 60000); await fast(1)
     await sleep(700); await alight(1)
     await up(); await out([-2002.46, 4731.33, -2.14]); return end()
+  }
+  if (how === 'change') {
+    await load(STAIRS.times); await down(false); await walk(0, 63.4)
+    // Round the two corners; past the second it's the yellow line's station, whose passage is on the other side.
+    await walk(4, 58.3); await me.picture('03_way'); await walk(9.5, 58.3); await me.picture('04_passage'); await walk(12.5, 58.6); await walk(12.5, 60.6, .3); await key(true)
+    await me.until('the other line', async () => (await where()).x < -8, 9000); await key(false)
+    const p = await where(); check(Math.abs(p.y - 3.6) < .1, `${name}: round the corner, nothing jumps (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)})`)
+    await walk(-12.4, 63.6); await me.picture('05_bend'); await walk(-8, 63.7); await me.picture('06_other'); await walk(-4, 63.6); await walk(0, 63); await walk(0, 57.2, .4); await walk(0, 48.6); await me.picture('07_platform')
+    await board(1, 39); await fast(4); await me.until('57 St', q => /This is 57 St/.test(q.say), 60000); await fast(1); await sleep(900); await me.picture('08_train'); await alight(1)
+    await up(); await out([363.98, -710.44, -.51]); return end()
   }
   if (how === 'late') {
     // (For a look at one stop: STOP=8.30 is thirty seconds after leaving stop 8 uptown.)

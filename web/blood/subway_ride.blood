@@ -3,8 +3,16 @@
 /// A train's clock `c` (s) is 0 when it has stopped at a platform; below 0 it's on its way there, above DWELL it's leaving.
 namespace subway
 
-/// Stops one can get off at, south to north, then the stations a train only passes (subway.blood names them all).
+/// Stations have one number for both lines: the red line's stops from south to north, the stations it only passes, then the yellow line's
+/// stops and what that passes (subway.blood names them all). STOPS and Q_STOPS are where one can get off.
 const STOPS: u64 = 11
+const Q: u64 = 19
+const Q_STOPS: u64 = 9
+/// The southern and the northern end of the line a stop is on.
+fn first_of(stop: u64) -> u64 { if stop < Q { 0 } else { Q } }
+fn last_of(stop: u64) -> u64 { if stop < Q { STOPS - 1 } else { Q + Q_STOPS - 1 } }
+/// The next stop up or down the line; at its end, the same.
+fn beyond(stop: u64, up: bool) -> u64 { if up { std.num.min(stop + 1, last_of(stop)) } else if stop > first_of(stop) { stop - 1 } else { stop } }
 /// Half a platform's length; the tunnel is made of pieces so long, and every distance fits them.
 const HALF: f32 = 64.0
 const PIECE: f32 = 12.0
@@ -26,11 +34,13 @@ const NEAR: f32 = 22.0
 
 /// What's passed without stopping between stop k and the next (NOTHING_PASSED: nothing).
 const PASSES: [u64; 10] = [11, 12, 13, 14, 99, 15, 16, 17, 18, 99]
+const Q_PASSES: [u64; 8] = [28, 29, 99, 30, 99, 99, 99, 99]
 const NOTHING_PASSED: u64 = 99
+fn passed_on(leg: u64) -> u64 { if leg < Q { PASSES[leg] } else { Q_PASSES[leg - Q] } }
 /// From platform to platform (m): 448 with a station halfway, else 320.
-fn far_of(leg: u64) -> f32 { if PASSES[leg] == NOTHING_PASSED { 320.0 } else { 448.0 } }
+fn far_of(leg: u64) -> f32 { if passed_on(leg) == NOTHING_PASSED { 320.0 } else { 448.0 } }
 /// The leg between two neighboring stops.
-fn leg_of(a: u64, b: u64) -> u64 { std.num.min(std.num.min(a, b), STOPS - 2) }
+fn leg_of(a: u64, b: u64) -> u64 { std.num.min(std.num.min(a, b), last_of(a) - 1) }
 /// How long the ride takes (s): 32 or 39.
 fn takes(far: f32) -> f32 { far / FAST + RAMP }
 
@@ -58,7 +68,8 @@ fn doors(c: f32) -> f32 {
 }
 
 test "a ride starts and ends still, and the distances fit the tunnel" {
-    for leg in 0..STOPS - 1 {
+    for k in 0..STOPS + Q_STOPS - 2 {
+        let leg = if k < STOPS - 1 { k } else { Q + k - (STOPS - 1) }
         let far = far_of(leg)
         let all = takes(far)
         assert(all >= 20.0 && all <= 40.0)
@@ -68,7 +79,7 @@ test "a ride starts and ends still, and the distances fit the tunnel" {
         let (m, v, _) = along(all * 0.5, far)
         assert(std.f32.abs(m - far * 0.5) < 0.05 && v > FAST - 0.1)
         // (From platform to platform; with a station on the way it's that one's.)
-        let apart = if PASSES[leg] == NOTHING_PASSED { far } else { far * 0.5 }
+        let apart = if passed_on(leg) == NOTHING_PASSED { far } else { far * 0.5 }
         let pieces = (apart - 2.0 * HALF) / PIECE
         assert(std.f32.abs(pieces - std.f32.round(pieces)) < 0.001)
         // Never backward, never a jump.

@@ -50,7 +50,7 @@ fn Subway.lady_in_door(w: Subway, track: u64) -> bool {
 pub fn Subway.card() -> quests.Card {
     let st = STAIRS[first_stair(5)]
     let (x, z) = st.at(4.6, 0.0)
-    quests.Card { id: "subway", name: "The lady with the cake", place: "Down any stairs of the red line", about: "Her glasses are fogged, her sister is eighty today, and it's three stops", x, z, yaw: (st.out() + 3.1415927) * 57.29578 }
+    quests.Card { id: "subway", name: "The lady with the cake", place: "Down any stairs of the subway", about: "Her glasses are fogged, her sister is eighty today, and it's three stops", x, z, yaw: (st.out() + 3.1415927) * 57.29578 }
 }
 pub fn Subway.progress(w: Subway) -> str {
     match w.lady.step { ASKED => "Dolores is coming along", RIDING => "On the train, with a cake", _ => if w.lady.times > 0 { "Lorraine got her cake" } else if w.lady.met { "She's still by the stairs, with the cake" } else { "" } }
@@ -121,7 +121,7 @@ fn Subway.with_her(mut w: Subway, mut l: Lady, mut s: quests.Stage, mut me: play
         l.body = .None
         l.told = 0
         if l.times == 0 && l.step == WAITING {
-            let up = w.stop + 3 < STOPS
+            let up = w.stop + 3 <= last_of(w.stop)
             l.from = w.stop
             l.to = if up { w.stop + 3 } else { w.stop - 3 }
             l.body = .Some(Soul { look: dolores(), key: 74, does: WAITS, frame: 0, x: if up { 1.5 } else { -1.5 }, z: 42.4, yaw: 0.0, track: if up { 0 } else { 1 }, way: [], wait: 0.0, walked: 0.0, speed: 0.0, car: 99, spot: NOWHERE, stops: 0 })

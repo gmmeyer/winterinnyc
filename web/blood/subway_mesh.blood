@@ -241,7 +241,10 @@ fn station_mesh(detail: u32) -> engine.Mesh {
         cross(mut m, STAIR_0, std.f32.min(s * STAIR_X, s * (STAIR_X + 0.14)), std.f32.max(s * STAIR_X, s * (STAIR_X + 0.14)), 0.0, TOP, -1.0, WHITE, of(TILE, 0.16, 0.0, 1.0))
         rail(mut m, s * (STAIR_X - 0.09), STAIR_0 + 0.1, 0.92, STAIR_1, MEZZ + 0.92)
         cross(mut m, STAIR_1, std.f32.min(s * STAIR_X, s * MEZZ_X), std.f32.max(s * STAIR_X, s * MEZZ_X), MEZZ, MEZZ_TOP, 1.0, WHITE, of(TILE, 0.16, 0.0, 1.0))
-        side(mut m, s * MEZZ_X, MEZZ, MEZZ_TOP, STAIR_1, STREET_0, -s, WHITE, of(TILE, 0.16, 0.0, 1.0))
+        // (With a hole where the passage begins: way_mesh or plug_mesh closes it.)
+        let hole = WAY_Z - s * WAY_OFF
+        side(mut m, s * MEZZ_X, MEZZ, MEZZ_TOP, STAIR_1, hole - WAY_HALF, -s, WHITE, of(TILE, 0.16, 0.0, 1.0))
+        side(mut m, s * MEZZ_X, MEZZ, MEZZ_TOP, hole + WAY_HALF, STREET_0, -s, WHITE, of(TILE, 0.16, 0.0, 1.0))
         cross(mut m, STREET_0, std.f32.min(s * STREET_X, s * MEZZ_X), std.f32.max(s * STREET_X, s * MEZZ_X), MEZZ, MEZZ_TOP, -1.0, WHITE, of(TILE, 0.16, 0.0, 1.0))
     }
     cross(mut m, stairs, -STAIR_X, STAIR_X, TOP, MEZZ_TOP, 1.0, WHITE, of(TILE, 0.16, 0.0, 0.8))
@@ -256,8 +259,8 @@ fn station_mesh(detail: u32) -> engine.Mesh {
     printed(mut m, v3(0.02, MEZZ + 2.08, STAIR_1 + 0.02), v3(1.15, MEZZ + 2.08, STAIR_1 + 0.02), 0.15, R_UP, of(SIGN, 0.4, 0.0, 1.0))
     for s in [-1.0f32, 1.0] {
         let x = s * (MEZZ_X - 0.03)
-        for j in 0..3u32 {
-            let z = 60.0 + j.to_f32() * 4.6
+        for j in 1..3u32 {
+            let z = if j == 2 { 69.2f32 } else if s > 0.0 { 62.4 } else { 59.0 }
             let (a, b) = if s > 0.0 { (z - 0.6, z + 0.6) } else { (z + 0.6, z - 0.6) }
             printed(mut m, v3(x, MEZZ + 0.45, a), v3(x, MEZZ + 0.45, b), 1.8, r_poster(j + (if s > 0.0 { 0u32 } else { 2 })), of(POSTER, 0.2, 0.0, 1.0))
         }
@@ -273,6 +276,56 @@ fn station_mesh(detail: u32) -> engine.Mesh {
     m.quad(v3(-STREET_X, MEZZ + 2.55, STREET_0), v3(STREET_X, MEZZ + 2.55, STREET_0), v3(STREET_X, STREET_Y + 2.55, STREET_1), v3(-STREET_X, STREET_Y + 2.55, STREET_1), WHITE, of(CEILING, 0.8, 0.0, 0.5))
     cross(mut m, STREET_1 + 0.6, -STREET_X, STREET_X, STREET_Y - 0.2, STREET_Y + 2.7, -1.0, WHITE, of(SKY, 1.0, 0.0, 1.0))
     level(mut m, STREET_Y, -STREET_X, STREET_X, STREET_1, STREET_1 + 0.6, true, CONCRETE, of(STEPS, 0.7, 0.0, 1.0))
+    m
+}
+/// The passage between the two lines' mezzanines at Times Square: its middle, sideways from a station's (the red line has it on the east,
+/// the yellow one on the west) and along it; half its width; how far to either side of the middle its two ends lie (the one on the
+/// red line's side toward -z).
+const WAY_X: f32 = 12.5
+const WAY_Z: f32 = 61.0
+const WAY_HALF: f32 = 1.3
+const WAY_OFF: f32 = 2.7
+const WAY_TOP: f32 = 6.0
+/// Its lights, from its middle (x, z).
+const WAY_LIGHTS: [(f32, f32); 7] = [(-5.0, -2.7), (-2.6, -2.7), (0.0, -2.7), (0.0, 0.0), (0.0, 2.7), (2.6, 2.7), (5.0, 2.7)]
+/// Out from the red line's mezzanine, round two corners, and into the yellow one's; from its middle, on the mezzanine's floor.
+fn way_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let l = WAY_X - MEZZ_X
+    let tile = of(TILE, 0.16, 0.0, 1.0)
+    let (a, b, c) = (WAY_OFF - WAY_HALF, WAY_OFF + WAY_HALF, WAY_HALF)
+    for (x, x2, z, z2) in [(-l, c, -b, -a), (-c, c, -a, a), (-c, l, a, b)] {
+        level(mut m, MEZZ, x, x2, z, z2, true, CONCRETE, of(FLOOR, 0.42, 0.0, 1.0))
+        level(mut m, WAY_TOP, x, x2, z, z2, false, WHITE, of(CEILING, 0.8, 0.0, 1.0))
+    }
+    cross(mut m, -b, -l, c, MEZZ, WAY_TOP, 1.0, WHITE, tile)
+    cross(mut m, -a, -l, -c, MEZZ, WAY_TOP, -1.0, WHITE, tile)
+    cross(mut m, a, c, l, MEZZ, WAY_TOP, 1.0, WHITE, tile)
+    cross(mut m, b, -c, l, MEZZ, WAY_TOP, -1.0, WHITE, tile)
+    side(mut m, -c, MEZZ, WAY_TOP, -a, b, 1.0, WHITE, tile)
+    side(mut m, c, MEZZ, WAY_TOP, -b, a, -1.0, WHITE, tile)
+    for (x, z) in WAY_LIGHTS { tube(mut m, x, WAY_TOP - 0.05, z) }
+    // Over each end: what's at the other. And above, the rest of the wall.
+    for s in [-1.0f32, 1.0] {
+        let x = s * l
+        side(mut m, x, WAY_TOP, MEZZ_TOP, s * WAY_OFF - c, s * WAY_OFF + c, s, WHITE, tile)
+        let r: [f32; 4] = [if s < 0.0 { 0.0 } else { 1024.0 }, 880.0, 1024.0, 80.0]
+        let (y, z, out) = (MEZZ + 2.08, s * WAY_OFF, x + s * 0.03)
+        slab(mut m, x, y - 0.01, z - 1.29, x + s * 0.025, y + 0.21, z + 1.29, BLACK, of(STEEL, 0.5, 0.0, 1.0))
+        printed(mut m, v3(out, y, z + (if s < 0.0 { -1.28f32 } else { 1.28 })), v3(out, y, z + (if s < 0.0 { 1.28f32 } else { -1.28 })), 0.20, r, of(SIGN, 0.4, 0.0, 1.0))
+    }
+    // Something to read at the corners.
+    printed(mut m, v3(-0.6, MEZZ + 0.45, b - 0.03), v3(-1.2 + 1.8, MEZZ + 0.45, b - 0.03), 1.8, r_poster(1), of(POSTER, 0.2, 0.0, 1.0))
+    printed(mut m, v3(0.6, MEZZ + 0.45, 0.03 - b), v3(-0.6, MEZZ + 0.45, 0.03 - b), 1.8, r_poster(0), of(POSTER, 0.2, 0.0, 1.0))
+    printed(mut m, v3(c - 0.03, MEZZ + 0.45, -3.3), v3(c - 0.03, MEZZ + 0.45, -2.1), 1.8, r_poster(3), of(POSTER, 0.2, 0.0, 1.0))
+    printed(mut m, v3(0.03 - c, MEZZ + 0.45, 3.3), v3(0.03 - c, MEZZ + 0.45, 2.1), 1.8, r_poster(2), of(POSTER, 0.2, 0.0, 1.0))
+    m
+}
+/// The wall where there's no passage, on the east side (turned about for the west), with a poster.
+fn plug_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    side(mut m, 0.0, MEZZ, MEZZ_TOP, -WAY_OFF - WAY_HALF, -WAY_OFF + WAY_HALF, -1.0, WHITE, of(TILE, 0.16, 0.0, 1.0))
+    printed(mut m, v3(-0.03, MEZZ + 0.45, -WAY_OFF - 0.6), v3(-0.03, MEZZ + 0.45, -WAY_OFF + 0.6), 1.8, r_poster(0), of(POSTER, 0.2, 0.0, 1.0))
     m
 }
 const LIGHT_X: f32 = 1.45

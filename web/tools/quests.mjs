@@ -7,7 +7,7 @@
 //     [push-keys] [push-touch] [stoop-keys] [stoop-touch] [stoop-leave] [snowman-keys] [snowman-touch] [snowman-leave] [snowman-dress] [snowman-dress_touch]
 //     [sled-keys] [sled-touch] [sled-leave]
 //     [windows-keys] [windows-touch] [windows-leave] [photo-keys] [photo-touch] [photo-leave] [album-keys] [album-touch] [album-old]
-//     [subway-keys] [subway-touch] [subway-leave] [subway-30] [subway-144] [subway-end]
+//     [subway-keys] [subway-touch] [subway-leave] [subway-30] [subway-144] [subway-end] [subway-change]
 // (needs WINTER_CITY in a git worktree, as shot.mjs does). keys, touch, leave: Nora's list. skate*: the rink. show_*: the Merriwick; its show is
 // skipped through from the first scene to the last, but in show_whole (four minutes, by name only), which sits through it. tree*, eve: a tree home
 // and Christmas Eve (quests_home.mjs). snow-*: the snowball fight (quests_snow.mjs).
@@ -33,7 +33,7 @@ import { photo } from './quests_photo.mjs'
 import { album } from './quests_album.mjs'
 import { subway } from './quests_subway.mjs'
 const [out = '/tmp/winter-quests', ...asked] = process.argv.slice(2)
-const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'show_keys', 'show_touch', 'show_leave', 'tree', 'tree_touch', 'tree_back', 'tree_leave', 'eve', 'lights-keys', 'lights-touch', 'lights-leave', 'carols-keys', 'carols-touch', 'carols-leave', 'snow-keys', 'snow-touch', 'snow-leave', 'snow-throws', 'mitten-keys', 'mitten-touch', 'mitten-leave', 'parcels-keys', 'push-keys', 'push-touch', 'stoop-keys', 'stoop-touch', 'stoop-leave', 'snowman-keys', 'snowman-touch', 'snowman-leave', 'snowman-dress', 'snowman-dress_touch', 'sled-keys', 'sled-touch', 'sled-leave', 'windows-keys', 'windows-touch', 'windows-leave', 'photo-keys', 'photo-touch', 'photo-leave', 'album-keys', 'album-touch', 'album-old', 'subway-keys', 'subway-touch', 'subway-leave', 'subway-30', 'subway-144', 'subway-end']
+const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'show_keys', 'show_touch', 'show_leave', 'tree', 'tree_touch', 'tree_back', 'tree_leave', 'eve', 'lights-keys', 'lights-touch', 'lights-leave', 'carols-keys', 'carols-touch', 'carols-leave', 'snow-keys', 'snow-touch', 'snow-leave', 'snow-throws', 'mitten-keys', 'mitten-touch', 'mitten-leave', 'parcels-keys', 'push-keys', 'push-touch', 'stoop-keys', 'stoop-touch', 'stoop-leave', 'snowman-keys', 'snowman-touch', 'snowman-leave', 'snowman-dress', 'snowman-dress_touch', 'sled-keys', 'sled-touch', 'sled-leave', 'windows-keys', 'windows-touch', 'windows-leave', 'photo-keys', 'photo-touch', 'photo-leave', 'album-keys', 'album-touch', 'album-old', 'subway-keys', 'subway-touch', 'subway-leave', 'subway-30', 'subway-144', 'subway-end', 'subway-change']
 mkdirSync(out, { recursive: true })
 const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
 // URL= uses a server that's already running.

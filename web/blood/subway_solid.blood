@@ -32,8 +32,9 @@ fn Tris.doored(mut t: Tris, x: f32, from: f32, to: f32, open: bool, low: f32, hi
 }
 fn car_z(c: u64) -> f32 { (c.to_f32() - (CARS - 1).to_f32() * 0.5) * CAR }
 
-/// The platform and all above it. open: whether the doors of the train on the east, on the west stand open.
-fn Tris.station(mut t: Tris, open: [bool; 2]) {
+/// The platform and all above it. open: whether the doors of the train on the east, on the west stand open; way: on which side the
+/// passage to the other line is (0: there's none).
+fn Tris.station(mut t: Tris, open: [bool; 2], way: f32) {
     let e = HALF - 0.3
     t.floor(-PLAT, PLAT, -HALF, 0.0, HALF, 0.0)
     for i in 0..2u64 { t.doored(side_of(i) * (PLAT - 0.05), -HALF, HALF, open[i], -0.3, 2.6) }
@@ -58,7 +59,12 @@ fn Tris.station(mut t: Tris, open: [bool; 2]) {
         t.wall(s * (STAIR_X + 0.14), STAIR_0, s * (STAIR_X + 0.14), HALF, 0.0, TOP)
         t.wall(s * STAIR_X, STAIR_0, s * (STAIR_X + 0.14), STAIR_0, 0.0, TOP)
         t.wall(s * STAIR_X, STAIR_1, s * MEZZ_X, STAIR_1, MEZZ - 0.1, MEZZ_TOP)
-        t.wall(s * MEZZ_X, STAIR_1, s * MEZZ_X, STREET_0, MEZZ - 0.1, MEZZ_TOP)
+        if s == way {
+            let hole = WAY_Z - s * WAY_OFF
+            t.wall(s * MEZZ_X, STAIR_1, s * MEZZ_X, hole - WAY_HALF, MEZZ - 0.1, MEZZ_TOP)
+            t.wall(s * MEZZ_X, hole + WAY_HALF, s * MEZZ_X, STREET_0, MEZZ - 0.1, MEZZ_TOP)
+            t.way(s * WAY_X)
+        } else { t.wall(s * MEZZ_X, STAIR_1, s * MEZZ_X, STREET_0, MEZZ - 0.1, MEZZ_TOP) }
         t.wall(s * STREET_X, STREET_0, s * MEZZ_X, STREET_0, MEZZ - 0.1, MEZZ_TOP)
         t.wall(s * STREET_X, STREET_0, s * STREET_X, STREET_1 + 1.0, MEZZ - 0.1, STREET_Y + 2.5)
         // The fence beside the turnstiles.
@@ -72,6 +78,16 @@ fn Tris.station(mut t: Tris, open: [bool; 2]) {
     t.floor(-STREET_X, STREET_X, STREET_0, MEZZ, STREET_1, STREET_Y)
     t.floor(-STREET_X, STREET_X, STREET_1, STREET_Y, STREET_1 + 1.0, STREET_Y)
     t.wall(-STREET_X, STREET_1 + 0.8, STREET_X, STREET_1 + 0.8, STREET_Y - 0.2, STREET_Y + 2.5)
+}
+/// The passage, its middle at x.
+fn Tris.way(mut t: Tris, x: f32) {
+    let l = WAY_X - MEZZ_X
+    let (a, b, c, z) = (WAY_OFF - WAY_HALF, WAY_OFF + WAY_HALF, WAY_HALF, WAY_Z)
+    for (x0, x1, z0, z1) in [(-l, c, -b, -a), (-c, c, -a, a), (-c, l, a, b)] { t.floor(x + x0, x + x1, z + z0, MEZZ, z + z1, MEZZ) }
+    for (x0, z0, x1, z1) in [(-l, -b, c, -b), (-l, -a, -c, -a), (c, a, l, a), (-c, b, l, b), (-c, -a, -c, b), (c, -b, c, a)] { t.wall(x + x0, z + z0, x + x1, z + z1, MEZZ - 0.1, MEZZ_TOP) }
+    // (Neither way does one get out behind the other station, which isn't there.)
+    let far = if x > 0.0 { (x + l, a, b) } else { (x - l, -b, -a) }
+    t.wall(far.0, z + far.1, far.0, z + far.2, MEZZ - 0.1, MEZZ_TOP)
 }
 /// The cars of the train on one track, standing at its place.
 fn Tris.train(mut t: Tris, track: u64, open: bool) {

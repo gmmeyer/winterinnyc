@@ -1,21 +1,33 @@
 #!/usr/bin/env python3
-"""Everything printed, painted or laid in mosaic in the winter game's subway, as one picture (web/public/subway/signs.webp).
+"""Everything printed, painted or laid in mosaic in the winter game's subway: a picture for each line (web/public/subway/signs.webp, signs_q.webp).
 
-    uv run --with pillow python tools/winter/subway_signs.py OVERPASS.ttf CINZEL.ttf [OUT.webp]
+    uv run --with pillow python tools/winter/subway_signs.py OVERPASS.ttf CINZEL.ttf [OUTDIR]
 
 Both fonts are under the SIL Open Font License (github.com/google/fonts, ofl/overpass and ofl/cinzel). Station names and the line's number
 and color are facts; the map, the posters and the cards are drawn here and advertise nothing that exists outside the game.
-The rectangles are repeated in web/shaders/subway.wgsl (SIGN_*), the names' order in web/blood/subway.blood (STOPS).
+The rectangles are repeated in web/shaders/subway.wgsl (SIGN_*), the names' order in web/blood/subway.blood (NAMES).
 """
 import math, os, random, sys
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
 S = 2048
-# The stops, then those only passed.
-STOPS = ["Wall St", "Chambers St", "14 St", "23 St", "34 St–Penn Station", "Times Sq–42 St", "59 St–Columbus Circle", "72 St", "96 St", "116 St", "125 St"]
-PASSED = ["Fulton St", "Canal St", "18 St", "28 St", "50 St", "66 St", "86 St", "110 St"]
-MOSAIC = {"34 St–Penn Station": "PENNSYLVANIA STATION", "Times Sq–42 St": "TIMES SQUARE", "59 St–Columbus Circle": "COLUMBUS CIRCLE", "Wall St": "WALL STREET", "Chambers St": "CHAMBERS STREET", "14 St": "14TH STREET", "23 St": "23RD STREET", "72 St": "72ND STREET"}
+# Each line's stops, then those only passed; its map: where the stops are (x east, z south, in meters from Times Square's middle), the bends on
+# the way (after which stop), and which names go to the left.
+LINES = {
+    "2": dict(file="signs.webp", color=(200, 34, 44), ink=(255, 255, 255), title="Downtown and Harlem", ends=("Harlem–125 St", "Wall St"), heads=("HARLEM-125 ST", "WALL ST"), numbers=("2417", "2426"),
+        stops=["Wall St", "Chambers St", "14 St", "23 St", "34 St–Penn Station", "Times Sq–42 St", "59 St–Columbus Circle", "72 St", "96 St", "116 St", "125 St"],
+        passed=["Fulton St", "Canal St", "18 St", "28 St", "50 St", "66 St", "86 St", "110 St"],
+        spots=[(-1992, 5683), (-2006, 4722), (-1241, 2240), (-857, 1546), (-469, 847), (-168, 301), (301, -1138), (298, -2271), (1112, -3989), (3027, -4897), (3376, -5525)],
+        bends={8: [(2310, -4760)]}, left=(7, 8, 9, 10), change=(5, "Q")),
+    "Q": dict(file="signs_q.webp", color=(250, 202, 22), ink=(22, 22, 26), title="Broadway and Second Av", ends=("96 St", "Canal St"), heads=("96 ST", "CANAL ST"), numbers=("3104", "3131"),
+        stops=["Canal St", "14 St–Union Sq", "34 St–Herald Sq", "Times Sq–42 St", "57 St–7 Av", "Lexington Av–63 St", "72 St", "86 St", "96 St"],
+        passed=["Prince St", "23 St", "49 St"],
+        spots=[(-1390, 4272), (-428, 2472), (-207, 936), (-106, 370), (409, -740), (1636, -736), (2285, -1199), (2845, -2209), (3236, -2923)],
+        bends={4: [(560, -1070), (850, -1170)], 5: [(1940, -570)]}, left=(3, 4), low=5, change=(3, "2")),
+}
+L = LINES["2"]
+MOSAIC = {"34 St–Penn Station": "PENNSYLVANIA STATION", "Times Sq–42 St": "TIMES SQUARE", "59 St–Columbus Circle": "COLUMBUS CIRCLE", "Wall St": "WALL STREET", "Chambers St": "CHAMBERS STREET", "14 St": "14TH STREET", "23 St": "23RD STREET", "72 St": "72ND STREET", "23 St": "23RD STREET", "14 St–Union Sq": "UNION SQUARE", "34 St–Herald Sq": "HERALD SQUARE", "57 St–7 Av": "57TH STREET", "Lexington Av–63 St": "LEXINGTON AVENUE", "Canal St": "CANAL STREET", "Prince St": "PRINCE STREET"}
 RED, NAVY, CREAM, INK = (200, 34, 44), (24, 38, 66), (246, 240, 226), (22, 22, 26)
 im = Image.new("RGB", (S, S), (0, 0, 0))
 d = ImageDraw.Draw(im)
@@ -34,13 +46,14 @@ def text(xy, s, size, fill, weight=700, anchor="mm", width=None, which=1, to=Non
     return size
 
 
-def bullet(x, y, r, to=None, label="2"):
-    (to or d).ellipse((x - r, y - r, x + r, y + r), fill=RED)
-    text((x, y + r * 0.10), label, int(r * 1.55), (255, 255, 255), 800, to=to)
+def bullet(x, y, r, to=None, label=None):
+    label = label or next(k for k in LINES if LINES[k] is L)
+    (to or d).ellipse((x - r, y - r, x + r, y + r), fill=LINES[label]["color"])
+    text((x, y + r * 0.10), label, int(r * 1.55), LINES[label]["ink"], 800, to=to)
 
 
 def names():
-    for k, s in enumerate(STOPS + PASSED):
+    for k, s in enumerate(L["stops"] + L["passed"]):
         x, y = (k % 4) * 512, (k // 4) * 80
         m = MOSAIC.get(s, s.upper().replace(" ST", " STREET") if not s[0].isdigit() else s.replace(" St", "TH STREET"))
         text((x + 256, y + 42), m, 58, (255, 255, 255), 800, width=440, which=2)
@@ -53,9 +66,9 @@ def strip():
     """The route over the car's windows; the shader puts the lights in."""
     y = 960
     d.rectangle((0, y, S, y + 127), fill=(236, 237, 236))
-    d.rectangle((60, y + 88, S - 60, y + 97), fill=RED)
-    for k, s in enumerate(STOPS):
-        x = (k + 0.5) * S / len(STOPS)
+    d.rectangle((60, y + 88, S - 60, y + 97), fill=L["color"])
+    for k, s in enumerate(L["stops"]):
+        x = (k + 0.5) * S / len(L["stops"])
         parts = s.split("–")
         for j, p in enumerate(parts):
             text((x, y + 40 + (j - (len(parts) - 1) / 2) * 27), p, 27, INK, 700, width=178)
@@ -65,7 +78,16 @@ def strip():
 
 
 def signs():
-    for k, (a, b) in enumerate([("Uptown", "Harlem–125 St"), ("Downtown", "Wall St")]):
+    # Over the ends of the passage at Times Square (the red line's picture has both).
+    for k, (b, a) in enumerate([("Q", "Broadway, Second Av"), ("2", "Seventh Av, Harlem")]):
+        x, y = k * 1024, 880
+        d.rectangle((x, y, x + 1023, y + 79), fill=(12, 12, 14))
+        d.rectangle((x, y + 4, x + 1023, y + 6), fill=(235, 235, 235))
+        bullet(x + 52, y + 43, 31, label=b)
+        text((x + 104, y + 46), a, 52, (250, 250, 250), 700, "lm", 780)
+        d.line((x + 920, y + 43, x + 990, y + 43), fill=(250, 250, 250), width=8)
+        d.polygon([(x + 1004, y + 43), (x + 974, y + 22), (x + 974, y + 64)], fill=(250, 250, 250))
+    for k, (a, b) in enumerate([("Uptown", L["ends"][0]), ("Downtown", L["ends"][1])]):
         x, y = k * 1024, 1088
         d.rectangle((x, y, x + 1023, y + 127), fill=(12, 12, 14))
         d.rectangle((x, y + 8, x + 1023, y + 11), fill=(235, 235, 235))
@@ -88,11 +110,11 @@ def signs():
     text((896, y + 38), "Do not lean", 38, INK, 800)
     text((896, y + 74), "on the door", 32, INK, 700)
     text((896, y + 106), "it opens", 24, (110, 110, 116), 600)
-    for k, s in enumerate(["HARLEM-125 ST", "WALL ST"]):
+    for k, s in enumerate(L["heads"]):
         d.rectangle((1024, y + k * 64, 1535, y + k * 64 + 63), fill=(8, 8, 8))
         text((1280, y + k * 64 + 36), s, 50, (255, 176, 60), 700, width=480)
         d.rectangle((1536, y + k * 64, 1791, y + k * 64 + 63), fill=(186, 190, 194))
-        text((1664, y + k * 64 + 36), ["2417", "2426"][k], 50, INK, 800)
+        text((1664, y + k * 64 + 36), L["numbers"][k], 50, INK, 800)
     d.rectangle((1792, y, 2047, y + 127), fill=(12, 12, 14))
     text((1920, y + 40), "Please hold on", 32, (250, 250, 250), 700)
     text((1920, y + 86), "Winter is slippery", 25, (170, 190, 215), 600)
@@ -125,18 +147,20 @@ def map_():
     a = at(1700, -2750)
     text(a, "Central", 30, (96, 130, 92), 700, to=q)
     text((a[0], a[1] + 32), "Park", 30, (96, 130, 92), 700, to=q)
-    spots = [(-1992, 5683), (-2006, 4722), (-1241, 2240), (-857, 1546), (-469, 847), (-168, 301), (301, -1138), (298, -2271), (1112, -3989), (3027, -4897), (3376, -5525)]
-    line = [at(*a) for a in spots]
-    turn = at(2310, -4760)
-    way = line[:9] + [turn] + line[9:]
-    q.line(way, fill=RED, width=17, joint="curve")
+    line = [at(*a) for a in L["spots"]]
+    way = []
+    for k, a in enumerate(line): way += [a] + [at(*b) for b in L["bends"].get(k, [])]
+    if L is LINES["Q"]: q.line(way, fill=INK, width=21, joint="curve")
+    q.line(way, fill=L["color"], width=17, joint="curve")
     for k, (x, y) in enumerate(line):
         q.ellipse((x - 14, y - 14, x + 14, y + 14), fill=(255, 255, 255), outline=INK, width=5)
-        right = k not in (7, 8, 9, 10)
-        text((x + 28 if right else x - 28, y + 2), STOPS[k], 34, INK, 700, "lm" if right else "rm", to=q)
+        right = k not in L["left"]
+        name = L["stops"][k]
+        text((x + 28 if right else x - 28, y + (44 if k == L.get("low") else 2)), name, 34, INK, 700, "lm" if right else "rm", to=q)
+        if k == L["change"][0]: bullet(x + (-40 if right else 40), y, 20, q, L["change"][1])
     q.rectangle((0, 0, w * 2, 96), fill=NAVY)
     bullet(62, 49, 34, q)
-    text((116, 53), "Downtown and Harlem", 50, CREAM, 800, "lm", to=q)
+    text((116, 53), L["title"], 50, CREAM, 800, "lm", 800, to=q)
     flake(960, 48, 28, CREAM, 4, q)
     text((w * 2 - 24, h * 2 - 30), "Not every bend is shown. Neither is every pigeon.", 25, (90, 110, 130), 600, "rm", to=q)
     im.paste(p.resize((w, h), Image.LANCZOS), (x0, y0))
@@ -192,7 +216,11 @@ def cards():
         text((x + 256, y + 48), a, 60, ink, 800, width=480); text((x + 256, y + 100), b, 32, ink, 600, width=480)
 
 
-names(); strip(); signs(); map_(); posters(); cards()
-out = sys.argv[3] if len(sys.argv) > 3 else os.path.join(ROOT, "web/public/subway/signs.webp")
-im.save(out, quality=82, method=6)
-print(out, os.path.getsize(out))
+folder = sys.argv[3] if len(sys.argv) > 3 else os.path.join(ROOT, "web/public/subway")
+for L in LINES.values():
+    random.seed(125)
+    d.rectangle((0, 0, S, S), fill=(0, 0, 0))
+    names(); strip(); signs(); map_(); posters(); cards()
+    out = os.path.join(folder, L["file"])
+    im.save(out, quality=82, method=6)
+    print(out, os.path.getsize(out))

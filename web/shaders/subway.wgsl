@@ -7,6 +7,7 @@
 //   tunnel   where the train on the east track is along it, on the west track (9999: none), 0, 0
 //   train    how far along the line (stops), lights 0..1 (below 0: downtown), doors open 0..1 (below 0: the west side), where the station is
 @group(2) @binding(0) var signs: texture_2d<f32>;
+@group(2) @binding(1) var yellow: texture_2d<f32>;   // the same for the yellow line, whose stops are numbered from 64
 const UNDER_X = -5000.0;
 const TRACK_X = 5.0;
 
@@ -67,9 +68,20 @@ fn train_light(p: vec3f, z: f32, n: vec3f, there: f32, x: f32) -> vec3f {
   return vec3f(1.0, 0.97, 0.90) * high * facing * gaps * pane * smoothstep(3.0, -1.0, past) * 0.9 / (0.6 + far * 0.7);
 }
 
+// In the passage: a row along the middle of each of its three legs.
+fn way_light(p: vec3f, n: vec3f) -> vec3f {
+  let end = select(1.0, -1.0, p.z < 0.0);
+  let e = row(p.zy, vec3f(n.zy, 0.0), vec2f(2.7 * end, 5.9)) * smoothstep(-2.2, -0.2, p.x * end) + row(p.xy, n, vec2f(0.0, 5.9)) * smoothstep(4.6, 2.6, abs(p.z)) * smoothstep(2.6, 1.0, abs(p.x));
+  return TUBE_COLOR * (e * 1.9 + 0.36 + 0.10 * n.y + select(0.0, 0.14, n.y < -0.5));
+}
+
 // ---- Patterns ----
+fn art(line: bool, uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f { if (line) { return textureSampleGrad(yellow, smooth_clamp, uv, dx, dy); } return textureSampleGrad(signs, smooth_clamp, uv, dx, dy); }
 fn accent(k: u32) -> vec3f {   // the main color of each stop's mosaics
   switch k {
+    case 64u: { return vec3f(0.30, 0.05, 0.04); } case 65u: { return vec3f(0.05, 0.18, 0.10); } case 66u: { return vec3f(0.05, 0.12, 0.30); }
+    case 67u: { return vec3f(0.30, 0.15, 0.02); } case 68u: { return vec3f(0.04, 0.18, 0.24); } case 69u: { return vec3f(0.24, 0.05, 0.14); }
+    case 70u: { return vec3f(0.03, 0.19, 0.17); } case 71u: { return vec3f(0.12, 0.08, 0.26); } case 72u: { return vec3f(0.05, 0.13, 0.32); }
     case 0u: { return vec3f(0.05, 0.16, 0.33); } case 1u: { return vec3f(0.04, 0.22, 0.16); } case 2u: { return vec3f(0.36, 0.07, 0.05); }
     case 3u: { return vec3f(0.05, 0.13, 0.30); } case 4u: { return vec3f(0.03, 0.17, 0.10); } case 5u: { return vec3f(0.30, 0.05, 0.09); }
     case 6u: { return vec3f(0.03, 0.15, 0.32); } case 7u: { return vec3f(0.04, 0.20, 0.22); } case 8u: { return vec3f(0.28, 0.12, 0.03); }
@@ -82,7 +94,7 @@ fn second(k: u32) -> vec3f {   // and the one beside it
   switch k % 5u { case 0u: { return vec3f(0.55, 0.36, 0.10); } case 1u: { return vec3f(0.50, 0.20, 0.10); } case 2u: { return vec3f(0.20, 0.34, 0.36); }
     case 3u: { return vec3f(0.46, 0.40, 0.20); } default: { return vec3f(0.42, 0.13, 0.09); } }
 }
-fn cell_uv(k: u32, uv: vec2f) -> vec2f { return (vec2f(f32(k % 4u) * 512.0, f32(k / 4u) * 80.0) + uv * vec2f(512.0, 80.0)) / 2048.0; }
+fn cell_uv(stop: u32, uv: vec2f) -> vec2f { let k = stop & 63u; return (vec2f(f32(k % 4u) * 512.0, f32(k / 4u) * 80.0) + uv * vec2f(512.0, 80.0)) / 2048.0; }
 // The colors of a wall at p along it (m) and y up it: white tile, a mosaic border, the stop's name in between.
 struct Wall { color: vec3f, rough: f32, bump: vec2f }
 fn tiles(k: u32, x: f32, y: f32, names: bool, dx: vec2f, dy: vec2f) -> Wall {
@@ -107,7 +119,7 @@ fn tiles(k: u32, x: f32, y: f32, names: bool, dx: vec2f, dy: vec2f) -> Wall {
     var c = cream;
     if (on_plate) {
       let away = min((0.5 - abs(plate.x)) * 2.7, (0.5 - abs(plate.y)) * 0.50);
-      let mask = textureSampleGrad(signs, smooth_clamp, cell_uv(k, vec2f(plate.x * 1.08 + 0.5, clamp(0.5 - plate.y * 1.16, 0.02, 0.98))), dx / vec2f(2.7, -0.5) * vec2f(0.25, 0.039), dy / vec2f(2.7, -0.5) * vec2f(0.25, 0.039)).r;
+      let mask = art(k >= 64u, cell_uv(k, vec2f(plate.x * 1.08 + 0.5, clamp(0.5 - plate.y * 1.16, 0.02, 0.98))), dx / vec2f(2.7, -0.5) * vec2f(0.25, 0.039), dy / vec2f(2.7, -0.5) * vec2f(0.25, 0.039)).r;
       c = mix(edge, cream * 1.12, smoothstep(0.3, 0.7, mask) * step(0.075, away));
       c = select(c, other, away < 0.066); c = select(c, cream, away < 0.044); c = select(c, edge * 0.7, away < 0.022);
     } else {
@@ -140,10 +152,10 @@ fn surface(v: V) -> Surface {
   let p = v.local; let tag = u32(v.data.x + 0.5); var n = normalize(v.normal);
   let look = normalize(v.rel); let dx = dpdx(p); let dy = dpdy(p); let px = max(length(dx), length(dy));
   let ux = dpdx(v.uv); let uy = dpdy(v.uv);
-  let picture = textureSample(signs, smooth_clamp, v.uv);
   var c = srgb(v.color.rgb); var s = plain(c, n, v.data.y); s.metal = v.data.z;
   var open = v.data.w; var glow = vec3f(0); var gloss = 1.0; var share = 0.30;
-  let stop = u32(max(v.inst.x, 0.0) + 0.5);
+  let stop = u32(max(v.inst.x, 0.0) + 0.5); let second_line = v.inst.x > 40.0 && tag < 40u;
+  let picture = art(second_line, v.uv, ux, uy);
   switch tag {
     case 1u: {  // the platform: terrazzo in big squares, trodden, wet in places, gum
       let g = abs(fract(p.xz / 1.2) - 0.5); let line = 1.0 - band(0.5 - max(g.x, g.y), 0.004, 1.0, px / 1.2);
@@ -186,7 +198,7 @@ fn surface(v: V) -> Surface {
     case 8u: { c *= mix(0.5, 1.15, noise(vec2f(p.z * 0.8 + p.x, p.y * 2.0)) * 0.7 + 0.3 * noise(p.zy * 7.0)); gloss = 0.1; }
     case 9u: { c *= mix(0.55, 1.2, noise(vec2f(p.z * 1.6 + floor(p.x * 9.0) * 7.0, p.x * 60.0 + p.y * 60.0))); }
     case 10u, 27u: { c = srgb(picture.rgb); glow = c * max(v.data.w - 1.0, 0.0); open = min(open, 1.0); s.metal = 0.0; }
-    case 15u: { c = srgb(textureSampleGrad(signs, smooth_clamp, cell_uv(stop, v.uv) + vec2f(0.0, 480.0 / 2048.0), ux * vec2f(0.25, 0.039), uy * vec2f(0.25, 0.039)).rgb); }
+    case 15u: { c = srgb(art(second_line, cell_uv(stop, v.uv) + vec2f(0.0, 480.0 / 2048.0), ux * vec2f(0.25, 0.039), uy * vec2f(0.25, 0.039)).rgb); }
     case 16u: { c = srgb(picture.rgb) * 0.92; }
     case 11u, 25u: { glow = c * v.data.w * select(1.0, abs(v.inst.y), tag == 25u); open = 0.0; gloss = 0.0; share = 0.0; }
     case 12u: {  // steps, wet with what comes down on people's boots
@@ -214,8 +226,8 @@ fn surface(v: V) -> Surface {
     }
     case 24u: { s.rough = 0.14 + 0.08 * noise(vec2f(p.y * 3.0, p.z * 3.0)); }
     case 26u: {  // the route: stops still to come are lit, the next one blinks
-      c = srgb(picture.rgb); let u = (v.uv.x * 11.0); let k = floor(u); let up = v.inst.y >= 0.0; let at = v.inst.x;
-      let r = length(vec2f((fract(u) - 0.5) * 0.2909, (v.uv.y * 16.0 - 7.5 - 0.71875) * 0.20));
+      c = srgb(picture.rgb); let many = select(11.0, 9.0, second_line); let u = v.uv.x * many; let k = floor(u); let up = v.inst.y >= 0.0; let at = v.inst.x - select(0.0, 64.0, second_line);
+      let r = length(vec2f((fract(u) - 0.5) * 3.2 / many, (v.uv.y * 16.0 - 7.5 - 0.71875) * 0.20));
       let ahead = select(at - k, k - at, up);
       var on = step(-0.02, ahead); if (ahead > 0.02 && ahead < 1.0) { on = step(0.45, fract(F.cam.w * 1.1)); } if (abs(ahead) < 0.02) { on = 1.0; }
       let lamp = smoothstep(0.0155, 0.0125, r); c = mix(c, vec3f(0.03), lamp); glow = vec3f(1.0, 0.44, 0.06) * lamp * on * 3.2 * abs(v.inst.y); open = 1.0;
@@ -223,7 +235,7 @@ fn surface(v: V) -> Surface {
     case 28u: { gloss = 0.6; }
     case 29u: { let back = v.inst.z; glow = select(vec3f(1.0, 0.97, 0.88) * 26.0, vec3f(1.0, 0.05, 0.03) * 3.0, back > 0.5); open = 0.0; gloss = 0.0; }
     case 30u: { c *= mix(0.92, 1.03, noise(vec2f(p.z * 40.0, p.y * 1.5))); s.rough = 0.27; }
-    case 31u: { let q = v.uv + vec2f(0.0, select(64.0 / 2048.0, 0.0, v.inst.y >= 0.0)); c = srgb(textureSampleLevel(signs, smooth_clamp, q, clamp(log2(px * 512.0 / 1.0), 0.0, 5.0)).rgb); glow = c * v.data.w; open = 0.3; }
+    case 31u: { let q = v.uv + vec2f(0.0, select(64.0 / 2048.0, 0.0, v.inst.y >= 0.0)); c = srgb(art(second_line, q, ux, uy).rgb); glow = c * v.data.w; open = 0.3; }
     case 40u: { c *= mix(0.45, 1.2, noise(vec2f(p.z * 1.1, p.y * 0.8)) * 0.6 + 0.4 * noise(p.zy * 6.0)) * vec3f(1.0, 0.93, 0.82); let run = smoothstep(0.62, 0.8, noise(vec2f(p.z * 2.3, p.y * 0.2 + 4.0))); c = mix(c, vec3f(0.12, 0.115, 0.10), run * 0.5); gloss = 0.0; }
     case 41u: { c *= mix(0.6, 1.1, noise(vec2f(p.y * 3.0, p.z * 9.0))) * vec3f(0.95, 0.80, 0.66); gloss = 0.15; }
     case 42u: { glow = c * v.data.w; open = 0.0; gloss = 0.0; share = 0.0; }
@@ -246,7 +258,8 @@ fn surface(v: V) -> Surface {
       if (abs(q.z) < 66.0) { lit = platform_light(q, n, r, s.rough); }
       lit.fall += vec3f(0.012, 0.011, 0.010);
     } else { lit = car_light(p, n, r, s.rough); lit.fall *= abs(v.inst.y); lit.shine *= abs(v.inst.y); }
-  } else { lit = platform_light(p, n, r, s.rough); }
+  } else if (v.inst.z > 1.5 && p.y > 3.4 && tag < 20u) { lit = Lit(way_light(p, n), 0.12); }
+  else { lit = platform_light(p, n, r, s.rough); }
   // What falls on it, what shines in it.
   let nv = sat(-dot(look, n)); let f = mix(vec3f(0.045), c, s.metal); let mirror = f + (1.0 - f) * pow(1.0 - nv, 5.0) * (1.0 - s.rough);
   let body = c * (1.0 - s.metal) * lit.fall * open * (1.0 - share);

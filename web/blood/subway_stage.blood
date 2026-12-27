@@ -9,6 +9,8 @@ struct Kit {
     glass: u64
     cabs: u64
     arms: u64
+    plugs: u64
+    ways: u64
     level: u32
     /// The daylight up the stairs, and whether anything was drawn last frame.
     shown: bool
@@ -23,8 +25,10 @@ fn Kit.new(mut r: engine.Renderer) -> Kit needs { engine.Host } {
     let usage = "'usage':'TEXTURE_BINDING COPY_DST RENDER_ATTACHMENT'"
     let signs = engine.Host.texture_new("{'size':[2048,2048],'format':'rgba8unorm','mips':9,$usage}")
     engine.Host.image_load(signs, 0, "subway/signs.webp")
-    let layout = engine.Host.layout_new("[{'at':'f'}]")
-    let bind = engine.Host.bind_new(layout, [0, engine.TEX, engine.Host.view_new(signs, ""), 0])
+    let layout = engine.Host.layout_new("[{'at':'f'},{'at':'f'}]")
+    let yellow = engine.Host.texture_new("{'size':[2048,2048],'format':'rgba8unorm','mips':9,$usage}")
+    engine.Host.image_load(yellow, 0, "subway/signs_q.webp")
+    let bind = engine.Host.bind_new(layout, [0, engine.TEX, engine.Host.view_new(signs, ""), 0, 1, engine.TEX, engine.Host.view_new(yellow, ""), 0])
     let finish = r.material("subway", engine.MaterialOptions { layout, bind, shadow: false })
     let pane = r.glass_material("subway_glass", engine.MaterialOptions { two_sided: true })
     let detail = std.num.min(level, 1u32)
@@ -35,6 +39,8 @@ fn Kit.new(mut r: engine.Renderer) -> Kit needs { engine.Host } {
         glass: made(mut r, pane, glass_mesh(), 8.2, v3(0.0, 0.8, 0.0))
         cabs: made(mut r, finish, cab_mesh(), 2.2, v3(0.0, 0.8, 0.0))
         arms: made(mut r, finish, arms_mesh(), 0.6, v3(0.0, 0.0, 0.0))
+        plugs: made(mut r, finish, plug_mesh(), 5.0, v3(0.0, MEZZ + 1.0, 0.0))
+        ways: made(mut r, finish, way_mesh(), 9.0, v3(0.0, MEZZ + 1.0, 0.0))
         folk: FolkKit.new(mut r, finish)
         level, shown: false
     }
@@ -43,9 +49,11 @@ fn Kit.none(mut k: Kit, mut r: engine.Renderer) {
     if !k.shown { return }
     k.shown = false
     let out: Vec<f32> = []
-    for set in [k.station, k.tunnel, k.cars, k.glass, k.cabs, k.arms] { r.set_all(set, out) }
+    for set in [k.station, k.tunnel, k.cars, k.glass, k.cabs, k.arms, k.plugs, k.ways] { r.set_all(set, out) }
     k.folk.none(mut r)
 }
+/// A stop's number as the shader has it: the yellow line's from 64.
+fn painted(stop: u64) -> f32 { if stop < Q { stop.to_f32() } else { (stop - Q + 64).to_f32() } }
 const TUBE_LIGHT: math.Vec3 = math.Vec3 { x: 1.0, y: 0.985, z: 0.94 }
 
 pub fn Subway.draw(mut w: Subway, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32) needs { engine.Host } {
@@ -75,18 +83,30 @@ pub fn Subway.draw(mut w: Subway, mut s: quests.Stage, mut r: engine.Renderer, m
             let leg = leg_of(w.stop, next)
             let way: f32 = if w.up { -1.0 } else { 1.0 }
             shown.push((next, slide + way * far_of(leg)))
-            if PASSES[leg] != NOTHING_PASSED { shown.push((PASSES[leg], slide + way * far_of(leg) * 0.5)) }
+            if passed_on(leg) != NOTHING_PASSED { shown.push((passed_on(leg), slide + way * far_of(leg) * 0.5)) }
         } else if c < 0.0 {
-            let back = if w.up { if w.stop > 0 { w.stop - 1 } else { 0u64 } } else { std.num.min(w.stop + 1, STOPS - 1) }
+            let back = beyond(w.stop, !w.up)
             let way: f32 = if w.up { 1.0 } else { -1.0 }
             let leg = leg_of(w.stop, back)
             shown.push((back, slide + way * far_of(leg)))
-            if PASSES[leg] != NOTHING_PASSED { shown.push((PASSES[leg], slide + way * far_of(leg) * 0.5)) }
+            if passed_on(leg) != NOTHING_PASSED { shown.push((passed_on(leg), slide + way * far_of(leg) * 0.5)) }
         }
     }
     let out: Vec<f32> = []
-    for (k, z) in shown { if std.f32.abs(z) < 330.0 { engine.Inst { pos: under(0.0, 0.0, z), data: [k.to_f32(), day, 0.0, 0.0] }.push_to(mut out) } }
+    for (k, z) in shown { if std.f32.abs(z) < 330.0 { engine.Inst { pos: under(0.0, 0.0, z), data: [painted(k), day, 0.0, 0.0] }.push_to(mut out) } }
     r.set_all(kit.station, out)
+    // The passage at Times Square, or the wall where it would be.
+    let plugs: Vec<f32> = []
+    let ways: Vec<f32> = []
+    for (k, z) in shown {
+        if std.f32.abs(z) > 90.0 || w.rolling() { continue }
+        for side in [1.0f32, -1.0] {
+            if side > 0.0 && k == CROSS || side < 0.0 && k == Q_CROSS { engine.Inst { pos: under(side * WAY_X, 0.0, z + WAY_Z), data: [CROSS.to_f32(), day, 2.0, 0.0] }.push_to(mut ways) }
+            else { engine.Inst { pos: under(side * MEZZ_X, 0.0, z + WAY_Z), turn: if side > 0.0 { [0.0, 0.0, 0.0, 1.0] } else { [0.0, 1.0, 0.0, 0.0] }, data: [painted(k), day, 1.0, 0.0] }.push_to(mut plugs) }
+        }
+    }
+    r.set_all(kit.plugs, plugs)
+    r.set_all(kit.ways, ways)
     // The trains, and between the stations as much tunnel as one can see.
     let there = [w.placed(0), w.placed(1)]
     out.clear()
@@ -109,6 +129,8 @@ pub fn Subway.draw(mut w: Subway, mut s: quests.Stage, mut r: engine.Renderer, m
     r.set_all(kit.tunnel, out)
     let cars: Vec<f32> = []
     let cabs: Vec<f32> = []
+    // (The shader tells the lines apart by this.)
+    let line: f32 = if w.stop < Q { 0.0 } else { 64.0 }
     for i in 0..2u64 {
         let z = there[i]
         let ours = w.aboard == i
@@ -118,14 +140,14 @@ pub fn Subway.draw(mut w: Subway, mut s: quests.Stage, mut r: engine.Renderer, m
         let way: f32 = if up { 1.0 } else { -1.0 }
         // How far along the line it is, for the route over the windows.
         let c = w.clock[i]
-        let far = far_of(leg_of(w.stop, if up { std.num.min(w.stop + 1, STOPS - 1) } else if w.stop > 0 { w.stop - 1 } else { 0 }))
+        let far = far_of(leg_of(w.stop, beyond(w.stop, up)))
         let (off, _) = off_stop(c)
-        let at = w.stop.to_f32() + way * (if off < 0.0 { std.f32.clamp(off / far, -0.6, 0.0) } else { std.f32.clamp(off / far, 0.0, 0.6) })
+        let at = line + (w.stop - first_of(w.stop)).to_f32() + way * (if off < 0.0 { std.f32.clamp(off / far, -0.6, 0.0) } else { std.f32.clamp(off / far, 0.0, 0.6) })
         if std.f32.abs(z) > 330.0 { continue }
         for k in 0..CARS { engine.Inst { pos: under(side_of(i) * TRACK, 0.0, z + car_z(k)), seed: 0.1 + k.to_f32() * 0.11, data: [at, lights, open, slide] }.push_to(mut cars) }
         for e in [-1.0f32, 1.0] {
             let turn: [f32; 4] = if e < 0.0 { [0.0, 0.0, 0.0, 1.0] } else { [0.0, 1.0, 0.0, 0.0] }
-            engine.Inst { pos: under(side_of(i) * TRACK, 0.0, z + e * (car_z(CARS - 1) + CAR_END)), turn, data: [0.0, lights, if e * way < 0.0 { 0.0 } else { 1.0 }, slide] }.push_to(mut cabs)
+            engine.Inst { pos: under(side_of(i) * TRACK, 0.0, z + e * (car_z(CARS - 1) + CAR_END)), turn, data: [line, lights, if e * way < 0.0 { 0.0 } else { 1.0 }, slide] }.push_to(mut cabs)
         }
     }
     r.set_all(kit.cars, cars)
@@ -157,7 +179,7 @@ fn Subway.placed(w: Subway, i: u64) -> f32 { if w.aboard == i { 0.0 } else { w.s
 fn Subway.lamps(w: Subway, mut r: engine.Renderer, me: player.Player) {
     r.wall = math.Vec4.new(0.0, 0.0, 0.0, 1.0)
     let (x, y, z) = ((me.cam.x - UNDER_X).to_f32(), (me.cam.y - UNDER_Y).to_f32(), (me.cam.z - UNDER_Z).to_f32())
-    let inside = std.f32.abs(x) > PLAT + 0.1 && w.aboard != NO_TRAIN
+    let inside = y < MEZZ && std.f32.abs(x) > PLAT + 0.1 && w.aboard != NO_TRAIN
     let slide = w.slide()
     r.room = v3(0.34, 0.35, 0.34).scale(if inside { 0.25 + 0.75 * w.lights } else { 1.0 })
     let few = r.tier.level == 0
@@ -174,6 +196,10 @@ fn Subway.lamps(w: Subway, mut r: engine.Renderer, me: player.Player) {
             if fade <= 0.0 { continue }
             r.lamps.push(engine.Lamp { x: UNDER_X + (s * LIGHT_X).to_f64(), y: UNDER_Y + (if up { 5.95 } else { 2.85 }), z: UNDER_Z + (at + slide).to_f64(), reach: 7.5, color: TUBE_LIGHT.scale(2.3 * fade) })
         } }
+    }
+    if y > MEZZ && std.f32.abs(x) > MEZZ_X - 3.0 {
+        let mid = if x > 0.0 { WAY_X } else { -WAY_X }
+        for (dx, dz) in WAY_LIGHTS { r.lamps.push(engine.Lamp { x: UNDER_X + (mid + dx).to_f64(), y: UNDER_Y + 5.7, z: UNDER_Z + (WAY_Z + dz).to_f64(), reach: 6.0, color: TUBE_LIGHT.scale(2.6) }) }
     }
     for i in 0..2u64 {
         let t = w.placed(i)
