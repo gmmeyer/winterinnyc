@@ -115,11 +115,13 @@ pub fn shove(world: engine.World, things: [Obstacle], x: f64, z: f64, lo: f32, h
 }
 
 // The ground's look in numbers, as ground.wgsl paints it, so what looks slippery is.
+/// (As the shaders' `fract`: from the whole number below, west and north of the origin too.)
+priv fn part(x: f32) -> f32 { x - std.f32.floor(x) }
 priv fn hash(x: f32, y: f32) -> f32 {
-    let a = std.f32.fract(x * 0.1031)
-    let b = std.f32.fract(y * 0.1031)
+    let a = part(x * 0.1031)
+    let b = part(y * 0.1031)
     let d = a * (b + 33.33) + b * (a + 33.33) + a * (a + 33.33)
-    std.f32.fract((a + b + d + d) * (a + d))
+    part((a + b + d + d) * (a + d))
 }
 priv fn noise(x: f32, y: f32) -> f32 {
     let ix = std.f32.floor(x)
@@ -442,7 +444,7 @@ priv fn Player.place(mut p: Player, world: engine.World) {
     }
 }
 /// Riding, one looks a little down the road.
-const RIDE_PITCH: f32 = -0.17
+const RIDE_PITCH: f32 = -0.30
 
 /// This frame's things to bump into.
 priv fn Player.gather(mut p: Player, things: [Obstacle]) {
@@ -524,6 +526,21 @@ priv fn Player.walk(mut p: Player, world: engine.World, ahead: f32, side: f32, r
         p.vx *= 0.5
         p.vz *= 0.5
     }
+    if !dry(world, p.x, y, p.z) && dry(world, was.x, y, was.z) {
+        // The river, the city's end or a street that isn't here yet: along its edge, not over it.
+        if dry(world, p.x, y, was.z) {
+            p.z = was.z
+            p.vz = 0.0
+        } else if dry(world, was.x, y, p.z) {
+            p.x = was.x
+            p.vx = 0.0
+        } else {
+            p.x = was.x
+            p.z = was.z
+            p.vx = 0.0
+            p.vz = 0.0
+        }
+    }
     // Down onto the ground: over curbs and steps without leaving it.
     let reach: f32 = if p.grounded { STEP } else { 0.0 }
     let down = std.f32.max(-p.vy * dt, 0.0) + 0.001
@@ -548,22 +565,20 @@ priv fn Player.walk(mut p: Player, world: engine.World, ahead: f32, side: f32, r
         p.grounded = false
         p.vy = 0.0
     }
-    if world.floor_under(p.x, y + STEP, p.z, 500.0) is .None {
-        if world.ground_at(p.x, p.z) != 1 {
-            // The city isn't here yet, or ends: wait at its edge.
-            p.x = was.x
-            p.z = was.z
-            p.vx *= 0.8
-            p.vz *= 0.8
-            p.grounded = p.vy == 0.0
-            return
-        }
+    if !dry(world, p.x, y, p.z) {
         // A hole in the world: sink gently, then find oneself back.
         p.vy = std.f32.max(p.vy - 3.0 * dt, -2.5)
         p.lost += dt
     } else { p.vy = std.f32.max(p.vy - 9.81 * dt, -30.0) }
     p.air += dt
     p.y += (p.vy * dt).to_f64()
+}
+
+/// Whether there's anything to stand on below: not the river, not where the city ends or isn't here yet.
+pub fn dry(world: engine.World, x: f64, y: f32, z: f64) -> bool {
+    if world.floor_under(x, y + STEP, z, 3.0) is .Some(f) && f.y > 0.12 { return true }
+    if world.floor_under(x, y + STEP, z, 500.0) is .Some(f) { return f.y > 0.12 }
+    false
 }
 
 /// Remembers good ground, and returns to it from none.
@@ -812,14 +827,14 @@ priv fn Player.look(mut p: Player, world: engine.World, v: f32, fov: f32, dt: f3
     if p.seat > 0.0 {
         let b = p.shown_ride
         // Where the rider's neck is (see bike.rider), as the bike lies.
-        let neck = b.turn().mul_vec3(math.Vec3.new(0.0, 1.475 - 0.035 * p.effort, -0.055 + 0.07 * p.effort))
+        let neck = b.turn().mul_vec3(math.Vec3.new(0.0, 1.475 - 0.035 * p.effort, -0.085 + 0.07 * p.effort))
         let rider = Spot { x: b.x + (neck.x + head.x).to_f64(), y: b.y + (neck.y + head.y + p.dip * 0.5).to_f64(), z: b.z + (neck.z + head.z).to_f64() }
         let stood = if p.on_bike { Spot { x: b.x + p.seat_from.x + head.x.to_f64(), y: b.y + p.seat_from.y + (NECK_UP + head.y).to_f64(), z: b.z + p.seat_from.z + head.z.to_f64() } } else { eye }
         eye = Spot { x: std.f64.lerp(stood.x, rider.x, k), y: std.f64.lerp(stood.y, rider.y, k), z: std.f64.lerp(stood.z, rider.z, k) }
         roll = -b.lean * 0.22 * k.to_f32() * std.f32.cos(turn_to(b.yaw, p.yaw)) * (1.0 - b.foot)
     }
     // Riding, a wider view: the bars at its lower edge.
-    let wide = fov + (0.12 + 0.05 * std.f32.smoothstep(5.0, 9.0, v)) * k.to_f32() + 0.045 * std.f32.smoothstep(3.5, 6.5, v) * (1.0 - k.to_f32())
+    let wide = fov + (0.19 + 0.04 * std.f32.smoothstep(5.0, 9.0, v)) * k.to_f32() + 0.045 * std.f32.smoothstep(3.5, 6.5, v) * (1.0 - k.to_f32())
     if !p.third {
         p.back = 0.4
         p.cam = engine.Camera { x: eye.x, y: eye.y, z: eye.z, yaw: p.yaw, pitch: p.pitch, roll, fov: wide }

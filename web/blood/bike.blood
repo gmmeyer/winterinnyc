@@ -173,11 +173,14 @@ priv fn Ride.settle(mut b: Ride, world: engine.World, was: Ride, dt: f32) {
     let r = REACH.to_f64()
     let (hf, bank) = under_wheel(world, b.x + fx.to_f64() * r, b.front, b.z + fz.to_f64() * r)
     let (hr, _) = under_wheel(world, b.x - fx.to_f64() * r, b.rear, b.z - fz.to_f64() * r)
-    if hf is .None && hr is .None && world.ground_at(b.x, b.z) != 1 {
-        // The city isn't here yet, or ends: wait at its edge.
+    if (hf is .None || hr is .None) && player.dry(world, was.x, was.y.to_f32(), was.z) {
+        // The river, the city's end or a street that isn't here yet: it stops at the edge.
         b.x = was.x
         b.z = was.z
-        b.speed *= 0.9
+        b.yaw = was.yaw
+        b.jolt = std.f32.max(b.jolt, std.f32.min(std.f32.abs(b.speed) * 0.4, 2.0))
+        b.speed *= 0.4
+        if std.f32.abs(b.speed) < 0.2 { b.speed = 0.0 }
         return
     }
     let up = if hf is .Some(h) { (h - b.front).to_f32() } else { 0.0f32 }
@@ -207,6 +210,7 @@ priv fn Ride.settle(mut b: Ride, world: engine.World, was: Ride, dt: f32) {
 }
 priv fn under_wheel(world: engine.World, x: f64, y: f64, z: f64) -> (Option<f64>, f32) {
     let .Some(f) = world.floor_under(x, y.to_f32() + 0.34, z, 60.0) else { return (.None, 0.0) }
+    if f.y < 0.12 { return (.None, 0.0) }
     let bank = world.bank_over(x, f.y, z)
     // It sinks in some.
     (.Some((f.y + bank * 0.75).to_f64()), bank)

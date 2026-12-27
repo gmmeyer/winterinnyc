@@ -2,7 +2,7 @@
 // Walks, runs and rides through the city by the keys and the stick, in real Chrome, and checks how it went.
 //   node tools/move.mjs [part ...]      parts: see the end of this file; none = all
 // The page's frames are called by this script with clock times of its own, so 20, 30 and 144 frames a second are exactly
-// that, and faster than real time. Options (env): FPS=30,144 JOBS=4 URL= CHROME= VERBOSE=1
+// that, and faster than real time. Options (env): FPS=30,144 JOBS=8 (pages at once) URL= CHROME=
 import puppeteer from 'puppeteer-core'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
@@ -32,7 +32,7 @@ function inPage(names) {
     if (!driving) { driving = true; await new Promise(r => real(r)); await breathe(); now = performance.now() }
     const dt = 1 / o.fps, held = (o.keys ?? []).map(k => typeof k === 'string' ? k.charCodeAt(0) : k)
     held.forEach(k => key(k, true))
-    const r = { frames: 0, time: 0, far: 0, maxJump: 0, maxUp: 0, maxDown: 0, air: 0, minY: 1e9, maxEye: 0, eyeJerk: 0, camJump: 0, maxLean: 0, skid: 0, feet: 0, cpu: [], log: [], surfaces: {}, slow: 0, stuck: 0, off: 0, next: 0 }
+    const r = { frames: 0, time: 0, far: 0, maxJump: 0, maxUp: 0, maxDown: 0, air: 0, minY: 1e9, maxEye: 0, eyeJerk: 0, camJump: 0, maxLean: 0, skid: 0, feet: 0, cpu: [], log: [], surfaces: {}, slow: 0, stuck: 0, walls: 0 }
     const presses = [...(o.steps ?? [])]
     let s = facts(), last = s, still = 0, target = 0
     r.from = s
@@ -60,6 +60,9 @@ function inPage(names) {
       last = s; s = facts()
       const step = Math.hypot(s.x - last.x, s.z - last.z)
       r.frames++; r.time += dt; r.far += step
+      if (o.walls && step > 1e-4) for (const h of [0.95, 1.4]) {
+        if (winter.engine.game_ray(winter.game, last.x, last.y + h, last.z, (s.x - last.x) / step, (s.z - last.z) / step, step) < step - 1e-3) { r.walls = (r.walls ?? 0) + 1; r.wall = `${last.x},${last.y},${last.z} to ${s.x},${s.z}` }
+      }
       r.maxJump = Math.max(r.maxJump, step - Math.max(s.speed, last.speed) * dt)
       r.maxUp = Math.max(r.maxUp, s.y - last.y); r.maxDown = Math.max(r.maxDown, last.y - s.y)
       if (!s.grounded) r.air += dt
@@ -100,14 +103,196 @@ const browser = await puppeteer.launch({
   args: ['--enable-unsafe-webgpu', '--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist', '--mute-audio', '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'],
 })
 const n = (x, d = 2) => Number(x).toFixed(d)
+// So many pages at once: each part and frame rate has its own.
+let free = Number(process.env.JOBS ?? 8); const line = []
 async function open(query) {
+  if (free > 0) free--; else await new Promise(go => line.push(go))
   const page = await (await browser.createBrowserContext()).newPage()
   await page.setViewport({ width: 480, height: 270 })
   await page.evaluateOnNewDocument(inPage, NAMES)
   await page.goto(`${url}?weather=clear&time=13&quality=low&${query}`)
   await page.waitForFunction(() => window.winter?.errors.length || window.winter?.settled(), { timeout: 60000, polling: 100 })
   for (let k = 0, calm = 0; k < 100 && calm < 4; k++) { calm = await page.evaluate(() => window.winter.settled()) ? calm + 1 : 0; await new Promise(r => setTimeout(r, 60)) }
-  return { run: o => page.evaluate(o => window.run(o), o), shot: path => page.screenshot({ path }), close: () => page.close() }
+  return { run: o => page.evaluate(o => window.run(o), o), shot: path => page.screenshot({ path }), close: async () => { await page.close(); const next = line.shift(); if (next) next(); else free++ } }
 }
-const p = await open('at=-133,14.2,1450,-29,0&walk')
-console.log(JSON.stringify(await p.run({ fps: 60, seconds: 1 }), null, 1)); await browser.close(); server?.kill()
+
+// Places.
+const FIFTH = (far, from = 0) => Array.from({ length: Math.ceil((far - from) / 20) }, (_, k) => [-133.2 + 0.4872 * (from + k * 20 + 20), 1445.5 - 0.8733 * (from + k * 20 + 20)])
+const PARK = [[473,-852],[484,-874],[496,-895],[506,-916],[518,-937],[529,-958],[538,-980],[548,-1001],[562,-1021],[575,-1041],[580,-1064],[569,-1084],[551,-1100],[533,-1116],[516,-1132],[500,-1150],[487,-1170],[476,-1192],[468,-1214],[468,-1238],[475,-1261],[484,-1283],[496,-1304],[510,-1324],[524,-1343],[539,-1362],[554,-1380],[572,-1396],[586,-1415],[603,-1432],[621,-1448],[639,-1464],[658,-1479],[675,-1495],[692,-1513],[704,-1533],[718,-1553],[728,-1574],[738,-1596],[741,-1620],[751,-1642],[758,-1664],[767,-1687]]
+const north = -29.15
+const rates = (process.env.FPS ?? '30,144').split(',').map(Number)
+const each = (list, f) => Promise.all(list.map(f))
+const KEY = { shift: 16, space: 32 }
+
+/// A part: opens its own page, plays, and says what it saw through `ok(what, held, numbers)`.
+const parts = {
+  async block(ok) {
+    await each([20, ...rates], async fps => {
+      const p = await open(`at=-133.2,14,1445.5,${north},0&walk`)
+      const r = await p.run({ fps, seconds: 90, path: FIFTH(80), near: 2 })
+      ok(`${fps} fps: walks a block at 1.45 m/s`, r.done && Math.abs(r.far / r.time - 1.45) < 0.09, `${n(r.far, 1)} m in ${n(r.time, 1)} s = ${n(r.far / r.time)} m/s`)
+      ok(`${fps} fps: a foot lands every step`, r.feet / r.time > 1.6 && r.feet / r.time < 2.3, `${n(r.feet / r.time)} a second`)
+      ok(`${fps} fps: a quiet head`, r.eyeJerk * (fps / 60) < 1 && r.maxJump < 0.01, `speed of the eye changes by at most ${n(r.eyeJerk, 3)} m/s a frame`)
+      const a = await p.run({ fps, seconds: 3, keys: ['W'] }), b = await p.run({ fps, seconds: 3, stop: 'still' })
+      ok(`${fps} fps: stops in a step`, b.far < 0.45 && b.far > 0.05 && b.time < 1.2, `${n(b.far)} m in ${n(b.time)} s (from ${n(a.to.speed)})`)
+      const c = await p.run({ fps, seconds: 1.5, steps: [[0.2, KEY.space]] })
+      ok(`${fps} fps: a small hop`, c.air > 0.3 && c.air < 0.8 && c.to.grounded, `${n(c.air)} s in the air`)
+      await p.close()
+    })
+  },
+  /// Across Fifth Avenue: off the road over the plowed snow, up the curb, into the shops; along them; back.
+  async curbs(ok) {
+    await each([20, ...rates].flatMap(f => [[f, false, 1], [f, true, -1]]), async ([fps, run, side]) => {
+      const p = await open(`at=-97.2,14,1380.5,${north - 90 * side},0&walk`), how = `${fps} fps, ${run ? 'running' : 'walking'} ${side > 0 ? 'east' : 'west'}`
+      const keys = run ? ['W', KEY.shift] : ['W']
+      const a = await p.run({ fps, seconds: 16, keys, keep: 2 })
+      ok(`${how}: over the snowbank and the curb to the wall`, a.far > 7 && a.far < 30 && a.air < 0.5 && Math.max(...a.log.map(s => s.bank)) > 0.1, `${n(a.far, 1)} m, bank ${n(Math.max(...a.log.map(s => s.bank)))} m, in the air ${n(a.air)} s`)
+      ok(`${how}: smooth`, a.camJump < 0.12 + 1 / fps && a.maxJump < 0.06, `camera moves ${n(a.camJump, 3)} m more than the walk in a frame`)
+      const b = await p.run({ fps, seconds: 4, keys, look: north - 45 * side })
+      ok(`${how}: slides along the wall`, b.far > 2, `${n(b.far, 1)} m`)
+      const c = await p.run({ fps, seconds: run ? 4 : 9, keys, look: north + 90 * side })
+      ok(`${how}: and back over the street`, c.far > 9 && c.stuck < 0.5, `${n(c.far, 1)} m`)
+      await p.close()
+    })
+  },
+  /// Up a stoop's steps and down again (brownstones on the East Side).
+  async stoops(ok) {
+    await each([20, ...rates], async fps => {
+      let best = 0
+      const p = await open('at=1009.5,28,-2846.5,30,0&walk')
+      for (const [x, z] of STOOPS) {
+        await p.run({ fps, seconds: 12, path: [[x[0], z[0]]], near: 0.4 })
+        const a = await p.run({ fps, seconds: 5, path: [[x[1], z[1]]], near: 0.3 })
+        const b = await p.run({ fps, seconds: 6, path: [[x[0], z[0]]], near: 0.4 })
+        best = Math.max(best, a.to.y - a.from.y)
+        ok(`${fps} fps: up a stoop and down`, a.to.y - a.from.y > 0.4 && Math.abs(b.to.y - a.from.y) < 0.25 && a.air + b.air < 0.4, `up ${n(a.to.y - a.from.y)} m, down ${n(a.to.y - b.to.y)} m, in the air ${n(a.air + b.air)} s, camera ${n(Math.max(a.camJump, b.camJump), 3)} m`)
+      }
+      await p.close()
+    })
+  },
+  /// Runs about blindly: never through a wall, never stuck, never under the ground.
+  async walls(ok) { await blunder(ok, `at=349,20,574,60,0&walk`, 'midtown', 1) },
+  async corners(ok) { await blunder(ok, 'at=1009,28,-2847,20,0&walk', 'among stoops', 2) },
+  async bumps(ok) { await blunder(ok, 'at=349,20,574,60,0&walk&bike', 'on the bike', 3) },
+  async river(ok) {
+    await each(['', '&bike'], async bike => {
+      const p = await open(`at=-1020,4,-910,90,0&walk${bike}`)
+      const a = await p.run({ fps: 30, seconds: 45, keys: ['W', KEY.shift] })
+      const b = await p.run({ fps: 30, seconds: 8, keys: ['W', KEY.shift], look: 60 })
+      ok(`${bike ? 'riding' : 'running'} at the Hudson: stays on the shore`, a.minY > 0.5 && b.minY > 0.5 && a.far > 5, `${n(a.far, 1)} m to ${n(a.to.x, 1)}, lowest ${n(Math.min(a.minY, b.minY))} m`)
+      await p.close()
+    })
+  },
+  sprint30: ok => far(ok, 'sprinting up Fifth Avenue', 30, FIFTH(1000), `at=-133.2,14,1445.5,${north},0&walk`, [KEY.shift], 4.3, 6.6),
+  sprint144: ok => far(ok, 'sprinting up Fifth Avenue', 144, FIFTH(1000), `at=-133.2,14,1445.5,${north},0&walk`, [KEY.shift], 4.3, 6.6),
+  fifth30: ok => far(ok, 'riding up Fifth Avenue', 30, FIFTH(1000), `at=-133.2,14,1445.5,${north},0&bike&walk`, [KEY.shift], 5.5, 9.2),
+  fifth144: ok => far(ok, 'riding up Fifth Avenue', 144, FIFTH(1000), `at=-133.2,14,1445.5,${north},0&bike&walk`, [KEY.shift], 5.5, 9.2),
+  park30: ok => far(ok, 'riding through Central Park', 30, PARK, `at=473,24,-852,${north},0&bike&walk`, [], 4.5, 9),
+  park144: ok => far(ok, 'riding through Central Park', 144, PARK, `at=473,24,-852,${north},0&bike&walk`, [], 4.5, 9),
+  parkfoot: ok => far(ok, 'running through Central Park', 30, PARK, `at=473,24,-852,${north},0&walk`, [KEY.shift], 3.8, 6.6),
+  async bike(ok) {
+    await each([20, ...rates], async fps => {
+      const p = await open(`at=-133.2,14,1445.5,${north},0&walk`), say = t => `${fps} fps: ${t}`
+      let r = await p.run({ fps, seconds: 1.5, steps: [[0.1, 'B']] })
+      const near = Math.hypot(r.to.bx - r.to.x, r.to.bz - r.to.z)
+      ok(say('B brings the bike beside one'), near > 0.4 && near < 2.5 && !r.to.bike, `${n(near)} m away`)
+      r = await p.run({ fps, seconds: 1.5, steps: [[0.1, 'E']] })
+      ok(say('E gets on'), r.to.bike && r.camJump < 0.35, `camera ${n(r.camJump, 3)} m a frame`)
+      r = await p.run({ fps, seconds: 12, keys: ['W'] })
+      ok(say('cruises at 6 m/s'), Math.abs(r.to.speed - 6) < 0.6 && r.air < 0.3, `${n(r.to.speed)} m/s, lean ${n(r.maxLean)}`)
+      r = await p.run({ fps, seconds: 8, keys: ['W', KEY.shift] })
+      ok(say('sprints at 9 m/s'), r.to.speed > 8 && r.to.speed < 9.3, `${n(r.to.speed)} m/s`)
+      const v = r.to.speed
+      r = await p.run({ fps, seconds: 2.5 })
+      ok(say('freewheels'), r.to.speed > v - 4 && r.to.speed < v - 0.5, `${n(v)} to ${n(r.to.speed)} m/s in 2.5 s`)
+      const u = r.to.speed
+      r = await p.run({ fps, seconds: 8, keys: ['S'], stop: 'still' })
+      ok(say('brakes'), r.to.speed < 0.05 && r.far > u * u / 2 / 6 && r.far < u * u / 2 / 1.5, `from ${n(u)} m/s in ${n(r.far, 1)} m, ${n(r.time)} s, skid ${n(r.skid)}`)
+      await p.run({ fps, seconds: 3, keys: ['W'] })
+      r = await p.run({ fps, seconds: 2.5, keys: ['W', 'D'] })
+      ok(say('D turns right, leaning'), r.to.yaw < r.from.yaw - 0.8 && r.to.lean < -0.03 || r.to.yaw < r.from.yaw - 0.8 && Math.abs(r.to.lean) > 0.03, `${n((r.from.yaw - r.to.yaw) * 57.3, 0)} degrees, lean ${n(r.to.lean)}`)
+      await p.run({ fps, seconds: 5, keys: ['S'], stop: 'still' })
+      r = await p.run({ fps, seconds: 1.5, steps: [[0.1, 'E']] })
+      const off = Math.hypot(r.to.bx - r.to.x, r.to.bz - r.to.z)
+      ok(say('E gets off beside it'), !r.to.bike && off > 0.3 && off < 1.6 && r.to.grounded, `${n(off)} m away`)
+      r = await p.run({ fps, seconds: 3, keys: ['W'] })
+      ok(say('and walks on'), r.far > 2 || r.stuck < 1.4, `${n(r.far)} m`)
+      await p.close()
+    })
+  },
+  async dock(ok) {
+    await each([[-53.77, 13.06, 1317.88], [-148.8, 16.35, 533.32], [277.5, 16.96, -30.8], [250.9, 21.44, -635.2]], async ([x, y, z]) => {
+      const p = await open(`at=${x + 1.2},${y + 1.5},${z + 1.2},0,0&walk`)
+      const r = await p.run({ fps: 30, seconds: 2, steps: [[0.3, 'E']] })
+      ok('takes a bike from a dock', r.to.bike, `at ${n(r.to.x, 1)}, ${n(r.to.z, 1)}`)
+      const q = await p.run({ fps: 30, seconds: 4, keys: ['W'] })
+      ok('and rides off', q.far > 3, `${n(q.far, 1)} m`)
+      await p.close()
+    })
+  },
+  /// The same keys, the same way at every frame rate.
+  async same(ok) {
+    await each(['', '&bike'], async bike => {
+      const ends = await each([20, 30, 60, 144], async fps => {
+        const p = await open(`at=-133.2,14,1445.5,${north},0&walk${bike}`)
+        await p.run({ fps, seconds: 4, keys: ['W', KEY.shift] })
+        const r = await p.run({ fps, seconds: 2, keys: ['W', 'D'] }); await p.close()
+        return r.to
+      })
+      const apart = Math.max(...ends.map(a => Math.hypot(a.x - ends[3].x, a.z - ends[3].z)))
+      ok(`${bike ? 'riding' : 'on foot'}: 20, 30, 60 and 144 fps end up in one place`, apart < 0.7, `${n(apart)} m apart after 6 s`)
+    })
+  },
+}
+const STOOPS = [[[1008.7, 1006.9], [-2845.4, -2841.9]]]
+
+/// A kilometer: without falling, sticking, or a hitch as the city streams in.
+async function far(ok, what, fps, path, start, keys, slowest, fastest) {
+  const p = await open(start)
+  const r = await p.run({ fps, seconds: 400, path, keys, near: 6, rate: 6, keep: fps })
+  const v = r.far / r.time
+  ok(`${what} at ${fps} fps`, r.done && v > slowest && v < fastest, `${n(r.far, 0)} m in ${n(r.time, 0)} s = ${n(v)} m/s${r.done ? '' : `, stopped at ${n(r.to.x, 1)}, ${n(r.to.y, 1)}, ${n(r.to.z, 1)} on the way to ${path[r.target]}`}`)
+  ok(`${what} at ${fps} fps: never falls or sticks`, r.air < 1.5 && r.stuck < 0.5 && r.maxDown < 0.6 && !r.errors.length, `in the air ${n(r.air)} s, slow ${n(r.slow)} s, biggest drop in a frame ${n(r.maxDown)} m ${r.errors}`)
+  ok(`${what} at ${fps} fps: no stutter`, r.maxJump < 0.05 && r.cpu.p99 < 8, `frames take ${n(r.cpu.mean)} ms, 99 in 100 under ${n(r.cpu.p99, 1)}, the longest ${n(r.cpu.max, 1)}; camera ${n(r.camJump, 3)} m`)
+  await p.close()
+}
+
+async function blunder(ok, start, where, seed) {
+  await Promise.all(rates.map(async fps => {
+    const p = await open(start)
+    let walls = 0, stuck = 0, still = 0, low = 0, far = 0, hits = 0, worst = ''
+    let x = seed * 7919
+    const random = () => (x = (x * 48271) % 2147483647) / 2147483647
+    for (let k = 0; k < 40; k++) {
+      const look = random() * 360 - 180
+      const r = await p.run({ fps, seconds: 3, keys: ['W', ...(random() < 0.6 ? [16] : []), ...(random() < 0.25 ? ['D'] : [])], look: start.includes('bike') ? undefined : look, walls: true })
+      walls += r.walls; if (r.walls) worst = r.wall
+      hits += r.slow > 0.5
+      far += r.far
+      const went = Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z)
+      still = went < 0.3 ? still + 1 : 0; stuck = Math.max(stuck, still)
+      low = Math.max(low, r.maxDown)
+      // On the bike: back off a wall and turn away, as one does.
+      if (start.includes('bike') && went < 1.5) await p.run({ fps, seconds: 2.5, keys: ['S', random() < 0.5 ? 'A' : 'D'] })
+      if (r.errors.length) { worst = r.errors[0]; walls++; break }
+    }
+    ok(`${where} at ${fps} fps: two minutes of running into things, never through a wall`, !walls && low < 1, `${n(far, 0)} m, ${hits} times against something ${worst}`)
+    ok(`${where} at ${fps} fps: never stuck`, stuck < 4, `at most ${stuck} tries in one spot`)
+    await p.close()
+  }))
+}
+
+const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(parts)
+let bad = 0
+const t0 = Date.now(), todo = [...wanted]
+await Promise.all(Array.from({ length: 8 }, async () => {
+  while (todo.length) {
+    const name = todo.shift(), lines = [], start = Date.now()
+    try { await parts[name]((what, held, numbers) => { if (!held) bad++; lines.push(`  ${held ? 'ok  ' : 'FAIL'} ${what}: ${numbers}`) }) }
+    catch (error) { bad++; lines.push(`  FAIL ${String(error.stack ?? error).slice(0, 500)}`) }
+    console.log(`${name} (${n((Date.now() - start) / 1000, 0)} s)\n${lines.join('\n')}`)
+  }
+}))
+console.log(bad ? `${bad} failed` : `all held, ${n((Date.now() - t0) / 1000, 0)} s`)
+await browser.close(); server?.kill()
+process.exit(bad ? 1 : 0)
