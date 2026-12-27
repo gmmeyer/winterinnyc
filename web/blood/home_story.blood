@@ -316,7 +316,7 @@ fn Home.neighbor(mut h: Home, mut s: quests.Stage, me: player.Player) needs { en
     if h.story.dig % HEAVE < was % HEAVE { let _ = s.play(q.sounds.shovel, if h.inside { 0.16 } else { 0.5 }, at.x.to_f64(), at.z.to_f64()) }
     if talks && !q.met && s.quiet() && s.prompt("Say good morning") {
         h.story.met = true
-        s.say("The neighbor", if h.lived_in { "Morning! Your window looks good from down here. Tell Lorraine, if you write." } else { "Morning! You must be Lorraine's window. I did your steps. She always did mine." })
+        s.say("The neighbor", if h.lived_in { "Morning, neighbor! Your place looks good from down here. Tell Lorraine I said so, if you write." } else { "Morning! You must be the new neighbor, in Lorraine's old place. I shoveled your steps. She always did mine." })
     }
 }
 fn Home.draw_neighbor(mut h: Home, mut a: Models, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, me: player.Player) needs { engine.Host } {

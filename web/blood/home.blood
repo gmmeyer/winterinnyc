@@ -401,7 +401,7 @@ fn Home.at_stand(mut h: Home, mut s: quests.Stage, me: player.Player, on: bool) 
                 else {
                     let hello = if s.clock < 17.0 && s.clock > 4.0 { "Bonjour" } else { "Bonsoir" }
                     s.say("Luc", "$hello! You smell that? That's a hillside in Quebec. It came down with me in the truck.")
-                    if h.story.seen { s.say("Luc", "For the front window, on 78th? Ha! Then I know the window. Thirty years I sold her its tree.") }
+                    if h.story.seen { s.say("Luc", "For the front window, on 78th? Ha! You have Lorraine's old place! Thirty years I sold her a tree for that window.") }
                     s.say("Luc", "Walk around, take your time. Stop by one you like, and I'll turn it for you.")
                 }
             }
