@@ -19,6 +19,7 @@ struct Game {
     alone: bool
     trees: trees.Trees
     quests: quests.Quests
+    shore: shore.Shore
     hour: f32
     weather_kind: u32
     weather: engine.Weather
@@ -46,7 +47,7 @@ pub fn game_new(options: [f32], tiles: [i32]) -> u64 needs { engine.Host } {
     std.hot.box_new<Game>(Game {
         world: engine.World.new(tiles, tier.reach)
         renderer, props: furniture, people: crowd, trees: woods, cars: fleet, traffic: traffic.Traffic.new(options[0].to_u32())
-        input: engine.Input.new(), me, lamps: lamps.Lamps.new(), sounds: audio.Audio.new(), places: places.Places.new(), quests: quests.Quests.new(), report_in: 0.0, hour: options[10], weather_kind
+        input: engine.Input.new(), me, lamps: lamps.Lamps.new(), sounds: audio.Audio.new(), places: places.Places.new(), quests: quests.Quests.new(), shore: shore.Shore.new(), report_in: 0.0, hour: options[10], weather_kind
         weather: engine.Weather.of(weather_kind)
         fov: (if options[14] > 1.0 { options[14] } else { 62.0 }) * rad
         still: options[12] > 0.5, alone: false
@@ -216,6 +217,8 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
         weather = q.weather
     }
     g.renderer.indoors = inside
+    g.renderer.aloft = if inside { 0.0 } else { std.f32.smoothstep(140.0, 240.0, cam.y.to_f32()) }
+    g.shore.show(mut g.renderer)
     light.exposure *= 1.0 - g.quests.stage.dark
     g.me.draw(mut g.renderer, g.world, mut g.people, light.night, dt)
     g.quests.album.draw(g.renderer, mut g.me, dt)

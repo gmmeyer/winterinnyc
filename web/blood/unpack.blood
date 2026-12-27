@@ -70,6 +70,46 @@ priv fn drop_decks(table: [f32], mut vertices: Vec<u32>, n: u64, x: f32, z: f32)
     }
 }
 
+/// Two towers' tops, as one walks on them (decks.blood). The Empire State Building's walls behind its terrace stand back so far that there's
+/// a terrace: middle, then half length and depth as the city has them, and as they are here; the same between two heights only. The sky deck at
+/// Hudson Yards isn't left at all: decks_edge.blood draws it, with its hole for a pane. Near tiles only.
+const TERRACE: [f32; 6] = [-13.13, 1062.28, 21.1, 13.05, 18.6, 10.9]
+const SKY_DECK: [f32; 3] = [-1290.0, 464.0, 32.0]
+priv fn set_back(table: [f32], mut vertices: Vec<u32>, n: u64, x: f32, z: f32) {
+    for b in [(TERRACE[0], TERRACE[1]), (SKY_DECK[0], SKY_DECK[1])] {
+        if b.0 < x - 40.0 || b.0 > x + 540.0 || b.1 < z - 40.0 || b.1 > z + 540.0 { continue }
+        let terrace = b.0 == TERRACE[0]
+        for c in 0..table.len() / 16 {
+            let t = c * 16
+            if table[t].to_bits() != engine.KIND_LANDMARK_PARTS { continue }
+            let from = table[t + 2].to_bits().to_u64()
+            let to = if t + 16 < table.len() { table[t + 18].to_bits().to_u64() } else { n }
+            let q = table[t + 7]
+            for v in from..to {
+                let dx = x + table[t + 4] + (vertices[v * 6] & 65535).to_f32() * q - b.0
+                let dy = table[t + 5] + (vertices[v * 6] >> 16).to_f32() * q
+                let dz = z + table[t + 6] + (vertices[v * 6 + 1] & 65535).to_f32() * q - b.1
+                if !terrace {
+                    if dx * dx + dz * dz > SKY_DECK[2] * SKY_DECK[2] || dy < 335.0 || dy > 339.0 { continue }
+                    vertices[v * 6] = 0
+                    vertices[v * 6 + 1] &= 0xffff0000
+                    continue
+                }
+                if dy < 329.6 || dy > 337.2 { continue }
+                // Along the avenues and across them.
+                let a = dx * 0.8751 + dz * 0.4839
+                let d = dz * 0.8751 - dx * 0.4839
+                if std.f32.abs(a) > TERRACE[2] + 0.2 || std.f32.abs(d) > TERRACE[3] + 0.2 { continue }
+                let (e, f) = (a * TERRACE[4] / TERRACE[2], d * TERRACE[5] / TERRACE[3])
+                let px = std.f32.clamp((b.0 + e * 0.8751 - f * 0.4839 - x - table[t + 4]) / q, 0.0, 65535.0).to_u32()
+                let pz = std.f32.clamp((b.1 + e * 0.4839 + f * 0.8751 - z - table[t + 6]) / q, 0.0, 65535.0).to_u32()
+                vertices[v * 6] = (vertices[v * 6] & 0xffff0000) | px
+                vertices[v * 6 + 1] = (vertices[v * 6 + 1] & 0xffff0000) | pz
+            }
+        }
+    }
+}
+
 /// data: the planes; tile (i, j) and its side (m); table: 16 floats per chunk (kind, first index, base vertex, index count as bits; origin,
 /// quantum, bounds, cell).
 @export("unpack_new")
@@ -87,7 +127,10 @@ pub fn unpack_new(data: [u8], table: [f32], nv: u32, ni: u32, with_solid: u32, i
     }
     cut(table, mut vertices, i.to_f32() * size, j.to_f32() * size)
     let solid: Vec<u32> = []
-    if with_solid != 0 { drop_decks(table, mut vertices, n, i.to_f32() * 500.0, j.to_f32() * 500.0) }
+    if with_solid != 0 {
+        drop_decks(table, mut vertices, n, i.to_f32() * 500.0, j.to_f32() * 500.0)
+        set_back(table, mut vertices, n, i.to_f32() * 500.0, j.to_f32() * 500.0)
+    }
     if with_solid != 0 { sort_solid(data, table, vertices, n, ni.to_u64(), mut solid) }
     std.hot.box_new<Unpacked>(Unpacked { vertices, solid })
 }

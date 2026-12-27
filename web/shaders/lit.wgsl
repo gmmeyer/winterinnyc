@@ -32,7 +32,7 @@ fn sun_through(rel: vec3f, n: vec3f, away: f32, noise01: f32, fine: bool) -> f32
   for (; c < count; c++) {
     texel = F.cascade_texel[c];
     p = F.cascades[c] * vec4f(rel + n * texel * 1.6, 1);
-    if (max(abs(p.x), abs(p.y)) < 0.985) { break; }
+    if (max(abs(p.x), abs(p.y)) < 0.985 && p.z > 0.0 && p.z < 1.0) { break; }
   }
   if (c >= count) { return 1.0; }
   let uv = vec2f(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);

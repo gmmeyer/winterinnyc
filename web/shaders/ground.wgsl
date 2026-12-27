@@ -107,5 +107,14 @@ fn surface(v: V) -> Surface {
     // Ripples and a little mud keep puddles from being perfect mirrors.
     let r = slope_noise(p + F.cam.w * 0.15, 2.3, 0.1); s.normal = normalize(s.normal + vec3f(r.x, 0, r.y) * 0.02 * film);
   } else { s.rough = 0.85; }
+  // Seen from a tower's top at night: a street is a line of lamplight with cars' lamps in it, beyond where lamps are lamps.
+  if (F.room.w > 0.0 && F.sun_color.w > 0.0 && kind != G_YARD) {
+    let far = F.room.w * F.sun_color.w * smoothstep(60.0, 420.0, length(v.rel));
+    let g = vec2f(0.8746 * p.x + 0.4848 * p.y, -0.4848 * p.x + 0.8746 * p.y);
+    let pool = noise(g / 17.0 + 5.0); let lane = exp2(ceil(log2(max(wide / 7.0, 0.5))));
+    let car = hash(floor(g / (7.0 * lane))); let red = step(0.5, hash(floor(g / (7.0 * lane)) + 71.0));
+    let traffic = select(0.0, smoothstep(0.80, 1.0, car) * 0.75, kind == G_ROAD) * (0.4 + 0.6 * noise(g / 160.0));
+    s.glow += far * (vec3f(1.0, 0.60, 0.27) * select(0.115, 0.018, natural) * pool * pool * 2.2 + mix(vec3f(1.0, 0.86, 0.66), vec3f(1.0, 0.07, 0.03), red) * traffic);
+  }
   return s;
 }
