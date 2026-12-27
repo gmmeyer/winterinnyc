@@ -97,7 +97,9 @@ fn Decks.trade_rules(mut d: Decks, mut s: quests.Stage, mut me: player.Player) n
                 s.say("Marisol", "Three blinks. And count what comes back, will you? It matters how many.")
             }
         } else if t.step == LENT {
-            if !on && s.prompt("Go on with Marisol's flashlight") { s.begin(quests.HARBOR); t.keep(mut s) }
+            if !on && s.prompt("Go on with Marisol's flashlight") { s.begin(quests.HARBOR); t.keep(mut s)
+                s.say("Marisol", "Still got it? Good. He takes his time in this ice. Three blinks!")
+            }
         } else if t.step == ANSWERED {
             if s.prompt("Tell her how many") {
                 if !on { s.begin(quests.HARBOR) }
@@ -164,6 +166,7 @@ fn Trade.press(mut t: Trade, mut s: quests.Stage, me: player.Player, sounds: Sou
         let b = t.boat()
         if off(me.cam, b.x.to_f64(), 8.0, b.z.to_f64()) < 0.16 {
             t.blinks += 1
+            if t.blinks == 1 { s.hush() }
             t.since = 0.0
         } else if s.quiet() && s.active == quests.HARBOR { s.say("", "Not that way. Look for the little boat first") }
     }

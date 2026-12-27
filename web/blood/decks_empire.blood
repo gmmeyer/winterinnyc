@@ -84,7 +84,11 @@ fn Decks.asks(mut d: Decks, mut e: Empire, mut s: quests.Stage, me: player.Playe
                 s.say("Augie", "Three: the tower with the steel crown. My Rosa cleaned up there, on sixty. Four o'clock, every day, she shook a yellow duster out of the window at me.")
             }
         } else if e.step == FINDING {
-            if !on { if s.prompt("Go on looking for Augie") { s.begin(quests.EMPIRE); e.keep(mut s) } }
+            if !on { if s.prompt("Go on looking for Augie") {
+                s.begin(quests.EMPIRE)
+                e.keep(mut s)
+                s.say("Augie", "Back again? Take your time. The lady, the harps, and Rosa's window. They're not going anywhere. I hope.")
+            } }
         } else if e.step == FOUND {
             if s.prompt("Tell him") {
                 if !on { s.begin(quests.EMPIRE) }
