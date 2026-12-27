@@ -211,6 +211,15 @@ The tests run with `blood test --engine vm -k snowplay`.
 out of its tiles, near and far, as they're unpacked (drawing and collision both); add a line there for another. `places.by_arch(x, y, z)`
 is a point beside it.
 
+`broad.blood` is the Stock Exchange at Broad and Wall Streets, modeled from code in its own space (x north along Broad Street, z out into it;
+`broad.at`): `broad_exchange.blood` the building, `broad_street.blood` what stands before it, `broad_shapes.blood` the walls, moldings, columns
+and the reader for the carvings, `broad_stone.wgsl` the one material (its first lines list what a corner's `data` means), `places_exchange.blood` the
+spruce and wreaths. The figures of the pediment, the capitals and the like are sculpted by `tools/winter/make_broad_street.py` (with `sdf.py`; `--look DIR`
+makes pictures of them) into `public/broad/carved_near.bin` and `carved_far.bin`, loaded as one comes near (a phone only gets the second). Its walls share
+the block with others', so its `CUTS` go by the building's number too. `CLOSED` are the streets closed to cars: `unpack.blood` puts lane lines and
+plowed banks there under the ground, `places.off_the_ice` leaves parked cars out, `traffic.blood` drives none in, and `ground.wgsl` (`by_exchange`, the
+same numbers) lays them in stone.
+
 ## Street furniture
 
 - `props.blood` places what stands on sidewalks and roofs (prop types 3 to 26 but trees), a set per kind; `props_shapes.blood` is the

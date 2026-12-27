@@ -1,0 +1,179 @@
+/// The closed stretch of Broad and Wall Streets: rows of bronze posts across its ends, the black fence before the Exchange, planters, the
+/// guards' booth, and the three flags over the doors.
+namespace broad
+
+pub struct Street { set: u64 = 0, made: bool = false, solid: Vec<player.Obstacle> = [] }
+
+/// How high the ground is at (x, z).
+fn ground(world: engine.World, p: math.Vec3) -> f32 {
+    let .Some(f) = world.floor_under(p.x.to_f64(), 16.0, p.z.to_f64(), 40.0) else { return p.y }
+    f.y
+}
+/// A bronze post cut like a gem: a square foot, turned as it rises, a flat top.
+fn post(mut m: engine.Mesh, p: math.Vec3, turn: f32) {
+    let ring: [(f32, f32, f32); 4] = [(0.27, 0.0, 0.0), (0.36, 0.34, 0.5), (0.30, 0.72, 0.15), (0.17, 0.90, 0.6)]
+    let corner: Vec<Vec<math.Vec3>> = []
+    for q in ring {
+        let row: Vec<math.Vec3> = []
+        for k in 0..4u32 { let (s, c) = std.f32.sin_cos(turn + q.2 + k.to_f32() * 1.5707963); row.push(p.add(v3(c * q.0, q.1, s * q.0))) }
+        corner.push(row)
+    }
+    for j in 0..3u64 { for k in 0..4u64 {
+        let (a, b, c, d) = (corner[j][k], corner[j][(k + 1) % 4], corner[j + 1][(k + 1) % 4], corner[j + 1][k])
+        flat(mut m, a, d, b, [0.40, 0.29, 0.17, 1.0], [5.0, 0.36, 0.8, 0.45])
+        flat(mut m, b, d, c, [0.40, 0.29, 0.17, 1.0], [5.0, 0.36, 0.8, 0.45])
+    } }
+    flat(mut m, corner[3][0], corner[3][2], corner[3][1], [0.40, 0.29, 0.17, 1.0], [5.0, 0.36, 0.8, 0.45])
+    flat(mut m, corner[3][0], corner[3][3], corner[3][2], [0.40, 0.29, 0.17, 1.0], [5.0, 0.36, 0.8, 0.45])
+}
+/// One flat triangle.
+fn flat(mut m: engine.Mesh, a: math.Vec3, b: math.Vec3, c: math.Vec3, color: [f32; 4], data: [f32; 4]) {
+    let n = b.sub(a).cross(c.sub(a)).normalize_or_zero()
+    let i = m.add(engine.Vertex { p: a, n, color, data })
+    let _ = m.add(engine.Vertex { p: b, n, u: 1.0, color, data })
+    let _ = m.add(engine.Vertex { p: c, n, v: 1.0, color, data })
+    m.tri(i, i + 1, i + 2)
+}
+/// Where the rows of posts cross the closed streets: from curb to curb.
+const ROWS: [[f32; 4]; 4] = [[-2175.0, 5727.0, -2159.5, 5733.5], [-2176.0, 5616.5, -2167.5, 5607.0], [-2040.5, 5730.0, -2032.0, 5719.5], [-2102.0, 5593.0, -2091.0, 5600.5]]
+/// Fence along the front, x from and to: gaps before the doors' ends and between.
+const FENCE: [(f32, f32); 4] = [(-15.6, -9.2), (-6.8, 2.2), (5.2, 14.2), (16.6, 24.0)]
+const FENCE_Z: f32 = 3.35
+
+pub fn Street.update(mut s: Street, mut r: engine.Renderer, world: engine.World, material: engine.Material, away: f64) needs { engine.Host } {
+    if s.made || away > 260.0 { return }
+    let mid = at(0.0, 0.0, 12.0)
+    if world.floor_under(mid.x.to_f64(), 16.0, mid.z.to_f64(), 40.0) is .None { return }
+    s.made = true
+    let m = engine.Mesh.new()
+    // The posts, in the world; everything else in the Exchange's space.
+    for w in ROWS {
+        let l = std.f32.hypot(w[2] - w[0], w[3] - w[1])
+        let n = std.f32.round(l / 1.75).to_u32()
+        for k in 0..=n {
+            let t = k.to_f32() / n.to_f32()
+            let p = v3(w[0] + (w[2] - w[0]) * t, 5.0, w[1] + (w[3] - w[1]) * t)
+            let y = ground(world, p)
+            let (u, z) = local(p.x.to_f64(), p.z.to_f64())
+            post(mut m, v3(u, y - Y - 0.02, z), k.to_f32() * 0.9)
+            s.solid.push(player.Obstacle { x: p.x.to_f64(), z: p.z.to_f64(), half_x: 0.22, half_z: 0.22, yaw: k.to_f32() * 0.9, low: y - 0.5, high: y + 0.95 })
+        }
+    }
+    let f = Face { x: 0.0, z: 0.0, ax: 1.0, az: 0.0 }
+    for (a, b) in FENCE {
+        let n = std.f32.round((b - a) / 2.2).to_u32()
+        for k in 0..n {
+            let (x0, x1) = (a + (b - a) * k.to_f32() / n.to_f32(), a + (b - a) * (k + 1).to_f32() / n.to_f32())
+            let y = std.f32.min(ground(world, at(x0, 0.0, FENCE_Z)), ground(world, at(x1, 0.0, FENCE_Z))) - Y
+            for x in [x0, x1] {
+                f.block(mut m, x - 0.045, x + 0.045, y - 0.1, y + 1.28, FENCE_Z - 0.045, FENCE_Z + 0.045, IRON, PAINTED)
+                turned(mut m, f.at(x, y + 1.28, FENCE_Z), [(0.0, 0.0), (0.05, 0.02), (0.06, 0.07), (0.04, 0.12), (0.0, 0.14)], 8, IRON, PAINTED)
+            }
+            f.rail(mut m, x0 + 0.05, x1 - 0.05, y + 0.06, 1.1, FENCE_Z, 0.13, 0.016)
+        }
+        let p = at((a + b) * 0.5, 0.0, FENCE_Z)
+        s.solid.push(player.Obstacle { x: p.x.to_f64(), z: p.z.to_f64(), half_x: (b - a) * 0.5, half_z: 0.06, yaw: YAW, low: p.y - 1.5, high: p.y + 1.3 })
+    }
+    // Granite planters with clipped yew, snow on them.
+    for x in [-18.2f32, -8.0, 3.7, 15.4, 26.0] {
+        let z: f32 = if x == -18.2 || x == 26.0 { 3.3 } else { 6.1 }
+        let y = ground(world, at(x, 0.0, z)) - Y
+        f.block(mut m, x - 0.62, x + 0.62, y - 0.15, y + 0.62, z - 0.62, z + 0.62, GRANITE, SMOOTH, false)
+        f.block(mut m, x - 0.68, x + 0.68, y + 0.62, y + 0.74, z - 0.68, z + 0.68, GRANITE, SMOOTH)
+        // A clipped ball in it, round to the eye, and its small lights.
+        let ball: Vec<(f32, f32)> = []
+        for j in 0..=10u32 { let (sn, cs) = std.f32.sin_cos(-0.9 + j.to_f32() * 0.24708); ball.push((0.60 * cs, 0.44 + 0.56 * sn)) }
+        round(mut m, f.at(x, y + 0.72, z), ball, 22)
+        for j in 0..64u32 {
+            let (sn, cs) = std.f32.sin_cos(j.to_f32() * 2.399963)
+            let up = -0.45 + 1.40 * (j.to_f32() + 0.5) / 64.0
+            let rr = std.f32.sqrt(std.f32.max(1.0 - up * up, 0.0)) * 0.615
+            glint(mut m, f.at(x + cs * rr, y + 0.72 + 0.44 + 0.575 * up, z + sn * rr), 0.010, [1.0, 0.74, 0.40, 1.0], lamp_of(4.0))
+        }
+        let p = at(x, 0.0, z)
+        s.solid.push(player.Obstacle { x: p.x.to_f64(), z: p.z.to_f64(), half_x: 0.68, half_z: 0.68, yaw: YAW, low: p.y - 1.5, high: Y + y + 1.4 })
+    }
+    booth(mut m, world, mut s.solid)
+    for k in 0..3u32 { flag(mut m, PORCH + (k.to_f32() - 1.0) * 6.6, k.to_f32() - 1.0, k) }
+    let mesh = engine.upload(m)
+    s.set = r.set_new(engine.SetSpec { levels: [engine.Level { far: 190.0, parts: [engine.Part { mesh, material }] }], center: v3(20.0, 6.0, 40.0), radius: 105.0, shadow_far: 170.0 })
+    let one: Vec<f32> = []
+    engine.Inst.standing(at(0.0, 0.0, 0.0), YAW).push_to(mut one)
+    r.set_block(s.set, 0, one)
+}
+/// Clipped green, smooth all round.
+fn round(mut m: engine.Mesh, at: math.Vec3, shape: Vec<(f32, f32)>, sides: u32) {
+    let first = m.count()
+    for q in shape {
+        for k in 0..=sides {
+            let (s, c) = std.f32.sin_cos(k.to_f32() / sides.to_f32() * TAU)
+            let up = (q.1 - 0.44) / 0.56
+            let _ = m.add(engine.Vertex { p: at.add(v3(c * q.0, q.1, s * q.0)), n: v3(c * q.0, up * 0.62, s * q.0).normalize_or_zero(), color: PINE, data: [8.0, 0.8, 0.0, 0.62] })
+        }
+    }
+    for j in 0..shape.len().to_u32() - 1 { for k in 0..sides {
+        let i = first + j * (sides + 1) + k
+        m.tri(i, i + sides + 1, i + 1)
+        m.tri(i + 1, i + sides + 1, i + sides + 2)
+    } }
+}
+/// The guards' booth by the posts at the south end: painted steel, windows all round, a low roof.
+fn booth(mut m: engine.Mesh, world: engine.World, mut solid: Vec<player.Obstacle>) {
+    let (x, z) = (-41.5f32, 18.4f32)
+    let y = ground(world, at(x, 0.0, z)) - Y
+    let paint: [f32; 4] = [0.17, 0.19, 0.20, 1.0]
+    for side in 0..4u32 {
+        let (a, b): ((f32, f32), (f32, f32)) = match side { 0 => ((-0.9, 0.8), (0.9, 0.8)), 1 => ((0.9, 0.8), (0.9, -0.8)), 2 => ((0.9, -0.8), (-0.9, -0.8)), _ => ((-0.9, -0.8), (-0.9, 0.8)) }
+        let f = Face.of(x + a.0, z + a.1, x + b.0, z + b.1)
+        let long: f32 = if side % 2 == 0 { 1.8 } else { 1.6 }
+        f.wall(mut m, 0.0, long, y - 0.1, y + 2.35, 0.0, paint, PAINTED)
+        f.wall(mut m, 0.12, long - 0.12, y + 1.05, y + 2.10, 0.02, MARBLE, [3.0, 0.08, 984.0, 0.0])
+        f.block(mut m, -0.18, long + 0.18, y + 2.35, y + 2.52, -0.2, 0.18, paint, PAINTED)
+    }
+    let top = y + 2.52
+    lid(mut m, [(x - 1.08, z + 0.98), (x + 1.08, z + 0.98), (x + 1.08, z - 0.98), (x - 1.08, z - 0.98)], top, paint, SMOOTH)
+    let p = at(x, 0.0, z)
+    solid.push(player.Obstacle { x: p.x.to_f64(), z: p.z.to_f64(), half_x: 0.92, half_z: 0.82, yaw: YAW, low: p.y - 2.0, high: Y + top })
+}
+/// A flag on a white pole leaning out from the ledge over the doors, hanging in folds. k 1: the nation's, larger, in the middle; else the city's.
+fn flag(mut m: engine.Mesh, x: f32, side: f32, k: u32) {
+    let foot = v3(x, PODIUM + 0.15, PODIUM_Z + 0.35)
+    let long: f32 = if k == 1 { 6.4 } else { 5.4 }
+    let way = v3(0.0, 0.68, 0.733)
+    let tip = foot.add(way.scale(long))
+    rod(mut m, foot, tip, 0.055, 10, [0.86, 0.86, 0.84, 1.0], PAINTED)
+    turned(mut m, tip.add(v3(0.0, -0.02, 0.0)), [(0.0, 0.0), (0.09, 0.05), (0.11, 0.11), (0.08, 0.18), (0.0, 0.22)], 12, GOLD, GILT)
+    // The cloth: its hoist along the pole, the fly hanging down from it, gathered in folds.
+    let (hoist, fly) = if k == 1 { (2.3f32, 3.9f32) } else { (1.9f32, 3.2f32) }
+    let (nu, nv) = (22u32, 8u32)
+    let whose: f32 = if k == 1 { 0.0 } else { 1.0 }
+    let point: Vec<math.Vec3> = []
+    for j in 0..=nv {
+        for i in 0..=nu {
+            let (u, v) = (i.to_f32() / nu.to_f32(), j.to_f32() / nv.to_f32())
+            // Down the pole from its tip; the lower the cloth, the closer it gathers under the tip's end.
+            let from = tip.sub(way.scale(0.12 + (1.0 - v) * hoist))
+            let gather = std.f32.smoothstep(0.0, 1.0, u) * 0.42
+            let fold = std.f32.sin(v * 10.5 + u * 1.7 + x) * (0.05 + 0.20 * u)
+            point.push(v3(from.x + fold + side * 0.10 * u, from.y - u * fly * (1.0 - 0.06 * v), from.z + (tip.z - 0.6 - from.z) * gather + std.f32.cos(v * 10.5 + x) * 0.07 * u))
+        }
+    }
+    for face in [1.0f32, -1.0] {
+        let first = m.count()
+        for j in 0..=nv {
+            for i in 0..=nu {
+                let w = nu + 1
+                let (i0, i1, j0, j1) = (if i > 0 { i - 1 } else { i }, std.num.min(i + 1, nu), if j > 0 { j - 1 } else { j }, std.num.min(j + 1, nv))
+                let du = point[(j * w + i1).to_u64()].sub(point[(j * w + i0).to_u64()])
+                let dv = point[(j1 * w + i).to_u64()].sub(point[(j0 * w + i).to_u64()])
+                let n = du.cross(dv).normalize_or_zero().scale(face)
+                let _ = m.add(engine.Vertex { p: point[(j * w + i).to_u64()].add(n.scale(0.004)), n, u: i.to_f32() / nu.to_f32(), v: j.to_f32() / nv.to_f32(), color: [1.0, 1.0, 1.0, 0.8 + 0.2 * std.f32.sin(j.to_f32() * 1.3 + x)], data: [7.0, 0.85, whose, 0.0] })
+            }
+        }
+        for j in 0..nv { for i in 0..nu {
+            let a = first + j * (nu + 1) + i
+            let (b, c, d) = (a + 1, a + nu + 2, a + nu + 1)
+            if face > 0.0 { m.tri(a, b, c); m.tri(a, c, d) } else { m.tri(a, c, b); m.tri(a, d, c) }
+        } }
+    }
+}

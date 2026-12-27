@@ -1,0 +1,293 @@
+/// What the two buildings at Broad and Wall Streets are built with: walls with windows in them, moldings run round a plan, turned columns
+/// and balusters, and the carvings from public/broad (tools/winter/make_broad_street.py). shaders/broad_stone.wgsl says what `data` means.
+namespace broad
+
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+const TAU: f32 = 6.2831853
+
+const MARBLE: [f32; 4] = [0.895, 0.850, 0.770, 1.0]
+const GRANITE: [f32; 4] = [0.70, 0.675, 0.63, 1.0]
+const SHADED: [f32; 4] = [0.68, 0.63, 0.56, 0.30]
+const BRONZE: [f32; 4] = [0.34, 0.25, 0.15, 1.0]
+const IRON: [f32; 4] = [0.085, 0.09, 0.095, 1.0]
+const GOLD: [f32; 4] = [0.93, 0.70, 0.30, 1.0]
+const PINE: [f32; 4] = [0.13, 0.26, 0.15, 1.0]
+
+/// Blocks 0.62 m high, smooth stone, and stone in the portico's light.
+const ASHLAR: [f32; 4] = [1.0, 0.62, 0.62, 1.0]
+const SMOOTH: [f32; 4] = [1.0, 0.62, 0.0, 1.0]
+const CARVED: [f32; 4] = [2.0, 0.64, 0.0, 1.0]
+const HALL: [f32; 4] = [4.0, 0.06, 0.0, 0.0]
+const METAL: [f32; 4] = [5.0, 0.42, 0.7, 0.9]
+const PAINTED: [f32; 4] = [5.0, 0.5, 0.0, 0.9]
+const GREEN: [f32; 4] = [8.0, 0.8, 0.0, 0.8]
+const SNOW: [f32; 4] = [10.0, 0.85, 0.0, 0.0]
+const LOUVER: [f32; 4] = [11.0, 0.6, 0.0, 0.6]
+const GILT: [f32; 4] = [12.0, 0.32, 0.0, 0.5]
+fn lamp_of(power: f32) -> [f32; 4] { [6.0, 0.4, power, 0.0] }
+
+/// A wall's own space: x along it, y up, z out of it.
+@derive(Copy)
+struct Face { x: f32, z: f32, ax: f32, az: f32 }
+/// The wall from a to b (x, z), seen from outside: left to right.
+fn Face.of(ax: f32, az: f32, bx: f32, bz: f32) -> Face {
+    let l = std.f32.hypot(bx - ax, bz - az)
+    Face { x: ax, z: az, ax: (bx - ax) / l, az: (bz - az) / l }
+}
+fn Face.at(f: Face, x: f32, y: f32, z: f32) -> math.Vec3 { v3(f.x + f.ax * x - f.az * z, y, f.z + f.az * x + f.ax * z) }
+fn Face.way(f: Face, x: f32, y: f32, z: f32) -> math.Vec3 { v3(f.ax * x - f.az * z, y, f.az * x + f.ax * z) }
+
+/// A flat piece with its uv in meters.
+fn sheet(mut m: engine.Mesh, a: math.Vec3, b: math.Vec3, c: math.Vec3, d: math.Vec3, uv: [f32; 4], color: [f32; 4], data: [f32; 4]) {
+    let n = b.sub(a).cross(d.sub(a)).normalize_or_zero()
+    let i = m.add(engine.Vertex { p: a, n, u: uv[0], v: uv[1], color, data })
+    let _ = m.add(engine.Vertex { p: b, n, u: uv[2], v: uv[1], color, data })
+    let _ = m.add(engine.Vertex { p: c, n, u: uv[2], v: uv[3], color, data })
+    let _ = m.add(engine.Vertex { p: d, n, u: uv[0], v: uv[3], color, data })
+    m.tri(i, i + 1, i + 2)
+    m.tri(i, i + 2, i + 3)
+}
+/// A piece of wall, facing out, from (x0, y0) to (x1, y1).
+fn Face.wall(f: Face, mut m: engine.Mesh, x0: f32, x1: f32, y0: f32, y1: f32, z: f32, color: [f32; 4], data: [f32; 4]) {
+    if x1 - x0 < 0.001 || y1 - y0 < 0.001 { return }
+    sheet(mut m, f.at(x0, y0, z), f.at(x1, y0, z), f.at(x1, y1, z), f.at(x0, y1, z), [x0, y0, x1, y1], color, data)
+}
+/// A block, all but its back and underside (`under`: that too).
+fn Face.block(f: Face, mut m: engine.Mesh, x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, color: [f32; 4], data: [f32; 4], under: bool = true) {
+    f.wall(mut m, x0, x1, y0, y1, z1, color, data)
+    sheet(mut m, f.at(x1, y0, z1), f.at(x1, y0, z0), f.at(x1, y1, z0), f.at(x1, y1, z1), [z1, y0, z0, y1], color, data)
+    sheet(mut m, f.at(x0, y0, z0), f.at(x0, y0, z1), f.at(x0, y1, z1), f.at(x0, y1, z0), [z0, y0, z1, y1], color, data)
+    sheet(mut m, f.at(x0, y1, z1), f.at(x1, y1, z1), f.at(x1, y1, z0), f.at(x0, y1, z0), [x0, z1, x1, z0], color, data)
+    if under { sheet(mut m, f.at(x0, y0, z0), f.at(x1, y0, z0), f.at(x1, y0, z1), f.at(x0, y0, z1), [x0, z0, x1, z1], [color[0], color[1], color[2], color[3] * 0.45], data) }
+}
+
+/// An opening in a wall: from x0 to x1, y0 to y1.
+@derive(Copy)
+struct Hole { x0: f32, x1: f32, y0: f32, y1: f32 }
+/// Windows in rows that line up: where each is across the wall, and each row's foot and height.
+struct Grid { across: Vec<(f32, f32)>, rows: Vec<(f32, f32)> }
+/// A wall with rows of windows let into it, `deep` meters. near: with sills and the wall's thickness shown; else panes lie on it. first: the
+/// panes' numbers go up from it (which are lit).
+fn Face.windows(f: Face, mut m: engine.Mesh, x0: f32, x1: f32, y0: f32, y1: f32, g: Grid, deep: f32, near: bool, first: f32, color: [f32; 4] = MARBLE, data: [f32; 4] = ASHLAR) {
+    let id = first
+    if !near { f.wall(mut m, x0, x1, y0, y1, 0.0, color, data) }
+    let low = y0
+    for r in g.rows {
+        let (a, b) = (r.0, r.0 + r.1)
+        if near { f.wall(mut m, x0, x1, low, a, 0.0, color, data) }
+        let left = x0
+        for w in g.across {
+            let (p, q) = (w.0 - w.1, w.0 + w.1)
+            id += 1.0
+            let pane: [f32; 4] = [3.0, 0.07, id, 0.0]
+            if !near {
+                sheet(mut m, f.at(p, a, 0.03), f.at(q, a, 0.03), f.at(q, b, 0.03), f.at(p, b, 0.03), [0.0, 0.0, 1.0, 1.0], MARBLE, pane)
+                continue
+            }
+            f.wall(mut m, left, p, a, b, 0.0, color, data)
+            f.recess(mut m, p, q, a, b, deep, color, data)
+            sheet(mut m, f.at(p, a, -deep), f.at(q, a, -deep), f.at(q, b, -deep), f.at(p, b, -deep), [0.0, 0.0, 1.0, 1.0], MARBLE, pane)
+            f.block(mut m, p - 0.10, q + 0.10, a - 0.14, a, -deep, 0.10, color, SMOOTH)
+            left = q
+        }
+        if near { f.wall(mut m, left, x1, a, b, 0.0, color, data) }
+        low = b
+    }
+    if near { f.wall(mut m, x0, x1, low, y1, 0.0, color, data) }
+}
+/// The thickness of a wall round an opening.
+fn Face.recess(f: Face, mut m: engine.Mesh, x0: f32, x1: f32, y0: f32, y1: f32, deep: f32, color: [f32; 4], data: [f32; 4]) {
+    let c: [f32; 4] = [color[0], color[1], color[2], 0.62]
+    sheet(mut m, f.at(x0, y0, 0.0), f.at(x0, y0, -deep), f.at(x0, y1, -deep), f.at(x0, y1, 0.0), [0.0, y0, deep, y1], c, data)
+    sheet(mut m, f.at(x1, y0, -deep), f.at(x1, y0, 0.0), f.at(x1, y1, 0.0), f.at(x1, y1, -deep), [0.0, y0, deep, y1], c, data)
+    sheet(mut m, f.at(x0, y1, -deep), f.at(x1, y1, -deep), f.at(x1, y1, 0.0), f.at(x0, y1, 0.0), [x0, 0.0, x1, deep], [color[0], color[1], color[2], 0.40], data)
+    sheet(mut m, f.at(x0, y0, 0.0), f.at(x1, y0, 0.0), f.at(x1, y0, -deep), f.at(x0, y0, -deep), [x0, 0.0, x1, deep], c, data)
+}
+
+/// Which way a wall from a to b faces.
+fn normal(a: (f32, f32), b: (f32, f32)) -> (f32, f32) {
+    let l = std.f32.max(std.f32.hypot(b.0 - a.0, b.1 - a.1), 0.0001)
+    (-(b.1 - a.1) / l, (b.0 - a.0) / l)
+}
+fn moved(p: (f32, f32), out: (f32, f32), s: (f32, f32)) -> math.Vec3 { v3(p.0 + out.0 * s.0, s.1, p.1 + out.1 * s.0) }
+/// A molding: `shape` (how far out, how high) from the bottom up, run along a plan of (x, z) corners, from left to right as seen from outside. Corners are mitred. round: the plan closes.
+fn molding(mut m: engine.Mesh, plan: [(f32, f32)], shape: [(f32, f32)], round: bool, color: [f32; 4], data: [f32; 4]) {
+    let n = plan.len()
+    // How each corner moves out by one meter.
+    let out: Vec<(f32, f32)> = []
+    for k in 0..n {
+        let before = if k > 0 { k - 1 } else if round { n - 1 } else { k }
+        let after = if k + 1 < n { k + 1 } else if round { 0 } else { k }
+        let p = if before == k { normal(plan[k], plan[after]) } else { normal(plan[before], plan[k]) }
+        let q = if after == k { p } else { normal(plan[k], plan[after]) }
+        let s = std.f32.max(1.0 + p.0 * q.0 + p.1 * q.1, 0.3)
+        out.push(((p.0 + q.0) / s, (p.1 + q.1) / s))
+    }
+    let along: f32 = 0.0
+    for k in 0..if round { n } else { n - 1 } {
+        let e = (k + 1) % n
+        let l = std.f32.hypot(plan[e].0 - plan[k].0, plan[e].1 - plan[k].1)
+        for j in 0..shape.len() - 1 {
+            let (a, b) = (shape[j], shape[j + 1])
+            // Undersides see less light.
+            let c: [f32; 4] = if b.0 > a.0 + 0.02 && b.1 - a.1 < 0.5 * (b.0 - a.0) { [color[0], color[1], color[2], color[3] * 0.5] } else { color }
+            sheet(mut m, moved(plan[k], out[k], a), moved(plan[e], out[e], a), moved(plan[e], out[e], b), moved(plan[k], out[k], b), [along, a.1 + a.0, along + l, b.1 + b.0 + 0.0001], c, data)
+        }
+        along += l
+    }
+}
+
+/// Turned stone: `shape` (radius, height) round (x, z).
+fn turned(mut m: engine.Mesh, at: math.Vec3, shape: [(f32, f32)], sides: u32, color: [f32; 4], data: [f32; 4]) {
+    for j in 0..shape.len() - 1 {
+        let (a, b) = (shape[j], shape[j + 1])
+        let (dr, dy) = (b.0 - a.0, b.1 - a.1)
+        let l = std.f32.max(std.f32.hypot(dr, dy), 0.0001)
+        let first = m.count()
+        for k in 0..=sides {
+            let (s, c) = std.f32.sin_cos(k.to_f32() / sides.to_f32() * TAU)
+            let n = v3(c * dy / l, -dr / l, s * dy / l)
+            let u = k.to_f32() / sides.to_f32() * TAU * a.0
+            let _ = m.add(engine.Vertex { p: at.add(v3(c * a.0, a.1, s * a.0)), n, u, v: a.1, color, data })
+            let _ = m.add(engine.Vertex { p: at.add(v3(c * b.0, b.1, s * b.0)), n, u, v: b.1, color, data })
+        }
+        for k in 0..sides {
+            let i = first + k * 2
+            m.tri(i, i + 1, i + 2)
+            m.tri(i + 1, i + 3, i + 2)
+        }
+    }
+}
+/// A shaft from r0 at the foot to r1, swelling a little; flutes 0: plain. sharp: Doric, the flutes meeting in edges (else flat fillets between).
+fn shaft(mut m: engine.Mesh, at: math.Vec3, tall: f32, r0: f32, r1: f32, flutes: u32, sharp: bool, sides: u32, color: [f32; 4], data: [f32; 4]) {
+    // Around it: angle, how deep, and the way it faces off the radius.
+    let ring: Vec<(f32, f32, f32)> = []
+    if flutes == 0 { for k in 0..sides { ring.push((k.to_f32() / sides.to_f32() * TAU, 0.0, 0.0)) } }
+    else {
+        for k in 0..flutes {
+            let a = k.to_f32() / flutes.to_f32() * TAU
+            let w = TAU / flutes.to_f32()
+            if sharp {
+                for (t, d, lean) in [(0.0f32, 0.0f32, 0.62f32), (0.30, 0.050, 0.22), (0.70, 0.050, -0.22), (0.999, 0.0, -0.62)] { ring.push((a + w * t, d, lean)) }
+            } else {
+                for (t, d, lean) in [(0.0f32, 0.0f32, 0.0f32), (0.22, 0.0, 0.0), (0.23, 0.0, 1.25), (0.42, 0.075, 0.55), (0.80, 0.075, -0.55), (0.99, 0.0, -1.25)] { ring.push((a + w * t, d, lean)) }
+            }
+        }
+    }
+    let n = ring.len().to_u32()
+    let steps: u32 = if flutes == 0 { 3 } else { 4 }
+    let first = m.count()
+    for j in 0..=steps {
+        let t = j.to_f32() / steps.to_f32()
+        let r = r0 + (r1 - r0) * std.f32.pow(t, 1.6)
+        for k in 0..=n {
+            let q = ring[(k % n).to_u64()]
+            let (s, c) = std.f32.sin_cos(q.0)
+            let (ns, nc) = std.f32.sin_cos(q.0 + q.2)
+            let rr = r * (1.0 - q.1)
+            let shut: [f32; 4] = [color[0], color[1], color[2], color[3] * (1.0 - 5.0 * q.1)]
+            let _ = m.add(engine.Vertex { p: at.add(v3(c * rr, tall * t, s * rr)), n: v3(nc, 0.0, ns), u: (if k == n { TAU } else { q.0 }) * r0, v: at.y + tall * t, color: shut, data })
+        }
+    }
+    for j in 0..steps {
+        for k in 0..n {
+            let i = first + j * (n + 1) + k
+            let up = i + n + 1
+            m.tri(i, up, i + 1)
+            m.tri(i + 1, up, up + 1)
+        }
+    }
+}
+/// A row of balusters between two points of a face, standing on y, `tall` with the rail. near: turned; else a panel.
+fn Face.balusters(f: Face, mut m: engine.Mesh, x0: f32, x1: f32, y: f32, tall: f32, z: f32, near: bool, sides: u32 = 6) {
+    f.block(mut m, x0, x1, y, y + tall * 0.14, z - 0.14, z + 0.14, MARBLE, SMOOTH, false)
+    f.block(mut m, x0, x1, y + tall * 0.84, y + tall, z - 0.17, z + 0.17, MARBLE, SMOOTH)
+    if !near {
+        f.wall(mut m, x0, x1, y + tall * 0.14, y + tall * 0.84, z, SHADED, SMOOTH)
+        return
+    }
+    let n = std.num.max(((x1 - x0) / 0.33).to_u32(), 1)
+    let k = tall * 0.70
+    for i in 0..n {
+        let p = f.at(x0 + (i.to_f32() + 0.5) * (x1 - x0) / n.to_f32(), y + tall * 0.14, z)
+        turned(mut m, p, [(0.085, 0.0), (0.085, 0.07 * k), (0.055, 0.12 * k), (0.105, 0.34 * k), (0.045, 0.74 * k), (0.065, 0.88 * k), (0.085, 0.93 * k), (0.085, k)], sides, MARBLE, CARVED)
+    }
+}
+/// A rod of metal, or a rail.
+fn rod(mut m: engine.Mesh, a: math.Vec3, b: math.Vec3, r: f32, sides: u32, color: [f32; 4], data: [f32; 4]) { m.tube(a, b, r, r, sides, color, data) }
+
+// ---- Carvings ----
+
+/// The parts in public/broad/carved_*.bin, in this order (PARTS in make_broad_street.py).
+const FIGURES: u64 = 11
+const CAPITAL: u64 = 11
+const PILASTER_CAPITAL: u64 = 12
+const BRACKET: u64 = 13
+const KEYSTONE: u64 = 14
+const LION: u64 = 15
+const SWAG: u64 = 16
+const RINCEAU: u64 = 17
+
+struct Carving { points: Vec<math.Vec3>, normals: Vec<math.Vec3>, light: Vec<f32>, index: Vec<u32> }
+/// A plane of steps from corner to corner, back to values.
+priv fn steps(d: [u8], at: u64, n: u64) -> Vec<i32> {
+    let out: Vec<i32> = Vec.with_capacity<i32>(n)
+    let now: i32 = 0
+    for k in 0..n {
+        let z = d[at + k].to_u32() | (d[at + n + k].to_u32() << 8)
+        now += if z % 2 == 0 { (z / 2).to_i32() } else { -((z / 2).to_i32()) - 1 }
+        out.push(now)
+    }
+    out
+}
+fn real(d: [u8], at: u64, k: u64) -> f32 { std.f32.from_bits(engine.word(d, at + 8 + k * 4)) }
+fn carvings(d: [u8]) -> Vec<Carving> {
+    let out: Vec<Carving> = []
+    if d.len() < 4 { return out }
+    let at: u64 = 4
+    for _part in 0..engine.word(d, 0) {
+        let n = engine.word(d, at).to_u64()
+        let triangles = engine.word(d, at + 4).to_u64()
+        let lo = v3(real(d, at, 0), real(d, at, 1), real(d, at, 2))
+        let step = v3(real(d, at, 3), real(d, at, 4), real(d, at, 5))
+        let from = at + 32
+        let planes: Vec<Vec<i32>> = []
+        for k in 0..6u64 { planes.push(steps(d, from + k * 2 * n, n)) }
+        let c = Carving { points: Vec.with_capacity<math.Vec3>(n), normals: Vec.with_capacity<math.Vec3>(n), light: Vec.with_capacity<f32>(n), index: Vec.with_capacity<u32>(triangles * 3) }
+        for k in 0..n {
+            c.points.push(v3(lo.x + planes[0][k].to_f32() * step.x, lo.y + planes[1][k].to_f32() * step.y, lo.z + planes[2][k].to_f32() * step.z))
+            let (a, b) = (planes[3][k].to_f32() / 127.0, planes[4][k].to_f32() / 127.0)
+            let z = 1.0 - std.f32.abs(a) - std.f32.abs(b)
+            let (x, y) = if z < 0.0 { ((1.0 - std.f32.abs(b)) * (if a >= 0.0 { 1.0f32 } else { -1.0 }), (1.0 - std.f32.abs(a)) * (if b >= 0.0 { 1.0f32 } else { -1.0 })) } else { (a, b) }
+            c.normals.push(v3(x, y, z).normalize_or_zero())
+            c.light.push(planes[5][k].to_f32() / 255.0)
+        }
+        let body = from + n * 12
+        let newest: i32 = 0
+        for k in 0..triangles * 3 {
+            let back = d[body + k].to_i32() | (d[body + triangles * 3 + k].to_i32() << 8)
+            let i = newest - back
+            if i == newest { newest += 1 }
+            c.index.push(i.to_u32())
+        }
+        out.push(move c)
+        at = body + triangles * 6
+        at += (4 - (at - from) % 4) % 4
+    }
+    out
+}
+/// Sets a carving on a face at (x, y, z), scaled. flip: its mirror image.
+fn Face.carve(f: Face, mut m: engine.Mesh, all: Vec<Carving>, part: u64, x: f32, y: f32, z: f32, size: math.Vec3, flip: bool = false, color: [f32; 4] = MARBLE, data: [f32; 4] = CARVED) {
+    if part >= all.len() { return }
+    let first = m.count()
+    let s: f32 = if flip { -1.0 } else { 1.0 }
+    for k in 0..all[part].points.len() {
+        let p = all[part].points[k]
+        let n = all[part].normals[k]
+        let _ = m.add(engine.Vertex { p: f.at(x + p.x * size.x * s, y + p.y * size.y, z + p.z * size.z), n: f.way(n.x / size.x * s, n.y / size.y, n.z / size.z).normalize_or_zero(), color: [color[0], color[1], color[2], all[part].light[k]], data })
+    }
+    for t in 0..all[part].index.len() / 3 {
+        let (a, b, c) = (all[part].index[t * 3], all[part].index[t * 3 + 1], all[part].index[t * 3 + 2])
+        if flip { m.tri(first + a, first + c, first + b) } else { m.tri(first + a, first + b, first + c) }
+    }
+}

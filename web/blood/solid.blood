@@ -32,6 +32,34 @@ pub fn Solid.new(id: u32, x: f64, z: f64, data: [f32]) -> Solid {
     }
     Solid { x, z, id, data: data.to_vec(), starts, list, banks: list + data[list - 1].to_bits().to_u64(), lo, hi }
 }
+/// From triangles in the world, each with what it is, as unpack.blood lays a tile out: (x, z) is the corner of its 500 m square.
+pub fn Solid.of(id: u32, x: f64, z: f64, all: Vec<([math.Vec3; 3], u32)>) -> Solid {
+    let words: Vec<f32> = [f32.from_bits(all.len().to_u32())]
+    let squares = unpack.GRID * unpack.GRID
+    let lists: Vec<Vec<u32>> = []
+    for _k in 0..squares { lists.push([]) }
+    for t in 0..all.len() {
+        let lo = math.Vec2.new(1000.0, 1000.0)
+        let hi = math.Vec2.new(-1000.0, -1000.0)
+        for p in all[t].0 {
+            let q = math.Vec3.new((p.x.to_f64() - x).to_f32(), p.y, (p.z.to_f64() - z).to_f32())
+            for w in [q.x, q.y, q.z] { words.push(w) }
+            lo = lo.min(math.Vec2.new(q.x, q.z))
+            hi = hi.max(math.Vec2.new(q.x, q.z))
+        }
+        words.push(f32.from_bits(all[t].1))
+        for b in unpack.square(lo.y)..=unpack.square(hi.y) { for a in unpack.square(lo.x)..=unpack.square(hi.x) { lists[b * unpack.GRID + a].push(t.to_u32()) } }
+    }
+    let n: u32 = 0
+    for k in 0..squares {
+        words.push(f32.from_bits(n))
+        n += lists[k].len().to_u32()
+    }
+    words.push(f32.from_bits(n))
+    for l in lists { for t in l { words.push(f32.from_bits(t)) } }
+    for _k in 0..squares { words.push(0.0) }
+    Solid.new(id, x, z, words.view_of())
+}
 priv fn Solid.covers(s: Solid, x: f64, z: f64, margin: f32) -> bool {
     let lx = (x - s.x).to_f32()
     let lz = (z - s.z).to_f32()

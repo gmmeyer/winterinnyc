@@ -1,0 +1,138 @@
+/// Broad and Wall Streets: the Stock Exchange (broad_exchange.blood) in place of the city's plain block, the stretch before it that's
+/// closed to cars and paved in stone (broad_street.blood), and what's solid there. The spruce before the front is places' (places_exchange.blood).
+///
+/// The Exchange's space: x north along Broad Street, y up from the pavement before its doors, z out into the street.
+namespace broad
+
+const X: f64 = -2158.04
+const Z: f64 = 5682.68
+const Y: f32 = 5.6
+pub const YAW: f32 = 1.11386
+/// A point of the Exchange's space in the world.
+pub fn at(x: f32, y: f32, z: f32) -> math.Vec3 {
+    let (s, c) = std.f32.sin_cos(YAW)
+    v3(X.to_f32() + c * x + s * z, Y + y, Z.to_f32() + c * z - s * x)
+}
+fn local(x: f64, z: f64) -> (f32, f32) {
+    let (s, c) = std.f32.sin_cos(YAW)
+    let (dx, dz) = ((x - X).to_f32(), (z - Z).to_f32())
+    (c * dx - s * dz, s * dx + c * dz)
+}
+
+/// The roadways closed to cars, posts across every end: from (x, z) to (x, z), and half their width. ground.wgsl has the same.
+/// Broad Street, Wall Street from New Street and on to William Street, Nassau Street from Pine.
+const CLOSED: [[f32; 5]; 4] = [[-2167.0, 5731.0, -2124.6, 5644.8, 9.5], [-2171.5, 5611.5, -2130.0, 5647.5, 6.0], [-2130.0, 5647.5, -2036.0, 5725.0, 6.5], [-2096.5, 5596.5, -2130.0, 5644.0, 6.5]]
+pub fn closed(x: f32, z: f32) -> bool {
+    for c in CLOSED {
+        let (dx, dz) = (c[2] - c[0], c[3] - c[1])
+        let l = std.f32.hypot(dx, dz)
+        let (px, pz) = (x - c[0], z - c[1])
+        let t = (px * dx + pz * dz) / l
+        if t > 0.0 && t < l && std.f32.abs(px * dz - pz * dx) / l < c[4] { return true }
+    }
+    false
+}
+/// Whether a square of the city (from x, z, its side) has any of it: to ask once a tile.
+pub fn about(x: f32, z: f32, size: f32) -> bool { x < -2030.0 && x + size > -2215.0 && z < 5735.0 && z + size > 5590.0 }
+/// The city's streets that ends here, from crossing to crossing (the tiles' numbers): no car takes them.
+const NO_CARS: [(u32, u32); 5] = [(12004, 12059), (12059, 12205), (11997, 12059), (12059, 11997), (12111, 12059)]
+pub fn no_cars(from: u32, to: u32) -> bool {
+    for n in NO_CARS { if n.0 == from && n.1 == to { return true } }
+    false
+}
+/// Whether something of the tiles' own stands in the way: cars parked in the closed streets, what stood on the old roofs and walls.
+pub fn drops(p: [f32], x: f32, z: f32) -> bool {
+    if p[8] == 15.0 { return closed(x, z) }
+    if p[8] != 3.0 && p[8] < 16.5 || p[8] > 18.5 { return false }
+    let (u, w) = local(x.to_f64(), z.to_f64())
+    u > -20.6 && u < 52.0 && w > -46.0 && w < 2.5
+}
+
+const FAR_FILE: u32 = 600
+const NEAR_FILE: u32 = 601
+/// Among the world's solids, no tile's (home's is 4000000000).
+const SOLID: u32 = 4000000600
+
+pub struct Broad {
+    set: u64 = 0
+    asked: u32 = 0
+    detail: u32 = 0
+    solid: bool = false
+    street: Street = Street {}
+    material: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
+}
+pub fn Broad.new(mut r: engine.Renderer) -> Broad needs { engine.Host } {
+    let material = r.material("broad_stone", engine.MaterialOptions {})
+    // Until its carvings come (within a kilometer), the plainest does for all distances.
+    let plain = engine.upload(exchange_mesh([], 2))
+    let levels: Vec<engine.Level> = []
+    for far in [135.0f32, 900.0, 60000.0] { levels.push(engine.Level { far, parts: [engine.Part { mesh: plain, material }] }) }
+    let set = r.set_new(engine.SetSpec { levels, center: v3(8.0, 45.0, -22.0), radius: 75.0, shadow_far: 700.0, cast: 1 })
+    let one: Vec<f32> = []
+    engine.Inst.standing(at(0.0, 0.0, 0.0), YAW).push_to(mut one)
+    r.set_block(set, 0, one)
+    Broad { set, material }
+}
+pub fn Broad.file(mut b: Broad, mut r: engine.Renderer, id: u32, data: [u8]) needs { engine.Host } {
+    let all = carvings(data)
+    if id == FAR_FILE {
+        r.set_mesh(b.set, 1, exchange_mesh(all.clone(), 1))
+        if b.detail == 0 { r.set_mesh(b.set, 0, exchange_mesh(all, 0)) }
+    } else {
+        b.detail = 1
+        r.set_mesh(b.set, 0, exchange_mesh(all, 0))
+    }
+}
+pub fn Broad.update(mut b: Broad, mut r: engine.Renderer, mut world: engine.World, cam: engine.Camera, night: f32) needs { engine.Host } {
+    let away = std.f64.hypot(cam.x - X, cam.z - Z)
+    if b.asked == 0 && away < 900.0 {
+        engine.Host.file_load(FAR_FILE, "broad/carved_far.bin")
+        b.asked = 1
+    }
+    if b.asked == 1 && away < 380.0 && r.tier.level > 0 {
+        engine.Host.file_load(NEAR_FILE, "broad/carved_near.bin")
+        b.asked = 2
+    }
+    if !b.solid && away < 400.0 {
+        world.add_solid(exchange_solid())
+        b.solid = true
+    } else if b.solid && away > 600.0 {
+        world.solids.retain { s => s.id != SOLID }
+        b.solid = false
+    }
+    b.street.update(mut r, world, b.material, away)
+    if night > 0.025 && away < 170.0 { lamps(mut r, night) }
+}
+/// Light of the portico's lamps and glass on the pavement and whoever stands on it (the stone's own is in broad_stone.wgsl).
+fn lamps(mut r: engine.Renderer, night: f32) {
+    for k in 0..3u32 {
+        let p = at(PORCH + (k.to_f32() - 1.0) * 11.0, 7.0, 5.0)
+        r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: 19.0, color: v3(5.2, 3.3, 1.7).scale(night) })
+    }
+}
+pub fn Broad.near(b: Broad, x: f64, z: f64, radius: f64, mut out: Vec<player.Obstacle>) {
+    for o in b.street.solid { if std.f64.abs(o.x - x) < radius && std.f64.abs(o.z - z) < radius { out.push(o) } }
+}
+
+/// Triangles to walk on and bump into, in the world.
+struct Tris { all: Vec<([math.Vec3; 3], u32)> }
+fn Tris.quad(mut t: Tris, a: math.Vec3, b: math.Vec3, c: math.Vec3, d: math.Vec3, what: u32) {
+    t.all.push(([a, b, c], what))
+    t.all.push(([a, c, d], what))
+}
+/// Walls up from y0 to y1 round a plan.
+fn Tris.around(mut t: Tris, plan: [(f32, f32)], y0: f32, y1: f32) {
+    for k in 0..plan.len() {
+        let (p, q) = (plan[k], plan[(k + 1) % plan.len()])
+        t.quad(at(p.0, y0, p.1), at(q.0, y0, q.1), at(q.0, y1, q.1), at(p.0, y1, p.1), engine.KIND_BUILDINGS)
+    }
+}
+fn exchange_solid() -> engine.Solid {
+    let t = Tris { all: [] }
+    let (a, b) = (PORCH - PORCH_HALF, PORCH + PORCH_HALF)
+    t.around([(-20.72, 0.0), (a, 0.0), (a, PODIUM_Z), (b, PODIUM_Z), (b, 0.0), (21.7, -43.4), (-14.9, -43.4), (-14.4, -21.4), (-20.72, -21.4)], -2.0, ROOF)
+    t.around(TOWER, -2.0, EAVES)
+    t.quad(at(-20.72, ROOF, 0.0), at(b, ROOF, 0.0), at(21.7, ROOF, -43.4), at(-14.9, ROOF, -43.4), engine.KIND_BUILDINGS)
+    t.quad(at(20.7, EAVES, 0.0), at(39.0, EAVES, 0.0), at(49.2, EAVES, -39.0), at(21.7, EAVES, -44.4), engine.KIND_BUILDINGS)
+    engine.Solid.of(SOLID, X - 250.0, Z - 250.0, t.all)
+}

@@ -20,8 +20,8 @@ export const PLACES: Spot[] = [
   facing('Columbus Circle', 317, -1170, 375, -1160),
   { name: 'Wollman Rink', x: 905, z: -1050, yaw: -50, pitch: -2 },
   facing('City Hall', -1571, 4970, -1735, 5120),
-  // (Trinity Church at the end of it.)
-  { name: 'Wall Street', x: -2140, z: 5643, yaw: 55, pitch: 8 },
+  // (The Stock Exchange; Trinity Church shows on turning right.)
+  { name: 'Wall Street', x: -2114.8, z: 5657.1, yaw: 117.4, pitch: 16 },
 ]
 
 type CornerFile = { names: string[]; at: number[] }

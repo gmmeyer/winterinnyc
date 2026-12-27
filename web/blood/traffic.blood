@@ -282,6 +282,10 @@ pub fn Traffic.lanes(mut t: Traffic, id: u32, info: engine.TileInfo, data: [f32]
             continue
         }
         let f = data[first * 10..first * 10 + 10]
+        if broad.no_cars(f[3].to_u32(), f[4].to_u32()) {
+            points.clear()
+            continue
+        }
         let along = measure(points)
         let length = along[along.len() - 1]
         if length < 0.5 {

@@ -1,0 +1,14 @@
+/// Christmas at the Stock Exchange (broad.blood): a tall spruce in the closed street before the columns, wreaths on the front.
+namespace places
+
+fn exchange(mut b: Batch, at: math.Vec3) {
+    let tall: f32 = 17.4
+    tree_at(mut b, at, tall, 4.3, true, 0.8)
+    b.lamp(at.add(v3(2.4, 1.6, 1.2)), 13.0, v3(8.0, 4.5, 2.2))
+    b.lamp(at.add(v3(-2.6, 6.0, -1.2)), 15.0, v3(6.0, 3.4, 1.7))
+    // Up on both broad pilasters, and small ones by the arched door and over the doors at the ends.
+    for w in [(-12.07f32, 17.6f32, 0.64f32, 2.1f32), (19.43, 17.6, 0.64, 2.1), (26.55, 3.4, 0.14, 1.15), (33.1, 3.4, 0.14, 1.15), (-19.4, 4.2, 0.10, 1.15), (-14.4, 4.2, 0.10, 1.15)] {
+        b.place(WREATH, engine.Inst { scale: w.3, ..engine.Inst.standing(broad.at(w.0, w.1, w.2), broad.YAW) })
+    }
+    b.used = true
+}

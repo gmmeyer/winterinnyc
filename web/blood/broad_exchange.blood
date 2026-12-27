@@ -1,0 +1,546 @@
+/// The New York Stock Exchange: George B. Post's marble front of 1903 on Broad Street, its plainer back on New Street, and the tower
+/// Trowbridge & Livingston put on the corner of Wall Street in 1922. Meters; x north along Broad Street, z out into it, y over the pavement.
+/// Its ground plan and heights are the city's own (the tiles' building it replaces), its measures the landmark reports'.
+namespace broad
+
+/// The portico's middle, half its width, and how far apart its columns stand.
+const PORCH: f32 = 3.68
+const PORCH_HALF: f32 = 17.0
+const BAY: f32 = 4.4
+/// The podium's face, its top, the columns' and the entablature's feet, and the pediment's floor.
+const PODIUM_Z: f32 = 1.0
+const PODIUM: f32 = 9.3
+const COLUMNS: f32 = 9.95
+const BEAM: f32 = 26.2
+const PEDIMENT: f32 = 30.4
+/// The slope of the pediment's sides, and where the big cornice and the roof are.
+const RAKE: f32 = 0.36
+const CORNICE: f32 = 42.3
+const ROOF: f32 = 44.5
+/// The tower's plan: Broad Street, Wall Street, the cut corner, New Street, its south side.
+const TOWER: [(f32, f32); 5] = [(20.75, 0.0), (38.9, 0.1), (49.2, -38.9), (47.2, -43.8), (21.7, -44.4)]
+/// It steps back over the balustrade on Broad Street.
+const SHAFT: [(f32, f32); 5] = [(20.85, -2.0), (39.43, -1.9), (49.2, -38.9), (47.2, -43.8), (21.7, -44.4)]
+const CROWN: [(f32, f32); 4] = [(23.6, -6.1), (38.4, -5.7), (46.0, -34.8), (24.3, -35.2)]
+const EAVES: f32 = 78.6
+
+fn shift(plan: [(f32, f32)], by: f32) -> Vec<(f32, f32)> {
+    let mx: f32 = 0.0
+    let mz: f32 = 0.0
+    for p in plan { mx += p.0 / plan.len().to_f32(); mz += p.1 / plan.len().to_f32() }
+    let out: Vec<(f32, f32)> = []
+    for p in plan {
+        let l = std.f32.hypot(p.0 - mx, p.1 - mz)
+        out.push((p.0 + (p.0 - mx) / l * by, p.1 + (p.1 - mz) / l * by))
+    }
+    out
+}
+/// A flat roof over a plan that's nowhere hollow, seen from above.
+fn lid(mut m: engine.Mesh, plan: [(f32, f32)], y: f32, color: [f32; 4], data: [f32; 4]) {
+    let first = m.count()
+    for p in plan { let _ = m.add(engine.Vertex { p: v3(p.0, y, p.1), u: p.0, v: p.1, color, data }) }
+    for k in 1..(plan.len() - 1).to_u32() { m.tri(first, first + k, first + k + 1) }
+}
+
+/// level 0: from the street; 1: from down the block or a tower's deck; 2: from across the city.
+fn exchange_mesh(all: Vec<Carving>, level: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    front(mut m, all, level)
+    back(mut m, all, level)
+    tower(mut m, all, level)
+    // The roofs, and the plant on them.
+    lid(mut m, [(-20.72, -21.5), (-20.72, 0.0), (20.7, 0.0), (21.7, -42.8), (-14.9, -42.6), (-14.4, -21.4)], ROOF, GRANITE, SMOOTH)
+    let plant: [(f32, f32); 4] = [(-5.2, -16.0), (14.5, -15.8), (13.6, -34.4), (-4.9, -33.4)]
+    molding(mut m, plant, [(0.0, ROOF), (0.0, 50.2)], true, [0.60, 0.61, 0.60, 1.0], LOUVER)
+    lid(mut m, plant, 50.2, GRANITE, SMOOTH)
+    m
+}
+
+/// A door in the podium: bronze leaves in a molded frame, `deep` in the wall.
+fn Face.door(f: Face, mut m: engine.Mesh, x: f32, half: f32, y0: f32, y1: f32, deep: f32, number: f32, near: bool) {
+    f.recess(mut m, x - half, x + half, y0, y1, deep, MARBLE, SMOOTH)
+    sheet(mut m, f.at(x - half, y0, -deep), f.at(x + half, y0, -deep), f.at(x + half, y1, -deep), f.at(x - half, y1, -deep), [0.0, 0.0, 1.0, 1.0], BRONZE, [9.0, 0.3, number, 0.0])
+    if !near { return }
+    for (a, b, z) in [(0.0f32, 0.24f32, 0.09f32), (0.24, 0.32, 0.15)] {
+        for s in [-1.0f32, 1.0] {
+            let (p, q) = (x + s * (half + a), x + s * (half + b))
+            f.block(mut m, std.f32.min(p, q), std.f32.max(p, q), y0, y1 + b, 0.0, z, MARBLE, SMOOTH, false)
+        }
+        f.block(mut m, x - half - a, x + half + a, y1 + a, y1 + b, 0.0, z, MARBLE, SMOOTH)
+    }
+}
+/// Wall with an arched opening of half width r, sill to spring, in the piece from x0 to x1 and y0 to y1, and what fills the opening.
+fn Face.arched(f: Face, mut m: engine.Mesh, x: f32, r: f32, x0: f32, x1: f32, y0: f32, y1: f32, sill: f32, spring: f32, deep: f32, number: f32, level: u32, inside: f32) {
+    let n: u32 = if level == 0 { 12 } else { 5 }
+    f.wall(mut m, x0, x1, y0, sill, 0.0, MARBLE, ASHLAR)
+    f.wall(mut m, x0, x - r, sill, spring, 0.0, MARBLE, ASHLAR)
+    f.wall(mut m, x + r, x1, sill, spring, 0.0, MARBLE, ASHLAR)
+    f.wall(mut m, x0, x1, spring + r, y1, 0.0, MARBLE, ASHLAR)
+    let shade: [f32; 4] = [MARBLE[0], MARBLE[1], MARBLE[2], 0.5]
+    sheet(mut m, f.at(x - r, sill, 0.0), f.at(x - r, sill, -deep), f.at(x - r, spring, -deep), f.at(x - r, spring, 0.0), [0.0, sill, deep, spring], shade, SMOOTH)
+    sheet(mut m, f.at(x + r, sill, -deep), f.at(x + r, sill, 0.0), f.at(x + r, spring, 0.0), f.at(x + r, spring, -deep), [0.0, sill, deep, spring], shade, SMOOTH)
+    sheet(mut m, f.at(x - r, sill, 0.0), f.at(x + r, sill, 0.0), f.at(x + r, sill, -deep), f.at(x - r, sill, -deep), [x - r, 0.0, x + r, deep], MARBLE, SMOOTH)
+    let pane: [f32; 4] = [inside, 0.08, number, 0.0]
+    let high = spring + r - sill
+    sheet(mut m, f.at(x - r, sill, -deep), f.at(x + r, sill, -deep), f.at(x + r, spring, -deep), f.at(x - r, spring, -deep), [0.0, 0.0, 1.0, (spring - sill) / high], BRONZE, pane)
+    for k in 0..n {
+        let (s0, c0) = std.f32.sin_cos(k.to_f32() / n.to_f32() * 1.5707963)
+        let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() / n.to_f32() * 1.5707963)
+        for s in [-1.0f32, 1.0] {
+            let (xa, xb) = (x + s * c0 * r, x + s * c1 * r)
+            let (ya, yb) = (spring + s0 * r, spring + s1 * r)
+            let edge = if s > 0.0 { x1 } else { x0 }
+            // The wall beside the curve, the curve's underside, the glass, and a molding round it.
+            if s > 0.0 {
+                sheet_4(mut m, f, [(xa, ya), (edge, ya), (edge, yb), (xb, yb)], 0.0, MARBLE, ASHLAR)
+                sheet(mut m, f.at(xa, ya, -deep), f.at(xa, ya, 0.0), f.at(xb, yb, 0.0), f.at(xb, yb, -deep), [0.0, ya, deep, yb], shade, SMOOTH)
+            } else {
+                sheet_4(mut m, f, [(edge, ya), (xa, ya), (xb, yb), (edge, yb)], 0.0, MARBLE, ASHLAR)
+                sheet(mut m, f.at(xa, ya, 0.0), f.at(xa, ya, -deep), f.at(xb, yb, -deep), f.at(xb, yb, 0.0), [0.0, ya, deep, yb], shade, SMOOTH)
+            }
+            let i = m.count()
+            for (px, py) in [(x, spring), (xa, ya), (xb, yb)] { let _ = m.add(engine.Vertex { p: f.at(px, py, -deep), n: f.way(0.0, 0.0, 1.0), u: (px - x + r) / (2.0 * r), v: (py - sill) / high, color: BRONZE, data: pane }) }
+            if s > 0.0 { m.tri(i, i + 1, i + 2) } else { m.tri(i, i + 2, i + 1) }
+            if level == 0 {
+                let (oa, ob) = ((x + s * c0 * (r + 0.24), spring + s0 * (r + 0.24)), (x + s * c1 * (r + 0.24), spring + s1 * (r + 0.24)))
+                if s > 0.0 { sheet_4(mut m, f, [(xa, ya), oa, ob, (xb, yb)], 0.09, MARBLE, SMOOTH) } else { sheet_4(mut m, f, [oa, (xa, ya), (xb, yb), ob], 0.09, MARBLE, SMOOTH) }
+                let (p, q) = (f.at(oa.0, oa.1, 0.0), f.at(ob.0, ob.1, 0.0))
+                let (pp, qq) = (f.at(oa.0, oa.1, 0.09), f.at(ob.0, ob.1, 0.09))
+                if s > 0.0 { sheet(mut m, pp, p, q, qq, [0.0, ya, 0.1, yb], MARBLE, SMOOTH) } else { sheet(mut m, p, pp, qq, q, [0.0, ya, 0.1, yb], MARBLE, SMOOTH) }
+            }
+        }
+    }
+}
+/// Four corners on a face, anticlockwise.
+fn sheet_4(mut m: engine.Mesh, f: Face, at: [(f32, f32); 4], z: f32, color: [f32; 4], data: [f32; 4]) {
+    let i = m.count()
+    for p in at { let _ = m.add(engine.Vertex { p: f.at(p.0, p.1, z), n: f.way(0.0, 0.0, 1.0), u: p.0, v: p.1, color, data }) }
+    m.tri(i, i + 1, i + 2)
+    m.tri(i, i + 2, i + 3)
+}
+
+/// Six columns between broad pilasters on their pedestals, the glass behind them, and the beam they carry. f: x 0 in its middle, z 0 the
+/// podium's face; fluted on Broad Street only.
+fn Face.colonnade(f: Face, mut m: engine.Mesh, all: Vec<Carving>, level: u32, fluted: bool) {
+    let near = level == 0
+    let (w, z) = (PORCH_HALF, -1.35f32)
+    // The ledge they stand on, back to the glass.
+    sheet(mut m, f.at(-w, PODIUM, 0.0), f.at(w, PODIUM, 0.0), f.at(w, PODIUM, -3.6), f.at(-w, PODIUM, -3.6), [-w, 0.0, w, 3.6], GRANITE, SMOOTH)
+    let cap: f32 = 24.25
+    for k in 0..6u32 {
+        let x = (k.to_f32() - 2.5) * BAY
+        f.block(mut m, x - 1.12, x + 1.12, PODIUM, COLUMNS, z - 1.12, z + 1.12, MARBLE, SMOOTH, false)
+        if near {
+            f.block(mut m, x - 1.05, x + 1.05, COLUMNS, COLUMNS + 0.24, z - 1.05, z + 1.05, MARBLE, SMOOTH, false)
+            turned(mut m, f.at(x, COLUMNS + 0.24, z), [(1.03, 0.0), (1.06, 0.07), (1.05, 0.15), (0.99, 0.21), (0.92, 0.23), (0.90, 0.31), (0.95, 0.34), (0.98, 0.40), (0.94, 0.47), (0.88, 0.50), (0.86, 0.56)], 24, MARBLE, SMOOTH)
+            turned(mut m, f.at(x, cap - 0.16, z), [(0.72, 0.0), (0.78, 0.04), (0.79, 0.10), (0.74, 0.16)], 24, MARBLE, SMOOTH)
+        } else { f.block(mut m, x - 1.0, x + 1.0, COLUMNS, COLUMNS + 0.55, z - 1.0, z + 1.0, MARBLE, SMOOTH, false) }
+        shaft(mut m, f.at(x, COLUMNS + (if near { 0.80 } else { 0.5 }), z), cap - COLUMNS - (if near { 0.96 } else { 0.5 }), 0.85, 0.72, if near && fluted { 24 } else { 0 }, false, if near { 28 } else if level == 1 { 12 } else { 6 }, MARBLE, [14.0, 0.6, 0.0, 0.9])
+        if level < 2 { f.carve(mut m, all, CAPITAL, x, cap, z, v3(1.0, 1.0, 1.0)) } else { f.block(mut m, x - 0.95, x + 0.95, cap, BEAM, z - 0.95, z + 0.95, MARBLE, CARVED) }
+        // The iron rail between them.
+        if near && k < 5 { f.rail(mut m, x + 1.12, x + BAY - 1.12, PODIUM, 1.0, z + 0.85, 0.16, 0.018) }
+    }
+    for s in [-1.0f32, 1.0] {
+        let x = s * 15.75
+        f.block(mut m, x - 1.25, x + 1.25, PODIUM, BEAM, -3.6, -0.45, MARBLE, ASHLAR, false)
+        f.block(mut m, x - 1.42, x + 1.42, PODIUM, COLUMNS, -3.6, -0.24, MARBLE, SMOOTH, false)
+        if near {
+            f.block(mut m, x - 1.38, x + 1.38, COLUMNS, COLUMNS + 0.30, -3.6, -0.30, MARBLE, SMOOTH, false)
+            f.block(mut m, x - 1.32, x + 1.32, COLUMNS + 0.36, COLUMNS + 0.56, -3.6, -0.37, MARBLE, SMOOTH, true)
+            f.rail(mut m, if s > 0.0 { 12.12 } else { -14.33 }, if s > 0.0 { 14.33 } else { -12.12 }, PODIUM, 1.0, z + 0.85, 0.16, 0.018)
+        }
+        if level < 2 { f.carve(mut m, all, PILASTER_CAPITAL, x, cap, -0.52, v3(0.985, 1.0, 1.0)) }
+    }
+    // The glass: panes and thin bars in the shader, the heavy bars here.
+    let glass: f32 = -3.6
+    f.wall(mut m, -14.5, 14.5, PODIUM, BEAM - 0.6, glass, BRONZE, HALL)
+    f.wall(mut m, -14.5, 14.5, BEAM - 0.6, BEAM, glass + 0.05, SHADED, SMOOTH)
+    if level < 2 {
+        let dark: [f32; 4] = [0.20, 0.145, 0.10, 0.8]
+        for k in 0..21u32 { if near || k % 3 == 1 { let x = (k.to_f32() - 10.0) * BAY / 3.0; let h: f32 = if k % 3 == 1 { 0.05 } else { 0.075 }; f.block(mut m, x - h, x + h, PODIUM, BEAM - 0.6, glass, glass + 0.17, dark, METAL, false) } }
+        for y in [13.55f32, 17.85, 22.15] { f.block(mut m, -14.5, 14.5, y, y + 0.22, glass, glass + 0.24, dark, METAL) }
+    }
+    sheet(mut m, f.at(-w, BEAM, glass), f.at(w, BEAM, glass), f.at(w, BEAM, -0.4), f.at(-w, BEAM, -0.4), [-w, 0.0, w, 3.2], [0.52, 0.49, 0.44, 0.45], SMOOTH)
+    if near && fluted { for k in 0..13u32 { for z in [-0.75f32, -2.9] { turned(mut m, f.at((k.to_f32() - 6.0) * 2.2, BEAM - 0.05, z), [(0.0, 0.0), (0.30, 0.0), (0.33, 0.05)], 12, MARBLE, SMOOTH) } } }
+    // Architrave, frieze, teeth, brackets and cornice, going round both ends.
+    let plan: [(f32, f32); 4] = [f.flat(-w, -1.05), f.flat(-w, -0.35), f.flat(w, -0.35), f.flat(w, -1.05)]
+    molding(mut m, plan, [(0.0, 26.2), (0.0, 26.62), (0.06, 26.63), (0.06, 27.05), (0.12, 27.06), (0.12, 27.38), (0.26, 27.52), (0.26, 27.60), (0.04, 27.61), (0.04, 28.92), (0.14, 29.0), (0.14, 29.38), (0.30, 29.42), (0.30, 29.78), (1.30, 29.80), (1.30, 30.08), (1.50, 30.36), (1.50, 30.42)], false, MARBLE, SMOOTH)
+    sheet(mut m, f.at(-w - 1.5, 30.42, 1.15), f.at(w + 1.5, 30.42, 1.15), f.at(w + 1.5, 30.42, -1.05), f.at(-w - 1.5, 30.42, -1.05), [0.0, 0.0, 37.0, 2.2], MARBLE, SMOOTH)
+    if level < 2 {
+        let n = if near { 117u32 } else { 0 }
+        for k in 0..n { let x = (k.to_f32() - 58.0) * 0.29; f.block(mut m, x - 0.09, x + 0.09, 29.06, 29.34, -0.21, -0.05, MARBLE, SMOOTH) }
+        for k in 0..32u32 { let x = (k.to_f32() - 15.5) * 1.095; f.block(mut m, x - 0.23, x + 0.23, 29.44, 29.79, -0.05, 0.80, MARBLE, SMOOTH) }
+        for s in [-1.0f32, 1.0] { f.block(mut m, s * 17.65 - 0.4, s * 17.65 + 0.4, 29.44, 29.79, -0.62, -0.16, MARBLE, SMOOTH) }
+    }
+}
+fn Face.flat(f: Face, x: f32, z: f32) -> (f32, f32) { (f.x + f.ax * x - f.az * z, f.z + f.az * x + f.ax * z) }
+/// An iron rail: uprights every `gap`, two bars.
+fn Face.rail(f: Face, mut m: engine.Mesh, x0: f32, x1: f32, y: f32, tall: f32, z: f32, gap: f32, thick: f32) {
+    let n = std.num.max(((x1 - x0) / gap).to_u32(), 1)
+    for k in 0..=n {
+        let x = x0 + (x1 - x0) * k.to_f32() / n.to_f32()
+        rod(mut m, f.at(x, y, z), f.at(x, y + tall * 0.97, z), thick * 0.7, 3, IRON, PAINTED)
+    }
+    for h in [0.12f32, 0.97] { f.block(mut m, x0, x1, y + tall * h - 0.02, y + tall * h + 0.02, z - 0.025, z + 0.025, IRON, PAINTED) }
+}
+
+/// Broad Street's side.
+fn front(mut m: engine.Mesh, all: Vec<Carving>, level: u32) {
+    let near = level == 0
+    // x from the portico's middle, z from the podium's face.
+    let f = Face { x: PORCH, z: PODIUM_Z, ax: 1.0, az: 0.0 }
+    let w = PORCH_HALF
+    // The podium: seven doors under balconies, seven arched windows over them.
+    for k in 0..7u32 {
+        let x = (k.to_f32() - 3.0) * BAY
+        let (a, b) = (if k == 0 { -w } else { x - BAY * 0.5 }, if k == 6 { w } else { x + BAY * 0.5 })
+        let half: f32 = 1.12
+        f.wall(mut m, a, x - half, -2.0, 3.45, 0.0, MARBLE, ASHLAR)
+        f.wall(mut m, x + half, b, -2.0, 3.45, 0.0, MARBLE, ASHLAR)
+        f.door(mut m, x, half, -1.0, 3.45, 0.85, 900.0 + 2.0 * k.to_f32(), near)
+        f.wall(mut m, a, b, 3.45, 5.0, 0.0, MARBLE, ASHLAR)
+        f.arched(mut m, x, 0.64, a, b, 5.0, 8.5, 5.02, 6.55, 0.7, 920.0 + 2.0 * k.to_f32(), level, 9.0)
+        // The balcony, on its two scrolled brackets, with a garland between them.
+        f.block(mut m, x - 1.98, x + 1.98, 4.72, 4.86, 0.0, 1.36, MARBLE, SMOOTH)
+        f.block(mut m, x - 2.05, x + 2.05, 4.86, 5.04, 0.0, 1.46, MARBLE, SMOOTH)
+        for s in [-1.0f32, 1.0] {
+            if level < 2 { f.carve(mut m, all, BRACKET, x + s * 1.62, 4.73, 0.0, v3(1.0, 1.0, 1.0)) }
+            f.block(mut m, x + s * 1.78 - 0.19, x + s * 1.78 + 0.19, 5.04, 6.06, 0.98, 1.36, MARBLE, SMOOTH, false)
+            f.block(mut m, x + s * 1.78 - 0.23, x + s * 1.78 + 0.23, 6.06, 6.14, 0.94, 1.40, MARBLE, SMOOTH)
+            // Its ends.
+            let side = if s > 0.0 { Face.of(f.flat(x + 1.78, 0.98).0, f.flat(x + 1.78, 0.98).1, f.flat(x + 1.78, 0.0).0, f.flat(x + 1.78, 0.0).1) } else { Face.of(f.flat(x - 1.78, 0.0).0, f.flat(x - 1.78, 0.0).1, f.flat(x - 1.78, 0.98).0, f.flat(x - 1.78, 0.98).1) }
+            side.balusters(mut m, 0.0, 0.98, 5.04, 1.0, 0.0, near)
+        }
+        f.balusters(mut m, x - 1.59, x + 1.59, 5.04, 1.0, 1.17, near)
+        if level < 2 {
+            f.carve(mut m, all, SWAG, x, 4.36, 0.02, v3(0.94, 0.85, 1.1))
+            f.carve(mut m, all, KEYSTONE, x, 7.22, 0.0, v3(0.92, 0.92, 1.0))
+        }
+        if near { f.garland(mut m, x - 1.7, x + 1.7, 5.98, 1.40, k) }
+    }
+    // The ends of the podium, its foot, and the ledge the columns stand on.
+    for s in [-1.0f32, 1.0] {
+        let e = Face.of(f.flat(s * w, if s > 0.0 { 0.0 } else { -1.2 }).0, f.flat(s * w, if s > 0.0 { 0.0 } else { -1.2 }).1, f.flat(s * w, if s > 0.0 { -1.2 } else { 0.0 }).0, f.flat(s * w, if s > 0.0 { -1.2 } else { 0.0 }).1)
+        e.wall(mut m, 0.0, 1.2, -2.0, 8.5, 0.0, MARBLE, ASHLAR)
+    }
+    if near {
+        for k in 0..8u32 {
+            let a = if k == 0 { -w } else { (k.to_f32() - 4.0) * BAY + 1.46 }
+            let b = if k == 7 { w } else { (k.to_f32() - 3.0) * BAY - 1.46 }
+            f.block(mut m, a, b, -2.0, 0.62, 0.0, 0.17, MARBLE, SMOOTH)
+            f.block(mut m, a, b, 0.62, 0.80, 0.0, 0.10, MARBLE, SMOOTH)
+        }
+    }
+    let ledge: [(f32, f32); 4] = [f.flat(-w, -1.2), f.flat(-w, 0.0), f.flat(w, 0.0), f.flat(w, -1.2)]
+    molding(mut m, ledge, [(0.0, 8.5), (0.10, 8.56), (0.10, 8.72), (0.22, 8.84), (0.46, 8.94), (0.50, 9.0), (0.50, 9.20), (0.0, PODIUM)], false, MARBLE, SMOOTH)
+    f.colonnade(mut m, all, level, true)
+    // The frieze: a plain panel for the name, scrolling leaves beside it.
+    if level < 2 {
+        let z: f32 = -0.31
+        for s in [-1.0f32, 1.0] {
+            for k in 0..3u32 { f.carve(mut m, all, RINCEAU, s * (9.42 + 2.99 * k.to_f32()), 28.26, z, v3(1.185, 1.13, 1.0), s < 0.0) }
+            f.block(mut m, s * 7.82 - 0.06, s * 7.82 + 0.06, 27.66, 28.88, z, z + 0.06, MARBLE, SMOOTH)
+            turned(mut m, f.at(s * 6.85, 28.26, z + 0.02), [(0.0, 0.0)], 3, MARBLE, SMOOTH)
+            for j in 0..8u32 { let (sn, cs) = std.f32.sin_cos(j.to_f32() * 0.785398); f.block(mut m, s * 6.85 + cs * 0.22 - 0.1, s * 6.85 + cs * 0.22 + 0.1, 28.26 + sn * 0.22 - 0.1, 28.26 + sn * 0.22 + 0.1, z, z + 0.09, MARBLE, CARVED) }
+        }
+        f.letters(mut m, "STOCK EXCHANGE", 0.0, 27.88, 0.80, z + 0.02)
+    }
+    pediment(mut m, f, all, level)
+    // The wall behind it up to the big cornice, and the two bays to the south.
+    let plain = Face { x: -20.72, z: 0.0, ax: 1.0, az: 0.0 }
+    plain.wall(mut m, 7.40, 41.42, 27.0, CORNICE, 0.0, MARBLE, ASHLAR)
+    let high = Grid { across: [(2.05, 0.62), (5.35, 0.62)], rows: [(10.9, 2.3), (15.4, 2.3), (19.9, 2.3), (24.4, 2.3), (28.9, 2.3), (33.4, 2.3), (38.2, 1.9)] }
+    plain.windows(mut m, 0.0, 7.40, 7.4, CORNICE, high, 0.32, near, 700.0)
+    plain.arched(mut m, 3.7, 1.35, 0.0, 7.40, -2.0, 7.4, -1.6, 4.4, 0.9, 960.0, level, 9.0)
+    let belt: [(f32, f32); 2] = [(-20.72, 0.0), (-13.32, 0.0)]
+    molding(mut m, belt, [(0.0, 8.5), (0.10, 8.6), (0.30, 8.95), (0.30, 9.2), (0.0, 9.3)], false, MARBLE, SMOOTH)
+    // The big cornice with its lions, and the balustrade on it.
+    let top: [(f32, f32); 2] = [(-20.72, 0.0), (20.75, 0.0)]
+    molding(mut m, top, [(0.0, CORNICE - 0.7), (0.10, CORNICE - 0.62), (0.10, CORNICE - 0.1), (0.0, CORNICE - 0.05), (0.0, CORNICE), (0.12, 42.4), (0.12, 42.65), (0.34, 42.80), (0.40, 43.15), (1.10, 43.18), (1.10, 43.45), (1.28, 43.72), (1.28, 43.85), (0.30, 44.0), (0.0, 44.0)], false, MARBLE, SMOOTH)
+    if level < 2 {
+        for k in 0..19u32 {
+            let x = 1.15 + k.to_f32() * 2.17
+            plain.carve(mut m, all, LION, x, 43.52, 1.12, v3(0.62, 0.62, 0.62))
+            if near { for j in 0..4u32 { let t = x + (j.to_f32() - 1.5) * 0.54; plain.block(mut m, t - 0.14, t + 0.14, 42.86, 43.14, 0.34, 0.78, MARBLE, SMOOTH) } }
+        }
+    }
+    parapet(mut m, plain, 0.0, 41.47, 10, 44.0, near)
+}
+/// Stone rails between pedestals along a roof's edge.
+fn parapet(mut m: engine.Mesh, f: Face, x0: f32, x1: f32, parts: u32, y: f32, near: bool) {
+    let long = (x1 - x0) / parts.to_f32()
+    f.block(mut m, x0, x1, y, y + 0.35, -0.55, 0.05, MARBLE, SMOOTH, false)
+    for k in 0..parts {
+        let a = x0 + long * k.to_f32()
+        f.block(mut m, a, a + long * 0.22, y + 0.35, y + 1.85, -0.5, 0.0, MARBLE, SMOOTH, false)
+        f.balusters(mut m, a + long * 0.22, a + long, y + 0.35, 1.4, -0.25, near, 4)
+    }
+    f.block(mut m, x0, x1, y + 1.75, y + 1.95, -0.56, 0.06, MARBLE, SMOOTH)
+}
+/// Pine and small warm lights along a balcony's rail, hung in three swags.
+fn Face.garland(f: Face, mut m: engine.Mesh, x0: f32, x1: f32, y: f32, z: f32, k: u32) {
+    let n: u32 = 15
+    let last: Option<math.Vec3> = .None
+    for i in 0..=n {
+        let t = i.to_f32() / n.to_f32()
+        let sag = 0.30 * std.f32.abs(std.f32.sin(t * 9.424778))
+        let p = f.at(x0 + (x1 - x0) * t, y - sag, z + 0.03)
+        if last is .Some(q) { rod(mut m, q, p, 0.085, 5, PINE, GREEN) }
+        last = .Some(p)
+        let warm: [f32; 4] = [1.0, 0.74, 0.40, 1.0]
+        for j in 0..2u32 {
+            let d = (((i * 7 + j * 5 + k * 3) % 11).to_f32() / 11.0 - 0.5) * 0.14
+            glint(mut m, p.add(f.way((j.to_f32() - 0.5) * 0.11, d, 0.085)), 0.017, warm, lamp_of(2.2))
+        }
+    }
+}
+/// A tiny light: four triangles.
+fn glint(mut m: engine.Mesh, at: math.Vec3, r: f32, color: [f32; 4], data: [f32; 4]) {
+    let n = v3(0.0, 1.0, 0.0)
+    let k = m.add(engine.Vertex { p: at.add(v3(-r, -r * 0.6, r)), n, color, data })
+    let _ = m.add(engine.Vertex { p: at.add(v3(r, -r * 0.6, r)), n, color, data })
+    let _ = m.add(engine.Vertex { p: at.add(v3(0.0, -r * 0.6, -r)), n, color, data })
+    let _ = m.add(engine.Vertex { p: at.add(v3(0.0, r, 0.0)), n, color, data })
+    m.tri(k, k + 2, k + 1)
+    m.tri(k, k + 1, k + 3)
+    m.tri(k + 1, k + 2, k + 3)
+    m.tri(k + 2, k, k + 3)
+}
+
+/// How high the raking sides begin over x.
+fn line(x: f32) -> f32 { PEDIMENT + 0.02 + RAKE * (17.35 - std.f32.abs(x)) }
+/// The pediment and those who stand in it: Integrity with her arms out, and the works of man either side.
+fn pediment(mut m: engine.Mesh, f: Face, all: Vec<Carving>, level: u32) {
+    let half = PORCH_HALF + 1.5
+    let wall: f32 = -0.98
+    let foot = PEDIMENT + 0.02
+    // A layer of a raking side: `up` to `top` over the slope, from z0 out to z1.
+    let i = m.count()
+    for (x, y) in [(-17.35f32, foot), (17.35, foot), (0.0, line(0.0))] { let _ = m.add(engine.Vertex { p: f.at(x, y, wall), n: f.way(0.0, 0.0, 1.0), u: x, v: y, color: [0.75, 0.70, 0.615, 0.50], data: SMOOTH }) }
+    m.tri(i, i + 1, i + 2)
+    let layers: [(f32, f32, f32); 5] = [(-0.10, 0.14, -0.25), (0.14, 0.50, 0.0), (0.50, 0.78, 0.92), (0.78, 0.98, 1.02), (0.98, 1.20, 1.16)]
+    for s in [-1.0f32, 1.0] {
+        for (a, b, z) in layers {
+            let under: [f32; 4] = [MARBLE[0], MARBLE[1], MARBLE[2], 0.45]
+            // From the corner up to the middle; the lower layers begin where they clear the cornice.
+            let x0 = std.f32.min(half, 17.35 + std.f32.max(b, 0.0) / RAKE)
+            let (ya, yb) = (std.f32.max(line(x0) + a, foot), line(x0) + b)
+            let (l, r) = if s < 0.0 { (-x0, 0.0f32) } else { (0.0f32, x0) }
+            sheet_4(mut m, f, [(l, std.f32.max(line(l) + a, foot)), (r, std.f32.max(line(r) + a, foot)), (r, line(r) + b), (l, line(l) + b)], z, MARBLE, SMOOTH)
+            sheet(mut m, f.at(l, line(l) + a, wall), f.at(r, line(r) + a, wall), f.at(r, line(r) + a, z), f.at(l, line(l) + a, z), [l, 0.0, r, 1.5], under, SMOOTH)
+            // Its end over the corner.
+            if s < 0.0 { sheet(mut m, f.at(l, ya, wall), f.at(l, ya, z), f.at(l, yb, z), f.at(l, yb, wall), [0.0, 0.0, 2.0, 0.4], MARBLE, SMOOTH) }
+            else { sheet(mut m, f.at(r, ya, z), f.at(r, ya, wall), f.at(r, yb, wall), f.at(r, yb, z), [0.0, 0.0, 2.0, 0.4], MARBLE, SMOOTH) }
+        }
+        // The roof over it, back to the building.
+        let (l, r) = if s < 0.0 { (-half, 0.0f32) } else { (0.0f32, half) }
+        sheet(mut m, f.at(l, line(l) + 1.20, 1.16), f.at(r, line(r) + 1.20, 1.16), f.at(r, line(r) + 1.20, -PODIUM_Z), f.at(l, line(l) + 1.20, -PODIUM_Z), [l, 0.0, r, 2.2], GRANITE, SMOOTH)
+        if level < 2 {
+            for k in 0..15u32 {
+                // Blocks under the slope, upright like the ones below.
+                let x = s * (0.62 + 1.095 * k.to_f32())
+                let y = line(x) + 0.47
+                f.block(mut m, x - 0.21, x + 0.21, y - 0.40, y + RAKE * 0.21, -0.1, 0.72, MARBLE, SMOOTH)
+            }
+        }
+    }
+    if level < 2 { for k in 0..FIGURES { f.carve(mut m, all, k, 0.0, foot, wall, v3(1.06, 1.12, 1.15), false, [0.925, 0.885, 0.81, 1.0]) } }
+}
+
+/// New Street's side: the same order, plain, over a simple basement.
+fn back(mut m: engine.Mesh, all: Vec<Carving>, level: u32) {
+    let f = Face { x: 3.4, z: -43.4, ax: -1.0, az: 0.0 }
+    let w = PORCH_HALF
+    let near = level == 0
+    for k in 0..7u32 {
+        let x = (k.to_f32() - 3.0) * BAY
+        let (a, b) = (if k == 0 { -w } else { x - BAY * 0.5 }, if k == 6 { w } else { x + BAY * 0.5 })
+        f.windows(mut m, a, b, -1.0, 8.5, Grid { across: [(x, 0.95)], rows: [(2.0, 2.4), (5.6, 2.0)] }, 0.35, near, 400.0 + 4.0 * k.to_f32())
+    }
+    for (a, b) in [(-18.3f32, -w), (w, 18.3)] { f.wall(mut m, a, b, -1.0, CORNICE, -0.6, MARBLE, ASHLAR) }
+    for s in [-1.0f32, 1.0] { f.block(mut m, s * w - 0.02, s * w + 0.02, -1.0, 8.5, -0.6, 0.0, MARBLE, SMOOTH) }
+    molding(mut m, [f.flat(-w, -0.6), f.flat(-w, 0.0), f.flat(w, 0.0), f.flat(w, -0.6)], [(0.0, 8.5), (0.10, 8.6), (0.40, 8.95), (0.40, 9.2), (0.0, PODIUM)], false, MARBLE, SMOOTH)
+    f.colonnade(mut m, all, std.num.max(level, 1), false)
+    f.windows(mut m, -18.3, 18.3, 30.4, CORNICE, Grid { across: [(-13.2, 0.7), (-8.8, 0.7), (-4.4, 0.7), (0.0, 0.7), (4.4, 0.7), (8.8, 0.7), (13.2, 0.7)], rows: [(32.0, 2.2), (36.6, 2.2)] }, 0.3, near, 440.0)
+    molding(mut m, [f.flat(-18.3, 0.0), f.flat(18.3, 0.0)], [(0.0, CORNICE), (0.12, 42.6), (0.40, 43.0), (0.95, 43.05), (0.95, 43.4), (1.1, 43.7), (0.0, 44.0), (0.0, 45.2), (-0.5, 45.2), (-0.5, 44.4)], false, MARBLE, SMOOTH)
+}
+
+/// The addition of 1922 at the corner of Wall Street.
+fn tower(mut m: engine.Mesh, all: Vec<Carving>, level: u32) {
+    let near = level == 0
+    let broad = Face.of(TOWER[0].0, TOWER[0].1, TOWER[1].0, TOWER[1].1)
+    let wall = Face.of(TOWER[1].0, TOWER[1].1, TOWER[2].0, TOWER[2].1)
+    let cut = Face.of(TOWER[2].0, TOWER[2].1, TOWER[3].0, TOWER[3].1)
+    let new = Face.of(TOWER[3].0, TOWER[3].1, TOWER[4].0, TOWER[4].1)
+    // Broad Street: an arched door, and three pairs of windows a floor.
+    let pairs: Vec<(f32, f32)> = []
+    for x in [3.45f32, 9.08, 14.7] { pairs.push((x - 0.95, 0.62)); pairs.push((x + 0.95, 0.62)) }
+    broad.windows(mut m, 0.0, 6.6, -2.0, 7.6, Grid { across: [(3.45, 0.62)], rows: [(3.6, 1.6)] }, 0.3, near, 10.0)
+    broad.arched(mut m, 9.08, 1.5, 6.6, 11.6, -2.0, 7.6, -1.2, 3.9, 0.9, 962.0, level, 9.0)
+    broad.windows(mut m, 11.6, 18.15, -2.0, 7.6, Grid { across: [(14.2, 0.62)], rows: [(3.6, 1.6)] }, 0.3, near, 12.0)
+    broad.windows(mut m, 0.0, 18.15, 7.6, CORNICE, Grid { across: pairs.clone(), rows: [(10.4, 2.25), (14.9, 2.25), (19.4, 2.25), (23.9, 2.25), (28.4, 2.25), (32.9, 2.7), (38.3, 1.7)] }, 0.32, near, 20.0)
+    molding(mut m, [TOWER[0], TOWER[1], TOWER[2], TOWER[3], TOWER[4]], [(0.0, 8.5), (0.10, 8.6), (0.32, 8.95), (0.32, 9.2), (0.0, 9.3)], false, MARBLE, SMOOTH)
+    molding(mut m, [(20.75, 0.0), TOWER[1], (39.43, -1.9)], [(0.0, CORNICE - 0.4), (0.12, 42.3), (0.12, 42.65), (0.34, 42.80), (0.40, 43.15), (0.72, 43.18), (0.72, 43.6), (0.80, 43.85), (0.0, 44.0)], false, MARBLE, SMOOTH)
+    parapet(mut m, broad, 0.0, 18.15, 4, 44.0, near)
+    lid(mut m, [(20.85, -2.0), (20.75, 0.0), (38.9, 0.1), (39.43, -1.9)], 44.05, GRANITE, SMOOTH)
+    // Wall Street: tall windows two floors high between pilasters, eight bays, then pairs all the way up.
+    let l = std.f32.hypot(TOWER[2].0 - TOWER[1].0, TOWER[2].1 - TOWER[1].1)
+    let bay = (l - 3.2) / 8.0
+    let bays: Vec<(f32, f32)> = []
+    let doubles: Vec<(f32, f32)> = []
+    for k in 0..8u32 {
+        let x = 1.6 + (k.to_f32() + 0.5) * bay
+        bays.push((x, 1.25))
+        doubles.push((x - 0.95, 0.60))
+        doubles.push((x + 0.95, 0.60))
+    }
+    wall.windows(mut m, 0.0, l, -1.0, 9.0, Grid { across: bays.clone(), rows: [(3.0, 1.9)] }, 0.35, near, 60.0)
+    wall.windows(mut m, 0.0, l, 9.0, 26.9, Grid { across: bays, rows: [(10.5, 6.6), (18.7, 5.6)] }, 0.5, near, 70.0)
+    wall.windows(mut m, 0.0, l, 26.9, 32.0, Grid { across: doubles.clone(), rows: [(27.9, 1.8)] }, 0.3, near, 90.0)
+    for k in 0..9u32 {
+        let x = 1.6 + k.to_f32() * bay
+        wall.block(mut m, x - 0.55, x + 0.55, 9.3, 25.4, 0.0, 0.24, MARBLE, ASHLAR, false)
+        if level < 2 { wall.carve(mut m, all, PILASTER_CAPITAL, x, 25.0, 0.04, v3(0.46, 0.75, 0.75)) }
+    }
+    if level < 2 { for w in [(10.5f32, 0.55f32), (18.7, 0.75)] { for k in 0..8u32 { let x = 1.6 + (k.to_f32() + 0.5) * bay; wall.block(mut m, x - 1.35, x + 1.35, w.0 - 0.2, w.0, 0.0, 0.5, MARBLE, SMOOTH); if near { wall.rail(mut m, x - 1.3, x + 1.3, w.0, w.1, 0.42, 0.17, 0.02) } } } }
+    let round: [(f32, f32); 4] = [TOWER[1], TOWER[2], TOWER[3], TOWER[4]]
+    molding(mut m, round, [(0.0, 26.4), (0.28, 26.5), (0.28, 26.9), (0.0, 27.0)], false, MARBLE, SMOOTH)
+    molding(mut m, round, [(0.0, 30.5), (0.10, 30.6), (0.10, 31.3), (0.34, 31.5), (0.42, 31.8), (0.0, 32.0)], false, MARBLE, SMOOTH)
+    // The cut corner: a door between two Doric columns.
+    let c = std.f32.hypot(TOWER[3].0 - TOWER[2].0, TOWER[3].1 - TOWER[2].1)
+    cut.wall(mut m, 0.0, c * 0.5 - 1.1, -1.0, 5.6, 0.0, MARBLE, ASHLAR)
+    cut.wall(mut m, c * 0.5 + 1.1, c, -1.0, 5.6, 0.0, MARBLE, ASHLAR)
+    cut.wall(mut m, 0.0, c, 5.6, 9.0, 0.0, MARBLE, ASHLAR)
+    cut.door(mut m, c * 0.5, 1.1, 0.0, 5.6, 0.8, 964.0, near)
+    for s in [-1.0f32, 1.0] {
+        shaft(mut m, cut.at(c * 0.5 + s * 1.65, 2.6, 0.55), 3.5, 0.33, 0.27, 0, true, if near { 16 } else { 6 }, MARBLE, SMOOTH)
+        cut.block(mut m, c * 0.5 + s * 1.65 - 0.4, c * 0.5 + s * 1.65 + 0.4, 0.0, 2.6, 0.0, 0.95, MARBLE, SMOOTH, false)
+        cut.block(mut m, c * 0.5 + s * 1.65 - 0.4, c * 0.5 + s * 1.65 + 0.4, 6.1, 6.35, 0.0, 0.95, MARBLE, SMOOTH)
+    }
+    cut.block(mut m, c * 0.5 - 2.15, c * 0.5 + 2.15, 6.35, 7.1, 0.0, 1.0, MARBLE, SMOOTH)
+    cut.block(mut m, c * 0.5 - 2.3, c * 0.5 + 2.3, 7.1, 7.35, 0.0, 1.2, MARBLE, SMOOTH)
+    // New Street.
+    let ln = std.f32.hypot(TOWER[4].0 - TOWER[3].0, TOWER[4].1 - TOWER[3].1)
+    let four: Vec<(f32, f32)> = []
+    for k in 0..4u32 { let x = (k.to_f32() + 0.5) * ln / 4.0; four.push((x - 0.95, 0.6)); four.push((x + 0.95, 0.6)) }
+    new.windows(mut m, 0.0, ln, -1.0, 32.0, Grid { across: four.clone(), rows: [(3.6, 1.9), (10.5, 2.3), (15.0, 2.3), (19.5, 2.3), (24.0, 2.0), (27.9, 1.8)] }, 0.3, near, 110.0)
+    // The floors above, all round, to the great cornice.
+    let floors: Vec<(f32, f32)> = []
+    for k in 0..11u32 { floors.push((33.6 + 4.06 * k.to_f32(), 2.15)) }
+    let over: Vec<(f32, f32)> = []
+    for k in 0..8u32 { over.push((45.78 + 4.06 * k.to_f32(), 2.15)) }
+    wall.windows(mut m, 0.0, l, 32.0, EAVES, Grid { across: doubles, rows: floors.clone() }, 0.3, near, 200.0)
+    cut.windows(mut m, 0.0, c, 9.0, EAVES, Grid { across: [(c * 0.5, 0.62)], rows: floors.clone() }, 0.3, near, 380.0)
+    new.windows(mut m, 0.0, ln, 32.0, EAVES, Grid { across: four, rows: floors }, 0.3, near, 1200.0)
+    let up = Face.of(SHAFT[0].0, SHAFT[0].1, SHAFT[1].0, SHAFT[1].1)
+    up.windows(mut m, 0.0, std.f32.hypot(SHAFT[1].0 - SHAFT[0].0, SHAFT[1].1 - SHAFT[0].1), 43.9, EAVES, Grid { across: pairs, rows: over.clone() }, 0.3, near, 1320.0)
+    let south = Face.of(SHAFT[4].0, SHAFT[4].1, SHAFT[0].0, SHAFT[0].1)
+    south.windows(mut m, 0.0, 42.4, 43.9, EAVES, Grid { across: [(4.2, 0.6), (6.1, 0.6), (14.0, 0.6), (15.9, 0.6), (26.6, 0.6), (28.5, 0.6), (36.2, 0.6), (38.1, 0.6)], rows: over }, 0.3, near, 1400.0)
+    let brow: [(f32, f32); 12] = [(0.0, EAVES - 1.2), (0.08, EAVES - 1.1), (0.08, EAVES - 0.2), (0.22, EAVES), (0.22, EAVES + 0.5), (0.45, EAVES + 0.6), (1.35, EAVES + 0.95), (1.35, EAVES + 1.3), (1.60, EAVES + 1.65), (1.60, EAVES + 1.8), (-0.8, EAVES + 1.95), (-0.8, EAVES + 1.96)]
+    molding(mut m, SHAFT, brow, true, MARBLE, SMOOTH)
+    if near {
+        for k in 0..5u64 {
+            let (a, b) = (SHAFT[k], SHAFT[(k + 1) % 5])
+            let e = Face.of(a.0, a.1, b.0, b.1)
+            let n = (std.f32.hypot(b.0 - a.0, b.1 - a.1) / 0.92).to_u32()
+            for j in 0..n { let x = (j.to_f32() + 0.5) * std.f32.hypot(b.0 - a.0, b.1 - a.1) / n.to_f32(); e.block(mut m, x - 0.17, x + 0.17, EAVES + 0.52, EAVES + 0.92, 0.2, 1.05, MARBLE, SMOOTH) }
+        }
+    }
+    // One low floor set back, its rail, then the crown with its big pilasters and the crests on its cornice.
+    let attic = shift(SHAFT, -0.95)
+    let y: f32 = EAVES + 1.9
+    for k in 0..5u64 {
+        let (a, b) = (attic[k], attic[(k + 1) % 5])
+        let long = std.f32.hypot(b.0 - a.0, b.1 - a.1)
+        let e = Face.of(a.0, a.1, b.0, b.1)
+        let n = std.num.max((long / 4.6).to_u32(), 1)
+        let across: Vec<(f32, f32)> = []
+        for j in 0..n { across.push(((j.to_f32() + 0.5) * long / n.to_f32(), 0.6)) }
+        e.windows(mut m, 0.0, long, y, y + 4.0, Grid { across, rows: [(y + 1.0, 1.9)] }, 0.25, near, 1500.0 + 20.0 * k.to_f32())
+        if level < 2 { e.rail(mut m, 0.0, long, y + 4.3, 1.1, -0.1, if near { 0.35 } else { 2.0 }, 0.05) }
+    }
+    molding(mut m, attic.view_of(), [(0.0, y + 3.7), (0.35, y + 3.95), (0.35, y + 4.2), (-0.3, y + 4.3)], true, MARBLE, SMOOTH)
+    lid_of(mut m, attic, y + 4.25)
+    let h = y + 4.2
+    let head = shift(CROWN, 0.0)
+    for k in 0..4u64 {
+        let (a, b) = (head[k], head[(k + 1) % 4])
+        let long = std.f32.hypot(b.0 - a.0, b.1 - a.1)
+        let e = Face.of(a.0, a.1, b.0, b.1)
+        let n = std.num.max((long / 3.6).to_u32(), 1)
+        let across: Vec<(f32, f32)> = []
+        for j in 0..n { across.push(((j.to_f32() + 0.5) * long / n.to_f32(), 0.7)) }
+        e.windows(mut m, 0.0, long, h, 97.0, Grid { across, rows: [(h + 1.4, 2.3), (h + 5.4, 2.3), (h + 9.2, 2.0)] }, 0.3, near, 1700.0 + 40.0 * k.to_f32())
+        for j in 0..=n / 2 {
+            let x = std.f32.clamp(j.to_f32() * 2.0 * long / n.to_f32(), 0.6, long - 0.6)
+            e.block(mut m, x - 0.55, x + 0.55, h, 95.6, 0.0, 0.22, MARBLE, SMOOTH, false)
+            if level < 2 { e.carve(mut m, all, PILASTER_CAPITAL, x, 94.6, 0.02, v3(0.46, 0.7, 0.7)) }
+        }
+        if level < 2 { let crests = std.num.max((long / 2.4).to_u32(), 1); for j in 0..=crests { e.carve(mut m, all, KEYSTONE, j.to_f32() * long / crests.to_f32(), 98.75, 0.25, v3(0.9, 0.9, 0.7)) } }
+    }
+    molding(mut m, head.view_of(), [(0.0, 95.9), (0.12, 96.0), (0.12, 96.9), (0.35, 97.1), (0.95, 97.4), (0.95, 97.8), (1.1, 98.1), (-0.6, 98.25), (-0.6, 98.3)], true, MARBLE, SMOOTH)
+    lid_of(mut m, head, 98.0)
+    let house = shift(CROWN, -2.4)
+    molding(mut m, house.view_of(), [(0.0, 98.0), (0.0, 101.4), (0.12, 101.4), (0.12, 101.7), (0.0, 101.7)], true, GRANITE, ASHLAR)
+    lid_of(mut m, house, 101.7)
+}
+fn lid_of(mut m: engine.Mesh, plan: Vec<(f32, f32)>, y: f32) { lid(mut m, plan.view_of(), y, GRANITE, SMOOTH) }
+
+// ---- Letters ----
+
+/// Roman capitals, a stroke at a time in a box one high: (from, to, thick) and arcs (middle, radii, from and to turns, thick).
+enum Stroke { Line(f32, f32, f32, f32, f32), Arc(f32, f32, f32, f32, f32, f32), Foot(f32, f32) }
+fn glyph(c: u8) -> (f32, Vec<Stroke>) {
+    let (thick, thin) = (0.135f32, 0.055f32)
+    match c {
+        'S' => (0.52, [.Arc(0.27, 0.745, 0.205, 0.215, 0.08, 0.72), .Arc(0.25, 0.27, 0.225, 0.235, -0.42, 0.26), .Line(0.13, 0.62, 0.40, 0.40, thick), .Line(0.455, 0.66, 0.455, 0.90, thin), .Line(0.04, 0.10, 0.04, 0.34, thin)])
+        'T' => (0.70, [.Line(0.35, 0.0, 0.35, 1.0, thick), .Line(0.02, 0.965, 0.68, 0.965, thin), .Line(0.035, 0.80, 0.035, 0.97, thin), .Line(0.665, 0.80, 0.665, 0.97, thin), .Foot(0.35, 0.0)])
+        'O' => (0.90, [.Arc(0.45, 0.50, 0.38, 0.465, 0.0, 1.0)])
+        'C' => (0.80, [.Arc(0.45, 0.50, 0.38, 0.465, 0.12, 0.88), .Line(0.745, 0.68, 0.745, 0.92, thin), .Line(0.745, 0.10, 0.745, 0.26, thin)])
+        'G' => (0.88, [.Arc(0.45, 0.50, 0.38, 0.465, 0.12, 0.90), .Line(0.745, 0.68, 0.745, 0.92, thin), .Line(0.75, 0.08, 0.75, 0.42, thick), .Line(0.60, 0.42, 0.88, 0.42, thin)])
+        'K' => (0.80, [.Line(0.14, 0.0, 0.14, 1.0, thick), .Line(0.18, 0.44, 0.64, 0.98, thin), .Line(0.33, 0.60, 0.70, 0.02, thick), .Foot(0.14, 0.0), .Foot(0.14, 1.0), .Foot(0.66, 1.0), .Foot(0.70, 0.0)])
+        'E' => (0.66, [.Line(0.14, 0.0, 0.14, 1.0, thick), .Line(0.02, 0.965, 0.56, 0.965, thin), .Line(0.14, 0.52, 0.45, 0.52, thin), .Line(0.02, 0.035, 0.60, 0.035, thin), .Line(0.555, 0.80, 0.555, 0.97, thin), .Line(0.595, 0.03, 0.595, 0.22, thin), .Line(0.45, 0.44, 0.45, 0.60, thin)])
+        'X' => (0.82, [.Line(0.13, 0.98, 0.69, 0.02, thick), .Line(0.68, 0.98, 0.13, 0.02, thin), .Foot(0.13, 1.0), .Foot(0.69, 0.0), .Foot(0.68, 1.0), .Foot(0.13, 0.0)])
+        'H' => (0.88, [.Line(0.14, 0.0, 0.14, 1.0, thick), .Line(0.74, 0.0, 0.74, 1.0, thick), .Line(0.14, 0.51, 0.74, 0.51, thin), .Foot(0.14, 0.0), .Foot(0.14, 1.0), .Foot(0.74, 0.0), .Foot(0.74, 1.0)])
+        'A' => (0.86, [.Line(0.11, 0.0, 0.42, 1.0, thin), .Line(0.42, 1.0, 0.75, 0.0, thick), .Line(0.22, 0.36, 0.63, 0.36, thin), .Foot(0.11, 0.0), .Foot(0.75, 0.0)])
+        'N' => (0.90, [.Line(0.13, 0.0, 0.13, 1.0, thin), .Line(0.13, 1.0, 0.76, 0.0, thick), .Line(0.76, 0.0, 0.76, 1.0, thin), .Foot(0.13, 0.0), .Foot(0.13, 1.0), .Foot(0.76, 1.0)])
+        _ => (0.42, [])
+    }
+}
+/// Between letters, set wide.
+const LOOSE: f32 = 0.35
+/// Gilt letters on a face, in the middle at x, standing on y.
+fn Face.letters(f: Face, mut m: engine.Mesh, words: str, x: f32, y: f32, tall: f32, z: f32) {
+    let long: f32 = 0.0
+    for k in 0..words.len() { long += glyph(words.byte(k)).0 + LOOSE }
+    let left = x - long * tall * 0.5
+    for k in 0..words.len() {
+        let (wide, strokes) = glyph(words.byte(k))
+        for s in strokes {
+            match s {
+                .Line(x0, y0, x1, y1, t) => { f.bar(mut m, left + x0 * tall, y + y0 * tall, left + x1 * tall, y + y1 * tall, t * tall, t * tall, z) }
+                .Foot(at, h) => { f.bar(mut m, left + (at - 0.13) * tall, y + std.f32.clamp(h, 0.02, 0.98) * tall, left + (at + 0.13) * tall, y + std.f32.clamp(h, 0.02, 0.98) * tall, 0.045 * tall, 0.045 * tall, z) }
+                .Arc(cx, cy, rx, ry, from, to) => {
+                    let n = std.f32.ceil((to - from) * 18.0).to_u32()
+                    for k in 0..n {
+                        let (s0, c0) = std.f32.sin_cos((from + (to - from) * k.to_f32() / n.to_f32()) * TAU)
+                        let (s1, c1) = std.f32.sin_cos((from + (to - from) * (k + 1).to_f32() / n.to_f32()) * TAU)
+                        // Thick at the sides, thin at the top and bottom, as a pen makes them.
+                        let (ta, tb) = (0.05 + 0.09 * std.f32.abs(c0), 0.05 + 0.09 * std.f32.abs(c1))
+                        f.bar(mut m, left + (cx + c0 * rx) * tall, y + (cy + s0 * ry) * tall, left + (cx + c1 * rx) * tall, y + (cy + s1 * ry) * tall, ta * tall, tb * tall, z)
+                    }
+                }
+            }
+        }
+        left += (wide + LOOSE) * tall
+    }
+}
+/// A raised bar from one point of a face to another.
+fn Face.bar(f: Face, mut m: engine.Mesh, x0: f32, y0: f32, x1: f32, y1: f32, t0: f32, t1: f32, z: f32) {
+    let l = std.f32.max(std.f32.hypot(x1 - x0, y1 - y0), 0.0001)
+    let (px, py) = (-(y1 - y0) / l * 0.5, (x1 - x0) / l * 0.5)
+    let at: [(f32, f32); 4] = [(x0 - px * t0, y0 - py * t0), (x1 - px * t1, y1 - py * t1), (x1 + px * t1, y1 + py * t1), (x0 + px * t0, y0 + py * t0)]
+    let up = z + 0.045
+    sheet(mut m, f.at(at[0].0, at[0].1, up), f.at(at[1].0, at[1].1, up), f.at(at[2].0, at[2].1, up), f.at(at[3].0, at[3].1, up), [0.0, 0.0, 1.0, 1.0], GOLD, GILT)
+    for (a, b) in [(0u64, 1u64), (2, 3)] { sheet(mut m, f.at(at[a].0, at[a].1, z), f.at(at[b].0, at[b].1, z), f.at(at[b].0, at[b].1, up), f.at(at[a].0, at[a].1, up), [0.0, 0.0, 1.0, 1.0], GOLD, GILT) }
+}

@@ -17,11 +17,22 @@ fn ground_color(kind: i32) -> vec3f {
 fn slope_noise(p: vec2f, k: f32, d: f32) -> vec2f {
   let c = noise(p * k); return vec2f(noise((p + vec2f(d, 0)) * k) - c, noise((p + vec2f(0, d)) * k) - c);
 }
+// Broad and Wall Streets by the Stock Exchange, closed to cars and laid in granite setts (CLOSED in broad.blood): from, to, half its width.
+fn laid(p: vec2f, a: vec2f, b: vec2f, half_width: f32) -> bool {
+  let l = length(b - a); let d = (b - a) / l; let q = p - a; let t = dot(q, d);
+  return t > 0.0 && t < l && abs(q.x * d.y - q.y * d.x) < half_width;
+}
+fn by_exchange(p: vec2f) -> bool {
+  if (abs(p.x + 2103.0) > 75.0 || abs(p.y - 5664.0) > 70.0) { return false; }
+  return laid(p, vec2f(-2167.0, 5731.0), vec2f(-2124.6, 5644.8), 9.5) || laid(p, vec2f(-2171.5, 5611.5), vec2f(-2130.0, 5647.5), 7.5)
+    || laid(p, vec2f(-2130.0, 5647.5), vec2f(-2036.0, 5725.0), 7.5) || laid(p, vec2f(-2096.5, 5596.5), vec2f(-2130.0, 5644.0), 8.0);
+}
 fn surface(v: V) -> Surface {
-  let kind = i32(v.code.x + 0.001);
+  var kind = i32(v.code.x + 0.001);
+  if (kind == G_ROAD && by_exchange(v.world.xz)) { kind = G_COBBLES; }
   let n = normalize(v.normal); let p = v.world.xz;
   let foot = max(fwidth(v.uv), vec2f(1e-4));
-  let unseen = (v.uv2.x - f32(kind)) * 40.0;
+  let unseen = (v.uv2.x - floor(v.uv2.x + 0.001)) * 40.0;
   var s = plain(ground_color(kind), n, 0.85);
   s.open = select(1.0, 1.0 - 0.92 * sat((unseen - 1.0) / 15.0), unseen > 0.5);
   let flat = n.y > 0.7;
