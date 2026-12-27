@@ -107,3 +107,36 @@ priv fn trace_at(a: math.Vec3, b: math.Vec3, c: math.Vec3, y: f32) -> (bool, mat
     }
     (found == 2, p, q)
 }
+
+/// Small walkable surfaces supplied by a scene, such as the top and entry ramp of a seasonal ice rink.
+pub struct Deck {
+    pub x: f64
+    pub z: f64
+    pub radius: f64
+    pub triangles: Vec<[math.Vec3; 3]>
+}
+
+pub fn Deck.floor_under(d: Deck, wx: f64, y: f32, wz: f64, down: f32) -> Option<Floor> {
+    if std.f64.abs(wx - d.x) > d.radius || std.f64.abs(wz - d.z) > d.radius { return .None }
+    let x = wx.to_f32()
+    let z = wz.to_f32()
+    let best: Option<Floor> = .None
+    let limit = y - down
+    for t in d.triangles {
+        let a = t[0]
+        let ab = t[1].sub(a)
+        let ac = t[2].sub(a)
+        let area = ab.x * ac.z - ac.x * ab.z
+        if std.f32.abs(area) < 0.000001 { continue }
+        let u = ((x - a.x) * ac.z - (z - a.z) * ac.x) / area
+        let v = (ab.x * (z - a.z) - ab.z * (x - a.x)) / area
+        if u < -0.0005 || v < -0.0005 || u + v > 1.001 { continue }
+        let h = a.y + ab.y * u + ac.y * v
+        if h <= y && h >= limit {
+            let normal = ab.cross(ac).normalize_or_zero()
+            limit = h
+            best = .Some(Floor { y: h, normal: if normal.y < 0.0 { normal.neg() } else { normal } })
+        }
+    }
+    best
+}

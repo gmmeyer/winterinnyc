@@ -1,0 +1,152 @@
+namespace places
+
+const TREE_HEIGHT: f32 = 23.2
+const TREE_RADIUS: f32 = 7.5
+const NEEDLES: [[f32; 4]; 5] = [
+    [0.090, 0.195, 0.132, 1.0], [0.115, 0.242, 0.153, 1.0],
+    [0.143, 0.275, 0.179, 1.0], [0.155, 0.290, 0.199, 1.0],
+    [0.192, 0.321, 0.214, 1.0]
+]
+const CHRISTMAS: [[f32; 4]; 7] = [
+    [1.0, 0.14, 0.11, 1.0], [0.29, 0.59, 1.0, 1.0], [0.38, 1.0, 0.29, 1.0],
+    [1.0, 0.76, 0.25, 1.0], [0.94, 0.29, 0.69, 1.0], [1.0, 0.91, 0.74, 1.0],
+    [0.26, 0.84, 1.0, 1.0]
+]
+
+fn tree_r(h: f32, a: f32) -> f32 {
+    let crown = std.f32.pow(std.f32.max(0.001, 1.0 - h), 0.89) * std.f32.smoothstep(0.0, 0.12, h)
+    let lobes = std.f32.sin(a * 3.0 + h * 6.7) * 0.035 + std.f32.cos(a * 7.0 - h * 16.0) * 0.037
+    let tier: f32 = 0.92 + 0.075 * std.f32.sin(h * 103.0 + 1.8 * std.f32.cos(a * 5.0 + h * 3.0))
+    (crown * tier * (1.0 + lobes) + 0.012) * TREE_RADIUS
+}
+fn tree_p(h: f32, a: f32, radius: f32) -> math.Vec3 {
+    polar(radius, a, TREE_HEIGHT * h).add(v3(h * h * 0.34, 0.0, h * h * -0.46))
+}
+
+/// A low, irregular inner crown hides the branch roots. The tips and their layered sprays make the silhouette.
+fn crown(mut m: engine.Mesh, tiers: u32, sides: u32, finish: [f32; 4], scale: f32) {
+    let start = m.count()
+    for j in 0..=tiers {
+        let h = 0.035 + 0.965 * j.to_f32() / tiers.to_f32()
+        for i in 0..=sides {
+            let a = (i % sides).to_f32() * TAU / sides.to_f32()
+            let seed = j * sides + i % sides
+            let y = std.f32.min(1.0, h + (rand(seed + 9) - 0.5) * 0.027)
+            let p = tree_p(y, a, tree_r(y, a) * scale * (0.88 + 0.18 * rand(seed)))
+            let _ = m.add(engine.Vertex {
+                p, n: polar(0.94, a, 0.33), u: i.to_f32() / sides.to_f32(), v: h,
+                color: NEEDLES[(seed % 5).to_u64()], data: finish
+            })
+        }
+    }
+    for j in 0..tiers {
+        for i in 0..sides {
+            let k = start + j * (sides + 1) + i
+            let b = k + sides + 1
+            m.tri(k, b, b + 1)
+            m.tri(k, b + 1, k + 1)
+        }
+    }
+}
+
+fn spray(mut m: engine.Mesh, foot: math.Vec3, end: math.Vec3, width: f32, loft: f32, c: [f32; 4]) {
+    let along = end.sub(foot)
+    let side = UP.cross(along).normalize_or_zero().scale(width)
+    let mid = blend(foot, end, 0.44)
+    let high = mid.add(v3(0.0, loft, 0.0))
+    triangle(mut m, foot, mid.add(side), high, c, FIR)
+    triangle(mut m, high, mid.add(side), end, c, FIR)
+    triangle(mut m, foot, high, mid.sub(side), c, FIR)
+    triangle(mut m, high, end, mid.sub(side), c, FIR)
+    triangle(mut m, foot, mid.sub(side), end, c, FIR)
+    triangle(mut m, foot, end, mid.add(side), c, FIR)
+}
+
+fn spruce(detail: u32, color_lights: bool, tall: bool) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.tube(ZERO, v3(0.22, 21.0, -0.25), 0.48, 0.048, 9, TIMBER, WOOD)
+    crown(mut m, if detail == 0 { 19 } else { 35 }, if detail == 0 { 21 } else { 46 }, FIR, 0.90)
+    let branches: u32 = if detail == 0 { 200 } else { 630 }
+    for k in 0..branches {
+        let t = (k.to_f32() + rand(k + 19)) / branches.to_f32()
+        let h = 0.082 + 0.90 * t
+        let a = k.to_f32() * 2.399963 + (rand(k + 7) - 0.5) * 0.29
+        let radius = tree_r(h, a) * (0.95 + 0.19 * rand(k + 413))
+        let foot = tree_p(h + 0.014, a, radius * 0.48)
+        let end = tree_p(h - 0.033 * (1.0 - h), a, radius)
+        let c = NEEDLES[(k % 5).to_u64()]
+        spray(mut m, foot, end, radius * 0.083 + 0.030, radius * 0.07 + 0.055, c)
+        if detail > 0 {
+            for j in 0..4 {
+                let r = rand(k * 17 + j.to_u32() + 25)
+                let outward = if j % 2 == 0 { -1.0 } else { 1.0 }
+                let target = tree_p(h + (r - 0.54) * 0.065, a + outward * (0.075 + r * 0.22), radius * (0.87 + 0.16 * r))
+                let base = blend(foot, end, 0.22 + j.to_f32() * 0.16)
+                spray(mut m, base, target, radius * 0.047 + 0.019, radius * 0.028 + 0.032, c)
+            }
+        }
+    }
+    // Sample the 50,000-light installation at a density the eye can resolve at plaza distances.
+    let count: u32 = if detail == 0 { if tall { 1250 } else { 380 } } else { if tall { 4400 } else { 1350 } }
+    for k in 0..count {
+        let h = 0.047 + 0.953 * std.f32.pow((k.to_f32() + 0.5) / count.to_f32(), 1.22)
+        let a = k.to_f32() * 2.399963 + (rand(k + 83) - 0.5) * 0.42
+        let r = tree_r(h, a) * (0.96 + 0.17 * rand(k + 712))
+        let bulb = tree_p(h, a, r)
+        let size = (if detail == 0 { 0.062 } else { 0.039 }) * (0.74 + 0.61 * rand(k + 539))
+        if tall {
+            lightpoint(mut m, bulb, size, if color_lights { CHRISTMAS[(k % 7).to_u64()] } else { WARM }, BULB)
+        } else {
+            // Keep the smaller tree's lights legible after the model is scaled down.
+            lightpoint(mut m, bulb, size * 1.72, WARM, [6.0, 0.24, 0.0, 1.04])
+        }
+    }
+    m
+}
+
+fn star(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let clear: [f32; 4] = [0.87, 0.95, 1.0, 1.0]
+    let crystal: [f32; 4] = [6.0, 0.13, 0.0, 1.8]
+    orb(mut m, ZERO, v3(0.32, 0.32, 0.32), 14, 8, clear, crystal)
+    let rays: u32 = if detail == 0 { 28 } else { 70 }
+    for k in 0..rays {
+        let y = 1.0 - 2.0 * (k.to_f32() + 0.5) / rays.to_f32()
+        let axis = polar(std.f32.sqrt(1.0 - y * y), k.to_f32() * 2.399963, y)
+        let reach = 0.73 + 0.68 * rand(k + 78)
+        m.tube(axis.scale(0.24), axis.scale(reach), 0.045, 0.009, 4, clear, crystal)
+        if k % 3 == 0 {
+            lightpoint(mut m, axis.scale(reach), 0.043, WHITE, crystal)
+        }
+    }
+    m
+}
+
+fn seller_fir(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    // A bound tree trails in the direction it was drawn through the baler.
+    crown(mut m, if detail == 0 { 13 } else { 23 }, if detail == 0 { 12 } else { 21 }, NET_FIR, 0.76)
+    m.tube(ZERO, v3(0.0, 12.0, 0.0), 0.48, 0.3, 6, TIMBER, WOOD)
+    m
+}
+
+fn wreath(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let count: u32 = if detail == 0 { 18 } else { 30 }
+    for k in 0..count {
+        let a = k.to_f32() * TAU / count.to_f32()
+        let (s, c) = std.f32.sin_cos(a)
+        let p = v3(s * 0.50, c * 0.50, (rand(k + 13) - 0.5) * 0.09)
+        let r = 0.113 + rand(k + 8) * 0.07
+        orb(mut m, p, v3(r, r, r * 0.85), 5, 3, NEEDLES[(k % 5).to_u64()], FIR)
+        if k % 2 == 0 { lightpoint(mut m, p.add(v3(0.0, 0.0, r)), 0.026, WARM, BULB) }
+        if k % 5 == 0 { orb(mut m, p.add(v3(0.0, 0.0, r)), v3(0.052, 0.051, 0.052), 6, 4, RED, METAL) }
+    }
+    for s in [-1.0f32, 1.0f32] {
+        let p = v3(s * 0.16, 0.55, 0.16)
+        orb(mut m, p, v3(0.176, 0.084, 0.053), 9, 5, RED, CLOTH)
+        m.quad(v3(0.0, 0.54, 0.15), v3(s * 0.195, 0.24, 0.17), v3(s * 0.105, 0.20, 0.18), v3(s * -0.054, 0.52, 0.15), RED, CLOTH)
+    }
+    orb(mut m, v3(0.0, 0.55, 0.18), v3(0.085, 0.082, 0.058), 8, 5, RED, CLOTH)
+    m
+}

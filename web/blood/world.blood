@@ -16,6 +16,7 @@ pub const KIND_CHURCHES: u32 = 10
 pub const KIND_FRONTS: u32 = 11
 pub const KIND_WATERFRONT: u32 = 12
 pub const KIND_PLACES: u32 = 13
+pub const KIND_LANDMARK_PARTS: u32 = 14
 pub const KIND_BANKS: u32 = 20
 
 /// Tiles' sizes (m) by level of detail.
@@ -59,6 +60,7 @@ pub struct World {
     pub tiles: Vec<Tile>
     index: Map<u64, u32>
     pub solids: Map<u64, Solid>
+    pub decks: Map<u64, Deck>
     /// How far each level reaches (m).
     pub reach: [f32; 3]
     /// Tiles that arrived or left since the last frame, for the modules (see game.blood).
@@ -78,7 +80,7 @@ pub fn World.new(list: [i32], reach: [f32; 3]) -> World {
         index.insert(tile_key(lod, i, j), t.to_u32())
         tiles.push(Tile { lod, i, j, x: i.to_f64() * size, z: j.to_f64() * size, load: .Away, shown: false, vertices: 0, indices: 0, chunks: [], slot: 0 })
     }
-    World { tiles, index, solids: Map.new<u64, Solid>(), reach, gone: [] }
+    World { tiles, index, solids: Map.new<u64, Solid>(), decks: Map.new<u64, Deck>(), reach, gone: [] }
 }
 
 pub fn World.find(w: World, lod: u32, i: i32, j: i32) -> u32 { w.index.lookup(tile_key(lod, i, j)) ?? NONE }
@@ -157,12 +159,31 @@ pub fn World.update(mut w: World, x: f64, z: f64) needs { Host } {
     }
 }
 
-/// The solid tile under (x, z), if it's here.
-pub fn World.floor_under(w: World, x: f64, y: f32, z: f64, down: f32) -> Option<Floor> {
+/// How many tiles within reach of (x, z) aren't here yet (for the page's progress).
+pub fn World.awaiting(w: World, x: f64, z: f64) -> u32 {
+    let n: u32 = 0
+    for t in w.tiles { if t.load != .Ready && t.away(x, z) <= w.reach[t.lod.to_u64()] { n += 1 } }
+    n
+}
+
+/// The streamed ground under (x, z), if it's here.
+pub fn World.terrain_under(w: World, x: f64, y: f32, z: f64, down: f32) -> Option<Floor> {
     let k = w.find(0, std.f64.floor(x / 500.0).to_i32(), std.f64.floor(z / 500.0).to_i32())
     if k == NONE { return .None }
     let .Some(s) = w.solids.get_view(k.to_u64()) else { return .None }
     s.floor_under(x, y, z, down)
+}
+/// The highest streamed or scene-provided floor along the downward ray.
+pub fn World.floor_under(w: World, x: f64, y: f32, z: f64, down: f32) -> Option<Floor> {
+    let best = w.terrain_under(x, y, z, down)
+    let depth = if best is .Some(f) { y - f.y } else { down }
+    for d in w.decks.values_view() {
+        if d.floor_under(x, y, z, depth) is .Some(f) {
+            best = .Some(f)
+            depth = y - f.y
+        }
+    }
+    best
 }
 pub fn World.push_out(w: World, x: f64, z: f64, lo: f32, hi: f32, radius: f32) -> (f32, f32) {
     let k = w.find(0, std.f64.floor(x / 500.0).to_i32(), std.f64.floor(z / 500.0).to_i32())
