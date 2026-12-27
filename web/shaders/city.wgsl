@@ -8,6 +8,7 @@ struct V {
   @location(0) world: vec3f, @location(1) rel: vec3f, @location(2) normal: vec3f,
   @location(3) uv: vec2f, @location(4) uv2: vec2f, @location(5) @interpolate(flat) code: vec2f,  // uv2 of one corner
   @location(6) now: vec4f, @location(7) before: vec4f,
+  @location(8) wall: vec4f, // blocked sky, canyon height, second and third moments of height
 }
 fn unpack_normal(w: u32) -> vec3f {
   return oct_unpack(vec2f(f32(extractBits(i32(w), 0u, 8u)), f32(extractBits(i32(w), 8u, 8u))) / 127.0);
@@ -23,6 +24,12 @@ fn city_vertex(i: VIn) -> V {
 }
 @vertex fn vs(i: VIn) -> V {
   var v = city_vertex(i);
+  // shade.py packs two independent quantities. Unpack before interpolation so a change
+  // in reach across the face doesn't also make sixteen stripes of shadow.
+  let sky = floor(i.uv2.y / 64.0);
+  let reach = floor(sky / 16.0);
+  let h = i.uv.y + 1.0;
+  v.wall = vec4f((sky - reach * 16.0) / 15.0, 8.0 * exp2((reach - 1.0) * 0.68), h*h, h*h*h);
   v.at = F.view_proj * vec4f(v.rel, 1);
   v.now = F.clean_view_proj * vec4f(v.rel, 1);
   v.before = F.prev_view_proj * vec4f(v.rel + F.cam_move.xyz, 1);
