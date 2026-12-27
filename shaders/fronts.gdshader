@@ -16,7 +16,7 @@
 //         + 16 with posts, + 32 * their length in cm; an awning's color)
 //   UV2.y the house's seed (0..0.999)
 shader_type spatial;
-render_mode ambient_light_disabled, cull_disabled;
+render_mode cull_disabled;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -53,6 +53,15 @@ varying flat vec2 front_data;
 
 void vertex() {
 	front_data = vec2(floor(UV2.x + 0.5), UV2.y);
+	// Winter: railings' top rails carry a ridge of snow (the panel's top edge
+	// raised, so it's solid: it's above the top rail's foot).
+	int code = int(front_data.x + 0.5);
+	float height = float((code / 16) % 16) * 0.1;
+	if (code % 16 == IRON_PANEL && UV.y > height - 0.01) {
+		float depth = 0.035 * snow_cover;
+		VERTEX.y += depth;
+		UV.y += depth;
+	}
 }
 
 void fragment() {
@@ -106,8 +115,27 @@ void fragment() {
 	}
 
 	vec3 world_normal = normalize((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	// Snow on the railings' tops, the post caps, the shrubs (the leaves showing
+	// through) and slid to the upper part of the awnings.
+	vec3 world_position = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz + world_offset;
+	vec3 snow_normal = world_normal;
+	float exposure = 1.0;
+	if (part == IRON_PANEL && p.y > float(variant % 16) * 0.1 - 0.025) {
+		snow_normal = vec3(0.0, 1.0, 0.0);
+	} else if (part == POST && p.y > POST_HEIGHT - 0.01) {
+		snow_normal = normalize(world_normal + vec3(0.0, 0.5, 0.0));
+	} else if (part == SHRUB) {
+		float clumps = winter_noise(world_position.xz * 6.0 + world_position.y * 4.0);
+		snow_normal = normalize(world_normal + vec3(0.0, 1.2 * clumps, 0.0));
+	} else if (part == AWNING) {
+		exposure = p.y > 0.35 + 0.2 * winter_noise(world_position.xz * 3.0) ? 1.0 : 0.0;
+		snow_normal = world_normal.y > 0.15 ? vec3(0.0, 1.0, 0.0) : world_normal;
+	}
+	float snow = snow_amount(snow_normal, world_position, exposure);
+	color = mix(color, snow_color(world_position), snow);
 	ALBEDO = toon_night_albedo(color);
-	EMISSION = ALBEDO * toon_ambient(world_normal, canyon_occlusion);
+	TOON_AMBIENT(world_normal, canyon_occlusion);
+	EMISSION = vec3(0.0);
 	toon_glint = 0.0;
 	if (city_lights > 0.0) {
 		// Street lights on whatever stands near them.

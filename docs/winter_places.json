@@ -1,0 +1,1190 @@
+{
+  "coordinateSystem": {
+    "projection": "WGS84 transverse Mercator, k=1, no false easting or northing",
+    "proj4": "+proj=tmerc +lat_0=40.758 +lon_0=-73.9855 +k=1 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs",
+    "anchorFormat": "xz in meters, x east and z south",
+    "headingFormat": "degrees clockwise from true north",
+    "avenueHeadingDeg": 29,
+    "eastboundCrossStreetHeadingDeg": 119,
+    "heightPolicy": "At runtime query the streamed city terrain in meters above sea level. Sample across flat surfaces and provide steps or ramps where the city terrain differs."
+  },
+  "scope": "Winter holiday composite. Neighborhood infrastructure locations are inferred from mapped streets. Placements labeled as estimates are intended for terrain and visual verification.",
+  "mapAttribution": {
+    "author": "© OpenStreetMap contributors",
+    "license": "ODbL 1.0",
+    "url": "https://www.openstreetmap.org/copyright"
+  },
+  "places": [
+    {
+      "id": "rockefeller",
+      "name": "Rockefeller Center",
+      "anchor": {
+        "xz": [
+          597.94,
+          -71.36
+        ],
+        "placement": "center of mapped rink"
+      },
+      "rink": {
+        "boundaryXZ": [
+          [
+            598.92,
+            -91.61
+          ],
+          [
+            581.25,
+            -59.76
+          ],
+          [
+            596.97,
+            -51.12
+          ],
+          [
+            606.31,
+            -67.96
+          ],
+          [
+            614.63,
+            -82.96
+          ],
+          [
+            598.92,
+            -91.61
+          ]
+        ],
+        "lengthM": 37.19,
+        "widthM": 17.98,
+        "longHeadingDeg": 29,
+        "sunken": true,
+        "skaters": 20
+      },
+      "tree": {
+        "latLon": [
+          40.7587327,
+          -73.9786373
+        ],
+        "xz": [
+          579.49,
+          -81.39
+        ],
+        "placement": "surveyed map feature",
+        "species": "Norway spruce",
+        "heightM": 23.2,
+        "diameterM": 15,
+        "starDiameterM": 2.82,
+        "realLights": 50000,
+        "drawnLightsTarget": 4400
+      },
+      "prometheus": {
+        "latLon": [
+          40.7587051,
+          -73.9785783
+        ],
+        "xz": [
+          584.48,
+          -78.32
+        ],
+        "placement": "surveyed map feature",
+        "material": "gilded bronze"
+      },
+      "garden": {
+        "boundaryXZ": [
+          [
+            618.14,
+            -63.49
+          ],
+          [
+            615.17,
+            -58.19
+          ],
+          [
+            627.31,
+            -51.45
+          ],
+          [
+            651.0,
+            -38.3
+          ],
+          [
+            651.48,
+            -38.04
+          ],
+          [
+            655.84,
+            -35.62
+          ],
+          [
+            656.13,
+            -36.13
+          ],
+          [
+            656.78,
+            -37.29
+          ],
+          [
+            657.86,
+            -39.2
+          ],
+          [
+            658.54,
+            -40.4
+          ],
+          [
+            658.81,
+            -40.88
+          ],
+          [
+            654.28,
+            -43.42
+          ],
+          [
+            618.14,
+            -63.49
+          ]
+        ],
+        "headingFromRinkDeg": 119,
+        "esplanadeLengthM": 61,
+        "esplanadeWidthM": 18,
+        "angels": 12,
+        "angelHeightM": 2.44,
+        "pools": 6
+      },
+      "flagpoles": {
+        "placement": "along both long plaza edges and the east overlook",
+        "heightM": 7.7,
+        "heightBasis": "estimate"
+      },
+      "sources": [
+        "https://www.openstreetmap.org/way/66755319",
+        "https://www.openstreetmap.org/way/159028631",
+        "https://www.openstreetmap.org/node/2548174573",
+        "https://www.openstreetmap.org/node/1332501243",
+        "https://www.rockefellercenter.com/holidays/rockefeller-center-christmas-tree/",
+        "https://www.skateisi.org/wp-content/uploads/2017/06/2004_Winter.pdf#page=15",
+        "https://en.wikipedia.org/wiki/Rockefeller_Center"
+      ]
+    },
+    {
+      "id": "bryant",
+      "name": "Bryant Park Winter Village",
+      "anchor": {
+        "xz": [
+          165,
+          471.5
+        ],
+        "placement": "estimated rink center on the mapped lawn"
+      },
+      "lawnBoundaryXZ": [
+        [
+          211.16,
+          465.67
+        ],
+        [
+          210.88,
+          466.23
+        ],
+        [
+          210.43,
+          467.67
+        ],
+        [
+          210.43,
+          469.0
+        ],
+        [
+          210.94,
+          470.36
+        ],
+        [
+          211.97,
+          471.51
+        ],
+        [
+          213.09,
+          472.27
+        ],
+        [
+          191.32,
+          511.67
+        ],
+        [
+          190.25,
+          511.18
+        ],
+        [
+          189.49,
+          510.95
+        ],
+        [
+          188.45,
+          510.83
+        ],
+        [
+          187.09,
+          511.13
+        ],
+        [
+          186.03,
+          511.83
+        ],
+        [
+          185.34,
+          512.59
+        ],
+        [
+          184.71,
+          513.56
+        ],
+        [
+          112.24,
+          473.42
+        ],
+        [
+          117.19,
+          464.88
+        ],
+        [
+          120.73,
+          465.28
+        ],
+        [
+          123.0,
+          465.22
+        ],
+        [
+          125.89,
+          464.68
+        ],
+        [
+          128.28,
+          463.81
+        ],
+        [
+          130.85,
+          462.35
+        ],
+        [
+          133.38,
+          460.25
+        ],
+        [
+          135.03,
+          458.37
+        ],
+        [
+          136.75,
+          455.64
+        ],
+        [
+          137.68,
+          453.59
+        ],
+        [
+          138.41,
+          451.27
+        ],
+        [
+          138.89,
+          448.55
+        ],
+        [
+          138.98,
+          446.13
+        ],
+        [
+          138.8,
+          443.87
+        ],
+        [
+          138.34,
+          441.62
+        ],
+        [
+          137.7,
+          439.63
+        ],
+        [
+          136.73,
+          437.48
+        ],
+        [
+          135.66,
+          435.64
+        ],
+        [
+          134.54,
+          434.01
+        ],
+        [
+          138.81,
+          425.91
+        ],
+        [
+          211.16,
+          465.67
+        ]
+      ],
+      "rink": {
+        "lengthM": 51.82,
+        "widthM": 30.48,
+        "longHeadingDeg": 119,
+        "skaters": 20
+      },
+      "tree": {
+        "xz": [
+          195.4,
+          488.4
+        ],
+        "placement": "library-side end of the ice, estimated from the seasonal plan and photos",
+        "heightM": 13.7
+      },
+      "kiosks": {
+        "footprintM": [
+          2.72,
+          2.05
+        ],
+        "footprintBasis": "implementation estimate",
+        "placement": "along the bordering allées, Fountain Terrace and rink deck",
+        "material": "glass-fronted dark green kiosks"
+      },
+      "sources": [
+        "https://www.openstreetmap.org/way/113722987",
+        "https://bryantpark.org/assets/uploads/documents/general/2024_BPC_Rink_Operations_RFP_1.pdf",
+        "https://bryantpark.org/assets/uploads/documents/general/holiday-shops-directory.pdf",
+        "https://bryantpark.org/activities/holiday-shops"
+      ]
+    },
+    {
+      "id": "wollman",
+      "name": "Wollman Rink",
+      "anchor": {
+        "xz": [
+          930.93,
+          -1086.02
+        ],
+        "placement": "centroid of mapped rink"
+      },
+      "rink": {
+        "boundaryXZ": [
+          [
+            901.78,
+            -1103.82
+          ],
+          [
+            901.86,
+            -1106.68
+          ],
+          [
+            902.78,
+            -1109.14
+          ],
+          [
+            904.38,
+            -1111.58
+          ],
+          [
+            906.71,
+            -1113.4
+          ],
+          [
+            910.82,
+            -1114.82
+          ],
+          [
+            915.84,
+            -1115.85
+          ],
+          [
+            920.75,
+            -1116.24
+          ],
+          [
+            928.14,
+            -1115.87
+          ],
+          [
+            933.5,
+            -1115.04
+          ],
+          [
+            938.44,
+            -1113.88
+          ],
+          [
+            944.9,
+            -1111.6
+          ],
+          [
+            952.15,
+            -1108.2
+          ],
+          [
+            955.42,
+            -1106.07
+          ],
+          [
+            958.28,
+            -1103.73
+          ],
+          [
+            959.95,
+            -1101.7
+          ],
+          [
+            960.77,
+            -1098.86
+          ],
+          [
+            960.44,
+            -1095.92
+          ],
+          [
+            959.08,
+            -1092.07
+          ],
+          [
+            951.86,
+            -1069.88
+          ],
+          [
+            946.39,
+            -1055.37
+          ],
+          [
+            943.97,
+            -1051.72
+          ],
+          [
+            941.97,
+            -1050.04
+          ],
+          [
+            939.75,
+            -1048.99
+          ],
+          [
+            937.07,
+            -1047.84
+          ],
+          [
+            934.18,
+            -1047.52
+          ],
+          [
+            929.15,
+            -1048.61
+          ],
+          [
+            925.84,
+            -1051.1
+          ],
+          [
+            922.53,
+            -1054.4
+          ],
+          [
+            918.46,
+            -1059.65
+          ],
+          [
+            914.28,
+            -1066.1
+          ],
+          [
+            910.0,
+            -1074.79
+          ],
+          [
+            906.36,
+            -1083.32
+          ],
+          [
+            903.75,
+            -1092.27
+          ],
+          [
+            902.5,
+            -1098.72
+          ],
+          [
+            901.78,
+            -1103.82
+          ]
+        ],
+        "lengthM": 69,
+        "widthM": 59,
+        "measurementBasis": "axis-aligned bounds rounded from mapped perimeter",
+        "skaters": 20,
+        "shape": "asymmetric rounded outline",
+        "skylineViewHeadingDeg": 190
+      },
+      "sources": [
+        "https://www.openstreetmap.org/way/136507647",
+        "https://assets.wollmanrinknyc.com/wp-content/uploads/2025/01/07210056/WRNYC-Rink-Map-8.5x11-v01.pdf-1.pdf",
+        "https://www.centralparknyc.org/locations/wollman-rink"
+      ]
+    },
+    {
+      "id": "washington_square",
+      "name": "Washington Square Arch holiday tree",
+      "anchor": {
+        "xz": [
+          -984.6,
+          2985
+        ],
+        "placement": "park side of the arch, along its opening axis; seasonal position estimated"
+      },
+      "archBoundaryXZ": [
+        [
+          -973.95,
+          2980.27
+        ],
+        [
+          -990.08,
+          2970.01
+        ],
+        [
+          -986.32,
+          2964.12
+        ],
+        [
+          -970.18,
+          2974.37
+        ],
+        [
+          -973.95,
+          2980.27
+        ]
+      ],
+      "treeHeightM": 13.72,
+      "treeDiameterM": 6.85,
+      "diameterBasis": "implementation estimate",
+      "approachHeadingDeg": 29,
+      "sources": [
+        "https://www.openstreetmap.org/way/248166269",
+        "https://www.nyc.gov/html/mancb2/downloads/pdf/newsflash/WashingtonSq_treelighting.pdf"
+      ]
+    },
+    {
+      "id": "union_square",
+      "name": "Union Square Holiday Market",
+      "anchor": {
+        "xz": [
+          -432,
+          2539
+        ],
+        "placement": "south plaza between Broadway and Union Square East, estimated seasonal center"
+      },
+      "aisleHeadingDeg": 119,
+      "layoutEnvelopeM": [
+        52,
+        29
+      ],
+      "stallFootprintM": [
+        2.72,
+        2.05
+      ],
+      "dimensionBasis": "implementation estimate constrained to the plaza",
+      "stallStyle": "red-and-white striped canopy over wood stalls",
+      "sources": [
+        "https://urbanspacemarkets.com/pages/choose-your-market"
+      ]
+    },
+    {
+      "id": "madison_square",
+      "name": "Madison Square Park holiday tree",
+      "anchor": {
+        "xz": [
+          -191.17,
+          1710.25
+        ],
+        "placement": "center of mapped Northern Reflecting Pool"
+      },
+      "treeSpecies": "Norway spruce",
+      "treeHeightM": 12.8,
+      "treeDiameterM": 6.4,
+      "diameterBasis": "implementation estimate",
+      "sources": [
+        "https://www.openstreetmap.org/way/576035677",
+        "https://madisonsquarepark.org/community/news/2026/12/a-historic-holiday-tradition/",
+        "https://madisonsquarepark.org/community/news/2025/11/the-fall-2025-tree-report/"
+      ]
+    },
+    {
+      "id": "columbus_circle",
+      "name": "Columbus Circle Holiday Market",
+      "anchor": {
+        "xz": [
+          375,
+          -1160
+        ],
+        "placement": "Merchants’ Gate plaza, park side of the USS Maine Monument, estimated seasonal center"
+      },
+      "aisleHeadingDeg": 119,
+      "layoutEnvelopeM": [
+        25,
+        25
+      ],
+      "stallFootprintM": [
+        2.72,
+        2.05
+      ],
+      "dimensionBasis": "implementation estimate fitted to plaza and park access",
+      "sources": [
+        "https://www.openstreetmap.org/way/608965023",
+        "https://www.centralpark.com/things-to-do/attractions/columbus-circle-holiday-market/"
+      ]
+    },
+    {
+      "id": "pilgrim_hill",
+      "name": "Pilgrim Hill",
+      "anchor": {
+        "xz": [
+          1454,
+          -1728
+        ],
+        "placement": "on the mapped hillside, adjusted to the sampled terrain slope"
+      },
+      "downhillHeadingDeg": 13,
+      "slideStartXZ": [
+        1448,
+        -1701.5
+      ],
+      "slideEndXZ": [
+        1458.3,
+        -1747.4
+      ],
+      "slideLengthM": 47.0,
+      "snowmen": 3,
+      "activeSledLanes": 4,
+      "sources": [
+        "https://www.openstreetmap.org/way/393449121"
+      ]
+    },
+    {
+      "id": "cedar_hill",
+      "name": "Cedar Hill",
+      "anchor": {
+        "xz": [
+          1617,
+          -2098
+        ],
+        "placement": "on the mapped hillside, adjusted to the sampled terrain slope"
+      },
+      "downhillHeadingDeg": 153,
+      "slideStartXZ": [
+        1609,
+        -2113
+      ],
+      "slideEndXZ": [
+        1627.9,
+        -2075.6
+      ],
+      "slideLengthM": 41.9,
+      "snowmen": 3,
+      "activeSledLanes": 4,
+      "sources": [
+        "https://www.openstreetmap.org/way/385883936"
+      ]
+    },
+    {
+      "id": "fifth_snowflake",
+      "name": "Fifth Avenue Snowflake",
+      "anchor": {
+        "xz": [
+          973.3,
+          -552.4
+        ],
+        "placement": "center of the Fifth Avenue and West 57th Street intersection"
+      },
+      "diameterM": 7.01,
+      "overallHeightM": 8.53,
+      "mountCenterAboveStreetM": 17.7,
+      "mountHeightBasis": "implementation estimate",
+      "shape": "three-dimensional crystal chandelier",
+      "sources": [
+        "https://www.snowflakefoundation.org/",
+        "https://world-architects.com/en/ingo-maurer-gmbh-munchen/project/unicef-crystal-snowflake",
+        "https://www.looktothestars.org/news/3420-lucy-liu-and-rebecca-mader-to-light-unicef-snowflakes"
+      ]
+    },
+    {
+      "id": "avenue_garlands",
+      "name": "Avenue lamppost garlands",
+      "placement": "Use the streamed prop coordinates of existing light posts on Fifth, Sixth and Madison Avenues. Limit decorations to selected Midtown blocks.",
+      "blocks": [
+        {
+          "xz": [
+            973.3,
+            -552.4
+          ],
+          "avenue": "Fifth",
+          "crossStreet": "57th",
+          "headingDeg": 29
+        },
+        {
+          "xz": [
+            815.5,
+            -267.6
+          ],
+          "avenue": "Fifth",
+          "crossStreet": "53rd",
+          "headingDeg": 29
+        },
+        {
+          "xz": [
+            586.4,
+            148.8
+          ],
+          "avenue": "Fifth",
+          "crossStreet": "47th",
+          "headingDeg": 29
+        },
+        {
+          "xz": [
+            429.2,
+            -212.2
+          ],
+          "avenue": "Sixth",
+          "crossStreet": "50th",
+          "headingDeg": 29
+        },
+        {
+          "xz": [
+            1109.2,
+            -477.2
+          ],
+          "avenue": "Madison",
+          "crossStreet": "57th",
+          "headingDeg": 29
+        }
+      ],
+      "wrappedHeightM": 1.2
+    },
+    {
+      "id": "nypl_wreaths",
+      "name": "Patience and Fortitude at the New York Public Library",
+      "placements": [
+        {
+          "name": "Patience",
+          "latLon": [
+            40.7528969,
+            -73.9817494
+          ],
+          "xz": [
+            316.73,
+            566.69
+          ],
+          "placement": "surveyed map feature"
+        },
+        {
+          "name": "Fortitude",
+          "latLon": [
+            40.7530505,
+            -73.9816418
+          ],
+          "xz": [
+            325.82,
+            549.63
+          ],
+          "placement": "surveyed map feature"
+        }
+      ],
+      "facesHeadingDeg": 119,
+      "wreathDiameterM": 1.32,
+      "mountPolicy": "Fit to the actual lion model if present. The generated NYPL model places lion centers at local (-65.8, ±16.0), facing local -X.",
+      "sources": [
+        "https://www.openstreetmap.org/node/7826843768",
+        "https://www.openstreetmap.org/node/7826843767"
+      ]
+    }
+  ],
+  "streets": {
+    "placement": "Intersections are mapped references. Put stacks 12–24 m along the named avenue on the roadway, near a lane edge. Place covers at 4 separated road offsets per site. Place carts and sellers on verified sidewalks clear of crosswalks and with a continuous walking route.",
+    "dimensions": {
+      "stackHeightM": 3.0,
+      "stackDiameterM": 0.43,
+      "coverDiameterM": 0.65,
+      "cartFootprintM": [
+        2.1,
+        1.05
+      ],
+      "cartOverallHeightM": 2.55,
+      "treeRackLengthM": 4.8,
+      "treeRackDepthM": 1.45,
+      "treeHeightRangeM": [
+        1.4,
+        2.5
+      ],
+      "nearSteamDrawDistanceM": 150
+    },
+    "sources": [
+      "https://www.openstreetmap.org/copyright",
+      "https://www.coned.com/en/safety/energy-safety/steam-safety",
+      "https://www.amny.com/news/steam-stacks-on-manhattan-streets/",
+      "https://en.wikipedia.org/wiki/New_York_City_steam_system"
+    ],
+    "sites": [
+      {
+        "intersection": "6 Avenue, West 42 Street",
+        "xz": [
+          116.7,
+          350.7
+        ],
+        "roadHeadingDeg": 29.2,
+        "stack": true,
+        "manholes": 4,
+        "cart": "halal",
+        "treeSeller": true
+      },
+      {
+        "intersection": "5 Avenue, West 42 Street",
+        "xz": [
+          390.3,
+          501.9
+        ],
+        "roadHeadingDeg": 29.1,
+        "stack": false,
+        "manholes": 4,
+        "cart": "pretzel",
+        "treeSeller": false
+      },
+      {
+        "intersection": "6 Avenue, West 50 Street",
+        "xz": [
+          429.2,
+          -212.2
+        ],
+        "roadHeadingDeg": 28.7,
+        "stack": true,
+        "manholes": 4,
+        "cart": "coffee",
+        "treeSeller": true
+      },
+      {
+        "intersection": "5 Avenue, West 50 Street",
+        "xz": [
+          700.4,
+          -60.5
+        ],
+        "roadHeadingDeg": 28.6,
+        "stack": true,
+        "manholes": 4,
+        "cart": "halal",
+        "treeSeller": true
+      },
+      {
+        "intersection": "5 Avenue, West 57 Street",
+        "xz": [
+          973.3,
+          -552.4
+        ],
+        "roadHeadingDeg": 28.9,
+        "stack": false,
+        "manholes": 4,
+        "cart": "pretzel",
+        "treeSeller": false
+      },
+      {
+        "intersection": "6 Avenue, West 57 Street",
+        "xz": [
+          701.2,
+          -702.4
+        ],
+        "roadHeadingDeg": 28.8,
+        "stack": true,
+        "manholes": 4,
+        "cart": "coffee",
+        "treeSeller": true
+      },
+      {
+        "intersection": "7 Avenue, West 57 Street",
+        "xz": [
+          461.4,
+          -835.2
+        ],
+        "roadHeadingDeg": 29.0,
+        "stack": true,
+        "manholes": 4,
+        "cart": "halal",
+        "treeSeller": true
+      },
+      {
+        "intersection": "Broadway, West 50 Street",
+        "xz": [
+          118.4,
+          -383.2
+        ],
+        "roadHeadingDeg": 27.1,
+        "stack": true,
+        "manholes": 4,
+        "cart": "pretzel",
+        "treeSeller": false
+      },
+      {
+        "intersection": "8 Avenue, West 49 Street",
+        "xz": [
+          -90.0,
+          -407.3
+        ],
+        "roadHeadingDeg": 29.3,
+        "stack": true,
+        "manholes": 4,
+        "cart": "coffee",
+        "treeSeller": true
+      },
+      {
+        "intersection": "7 Avenue, West 34 Street",
+        "xz": [
+          -431.8,
+          776.3
+        ],
+        "roadHeadingDeg": 29.1,
+        "stack": true,
+        "manholes": 4,
+        "cart": "halal",
+        "treeSeller": true
+      },
+      {
+        "intersection": "6 Avenue, West 34 Street",
+        "xz": [
+          -189.7,
+          910.5
+        ],
+        "roadHeadingDeg": 26.2,
+        "stack": true,
+        "manholes": 4,
+        "cart": "pretzel",
+        "treeSeller": false
+      },
+      {
+        "intersection": "5 Avenue, West 34 Street",
+        "xz": [
+          80.6,
+          1060.1
+        ],
+        "roadHeadingDeg": 28.4,
+        "stack": false,
+        "manholes": 4,
+        "cart": "coffee",
+        "treeSeller": false
+      },
+      {
+        "intersection": "Madison Avenue, East 42 Street",
+        "xz": [
+          524.7,
+          576.0
+        ],
+        "roadHeadingDeg": 30.1,
+        "stack": true,
+        "manholes": 4,
+        "cart": "halal",
+        "treeSeller": false
+      },
+      {
+        "intersection": "3 Avenue, East 43 Street",
+        "xz": [
+          973.8,
+          725.9
+        ],
+        "roadHeadingDeg": 29.0,
+        "stack": true,
+        "manholes": 4,
+        "cart": "pretzel",
+        "treeSeller": false
+      },
+      {
+        "intersection": "Madison Avenue, East 50 Street",
+        "xz": [
+          836.7,
+          15.6
+        ],
+        "roadHeadingDeg": 29.2,
+        "stack": true,
+        "manholes": 4,
+        "cart": "coffee",
+        "treeSeller": true
+      },
+      {
+        "intersection": "Park Avenue, East 55 Street",
+        "xz": [
+          1158.3,
+          -262.6
+        ],
+        "roadHeadingDeg": 29.2,
+        "stack": true,
+        "manholes": 4,
+        "cart": "halal",
+        "treeSeller": false
+      },
+      {
+        "intersection": "Madison Avenue, East 57 Street",
+        "xz": [
+          1109.2,
+          -477.2
+        ],
+        "roadHeadingDeg": 29.5,
+        "stack": true,
+        "manholes": 4,
+        "cart": "pretzel",
+        "treeSeller": true
+      },
+      {
+        "intersection": "Park Avenue, East 48 Street",
+        "xz": [
+          895.6,
+          228.5
+        ],
+        "roadHeadingDeg": 29.0,
+        "stack": true,
+        "manholes": 4,
+        "cart": "coffee",
+        "treeSeller": false
+      },
+      {
+        "intersection": "5 Avenue, West 44 Street",
+        "xz": [
+          469.3,
+          357.2
+        ],
+        "roadHeadingDeg": 28.7,
+        "stack": true,
+        "manholes": 4,
+        "cart": "halal",
+        "treeSeller": false
+      },
+      {
+        "intersection": "8 Avenue, West 52 Street",
+        "xz": [
+          25.9,
+          -617.1
+        ],
+        "roadHeadingDeg": 29.9,
+        "stack": true,
+        "manholes": 4,
+        "cart": "pretzel",
+        "treeSeller": false
+      },
+      {
+        "intersection": "5 Avenue, West 23 Street",
+        "xz": [
+          -346.1,
+          1826.7
+        ],
+        "roadHeadingDeg": 28.8,
+        "stack": true,
+        "manholes": 4,
+        "cart": null,
+        "treeSeller": true
+      },
+      {
+        "intersection": "7 Avenue, West 20 Street",
+        "xz": [
+          -971.6,
+          1750.6
+        ],
+        "roadHeadingDeg": 28.9,
+        "stack": true,
+        "manholes": 4,
+        "cart": null,
+        "treeSeller": false
+      },
+      {
+        "intersection": "Broadway, East 14 Street",
+        "xz": [
+          -442.8,
+          2577.7
+        ],
+        "roadHeadingDeg": 38.7,
+        "stack": false,
+        "manholes": 4,
+        "cart": null,
+        "treeSeller": true
+      },
+      {
+        "intersection": "Broadway, Astor Place",
+        "xz": [
+          -620.2,
+          3100.4
+        ],
+        "roadHeadingDeg": 32.0,
+        "stack": true,
+        "manholes": 4,
+        "cart": null,
+        "treeSeller": false
+      },
+      {
+        "intersection": "Broadway, Prince Street",
+        "xz": [
+          -1038.1,
+          3749.3
+        ],
+        "roadHeadingDeg": 32.8,
+        "stack": true,
+        "manholes": 4,
+        "cart": null,
+        "treeSeller": true
+      },
+      {
+        "intersection": "Broadway, Canal Street",
+        "xz": [
+          -1384.3,
+          4285.9
+        ],
+        "roadHeadingDeg": 32.5,
+        "stack": true,
+        "manholes": 4,
+        "cart": null,
+        "treeSeller": false
+      },
+      {
+        "intersection": "Church Street, Chambers Street",
+        "xz": [
+          -1895.7,
+          4782.4
+        ],
+        "roadHeadingDeg": 31.1,
+        "stack": false,
+        "manholes": 4,
+        "cart": null,
+        "treeSeller": false
+      },
+      {
+        "intersection": "Water Street, Maiden Lane",
+        "xz": [
+          -1734.4,
+          5757.3
+        ],
+        "roadHeadingDeg": 47.9,
+        "stack": true,
+        "manholes": 4,
+        "cart": null,
+        "treeSeller": false
+      },
+      {
+        "intersection": "Broadway, Liberty Street",
+        "xz": [
+          -2118.9,
+          5421.3
+        ],
+        "roadHeadingDeg": 32.4,
+        "stack": true,
+        "manholes": 4,
+        "cart": null,
+        "treeSeller": false
+      },
+      {
+        "intersection": "Water Street, Wall Street",
+        "xz": [
+          -1851.6,
+          5864.9
+        ],
+        "roadHeadingDeg": 47.7,
+        "stack": true,
+        "manholes": 4,
+        "cart": null,
+        "treeSeller": false
+      }
+    ]
+  }
+}

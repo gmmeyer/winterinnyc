@@ -984,14 +984,12 @@ func _write_size(i: int) -> void:
 	_buffer[b + 10] = _length[i] * g
 
 
-## Where people are (heroes, thugs standing or lying, pedestrians), in a grid
+## Where people are (player and pedestrians), in a grid
 ## around the camera.
 func _find_people() -> void:
 	_people.clear()
-	for hero in Combat.heroes:
+	for hero: Hero in get_tree().get_nodes_in_group("player"):
 		_people.append(hero.world_position())
-	for thug in Combat.thugs:
-		_people.append(WorldOrigin.to_world(thug.ground_position()))
 	if crowd:
 		for pedestrian in crowd.pedestrians:
 			_people.append(pedestrian.world_position)
@@ -1309,3 +1307,17 @@ func _car_material() -> Material:
 	var own := ShaderMaterial.new()
 	own.shader = load("res://shaders/car.gdshader")
 	return own
+
+
+## Cars are drawn in a MultiMesh, so a bicycle can't test them with a physics ray.
+func blocks_bike(point: Vector3) -> bool:
+	for i in _highest + 1:
+		if _path[i] and _grow[i] > 0.5 and _at[i].distance_squared_to(point) < 64.0:
+			if inside_car(point - _at[i], _yaw[i], PropMeshes.CAR_SIZES[_model[i]]):
+				return true
+	return false
+
+
+static func inside_car(offset: Vector3, yaw: float, size: Vector3) -> bool:
+	var local := offset.rotated(Vector3.UP, -yaw)
+	return local.y > -0.6 and local.y < size.z and absf(local.x) < size.y * 0.5 + 0.18 and absf(local.z) < size.x * 0.5 + 0.18

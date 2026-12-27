@@ -40,7 +40,7 @@
 // flags, and cars near a street light catch its light (night.gdshaderinc).
 // Lighting is the shared toon model (toon.gdshaderinc).
 shader_type spatial;
-render_mode ambient_light_disabled, skip_vertex_transform;
+render_mode skip_vertex_transform;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -187,6 +187,9 @@ varying flat vec4 car;
 varying flat vec3 car_light;
 // Where this is in the car's own frame, at its model's size (m).
 varying vec3 local_position;
+// Winter: (how buried: 0 freshly cleared, 0.5 half covered, 1 buried, -1
+// driving; the thickness (m) of the snow pushing its top up).
+varying flat vec2 car_snow;
 
 // A random number per car (and salt).
 float rnd(float seed, float salt) {
@@ -260,6 +263,12 @@ void vertex() {
 		float side = CUSTOM0.z;
 		vec3 v;
 		vec3 n = NORMAL;
+		// Parked cars (type 15) since the storm: a quarter brushed off, half
+		// half-covered, a quarter still buried. Moving ones carry leftovers.
+		float winter_seed = floor(INSTANCE_CUSTOM.z * 1024.0 + 0.5);
+		float winter_pick = rnd(winter_seed, 20.0);
+		float load = INSTANCE_CUSTOM.w > 15.5 ? -1.0 : (winter_pick < 0.25 ? 0.0 : (winter_pick < 0.75 ? 0.5 : 1.0));
+		float depth = load <= 0.0 ? 0.0 : (load < 0.75 ? 0.08 : 0.12) * snow_cover;
 		if (part <= WINDSHIELD) {
 			// A point of the outline, on this side; the cabin leans in toward
 			// its roof.
@@ -267,6 +276,14 @@ void vertex() {
 			float lean = 0.0;
 			if (part >= CABIN_SIDE) {
 				lean = MODEL_SHAPE[model].w * clamp((p.y - body.z) / (size.w - body.z), 0.0, 1.0);
+			}
+			// The snow's thickness: the outline's upward points lifted (the
+			// hood's only a little on a half-cleared car).
+			int id = int(CUSTOM0.x + 0.5);
+			if (id == 3 || id == 4 || (id >= 10 && id <= 12)) {
+				p.y += depth;
+			} else if (id == 5 || id == 6 || id == 13) {
+				p.y += load < 0.75 ? 0.3 * depth : depth;
 			}
 			v = vec3(side * (size.z - lean), p.y, p.x);
 			if (part == BODY_SIDE) {
@@ -291,16 +308,19 @@ void vertex() {
 			// The box sits on the deck.
 			vec4 box = MODEL_BOX[model];
 			v = mix(vec3(-box.w, body.y, box.x), vec3(box.w, box.z, box.y), CUSTOM0.xyz);
+			v.y += depth * step(0.5, CUSTOM0.y);
 		} else if (part == SIGN) {
 			// On the middle of the roof.
 			vec4 cabin = MODEL_CABIN[model];
 			vec3 middle = vec3(0.0, size.w, 0.5 * (cabin.y + cabin.z));
 			v = middle + mix(vec3(-SIGN_SIZE.x, 0.0, -SIGN_SIZE.z), SIGN_SIZE, CUSTOM0.xyz);
+			v.y += depth;
 		} else {
 			v = vec3(CUSTOM0.x * (size.z + SHADOW_MARGIN.x), shadow_offset.x, CUSTOM0.y * (0.5 * size.x + SHADOW_MARGIN.y));
 			n = vec3(0.0, 1.0, 0.0);
 		}
 		local_position = v;
+		car_snow = vec2(load, depth);
 
 		// The instance's size over the model's, then turned to the yaw (about
 		// +Y, as Godot's Basis turns: +z goes to (sin, cos)).
@@ -383,6 +403,18 @@ float bus_door(vec2 q) {
 	return fill(door);
 }
 
+// The top of the body's side at z (m): the trunk, the belt, the hood.
+float side_top(int model, float z) {
+	vec2 a = outline(model, 3);
+	vec2 b = outline(model, 4);
+	vec2 c = outline(model, 5);
+	vec2 d = outline(model, 6);
+	if (z < b.x) {
+		return mix(a.y, b.y, clamp((z - a.x) / max(b.x - a.x, 0.01), 0.0, 1.0));
+	}
+	return z < c.x ? b.y : mix(c.y, d.y, clamp((z - c.x) / max(d.x - c.x, 0.01), 0.0, 1.0));
+}
+
 void fragment() {
 	int part = int(UV.x + 0.5);
 	int model = int(car.x + 0.5);
@@ -422,6 +454,7 @@ void fragment() {
 		float middle = smoothstep(0.55, 0.85, max(q.x, q.y));
 		vec3 road = srgb(vec3(0.27, 0.28, 0.31));
 		ALBEDO = vec3(0.0);
+		SPECULAR = 0.0;
 		EMISSION = road * toon_ambient(vec3(0.0, 1.0, 0.0), 1.0) * mix(shadow_darkness.x, shadow_darkness.y, middle);
 		if (city_lights > 0.0) {
 			EMISSION += road * car_light * (0.4 * shadow_darkness.y);
@@ -649,8 +682,63 @@ void fragment() {
 			color = mix(color, srgb(GLASS_SKY), 0.12 * smoothstep(0.6, 0.95, world_normal.y));
 		}
 
+		// Road salt: a dirty gray film rising from the sills, heavier on cars
+		// that are driven.
+		float load = car_snow.x;
+		if (part != TIRE && part != WHEEL && part != SIGN) {
+			float salt = snow_cover * (1.0 - smoothstep(body.x + 0.05, body.x + 0.75, p.y))
+					* (0.3 + 0.6 * winter_noise(p.zy * vec2(2.5, 5.0) + seed)) * (load < 0.0 ? 1.0 : 0.45);
+			salt = min(salt + (load < 0.0 ? 0.08 * snow_cover : 0.0), 1.0);
+			color = mix(color, srgb(vec3(0.56, 0.54, 0.50)), salt);
+			glint *= 1.0 - salt;
+		}
+		// Snow: `keep` is the share of this part still covered; the edges of
+		// the cap (the tops of the sides) count as lying flat.
+		bool driving = load < 0.0;
+		bool cleared = !driving && load < 0.25;
+		bool buried = load > 0.75;
+		vec3 snow_normal = world_normal;
+		float keep = 0.0;
+		float roof_keep = driving ? 0.45 : (cleared ? 0.3 : 1.0);
+		float deck_keep = driving ? 0.2 : (cleared ? 0.2 : (buried ? 1.0 : 0.85));
+		float hood_keep = buried ? 1.0 : (driving || cleared ? 0.0 : 0.4);
+		if (part == ROOF || part == SIGN) {
+			keep = roof_keep;
+		} else if (part == DECK || part == REAR_TOP) {
+			keep = deck_keep;
+		} else if (part == HOOD || part == NOSE) {
+			keep = hood_keep;
+		} else if (part == CABIN_SIDE && p.y > size.w - 0.045) {
+			keep = roof_keep;
+			snow_normal = vec3(0.0, 1.0, 0.0);
+		} else if (part == BODY_SIDE && p.y > side_top(model, p.z) - 0.045) {
+			keep = p.z > MODEL_CABIN[model].w ? hood_keep : deck_keep;
+			snow_normal = vec3(0.0, 1.0, 0.0);
+		} else if (part == BOX) {
+			keep = roof_keep;
+			if (p.y > MODEL_BOX[model].z - 0.045) {
+				snow_normal = vec3(0.0, 1.0, 0.0);
+			}
+		} else if ((part == WINDSHIELD || part == REAR_WINDOW) && !driving) {
+			// Banked at the base; a buried car's glass is dusted over.
+			float bank = buried ? 0.3 : (cleared ? 0.02 : 0.1);
+			bank += car_snow.y + 0.08 * (winter_noise(p.xy * 5.0 + seed) - 0.5);
+			keep = p.y < body.z + bank ? 1.0 : (buried ? 0.8 : 0.0);
+			if (p.y < body.z + bank) {
+				snow_normal = vec3(0.0, 1.0, 0.0);
+			}
+		}
+		// Patterns stick to the car (in its own frame), not the street.
+		vec3 snow_at = p + vec3(seed * 0.37, 0.0, seed * 0.11);
+		float snow = snow_amount(snow_normal, snow_at, 1.0)
+				* smoothstep(0.0, 0.08, keep * 1.25 - winter_noise(snow_at.xz * 1.3));
+		color = mix(color, snow_color(snow_at), snow);
+		glint *= 1.0 - snow;
+		glow *= 1.0 - snow;
+
 		ALBEDO = toon_night_albedo(color);
-		EMISSION = ALBEDO * toon_ambient(world_normal, occlusion) + glow;
+		TOON_AMBIENT(world_normal, occlusion);
+		EMISSION = glow;
 		toon_glint = glint;
 		if (city_lights > 0.0) {
 			// Street light, more near the ground.

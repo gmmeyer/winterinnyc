@@ -1,0 +1,14 @@
+[gd_scene load_steps=4 format=3]
+
+[ext_resource type="PackedScene" path="res://scenes/world.tscn" id="1_world"]
+[ext_resource type="Script" path="res://tests/winter_places_view.gd" id="2_probe"]
+
+[ext_resource type="Script" path="res://scripts/world/winter_places.gd" id="3_winter_places"]
+
+[node name="WinterPlacesView" instance=ExtResource("1_world")]
+
+[node name="WinterGroundProbe" type="Node" parent="."]
+script = ExtResource("2_probe")
+
+[node name="WinterPlaces" type="Node3D" parent="."]
+script = ExtResource("3_winter_places")

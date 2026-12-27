@@ -17,13 +17,11 @@ func _ready() -> void:
 func _run() -> void:
 	var saved := ConfigFile.new()
 	saved.set_value("settings", "quality", "low")
-	saved.set_value("settings", "online_public", false)
 	saved.save(SETTINGS_FILE)
 	Settings.use_file(SETTINGS_FILE)
 	get_tree().root.size = Vector2i(1920, 1080)
 	_world = load("res://scenes/world.tscn").instantiate()
 	add_child(_world)
-	_world.get_node("Encounters").process_mode = Node.PROCESS_MODE_DISABLED
 	var crowd := _world.get_node("Crowd") as CrowdManager
 	var traffic := _world.get_node("Traffic") as Traffic
 	var quality := _world.get_node("Quality") as Quality

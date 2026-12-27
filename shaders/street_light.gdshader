@@ -23,7 +23,7 @@
 // glows, street_light_glow.gdshader, carry on further).
 // Lighting is the shared toon model (toon.gdshaderinc).
 shader_type spatial;
-render_mode ambient_light_disabled, skip_vertex_transform;
+render_mode skip_vertex_transform;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -154,8 +154,18 @@ void fragment() {
 		color = srgb(DOT_GRAY);
 		occlusion = mix(0.85, 1.0, smoothstep(0.0, 0.1, part_up));
 	}
+	// Snow lies along the arm, the luminaire, the crossarms and the caps;
+	// the lantern's glass stays clear.
+	vec3 world_position = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz + world_offset;
+	// The arm's slanted flats count as tops, so the line shows from the street.
+	vec3 snow_normal = part == ARM || part == HOUSING || part == CROSSARM
+			? normalize(world_normal + vec3(0.0, 0.35, 0.0)) : world_normal;
+	float snow = snow_amount(snow_normal, world_position, part == LENS || part == LANTERN ? 0.0 : 1.0);
+	color = mix(color, snow_color(world_position), snow);
+	glass *= 1.0 - snow;
 	ALBEDO = toon_night_albedo(color);
-	EMISSION = ALBEDO * toon_ambient(world_normal, occlusion);
+	TOON_AMBIENT(world_normal, occlusion);
+	EMISSION = vec3(0.0);
 	toon_glint = glass * 0.5;
 	if (city_lights > 0.0) {
 		vec3 light = srgb(post_top > 0.5 ? post_top_light : cobra_head_light);

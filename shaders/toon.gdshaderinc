@@ -80,15 +80,5 @@ vec3 toon_ambient(vec3 world_normal, float occlusion) {
 	IRRADIANCE = vec4(toon_ambient(world_normal, occlusion), 1.0); \
 	SPECULAR = 0.0
 
-void light() {
-	float n_dot_l = dot(NORMAL, LIGHT);
-	float lit = smoothstep(-toon_softness, toon_softness, n_dot_l);
-	float falloff = mix(1.0, clamp(n_dot_l, 0.0, 1.0), toon_lambert);
-	float shadow = smoothstep(shadow_edge.x, shadow_edge.y, ATTENUATION);
-	// LIGHT_COLOR carries a factor of PI for physically based models.
-	DIFFUSE_LIGHT += LIGHT_COLOR * (lit * falloff * shadow / PI);
-	if (toon_glint > 0.0) {
-		float highlight = pow(max(dot(NORMAL, normalize(LIGHT + VIEW)), 0.0), glint_power);
-		SPECULAR_LIGHT += LIGHT_COLOR * (smoothstep(0.2, 0.6, highlight) * glint_strength * toon_glint * shadow * lit / PI);
-	}
-}
+// (Direct light is the renderer's own, physically based; ROUGHNESS and
+// SPECULAR set after TOON_AMBIENT count. The name "toon" is history.)

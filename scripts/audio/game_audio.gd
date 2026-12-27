@@ -13,8 +13,10 @@ extends Node
 ## nothing when there's no GameAudio. The hero's own sounds are HeroSounds,
 ## on every hero (ours and other players').
 ##
-## Buses (default_bus_layout.tres): Master, with SFX (the hero and fights),
-## Ambience (the city) and UI under it.
+## Buses (default_bus_layout.tres): Master, with SFX (the hero and the bike),
+## Ambience (the city) and UI under it. City traffic beds and engines go
+## through MUFFLED_BUS, a little quieter and low-passed: fresh snow absorbs
+## sound.
 ##
 ## Browsers only let a page make sound after a click, tap or key press, and
 ## Godot resumes its audio then. Until the first one nothing is started, so
@@ -33,6 +35,11 @@ signal muted_changed(muted: bool)
 ## One-off sounds playing at once, at most (all kinds together).
 const MAX_VOICES := 24
 const BUSES: Array[StringName] = [&"SFX", &"Ambience", &"UI"]
+## Traffic beds and engines send here (which sends to Ambience): low-passed
+## and 3 dB down, because fresh snow absorbs a city's high frequencies.
+const MUFFLED_BUS := &"CityMuffled"
+const MUFFLED_CUTOFF := 3000.0
+const MUFFLED_DB := -3.0
 ## How long the "Sound off" note stays up (s).
 const NOTE_TIME := 2.2
 const STATS_INTERVAL := 4.0
@@ -435,6 +442,16 @@ func _ensure_buses() -> void:
 			var index := AudioServer.bus_count - 1
 			AudioServer.set_bus_name(index, bus)
 			AudioServer.set_bus_send(index, &"Master")
+	if AudioServer.get_bus_index(MUFFLED_BUS) == -1:
+		AudioServer.add_bus()
+		var index := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(index, MUFFLED_BUS)
+		AudioServer.set_bus_send(index, &"Ambience")
+		AudioServer.set_bus_volume_db(index, MUFFLED_DB)
+		var lowpass := AudioEffectLowPassFilter.new()
+		lowpass.cutoff_hz = MUFFLED_CUTOFF
+		lowpass.resonance = 0.4
+		AudioServer.add_bus_effect(index, lowpass)
 
 
 ## Seconds since the game started, in real time (hit stops slow the game,

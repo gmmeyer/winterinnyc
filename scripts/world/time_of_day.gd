@@ -71,7 +71,7 @@ const DUSK := {
 	"ambient_color": Color(0.62, 0.68, 0.88),
 	"ambient_energy": 0.55,
 	"exposure": 1.25,
-	"agx_contrast": 1.25,
+	"agx_contrast": 1.45,
 	"zenith_color": Color(0.24, 0.56, 1.06),
 	"horizon_color": Color(0.86, 0.78, 0.68),
 	"below_color": Color(0.78, 0.76, 0.75),
@@ -87,7 +87,7 @@ const DAWN := {
 	"ambient_color": Color(0.64, 0.70, 0.90),
 	"ambient_energy": 0.55,
 	"exposure": 1.25,
-	"agx_contrast": 1.25,
+	"agx_contrast": 1.45,
 	"zenith_color": Color(0.26, 0.56, 1.04),
 	"horizon_color": Color(0.88, 0.80, 0.76),
 	"below_color": Color(0.80, 0.77, 0.78),
@@ -103,7 +103,7 @@ const NIGHT := {
 	"ambient_color": Color(0.50, 0.58, 0.85),
 	"ambient_energy": 0.55,
 	"exposure": 1.15,
-	"agx_contrast": 1.05,
+	"agx_contrast": 1.25,
 	"agx_white": 16.29,
 	"zenith_color": Color(0.015, 0.03, 0.085),
 	"horizon_color": Color(0.10, 0.12, 0.22),
@@ -125,8 +125,8 @@ const OVERCAST := {
 	"fog": OVERCAST_FOG,
 	"ambient_color": Color(0.80, 0.82, 0.86),
 	"ambient_energy": 0.7,
-	"exposure": 0.9,
-	"agx_contrast": 1.3,
+	"exposure": 1.0,
+	"agx_contrast": 1.45,
 	"agx_white": 2.0,
 	"zenith_color": Color(1.30, 1.32, 1.36),
 	"horizon_color": Color(0.92, 0.93, 0.95),
@@ -143,7 +143,7 @@ const OVERCAST_DUSK := {
 	"ambient_color": Color(0.68, 0.66, 0.74),
 	"ambient_energy": 0.6,
 	"exposure": 1.1,
-	"agx_contrast": 1.3,
+	"agx_contrast": 1.45,
 	"zenith_color": Color(0.30, 0.31, 0.37),
 	"horizon_color": Color(0.54, 0.50, 0.52),
 	"below_color": Color(0.54, 0.50, 0.52),
@@ -159,7 +159,7 @@ const OVERCAST_DAWN := {
 	"ambient_color": Color(0.70, 0.69, 0.78),
 	"ambient_energy": 0.6,
 	"exposure": 1.1,
-	"agx_contrast": 1.3,
+	"agx_contrast": 1.45,
 	"zenith_color": Color(0.32, 0.33, 0.40),
 	"horizon_color": Color(0.56, 0.53, 0.57),
 	"below_color": Color(0.56, 0.53, 0.57),
@@ -170,19 +170,19 @@ const OVERCAST_DAWN := {
 }
 const OVERCAST_NIGHT := {
 	"light_color": Color(0.55, 0.66, 1.0),
-	"fog_color": Color(0.15, 0.13, 0.15),
+	"fog_color": Color(0.135, 0.125, 0.15),
 	"fog": OVERCAST_FOG,
 	"ambient_color": Color(0.56, 0.56, 0.72),
 	"ambient_energy": 0.55,
 	"exposure": 1.15,
-	"agx_contrast": 1.05,
+	"agx_contrast": 1.25,
 	"agx_white": 16.29,
 	"zenith_color": Color(0.05, 0.05, 0.07),
-	"horizon_color": Color(0.15, 0.13, 0.15),
-	"below_color": Color(0.15, 0.13, 0.15),
+	"horizon_color": Color(0.135, 0.125, 0.15),
+	"below_color": Color(0.135, 0.125, 0.15),
 	"sun_color": Color(1.0, 0.55, 0.28),
 	"sun_glow": 0.0,
-	"cloud_lit": Color(0.13, 0.12, 0.14),
+	"cloud_lit": Color(0.15, 0.14, 0.17),
 	"cloud_shade": Color(0.07, 0.07, 0.09),
 }
 ## Overcast: the sun's (and moon's) energy and shadows' strength as a share
@@ -494,6 +494,7 @@ func _apply() -> void:
 		_sky.set_shader_parameter("sun_direction", sun_direction)
 		_sky.set_shader_parameter("moon_direction", direction_to(moon_at))
 
+	RenderingServer.global_shader_parameter_set("light_direction", sun.global_basis.z.normalized())
 	RenderingServer.global_shader_parameter_set("night", night)
 	RenderingServer.global_shader_parameter_set("dusk", dusk)
 	RenderingServer.global_shader_parameter_set("city_lights", city_lights)

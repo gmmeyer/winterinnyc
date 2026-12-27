@@ -17,7 +17,6 @@
 // Lighting is the shared toon model; glass reflects the sky; at night the
 // windows glow, and the neon always does.
 shader_type spatial;
-render_mode ambient_light_disabled;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -324,6 +323,24 @@ void fragment() {
 		color = srgb(vec3(0.14, 0.14, 0.15)) * mix(1.25, 0.8, weave * visible(0.05, pixel));
 	}
 
+	// Snow on the roofs and along the belt courses, hoods, sills and the coping.
+	vec3 snow_normal = world_normal;
+	if (material == BRICK && variant == 0) {
+		float k = max(band(p.y, 4.1, 4.2, fp.y) + band(p.y, 6.18, 6.26, fp.y) + band(p.y, 8.0, 8.12, fp.y),
+				band(p.y, EAGLE_WINDOW_Z.x - 0.02, EAGLE_WINDOW_Z.x + 0.1, fp.y) * step(0.01, glass));
+		snow_normal = normalize(mix(world_normal, vec3(0.0, 1.0, 0.0), min(k, 1.0)));
+	} else if (material == BRICK && variant == 2 && p.y > COCK_SHOP) {
+		float z = mod(p.y - COCK_SHOP, COCK_FLOOR);
+		float x = abs(mod(p.x - COCK_WINDOWS.x * width / 7.3 + 1.2, 2.4 * width / 7.3) - 1.2);
+		float k = (band(z, 2.9, 2.99, fp.y) + band(z, 0.82, 0.89, fp.y)) * step(x, 0.6);
+		snow_normal = normalize(mix(world_normal, vec3(0.0, 1.0, 0.0), min(k, 1.0)));
+	}
+	vec3 world_position = scene + world_offset;
+	float snow = snow_amount(snow_normal, world_position, 1.0);
+	color = mix(color, snow_color(world_position), snow);
+	glass *= 1.0 - snow;
+	emission *= 1.0 - snow;
+
 	// Glass reflects the sky, more at grazing angles.
 	float n_dot_v = clamp(dot(world_normal, world_view), 0.0, 1.0);
 	float fresnel = mix(0.3, 1.0, pow(1.0 - n_dot_v, 3.0));
@@ -332,7 +349,8 @@ void fragment() {
 	float occlusion = roof ? 1.0 : mix(canyon_occlusion, 1.0, smoothstep(0.0, canyon_height, UV.y));
 
 	ALBEDO = toon_night_albedo(color * (1.0 - 0.6 * mirror));
-	EMISSION = ALBEDO * toon_ambient(world_normal, occlusion) + emission + reflection;
+	TOON_AMBIENT(world_normal, occlusion);
+	EMISSION = emission + reflection;
 	toon_glint = glass;
 
 	// Street lights on the feet of the walls near them.

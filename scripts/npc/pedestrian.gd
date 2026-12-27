@@ -111,6 +111,7 @@ func setup(target: Hero, lane: PackedVector3Array, segment: int, t: float) -> vo
 	_side = randf_range(-0.8, 0.8)
 	_walk_speed = randf_range(1.1, 1.6)
 	NpcLook.paint_pedestrian(_model)
+	Breath.attach(_model)
 	_move(0.0)
 	_facing = _travel_yaw()
 	_model.rotation.y = _facing

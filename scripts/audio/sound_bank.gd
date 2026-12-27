@@ -1,10 +1,11 @@
 class_name SoundBank
 ## Every sound the game plays and how: its files, loudness, pitch spread, bus,
 ## how far it carries and how many may play at once. The files are Ogg
-## Vorbis in assets/audio/ (mono positional effects, stereo recorded beds),
-## made by tools/audio/build_sounds.py (some are
-## synthesized there, the rest cut from CC0 recordings; CREDITS.md lists
-## them). A sound with several files plays a random one, never the same one
+## Vorbis in assets/audio/ (mono positional effects, stereo recorded beds):
+## the winter sounds (steps, bikes, wind, snow) are synthesized by
+## tools/winter/make_sounds.py; the rest are made by
+## tools/audio/build_sounds.py (some synthesized there, the rest cut from CC0
+## recordings; CREDITS.md lists them). A sound with several files plays a random one, never the same one
 ## twice in a row; phones (Quality's low preset) load two at most, since
 ## browsers keep every sound decoded (at the web audio mix rate, stereo).
 ##
@@ -24,59 +25,38 @@ class_name SoundBank
 const DIR := "res://assets/audio/"
 
 const SOUNDS := {
-	# The hero (HeroSounds).
-	&"step_concrete": {count = 5, db = -15.0, pitch = 0.08, unit = 3.0, reach = 35.0, voices = 4},
-	&"step_grass": {count = 5, db = -13.0, pitch = 0.08, unit = 3.0, reach = 35.0, voices = 4},
-	&"step_wood": {count = 5, db = -14.0, pitch = 0.08, unit = 3.0, reach = 35.0, voices = 4},
+	# The hero on foot (HeroSounds): packed snow underfoot, road slush.
+	&"step_snow": {count = 6, db = -15.0, pitch = 0.08, unit = 3.0, reach = 35.0, voices = 4},
+	&"step_slush": {count = 4, db = -14.0, pitch = 0.08, unit = 3.0, reach = 35.0, voices = 4},
 	&"jump": {count = 3, db = -13.0, pitch = 0.1, unit = 4.0, reach = 50.0, voices = 2},
-	&"launch": {count = 1, db = -6.0, pitch = 0.05, unit = 8.0, reach = 200.0, voices = 2},
 	&"land": {count = 3, db = -9.0, pitch = 0.08, unit = 5.0, reach = 80.0, voices = 2},
-	&"land_heavy": {count = 2, db = -6.0, pitch = 0.06, unit = 8.0, reach = 150.0, voices = 2},
-	&"slam": {count = 1, db = -5.0, pitch = 0.04, unit = 12.0, reach = 300.0, voices = 2},
-	&"debris": {count = 2, db = -10.0, pitch = 0.1, unit = 8.0, reach = 120.0, voices = 2},
-	&"whoosh_punch": {count = 4, db = -12.0, pitch = 0.1, unit = 4.0, reach = 40.0, voices = 3},
-	&"whoosh_heavy": {count = 2, db = -8.0, pitch = 0.08, unit = 5.0, reach = 60.0, voices = 2},
-	&"whoosh_swing": {count = 3, db = -9.0, pitch = 0.08, unit = 6.0, reach = 100.0, voices = 2},
-	&"dive": {count = 1, db = -11.0, pitch = 0.05, unit = 8.0, reach = 150.0, voices = 2},
-	&"takeoff": {count = 1, db = -11.0, pitch = 0.06, unit = 6.0, reach = 100.0, voices = 2},
-	&"zoom": {count = 1, db = -12.0, pitch = 0.05, unit = 8.0, reach = 150.0, voices = 2},
-	&"thwip": {count = 3, db = -11.0, pitch = 0.08, unit = 5.0, reach = 80.0, voices = 3},
-	&"web_release": {count = 1, db = -16.0, pitch = 0.1, unit = 4.0, reach = 40.0, voices = 2},
-	&"creak": {count = 3, db = -17.0, pitch = 0.1, unit = 4.0, reach = 40.0, voices = 2},
-	&"powerup": {count = 1, db = -6.0, pitch = 0.0, unit = 8.0, reach = 120.0, voices = 1},
-	&"hero_hurt": {count = 4, db = -9.0, pitch = 0.06, unit = 5.0, reach = 60.0, voices = 1, gap = 0.45},
-	&"hero_effort": {count = 2, db = -13.0, pitch = 0.06, unit = 5.0, reach = 50.0, voices = 1, gap = 1.0},
 	&"splash": {count = 2, db = -7.0, pitch = 0.08, unit = 6.0, reach = 100.0, voices = 2},
 	&"swim": {count = 3, db = -15.0, pitch = 0.1, unit = 4.0, reach = 40.0, voices = 2},
-	&"air_low": {count = 1, db = -14.0, unit = 6.0, reach = 200.0, loop = true},
-	&"air_high": {count = 1, db = -18.0, unit = 6.0, reach = 200.0, loop = true},
-	&"speed_loop": {count = 1, db = -15.0, unit = 6.0, reach = 150.0, loop = true},
-	&"charge_loop": {count = 1, db = -17.0, unit = 5.0, reach = 60.0, loop = true},
 
-	# Fights (Thug, Combat, Pedestrian).
-	&"punch": {count = 5, db = -6.0, pitch = 0.08, unit = 6.0, reach = 80.0, voices = 4},
-	&"punch_heavy": {count = 5, db = -4.0, pitch = 0.06, unit = 8.0, reach = 120.0, voices = 3},
-	&"body_fall": {count = 3, db = -8.0, pitch = 0.08, unit = 6.0, reach = 80.0, voices = 3},
-	&"thug_hurt": {count = 5, db = -9.0, pitch = 0.07, unit = 6.0, reach = 80.0, voices = 2, gap = 0.25},
-	&"thug_effort": {count = 3, db = -13.0, pitch = 0.07, unit = 5.0, reach = 50.0, voices = 1, gap = 0.8},
-	&"thug_down": {count = 3, db = -7.0, pitch = 0.06, unit = 6.0, reach = 90.0, voices = 2},
-	&"thug_shout": {count = 4, db = -6.0, pitch = 0.05, unit = 8.0, reach = 120.0, voices = 1, gap = 3.0},
-	&"scream": {count = 5, db = -9.0, pitch = 0.06, unit = 8.0, reach = 120.0, voices = 1, gap = 4.0},
+	# The bike (HeroSounds plays its loops; the bell is R).
+	&"bike_freewheel": {count = 1, db = -10.0, unit = 4.0, reach = 45.0, loop = true},
+	&"bike_chain": {count = 1, db = -10.0, unit = 3.0, reach = 35.0, loop = true},
+	&"bike_tire_snow": {count = 1, db = -13.0, unit = 3.5, reach = 50.0, loop = true},
+	&"bike_brake": {count = 1, db = -9.0, pitch = 0.05, unit = 4.0, reach = 55.0, voices = 2},
+	&"bike_bell": {count = 2, db = -8.0, pitch = 0.03, unit = 10.0, reach = 150.0, voices = 2, gap = 0.08},
+	&"bike_kickstand": {count = 1, db = -9.0, pitch = 0.05, unit = 5.0, reach = 60.0, voices = 2},
+	&"bike_dock": {count = 1, db = -8.0, pitch = 0.02, unit = 8.0, reach = 100.0, voices = 2},
 
 	# The city (CityAmbience, TrafficSounds).
 	&"horn": {count = 5, db = -9.0, pitch = 0.04, unit = 25.0, reach = 500.0, voices = 2, gap = 1.2, bus = &"Ambience"},
 	&"siren": {count = 2, db = -12.0, pitch = 0.03, unit = 80.0, reach = 1500.0, voices = 1, bus = &"Ambience"},
-	&"bird": {count = 4, db = -15.0, pitch = 0.1, unit = 10.0, reach = 120.0, voices = 3, bus = &"Ambience"},
 	&"dog": {count = 2, db = -17.0, pitch = 0.06, unit = 30.0, reach = 600.0, voices = 1, gap = 6.0, bus = &"Ambience"},
 	&"engine": {count = 1, db = -17.0, unit = 6.0, reach = 70.0, loop = true, bus = &"Ambience"},
 	&"amb_traffic_day": {count = 1, db = -12.0, loop = true, bus = &"Ambience"},
 	&"amb_traffic_night": {count = 1, db = -13.0, loop = true, bus = &"Ambience"},
 	&"amb_city_far": {count = 1, db = -16.0, loop = true, bus = &"Ambience"},
 	&"amb_times_square": {count = 1, db = -13.0, loop = true, bus = &"Ambience"},
-	&"amb_birds": {count = 1, db = -15.0, loop = true, bus = &"Ambience"},
-	&"amb_crickets": {count = 1, db = -18.0, loop = true, bus = &"Ambience"},
 	&"amb_water": {count = 1, db = -13.0, loop = true, bus = &"Ambience"},
+	&"amb_winter_wind": {count = 1, db = -14.0, loop = true, bus = &"Ambience"},
+	&"amb_snow_hush": {count = 1, db = -12.0, loop = true, bus = &"Ambience"},
 	&"amb_wind": {count = 1, db = -16.0, loop = true, bus = &"Ambience"},
+	&"snow_plow": {count = 1, db = -15.0, unit = 12.0, reach = 140.0, loop = true, bus = &"Ambience"},
+	&"rink_skates": {count = 1, db = -16.0, unit = 8.0, reach = 60.0, loop = true, bus = &"Ambience"},
 
 	# The trains on the els (TrainSounds).
 	&"train_rumble": {count = 1, db = -9.0, unit = 18.0, reach = 260.0, loop = true, bus = &"Ambience"},

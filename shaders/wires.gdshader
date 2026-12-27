@@ -22,6 +22,8 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, skip_vertex_transform, shadows_disabled;
 
+#include "res://shaders/winter.gdshaderinc"
+
 // Where the wires hang, in meters from the pole's top (PropMeshes.utility_pole()):
 // the primaries on the crossarm's insulators, PRIMARY_REACH either side of the
 // pole, the third on the pin on its top, the secondary and drops from its
@@ -50,6 +52,9 @@ varying flat float bare;
 varying flat float guy;
 // Meters along the wire from its far end (a guy's anchor).
 varying float from_end;
+// Which edge of the ribbon is the upper one (UV.y's sign), and where this is.
+varying flat float upper;
+varying vec3 wire_position;
 
 void vertex() {
 	float span = length(MODEL_MATRIX[0].xyz);
@@ -114,7 +119,10 @@ void vertex() {
 	vec3 width_way = cross(tangent, to_camera);
 	width_way /= max(length(width_way), 1e-6);
 	float pixel = 2.0 * distance_to_camera / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
-	float half_width = max(radius, 0.5 * wire_min_pixels * pixel);
+	// Snow sits on the cable: a little thicker.
+	float half_width = max(radius * (1.0 + 0.8 * snow_cover), 0.5 * wire_min_pixels * pixel * (1.0 + 0.5 * snow_cover));
+	upper = width_way.y >= 0.0 ? 1.0 : -1.0;
+	wire_position = p + world_offset;
 	half_width *= 1.0 - smoothstep(fade_distance.x, fade_distance.y, distance_to_camera);
 	if (!shown) {
 		half_width = 0.0;
@@ -125,5 +133,8 @@ void vertex() {
 
 void fragment() {
 	vec3 color = guy > 0.5 && from_end < GUARD_LENGTH ? guard_color : mix(cable_color, primary_color, bare);
+	// A white line along the top.
+	float snow = snow_amount(vec3(0.0, 1.0, 0.0), wire_position, 0.9) * step(0.0, UV.y * upper);
+	color = mix(color, snow_color(wire_position), snow);
 	ALBEDO = color * (1.0 - night_darkening * night);
 }

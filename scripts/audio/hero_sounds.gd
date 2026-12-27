@@ -1,52 +1,49 @@
 class_name HeroSounds
 extends Node3D
-## A hero's sounds (a child of every hero: ours, and the copies of other
-## players' heroes): footsteps in step with the run animation (on grass in
-## parks, on boards on the piers), jumps and super jump launches, landings
-## as heavy as the fall, the rush of air while flying, falling and swinging,
-## super speed, webs, punches and dives, swimming, and getting hit. All of
-## it is worked out from the hero's state, which copies get from the
-## network too, so other players sound the same, from where they are (3-D,
-## fading with distance). One-off sounds go through GameAudio; the loops
-## (air, super speed, a super jump's charge) are this node's own players.
+## A hero's sounds (a child of every hero): footsteps timed to walking and
+## running over packed snow or road slush, jumps and landings, and while
+## riding the bicycle its freewheel ratchet, chain, tyres on snow, brake
+## squeal, kickstand and dock clunk, and the bell on R. All of it is worked
+## out from the hero's state, what other players see too, at the hero's
+## position (3-D, fading with distance). One-off sounds go through GameAudio;
+## the loops (the bicycle's) are this node's own players.
 
-## Where in the run animations' loops the feet land, and the swim strokes
-## come (fractions of the loop; measured from the mannequin's foot bones).
-const STEPS := {&"Walk": [0.02, 0.52], &"Jog_Fwd": [0.02, 0.52], &"Sprint": [0.02, 0.55], &"Swim_Fwd": [0.1, 0.6]}
-## Landing faster than this (m/s) thumps, faster than LAND_HEAVY thuds
-## (Hero.SLAM_SPEED and up slams).
-const LAND := 12.0
-const LAND_HEAVY := 25.0
-## Running faster than this (m/s) is super speed: footsteps patter, and the
-## wind of it comes in.
-const SUPER_SPEED := 14.0
-## Heroes further from the listener than this (m) keep their loops quiet.
-const LOOP_RANGE := 200.0
-## Which surface is underfoot is looked up this often (s).
+## Distance walked (m) before the next step, roughly a stride: walking strides
+## are shorter than running ones.
+const WALK_STRIDE := 0.55
+const RUN_STRIDE_PER_SPEED := 0.22
+## Below this speed (m/s) the hero isn't taking steps.
+const STEP_SPEED := 0.45
+## Where in the stride the step sound plays and how often the surface under
+## the hero is checked (s).
 const SURFACE_INTERVAL := 0.3
-## A loop that fades out keeps playing silently this long (s), so jump after
-## jump doesn't restart it (on the web each start copies its buffer).
-const LOOP_LINGER := 5.0
+## A half-width (m) around the sidewalk walking lanes counts as sidewalk.
+const SIDEWALK_RADIUS := 2.5
+## Heroes further from the listener than this (m) keep their loops quiet.
+const LOOP_RANGE := 120.0
+## A loop that fades out keeps playing silently this long (s), so stopping
+## and starting doesn't restart it.
+const LOOP_LINGER := 3.0
+## Impact (m/s) at which a landing thuds, and speed (m/s) at which the brake
+## squeal can be heard.
+const LAND_THUD := 6.0
+const BRAKE_SPEED := 1.0
+## Key that rings the bicycle bell (no project.godot action: handled here).
+const BELL_KEY := KEY_R
 
-enum Loop { AIR_LOW, AIR_HIGH, SPEED, CHARGE }
-const LOOP_SOUNDS: Array[StringName] = [&"air_low", &"air_high", &"speed_loop", &"charge_loop"]
+enum Loop { FREEWHEEL, CHAIN, TIRE }
+const BIKE_LOOPS: Array[StringName] = [&"bike_freewheel", &"bike_chain", &"bike_tire_snow"]
 
 var hero: Hero
 
-var _animation: AnimationPlayer
 var _loops: Array[LoopVoice] = []
 var _mode := &""
 var _grounded := true
-var _in_water := false
-var _punch_id := 0
-var _hurt_time := 0.0
-var _step_animation := &""
-var _step_phase := 0.0
-var _swing_rise := 0.0
-var _zoom_ready := true
-var _surface := &"step_concrete"
-var _odd_step := false
+var _surface := &"step_snow"
 var _surface_cooldown := 0.0
+var _stride_distance := 0.0
+var _braking := false
+var _bike_brake_cooldown := 0.0
 
 
 func _ready() -> void:
@@ -55,14 +52,11 @@ func _ready() -> void:
 		process_mode = Node.PROCESS_MODE_DISABLED
 		return
 	SoundBank.load_all()
-	# After the hero's own physics and PlayerSync's update of copies.
+	# After the hero's own physics and anything that copies remote state.
 	process_physics_priority = 20
-	hero.landed.connect(_on_landed)
-	hero.hurt.connect(_on_hurt)
-	var model := hero.get_node_or_null("Model")
-	if model:
-		_animation = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
-	for sound in LOOP_SOUNDS:
+	if hero.has_signal(&"landed"):
+		hero.connect(&"landed", _on_landed)
+	for sound in BIKE_LOOPS:
 		var player := AudioStreamPlayer3D.new()
 		var entry := SoundBank.entry(sound)
 		var files := SoundBank.streams(sound)
@@ -77,85 +71,21 @@ func _ready() -> void:
 		_loops.append(LoopVoice.new(player, entry.get("db", 0.0), LOOP_LINGER))
 
 
-func _physics_process(_delta: float) -> void:
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo \
+			and (event as InputEventKey).physical_keycode == BELL_KEY:
+		if not _is_local() or hero.frozen or not GameAudio.can_play():
+			return
+		if hero.mode == null or hero.mode.name != &"Bike":
+			return
+		GameAudio.play(&"bike_bell", hero.global_position + Vector3.UP * 1.15)
+		get_viewport().set_input_as_handled()
+
+
+func _physics_process(delta: float) -> void:
 	var start := Time.get_ticks_usec()
-	_update()
+	_update(delta)
 	GameAudio.cost_usec += Time.get_ticks_usec() - start
-
-
-func _update() -> void:
-	var mode: StringName = hero.mode.name if hero.mode else &""
-	var grounded := hero.grounded()
-	var in_water := hero.is_in_water()
-	var melee := hero.get_mode(&"Melee") as MeleeMode
-	if hero.frozen or not GameAudio.can_play():
-		# Nothing happens while frozen (or silent); catch up without sounds.
-		_mode = mode
-		_grounded = grounded
-		_in_water = in_water
-		_punch_id = melee.punch_id
-		_hurt_time = hero.hurt_time
-		for loop in _loops:
-			loop.target = 0.0
-		return
-	var at := hero.global_position
-	if mode != _mode:
-		_mode_changed(_mode, mode)
-		_mode = mode
-
-	# Leaving the ground: a jump, or a super jump's launch.
-	if _grounded and not grounded and not in_water and mode == &"OnFoot":
-		var rise := hero.velocity.y
-		if rise > 20.0:
-			var power := inverse_lerp(20.0, 80.0, minf(rise, 80.0))
-			GameAudio.play(&"launch", at, lerpf(-6.0, 0.0, power))
-			GameAudio.play(&"debris", at, lerpf(-12.0, -4.0, power))
-		elif rise > 3.0:
-			GameAudio.play(&"jump", at)
-	# Into and out of the water.
-	if in_water and not _in_water and hero.velocity.y < -6.0:
-		GameAudio.play(&"splash", at, lerpf(-6.0, 2.0, clampf(-hero.velocity.y / 60.0, 0.0, 1.0)))
-	elif _in_water and not in_water and hero.velocity.y > 5.0:
-		GameAudio.play(&"splash", at, -6.0, 1.2)
-	_grounded = grounded
-	_in_water = in_water
-
-	# Each punch whooshes; the last of a combo is heavier.
-	if melee.punch_id != _punch_id:
-		_punch_id = melee.punch_id
-		if mode == &"Melee":
-			if melee.step >= MeleeMode.COMBO.size() - 1:
-				GameAudio.play(&"whoosh_heavy", at + Vector3.UP)
-				if randf() < 0.5:
-					GameAudio.play(&"hero_effort", at + Vector3.UP * 1.5)
-			else:
-				GameAudio.play(&"whoosh_punch", at + Vector3.UP)
-
-	# Copies of other players' heroes: a hit shows as a fresh stagger.
-	if hero.is_remote() and hero.hurt_time > _hurt_time + 0.05:
-		_on_hurt(0.0)
-	_hurt_time = hero.hurt_time
-
-	# The bottom of a swing.
-	var speed := hero.velocity.length()
-	if mode == &"Swing":
-		var rise := hero.velocity.y
-		if _swing_rise < 0.0 and rise >= 0.0 and speed > 12.0:
-			GameAudio.play(&"whoosh_swing", at, lerpf(-6.0, 0.0, clampf((speed - 12.0) / 40.0, 0.0, 1.0)))
-			if randf() < 0.4:
-				GameAudio.play(&"creak", at + Vector3.UP * 1.5)
-		_swing_rise = rise
-
-	# Breaking into super speed.
-	var flat_speed := hero.horizontal_speed()
-	var running := grounded and mode == &"OnFoot" and not in_water
-	if running and flat_speed > 30.0 and _zoom_ready:
-		_zoom_ready = false
-		GameAudio.play(&"zoom", at)
-	elif flat_speed < 20.0:
-		_zoom_ready = true
-
-	_update_loop_targets(mode, speed, flat_speed, running, grounded, in_water)
 
 
 func _process(delta: float) -> void:
@@ -164,133 +94,165 @@ func _process(delta: float) -> void:
 	GameAudio.cost_usec += Time.get_ticks_usec() - start
 
 
+func _update(delta: float) -> void:
+	var mode: StringName = hero.mode.name if hero.mode else &""
+	var grounded := hero.grounded()
+	if hero.frozen or not GameAudio.can_play():
+		# Nothing happens while frozen (or silent); catch up without sounds.
+		_mode = mode
+		_grounded = grounded
+		for loop in _loops:
+			loop.target = 0.0
+		_stride_distance = 0.0
+		return
+	var at := hero.global_position
+	if mode != _mode:
+		_mode_changed(_mode, mode)
+		_mode = mode
+	# A jump: the soft thump of pushing off.
+	if _grounded and not grounded and mode == &"OnFoot" and hero.velocity.y > 1.2:
+		GameAudio.play(&"jump", at)
+	_grounded = grounded
+	_footsteps(delta, mode, grounded)
+	_bike_state(mode)
+
+
 func _update_loops(delta: float) -> void:
-	if not hero.frozen and GameAudio.can_play():
-		_footsteps(delta)
 	var near := hero.global_position.distance_squared_to(GameAudio.listener()) < LOOP_RANGE * LOOP_RANGE
 	for loop in _loops:
-		if near and GameAudio.can_play():
+		if near and not hero.frozen and GameAudio.can_play():
 			loop.update(delta, 6.0)
 		else:
 			loop.silence()
 
 
-func _update_loop_targets(mode: StringName, speed: float, flat_speed: float, running: bool, grounded: bool,
-		in_water: bool) -> void:
-	# Air rushing past: off the ground, flying (even slowly), swinging or diving.
-	var in_air := (not grounded and not in_water) or mode == &"Flight" or mode == &"Swing" or mode == &"Dive"
-	_loops[Loop.AIR_LOW].target = smoothstep(6.0, 45.0, speed) if in_air else 0.0
-	_loops[Loop.AIR_HIGH].target = smoothstep(40.0, 150.0, speed) if in_air else 0.0
-	_loops[Loop.AIR_LOW].pitch = 0.8 + 0.5 * smoothstep(6.0, 80.0, speed)
-	_loops[Loop.AIR_HIGH].pitch = 0.9 + 0.35 * smoothstep(40.0, 150.0, speed)
-	_loops[Loop.SPEED].target = smoothstep(SUPER_SPEED, 60.0, flat_speed) if running else 0.0
-	_loops[Loop.SPEED].pitch = 0.85 + 0.5 * smoothstep(SUPER_SPEED, 60.0, flat_speed)
-	var on_foot := hero.get_mode(&"OnFoot") as OnFootMode
-	var charging := mode == &"OnFoot" and on_foot.charging and on_foot.charge > 0.0
-	_loops[Loop.CHARGE].target = 0.35 + 0.65 * on_foot.charge if charging else 0.0
-	_loops[Loop.CHARGE].pitch = 0.6 + 0.9 * on_foot.charge
-
-
-## Whether one of the loops (Loop) can be heard (for tests).
-func loop_on(loop: Loop) -> bool:
-	return _loops[loop].on and _loops[loop].gain >= LoopVoice.SILENT
-
-
-## A footstep (or swim stroke) each time the run animation's loop passes
-## where a foot lands.
-func _footsteps(delta: float) -> void:
+## Footsteps timed to distance covered on foot: a step every stride, shorter
+## strides for walking, longer for running, so the rate rises with speed.
+func _footsteps(delta: float, mode: StringName, grounded: bool) -> void:
 	_surface_cooldown -= delta
-	var swimming := hero.is_in_water()
-	var stepping := hero.mode.name == &"OnFoot" and (hero.grounded() or swimming) and hero.horizontal_speed() > 0.6
-	var animation: StringName = _animation.assigned_animation if _animation else &""
-	var length := _animation.current_animation_length if _animation else 0.0
-	if not stepping or not STEPS.has(animation) or length <= 0.0:
-		_step_animation = &""
+	var speed := hero.horizontal_speed()
+	if mode != &"OnFoot" or not grounded or speed < STEP_SPEED:
+		_stride_distance = 0.0
 		return
-	var phase := _animation.current_animation_position / length
-	if animation == _step_animation:
-		for contact: float in STEPS[animation]:
-			var crossed := (_step_phase < contact and contact <= phase) if phase >= _step_phase \
-				else (contact > _step_phase or contact <= phase)
-			if crossed:
-				_step(swimming)
-	_step_animation = animation
-	_step_phase = phase
-
-
-func _step(swimming: bool) -> void:
-	var at := hero.global_position
-	if swimming:
-		GameAudio.play(&"swim", at)
+	var stride := WALK_STRIDE + RUN_STRIDE_PER_SPEED * minf(speed, 8.0)
+	_stride_distance += speed * delta
+	if _stride_distance < stride:
 		return
+	_stride_distance = fmod(_stride_distance, stride)
 	if _surface_cooldown <= 0.0:
 		_surface_cooldown = SURFACE_INTERVAL
 		_surface = _surface_at(hero.world_position())
-	var speed := hero.horizontal_speed()
-	if speed > SUPER_SPEED:
-		# Every other step: a patter under the wind of it.
-		_odd_step = not _odd_step
-		if _odd_step:
-			GameAudio.play(_surface, at, -5.0, 1.15)
-	elif speed < 3.0:
-		GameAudio.play(_surface, at, -5.0)  # walking
-	else:
-		GameAudio.play(_surface, at)
+	# Walking quieter than jogging and running, and slightly pitched by pace.
+	var walking := speed < 2.5
+	var db := -5.0 if walking else 0.0
+	var pitch := lerpf(0.92, 1.08, clampf((speed - 1.4) / 5.0, 0.0, 1.0))
+	GameAudio.play(_surface, hero.global_position, db, pitch)
 
 
-## Grass in parks, boards on piers and boardwalks, else concrete (roofs too).
+## Packed snow on parks, sidewalk lanes, roofs and bridges; slush on roads.
 func _surface_at(world_position: Vector3) -> StringName:
 	var spot := Soundscape.shared().sample(world_position)
 	if world_position.y - spot.a > 4.0:
-		return &"step_concrete"  # up on a roof or a bridge
+		return &"step_snow"  # roof or bridge, off the road
 	if spot.r > 0.55:
-		return &"step_grass"
-	if spot.g > 0.45 and world_position.y < 8.0:
-		return &"step_wood"
-	return &"step_concrete"
+		return &"step_snow"  # park
+	if _near_sidewalk(world_position):
+		return &"step_snow"
+	return &"step_slush"
+
+
+## Whether the spot is within SIDEWALK_RADIUS of a sidewalk walking lane.
+func _near_sidewalk(world_position: Vector3) -> bool:
+	var city := hero.get(&"city") as CityStreamer
+	if city == null:
+		return false
+	var lanes := city.lanes_near(world_position, SIDEWALK_RADIUS)
+	if lanes.is_empty():
+		return false
+	var point := Vector2(world_position.x, world_position.z)
+	var limit := SIDEWALK_RADIUS * SIDEWALK_RADIUS
+	for lane in lanes:
+		if lane.is_empty():
+			continue
+		var previous := Vector2(lane[0].x, lane[0].z)
+		if previous.distance_squared_to(point) < limit:
+			return true
+		for i in range(1, lane.size()):
+			var next := Vector2(lane[i].x, lane[i].z)
+			if _segment_distance_squared(point, previous, next) < limit:
+				return true
+			previous = next
+	return false
+
+
+static func _segment_distance_squared(point: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var length := ab.length_squared()
+	var t := clampf((point - a).dot(ab) / length, 0.0, 1.0) if length > 1e-8 else 0.0
+	return point.distance_squared_to(a + ab * t)
+
+
+## The bicycle's loops: freewheel ratchet when coasting, chain while pedalling,
+## tyres rolling on snow, and a brake squeal on braking or skidding. Speed sets
+## their pitch and loudness; the Bike mode's optional pedalling, braking and
+## skid properties (read with get) decide which are heard.
+func _bike_state(mode: StringName) -> void:
+	var speed := hero.horizontal_speed()
+	if mode != &"Bike":
+		for loop in _loops:
+			loop.target = 0.0
+		_braking = false
+		return
+	var bike := hero.get_node_or_null("Bike")
+	var pedalling := bool(bike.get(&"pedalling")) if bike else false
+	var braking := float(bike.get(&"braking")) if bike else 0.0
+	var skid := float(bike.get(&"skid")) if bike else 0.0
+	var rolling := smoothstep(0.15, 1.2, speed)
+	# Coasting: the pawls tick; faster wheels tick quicker and louder.
+	var coasting := 0.0 if pedalling else rolling
+	_loops[Loop.FREEWHEEL].target = coasting
+	_loops[Loop.FREEWHEEL].pitch = clampf(0.45 + 0.28 * speed, 0.4, 2.8)
+	# Pedalling: the chain and sprockets turn softly.
+	_loops[Loop.CHAIN].target = rolling if pedalling else 0.0
+	_loops[Loop.CHAIN].pitch = clampf(0.65 + 0.11 * speed, 0.65, 1.55)
+	# Tyres on packed snow: always there, swelling as the bike picks up speed.
+	_loops[Loop.TIRE].target = 0.12 + 0.88 * smoothstep(0.6, 7.5, speed)
+	_loops[Loop.TIRE].pitch = clampf(0.68 + 0.055 * speed, 0.65, 1.35)
+	# The brake squeal is a short one-shot, not a loop: on braking or skid.
+	_bike_brake_cooldown -= get_physics_process_delta_time()
+	var holding := braking > 0.15 and speed > BRAKE_SPEED
+	if (holding or skid > 0.2) and not _braking and _bike_brake_cooldown <= 0.0 and speed > BRAKE_SPEED:
+		_bike_brake_cooldown = 0.35
+		var amount := clampf(maxf(braking, skid), 0.0, 1.0)
+		GameAudio.play(&"bike_brake", hero.global_position + Vector3.DOWN * 0.3,
+			lerpf(-7.0, -1.0, amount), lerpf(0.92, 1.12, clampf(speed / 8.0, 0.0, 1.0)))
+	_braking = holding or skid > 0.2
 
 
 func _mode_changed(from: StringName, to: StringName) -> void:
-	var at := hero.global_position
-	match to:
-		&"Swing":
-			GameAudio.play(&"thwip", at + Vector3.UP * SwingMode.HAND_HEIGHT)
-			if randf() < 0.5:
-				GameAudio.play(&"creak", at + Vector3.UP * SwingMode.HAND_HEIGHT, -3.0)
-		&"Dive":
-			GameAudio.play(&"dive", at)
-		&"Flight":
-			GameAudio.play(&"takeoff", at)
-		&"KnockedOut":
-			GameAudio.play(&"body_fall", at)
-			GameAudio.play(&"hero_hurt", at + Vector3.UP, 3.0, 0.9)
-	if from == &"Swing" and to != &"Dive":
-		GameAudio.play(&"web_release", at + Vector3.UP * SwingMode.HAND_HEIGHT)
-	elif from == &"KnockedOut":
-		GameAudio.play(&"powerup", at)
+	var at := hero.global_position + Vector3.DOWN * 0.8
+	if to == &"Bike":
+		var bike := hero.get_node_or_null("Bike")
+		if bike and bike.has_method(&"near_dock") and bike.call(&"near_dock"):
+			GameAudio.play(&"bike_dock", at)
+		else:
+			GameAudio.play(&"bike_kickstand", at)
+	elif from == &"Bike":
+		GameAudio.play(&"bike_kickstand", at)
 
 
 func _on_landed(impact_speed: float) -> void:
 	if hero.frozen or not GameAudio.can_play():
 		return
-	var at := hero.global_position
-	if impact_speed >= Hero.SLAM_SPEED or hero.slam_pending or _mode == &"Dive":
-		var power := clampf(inverse_lerp(Hero.SLAM_SPEED, Hero.MAX_FALL_SPEED, impact_speed), 0.0, 1.0)
-		GameAudio.play(&"slam", at, lerpf(-4.0, 0.0, power))
-		GameAudio.play(&"debris", at, lerpf(-6.0, 0.0, power))
-	elif impact_speed >= LAND_HEAVY:
-		GameAudio.play(&"land_heavy", at)
-		GameAudio.play(&"debris", at, -8.0)
-	elif impact_speed >= LAND:
-		GameAudio.play(&"land", at)
-	elif impact_speed >= 4.0:
-		GameAudio.play(_surface_at(hero.world_position()), at, -1.0, 0.9)
+	if impact_speed >= LAND_THUD:
+		GameAudio.play(&"land", hero.global_position, 0.0, clampf(0.9 + 0.03 * impact_speed, 0.9, 1.2))
 
 
-func _on_hurt(_damage: float) -> void:
-	if not GameAudio.can_play():
-		return
-	var chest := hero.global_position + Vector3.UP * 1.3
-	GameAudio.play(&"punch", chest, -2.0)
-	if randf() < 0.7:
-		GameAudio.play(&"hero_hurt", chest)
+func _is_local() -> bool:
+	# Only our hero (in the "player" group) rings its bell.
+	return hero.is_in_group(&"player")
+
+
+## Whether a loop (Loop) can be heard (for tests).
+func loop_on(loop: Loop) -> bool:
+	return _loops[loop].on and _loops[loop].gain >= LoopVoice.SILENT

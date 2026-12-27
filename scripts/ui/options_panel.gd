@@ -1,29 +1,6 @@
 class_name OptionsPanel
 extends Control
-## The options menu: O opens and closes it (Esc too in the desktop builds;
-## a gamepad's Start), and so do the gear button on touch screens and the
-## HUD's Options button. Four pages:
-##   Hero      saved costume, hair, headgear and colors with a live preview
-##   Game      going to an address, graphics quality (Auto, Low, Medium,
-##             High), time of day, full screen, FPS and stats, joining the
-##             public game automatically
-##   Sound     Master, Effects and Ambience volumes, and the sound switch (N)
-##   Controls  look speed (mouse, or fingers on touch screens), up and down
-##             swapped, and what the keys (or touch buttons) do
-## Changes apply at once and are remembered (Settings; a slider saves once
-## it stops moving). Its Co-op button opens the co-op menu instead: one menu
-## at a time. In single player the game pauses while it's open (the sound
-## goes on); in co-op it doesn't (Net.state).
-##
-## Looks like CoopPanel: a dark panel over the dimmed game, which a click
-## closes. Works with the mouse, keys (Tab or arrows, Enter or Space) and
-## gamepads, and fingers (TouchControls sends the first one as a mouse). It
-## frees the mouse while open; closing it with a click (Resume, or the game
-## around it) captures it again, as do keys in the desktop builds; in the
-## browser the next click does (browsers only lock the pointer for a click).
-## On touch screens (use_touch_layout) its buttons are tall enough to tap, it
-## keeps clear of the screen's notches, and its page scrolls when the screen
-## is too short to show all of it.
+## A pause menu with local travel, graphics, sound and controls.
 
 signal toggled(open: bool)
 ## The Go to box found a place on the map (world position, y 0); the menu
@@ -38,49 +15,28 @@ const SAVE_DELAY := 0.4
 ## How often the open menu checks for changes made elsewhere (N, T, the
 ## browser leaving full screen).
 const REFRESH_INTERVAL := 0.25
-const PAGE_NAMES: Array[String] = ["Game", "Hero", "Sound", "Controls"]
+const PAGE_NAMES: Array[String] = ["Game", "Sound", "Controls"]
 const LEVEL_NAMES: Array[String] = ["Low", "Medium", "High"]
 const TIME_NAMES: Array[String] = ["Dawn", "Day", "Dusk", "Night"]
 const VOLUME_NAMES := {"volume_master": "Master volume", "volume_effects": "Effects", "volume_ambience": "Ambience"}
 const KEYS: Array[Array] = [
-	["W A S D", "move"],
-	["Mouse", "look around (click the game first)"],
-	["Left mouse", "punch; in the air, a dive attack (hold W to call it off)"],
-	["Space", "jump; hold for a super jump"],
-	["Shift", "super speed"],
-	["F", "fly; Space and C go up and down"],
-	["E, right mouse", "web swing (hold)"],
-	["M", "co-op"],
-	["O", "options (this menu)"],
-	["N", "sound off and on"],
-	["T", "time of day"],
-	["F1", "free camera (wheel: its speed)"],
-]
-const DESKTOP_KEYS: Array[Array] = [
-	["Esc", "options too"],
-	["F11", "full screen"],
-]
-const TOUCH_HELP: Array[Array] = [
-	["Left side", "move: the stick follows your thumb"],
-	["Drag elsewhere", "look around"],
-	["PUNCH", "punch; DIVE in the air (push the stick up to call it off)"],
-	["JUMP", "hold for a super jump; UP while flying"],
-	["WEB", "hold to swing"],
-	["FLY", "fly; DOWN goes down"],
-	["SPEED", "super speed, on and off"],
-	["CO-OP", "play with friends"],
+	["W A S D", "Walk or steer. W pedals, S brakes then backs up"],
+	["Mouse", "Click to look around"],
+	["Shift", "Run or pedal harder"],
+	["Space", "Hop on foot"],
+	["B", "Bring a bike here"],
+	["E", "Take a bike at a dock, mount or dismount"],
+	["R", "Ring the bike bell"],
+	["V", "Switch first and third person"],
+	["O / Esc", "Options"],
+	["T / N", "Change time of day / mute"],
+	["F1 / F11", "Free camera / full screen"],
 ]
 
-## Set by Game.
-var coop_panel: CoopPanel
 var quality: Quality
 var time_of_day: TimeOfDay
 ## For the Go to box: whether a place found is on the map.
 var city: CityStreamer
-## The ?stats text (DebugHud): "Show FPS and stats" shows and hides it.
-var debug_label: Control
-
-var _touch := false
 var _panel: PanelContainer
 var _scroll: ScrollContainer
 var _pages: Array[Control] = []
@@ -92,14 +48,11 @@ var _quality_note: Label
 var _quality_picked := false
 var _time_buttons: Array[Button] = []
 var _fullscreen: Button
-var _stats: Button
-var _public: Button
 var _sound: Button
 var _invert: Button
 var _address: LineEdit
 var _address_go: Button
 var _address_note: Label
-var _search: AddressSearch
 var _sliders := {}  # setting key -> HSlider
 var _resume: Button
 var _paused_game := false
@@ -134,15 +87,8 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	process_mode = Node.PROCESS_MODE_ALWAYS  # (it pauses the game)
 	visible = false
-	_search = AddressSearch.new()
-	_search.found.connect(_on_place_found)
-	_search.failed.connect(_show_address_note)
-	add_child(_search)
 	_build()
 	resized.connect(_fit)
-	Net.state_changed.connect(func() -> void:
-		if _paused_game and Net.state != Net.State.OFFLINE:
-			_set_paused(false))  # co-op goes on
 
 
 ## Opens the menu; `by_key` puts the keyboard's focus on it.
@@ -188,34 +134,11 @@ func toggle(by_key := false) -> void:
 		open(by_key)
 
 
-## Set up for fingers: taller rows and buttons, the touch buttons' help
-## instead of the keys', and the finger's look speed.
-func use_touch_layout() -> void:
-	if _touch:
-		return
-	_touch = true
-	for child in get_children():
-		if child != _search:
-			child.free()
-	_pages.clear()
-	_tabs.clear()
-	_quality_buttons.clear()
-	_time_buttons.clear()
-	_sliders.clear()
-	_build()
-	if visible:
-		_refresh()
-		_refresh_sliders()
-
-
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not visible or is_typing():
 		return
 	if event.is_action_pressed(&"options_menu") or event.is_action_pressed(&"ui_cancel"):
 		close()
-		get_viewport().set_input_as_handled()
-	elif event.is_action_pressed(&"coop_menu"):
-		_open_coop()
 		get_viewport().set_input_as_handled()
 
 
@@ -229,7 +152,7 @@ func _input(event: InputEvent) -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	# A click on the dimmed game around it closes the menu, as the button
-	# comes up (closed while it's down, the hero would punch).
+	# comes up.
 	if event is InputEventMouseButton:
 		if not event.pressed:
 			close(true)
@@ -255,18 +178,12 @@ func _process(delta: float) -> void:
 
 
 func _set_paused(on: bool) -> void:
-	if on and Net.state == Net.State.OFFLINE and not get_tree().paused:
+	if on and not get_tree().paused:
 		get_tree().paused = true
 		_paused_game = true
 	elif not on and _paused_game:
 		_paused_game = false
 		get_tree().paused = false
-
-
-func _open_coop() -> void:
-	close(false, false)
-	if coop_panel:
-		coop_panel.open()
 
 
 ## Shows what's set now (N, T or the browser may have changed some).
@@ -290,8 +207,6 @@ func _refresh() -> void:
 		for i in _time_buttons.size():
 			_time_buttons[i].set_pressed_no_signal(i == phase)
 	_set_toggle(_fullscreen, Device.is_fullscreen())
-	_set_toggle(_stats, debug_label != null and debug_label.visible)
-	_set_toggle(_public, bool(Settings.get_value("online_public", true)))
 	_set_toggle(_sound, not GameAudio.is_muted())
 	_set_toggle(_invert, ThirdPersonCamera.look_y_sign() < 0.0)
 
@@ -346,9 +261,6 @@ func _fit() -> void:
 	if _panel == null or not is_inside_tree():
 		return
 	var area := Rect2(Vector2.ZERO, size)
-	if _touch:
-		var insets := Device.safe_area_css() * (Device.pixel_ratio() / get_window().content_scale_factor)
-		area = Rect2(area.position + Vector2(insets.x, insets.y), area.size - Vector2(insets.x + insets.z, insets.y + insets.w))
 	area = area.grow(-8.0)
 	var width := minf(WIDTH, area.size.x)
 	var content := 0.0
@@ -369,14 +281,14 @@ func _build() -> void:
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.08, 0.09, 0.12, 0.94)
 	style.set_corner_radius_all(8)
-	style.set_content_margin_all(16.0 if _touch else 22.0)
+	style.set_content_margin_all(22.0)
 	panel.add_theme_stylebox_override("panel", style)
 	panel.theme = _theme()
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(panel)
 
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 10 if _touch else 14)
+	column.add_theme_constant_override("separation", 14)
 	panel.add_child(column)
 
 	var title_row := HBoxContainer.new()
@@ -384,14 +296,10 @@ func _build() -> void:
 	column.add_child(title_row)
 	var title := Label.new()
 	title.text = "OPTIONS"
-	title.add_theme_font_size_override("font_size", 22 if _touch else 26)
-	title.custom_minimum_size.x = 130.0 if _touch else 150.0
+	title.add_theme_font_size_override("font_size", 26)
+	title.custom_minimum_size.x = 150.0
 	title_row.add_child(title)
 	var tab_row := title_row
-	if _touch:
-		tab_row = HBoxContainer.new()
-		tab_row.add_theme_constant_override("separation", 6)
-		column.add_child(tab_row)
 	var tab_group := ButtonGroup.new()
 	for i in PAGE_NAMES.size():
 		var tab := _segment(PAGE_NAMES[i])
@@ -407,18 +315,14 @@ func _build() -> void:
 	var pages := VBoxContainer.new()
 	pages.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_scroll.add_child(pages)
-	for page in [_game_page(), HeroCustomizationPage.create(_touch), _sound_page(), _controls_page()]:
+	for page in [_game_page(), _sound_page(), _controls_page()]:
 		pages.add_child(page)
 		_pages.append(page)
 
 	var footer := HBoxContainer.new()
 	footer.add_theme_constant_override("separation", 10)
 	column.add_child(footer)
-	var coop := Button.new()
-	coop.text = "Co-op..."
-	coop.pressed.connect(_open_coop)
-	footer.add_child(coop)
-	var hint := _note("" if _touch else ("O or Esc closes this menu" if not Device.is_web() else "O closes this menu"))
+	var hint := _note("O or Esc closes this menu")
 	hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -427,9 +331,6 @@ func _build() -> void:
 	_resume.text = "Resume"
 	_resume.pressed.connect(close.bind(true))
 	footer.add_child(_resume)
-	if _touch:
-		for button: Button in [coop, _resume]:
-			button.custom_minimum_size.y = 44.0
 	_show_page(_page)
 
 
@@ -438,7 +339,7 @@ func _game_page() -> VBoxContainer:
 	var go_to := HBoxContainer.new()
 	go_to.add_theme_constant_override("separation", 8)
 	_address = LineEdit.new()
-	_address.placeholder_text = "Address, place or ZIP code"
+	_address.placeholder_text = "Address, nearby street or lat, lon"
 	_address.max_length = 120
 	_address.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_address.text_submitted.connect(func(_text: String) -> void: _go_to_address())
@@ -448,16 +349,8 @@ func _game_page() -> VBoxContainer:
 	_address_go.custom_minimum_size.x = 64.0
 	_address_go.pressed.connect(_go_to_address)
 	go_to.add_child(_address_go)
-	if _touch:
-		_address.custom_minimum_size.y = 44.0
-		_address_go.custom_minimum_size.y = 44.0
-		if Device.is_web():
-			var field := WebTextField.new()
-			field.line_edit = _address
-			field.capitals = false
-			go_to.add_child(field)
 	_row(page, "Go to", go_to)
-	_address_note = _note("A street address in the five boroughs, like 350 5th Ave, Manhattan.")
+	_address_note = _note("Try 350 5th Ave, Bryant Park, a nearby crossing like 7 Av & W 45 St, or coordinates.")
 	_address_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	page.add_child(_address_note)
 	var levels := HBoxContainer.new()
@@ -491,20 +384,16 @@ func _game_page() -> VBoxContainer:
 			Settings.set_value("fullscreen", on)
 		_refresh_cooldown = 0.3)  # (then shows what the browser did)
 	_row(page, "Full screen", _fullscreen).visible = Device.can_fullscreen()
-	_stats = _switch(func(on: bool) -> void:
-		Settings.set_value("show_stats", on)
-		if debug_label:
-			debug_label.visible = on)
-	_row(page, "Show FPS and stats", _stats)
-	_public = _switch(func(on: bool) -> void: Settings.set_value("online_public", on))
-	_row(page, "Join the public game automatically", _public)
 	return page
 
 
 func _go_to_address() -> void:
-	_show_address_note("Looking it up...")
-	_address_go.disabled = true
-	_search.search(_address.text)
+	var query := _address.text.strip_edges()
+	var at := StreetGuide.lookup(query, city)
+	if at == Vector3.INF:
+		_show_address_note("No offline match. Try a nearby street or latitude, longitude.")
+	else:
+		_on_place_found(at, query)
 
 
 func _on_place_found(world_position: Vector3, label: String) -> void:
@@ -531,13 +420,13 @@ func _sound_page() -> VBoxContainer:
 	_sound = _switch(func(on: bool) -> void:
 		if on == GameAudio.is_muted():
 			GameAudio.toggle_mute())
-	_row(page, "Sound" if _touch else "Sound (N)", _sound)
+	_row(page, "Sound (N)", _sound)
 	return page
 
 
 func _controls_page() -> VBoxContainer:
 	var page := _page_box()
-	var key := "look_touch" if _touch else "look_mouse"
+	var key := "look_mouse"
 	var slider := _slider(25.0, 300.0, 5.0, func(value: float) -> void: _save_later(key, value / 100.0))
 	_sliders[key] = slider
 	_row(page, "Look speed", slider.get_parent())
@@ -547,9 +436,7 @@ func _controls_page() -> VBoxContainer:
 	help.columns = 2
 	help.add_theme_constant_override("h_separation", 16)
 	help.add_theme_constant_override("v_separation", 3)
-	var lines: Array[Array] = []
-	lines.assign(TOUCH_HELP if _touch else KEYS + (DESKTOP_KEYS if not Device.is_web() else []))
-	for line in lines:
+	for line in KEYS:
 		var name := Label.new()
 		name.text = line[0]
 		name.add_theme_color_override("font_color", KEY_COLOR)
@@ -560,7 +447,7 @@ func _controls_page() -> VBoxContainer:
 		what.add_theme_font_size_override("font_size", 14)
 		what.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.8))
 		help.add_child(what)
-	var heading := _note("TOUCH CONTROLS" if _touch else "KEYS")
+	var heading := _note("KEYS")
 	page.add_child(heading)
 	page.add_child(help)
 	return page
@@ -569,7 +456,7 @@ func _controls_page() -> VBoxContainer:
 func _page_box() -> VBoxContainer:
 	var page := VBoxContainer.new()
 	page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	page.add_theme_constant_override("separation", 6 if _touch else 10)
+	page.add_theme_constant_override("separation", 10)
 	return page
 
 
@@ -579,7 +466,7 @@ func _row(page: VBoxContainer, label: String, control: Control) -> HBoxContainer
 	row.add_theme_constant_override("separation", 12)
 	var name := Label.new()
 	name.text = label
-	name.custom_minimum_size.x = 200.0 if _touch else 280.0
+	name.custom_minimum_size.x = 280.0
 	name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	name.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	row.add_child(name)
@@ -596,7 +483,7 @@ func _segment(text: String) -> Button:
 	button.text = text
 	button.toggle_mode = true
 	button.theme_type_variation = &"SegmentButton"
-	button.custom_minimum_size = Vector2(74.0, 44.0 if _touch else 34.0)
+	button.custom_minimum_size = Vector2(74.0, 34.0)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	return button
 
@@ -627,7 +514,7 @@ func _slider(from: float, to: float, step: float, on_changed: Callable) -> HSlid
 	slider.step = step
 	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	slider.custom_minimum_size.y = 44.0 if _touch else 30.0
+	slider.custom_minimum_size.y = 30.0
 	box.add_child(slider)
 	var value := Label.new()
 	value.custom_minimum_size.x = 52.0
@@ -651,11 +538,11 @@ func _note(text: String) -> Label:
 	return note
 
 
-## CoopPanel's buttons, page tabs and segments that light up when chosen,
+## Buttons, page tabs and segments that light up when chosen,
 ## and sliders big enough for a thumb.
 func _theme() -> Theme:
 	var theme := Theme.new()
-	theme.default_font_size = 15 if _touch else 16
+	theme.default_font_size = 16
 	var colors := {
 		"Button": {"normal": Color(0.2, 0.32, 0.55), "hover": Color(0.26, 0.4, 0.66),
 			"pressed": Color(0.14, 0.24, 0.42), "disabled": Color(0.2, 0.2, 0.22)},
@@ -689,7 +576,7 @@ func _theme() -> Theme:
 	theme.set_stylebox("slider", "HSlider", track)
 	theme.set_stylebox("grabber_area", "HSlider", filled)
 	theme.set_stylebox("grabber_area_highlight", "HSlider", lit)
-	var grabber := 26 if _touch else 18
+	var grabber := 18
 	theme.set_icon("grabber", "HSlider", _dot(grabber, Color(0.92, 0.94, 1.0)))
 	theme.set_icon("grabber_highlight", "HSlider", _dot(grabber, Color.WHITE))
 	theme.set_icon("grabber_disabled", "HSlider", _dot(grabber, Color(0.5, 0.5, 0.5)))

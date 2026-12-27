@@ -97,48 +97,31 @@ Every sound is either synthesized for the game or cut from recordings
 dedicated to the public domain under Creative Commons 0 (CC0 1.0, which
 asks for no credit; they're listed anyway). `tools/audio/build_sounds.py`
 downloads them (checking each Freesound page says CC0), cuts, loops and
-normalizes them into `assets/audio/`; `scripts/audio/sound_bank.gd` says
-which file is which sound.
+normalizes them into `assets/audio/`; `tools/winter/make_sounds.py`
+synthesizes the winter needs (footsteps on snow and slush, the bicycle and
+its bell, dock and kickstand, winter wind, falling-snow hush, the snowplough
+and rink skates) with numpy; `scripts/audio/sound_bank.gd` says which file
+is which sound.
 
-- **Synthesized** (numpy, in `build_sounds.py`): punch, swing and dive
-  whooshes, web shots and releases, take-off, super speed's zoom and wind,
-  the air rushing past, a super jump's charge and launch, heavy landings,
-  rubble, getting back up, wind up high, and the trains on the els'
-  rumble and squeal; the day, night, distant-city and Times Square traffic
-  beds (no recorded crowd or conversation).
-- **Kenney** (kenney.nl, CC0): "Impact Sounds" (footsteps on concrete,
-  grass and wood; punches; soft landings), "RPG Audio" (cloth for jumps,
-  creaks for the web's tension), "Sci-fi Sounds" (the low explosion under a
-  ground slam), "Interface Sounds" (the sound switch's click).
+- **Synthesized** (numpy): in `tools/winter/make_sounds.py`, the winter
+  sounds listed above; in `tools/audio/build_sounds.py`, wind up high, and
+  the trains on the els' rumble and squeal, the day, night, distant-city
+  and Times Square traffic beds (no recorded crowd or conversation).
+- **Kenney** (kenney.nl, CC0): "Impact Sounds" (soft landings), "RPG Audio"
+  (cloth for jumps), "Interface Sounds" (the sound switch's click).
 - **Freesound** (freesound.org, each CC0), by uploader:
-  - Nature beds: cynthia_1968, "morning-birds-urban-city-ambience-field-recording"
-    (578150, birds); kyles, "crickets night short nice some skyline
-    Montreal, Canada" (455685, crickets); craigsmith, "G54-04-Pier Lap"
-    (438839, waves lapping).
-  - Around the city: Shankfosho, "Park Birds [Clean]" (688301, bird
-    calls); brunoboselli, "Distant Ambulance Siren" (469363) and TRP,
-    "200829 Sirens, distant, ambulence, police, urban echoes roof" (568814),
-    far sirens; horns from DuranBurrus, "Car Horn" (547667), Brett+Butter,
-    "Car Horn Honk 01 - Single, Distant - EXT Day Brooklyn Street corner"
-    (553150), DeVern, "Car Horn Honk" (349922), kyles, "truck real horn
-    honk quick polite warning" (637923) and BiblicalBricksProductions, "Car
-    honk" (196139); AndrewAlexander, "car_idle_ext_loop" (369054, passing
-    cars' engines); qubodup, "Distant Dog Bark" (813116) and Sadiquecat,
-    "Thuir Distant dog bark" (792440).
-  - Voices: CalGre, "Good Guy Grunts" (467132, the hero) and "Evil Guy
-    Grunts" (467121, thugs hurt); ale-batec, "Male Fight Grunts" (511023,
-    thugs swinging); unfa, "Medium Male Pain Grunts" (610998, thugs going
-    down); metrostock99, "HEY VERY LOW 4" (345083) and craigsmith, "R07-46
-    Men with Gruff Voices Grunting" (480787), thugs' shouts; screams of
-    fleeing bystanders from queen_westeros, "MAN SCREAM" (222582),
-    EricSueiro, "woman scream" (220814), starnezio, "woman scream" (609973),
-    ColtoBene, "Woman Scream" (670315) and JalynCatbtg, "Woman Screaming"
-    (618193).
-  - Bodies and water: leonelmail, "BODY FALL - V HVY - DIRT" (504626);
-    "Body fall_02" (346694, by a since-deleted user); raubana, "Body Fall
-    Over" (82027); Logicogonist, "splash 1b" (807962); qubodup, "Waboba
-    Moon Ball Water Splash 9" (867464); craigsmith, "G54-26-Person
-    Swimming" (438845).
+  - Nature: craigsmith, "G54-04-Pier Lap" (438839, waves lapping).
+  - Around the city: brunoboselli, "Distant Ambulance Siren" (469363) and
+    TRP, "200829 Sirens, distant, ambulence, police, urban echoes roof"
+    (568814), far sirens; horns from DuranBurrus, "Car Horn" (547667),
+    Brett+Butter, "Car Horn Honk 01 - Single, Distant - EXT Day Brooklyn
+    Street corner" (553150), DeVern, "Car Horn Honk" (349922), kyles,
+    "truck real horn honk quick polite warning" (637923) and
+    BiblicalBricksProductions, "Car honk" (196139); AndrewAlexander,
+    "car_idle_ext_loop" (369054, passing cars' engines); qubodup, "Distant
+    Dog Bark" (813116) and Sadiquecat, "Thuir Distant dog bark" (792440).
+  - Water: Logicogonist, "splash 1b" (807962); qubodup, "Waboba Moon Ball
+    Water Splash 9" (867464); craigsmith, "G54-26-Person Swimming" (438845).
 - **Soundscape map** (`assets/audio/soundscape.png`, from the city's land
   cover map and the USGS elevation model above, by
   `tools/audio/soundscape_map.py`): where parks, water and built-up blocks

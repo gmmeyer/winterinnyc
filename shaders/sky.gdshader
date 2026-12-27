@@ -49,7 +49,7 @@ uniform vec3 moon_direction = vec3(0.6088, -0.6691, -0.4263);
 uniform float dusk_band = 0.6;
 // Night: the city's glow along the horizon (and under the clouds), and how
 // high it reaches (in sin(elevation)).
-uniform vec3 city_glow : source_color = vec3(0.95, 0.55, 0.28);
+uniform vec3 city_glow : source_color = vec3(0.86, 0.62, 0.48);
 uniform float city_glow_strength = 0.22;
 uniform float city_glow_height = 0.07;
 // Stars: share of sky cells with one, their brightness and size.
@@ -66,7 +66,7 @@ uniform float moon_glow = 0.25;
 // takes at night.
 uniform float overcast : hint_range(0.0, 1.0) = 0.0;
 uniform float overcast_sun_glow = 0.12;
-uniform float overcast_city_glow = 1.3;
+uniform float overcast_city_glow = 0.55;
 
 float cloud_hash(vec2 p) {
 	return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);

@@ -22,7 +22,6 @@
 // sky, walls' feet catch the street lights, and at night windows, signs,
 // rides and floodlights glow.
 shader_type spatial;
-render_mode ambient_light_disabled;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -129,6 +128,7 @@ struct Surface {
 	vec3 albedo;
 	vec3 emission;      // light of its own
 	float glass;        // how much of the pixel is reflective glass
+	float ledge;        // how much of it is a ledge snow can lie on
 };
 
 // --- Helpers, as in building.gdshader ---
@@ -442,6 +442,7 @@ Surface landmark_wall_2(int material, int variant, vec2 p, vec2 fp, float width,
 	Surface s;
 	s.emission = vec3(0.0);
 	s.glass = 0.0;
+	s.ledge = 0.0;
 	float pixel = max(fp.x, fp.y);
 
 	// The wall's stone.
@@ -628,6 +629,8 @@ Surface landmark_wall_2(int material, int variant, vec2 p, vec2 fp, float width,
 			// battlement.
 			float x = p.x - 0.5 * width;
 			color *= 1.0 - 0.2 * stripes((p.y - 1.0) / 10.2, 0.03, fp.y / 10.2);
+			// Snow along the string courses.
+			s.ledge = stripes((p.y - 1.0) / 10.2 - 0.03, 0.02, fp.y / 10.2);
 			arch_q = vec2(mod(x + 3.1, 1.55) - 0.775, p.y);
 			arch = vec3(0.85 * step(abs(x), 3.1), 31.0, 37.6);
 		} else if (p.y < 59.0) {
@@ -1001,11 +1004,15 @@ Surface landmark_wall_2(int material, int variant, vec2 p, vec2 fp, float width,
 			color *= 1.0 - 0.3 * band(inset, -0.4, -0.15, pixel);
 		}
 		color = mix(color, glass, open);
+		// Snow on the sill.
+		s.ledge = max(s.ledge, band(p.y, arch.y - 0.04, arch.y + 0.16, fp.y)
+				* band(abs(arch_q.x), -1.0, 0.5 * arch.x + 0.15, fp.x) * step(1.0, arch.y));
 		s.glass = max(s.glass, open * (pointed ? 0.4 * glazed : 0.6));
 		s.emission += srgb(pointed ? LAMP_WARM : SHOP_LIGHT) * (open * (pointed ? 0.35 * glazed : 0.8) * city_lights);
 	}
 	if (cornice.y > cornice.x) {
 		color = mix(color, lm_cornice(stone, p, fp, cornice.x, cornice.y), band(p.y, cornice.x, cornice.y, fp.y));
+		s.ledge = band(p.y, cornice.y - 0.25, cornice.y, fp.y);
 	}
 	if (lit > 0.0 && city_lights > 0.0) {
 		s.emission += window_light(MODERN_OFFICE, true, cell, seed, cell_size / fp, up) * (lit * window_glow * city_lights);
@@ -1080,6 +1087,7 @@ Surface landmark_roof_2(int material, int variant, vec2 p, vec2 fp) {
 	Surface s;
 	s.emission = vec3(0.0);
 	s.glass = 0.0;
+	s.ledge = 0.0;
 	float pixel = max(fp.x, fp.y);
 	vec3 color;
 	if (material == LM_SLATE) {
@@ -1168,6 +1176,17 @@ void fragment() {
 		occlusion = height_uv ? mix(canyon_occlusion, 1.0, smoothstep(0.0, canyon_height, UV.y)) : 1.0;
 	}
 
+	// Snow on roofs and whatever faces up, and along cornices and sills.
+	// Glass stays dark under less of it (skylights are warm), and the rides
+	// and the marquee's lit faces stay clear.
+	vec3 snow_position = scene_position + world_offset;
+	vec3 snow_normal = normalize(mix(world_normal, vec3(0.0, 1.0, 0.0), s.ledge));
+	float exposure = material == LM_SKYLIGHT ? 0.55 : (material == LM_RIDE || material == LM_MARQUEE ? 0.4 : 1.0);
+	float snow = snow_amount(snow_normal, snow_position, exposure);
+	s.albedo = mix(s.albedo, snow_color(snow_position), snow);
+	s.glass *= 1.0 - snow;
+	s.emission *= 1.0 - snow;
+
 	// Glass reflects the sky, more at grazing angles.
 	float n_dot_v = clamp(dot(world_normal, world_view), 0.0, 1.0);
 	float fresnel = mix(0.3, 1.0, pow(1.0 - n_dot_v, 3.0));
@@ -1175,7 +1194,8 @@ void fragment() {
 	vec3 reflection = sky_reflection(reflect(-world_view, world_normal)) * mirror;
 
 	ALBEDO = toon_night_albedo(s.albedo * (1.0 - 0.6 * mirror));
-	EMISSION = ALBEDO * toon_ambient(world_normal, occlusion) + s.emission + reflection;
+	TOON_AMBIENT(world_normal, occlusion);
+	EMISSION = s.emission + reflection;
 	toon_glint = s.glass;
 
 	// Street lights on the feet of the walls near them.

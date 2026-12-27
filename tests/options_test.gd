@@ -6,16 +6,13 @@ extends Node
 ##   change, and the old mute switch ([sound] muted) is moved in.
 ## - "high"'s preset (Quality.PRESETS) matches the scene the game starts with.
 ## - Quality: "Low" picked in the menu while playing applies at once (MSAA,
-##   sun shadows, load distances, fog, pedestrians, cars, trains, gangs, and
+##   sun shadows, load distances, fog, pedestrians, cars, trains, and
 ##   built tiles' furniture, fronts and trees' shadows), then far tiles
 ##   unload to low's distances; "High" brings back the start's values, and
 ##   more cars and trains than low's come back in.
 ## - Volumes: the sliders set the buses at once and save once they stop; the
 ##   sound switch mutes Master; look speed and invert reach the camera.
-## - The menu: O opens it and pauses the game (single player), O closes it;
-##   M swaps it for the co-op menu, and so does its Co-op button: one menu at
-##   a time, the hero's controls off while either is open; "Show FPS and
-##   stats" and "Join the public game automatically" are saved.
+## - O and Esc pause the game, leaving the options menu responsive.
 ## Uses a settings file of its own, not the player's.
 ## Run: godot --headless --path . res://tests/options_test.tscn -- --tiles=DIR
 
@@ -25,12 +22,10 @@ const MAX_LOAD_WAIT := 60.0
 var _world: Game
 var _city: CityStreamer
 var _options: OptionsPanel
-var _coop: CoopPanel
 var _quality: Quality
 var _traffic: Traffic
 var _trains: Trains
 var _crowd: CrowdManager
-var _encounters: EncounterDirector
 var _camera: ThirdPersonCamera
 var _time_of_day: TimeOfDay
 var _input: PlayerInput
@@ -47,15 +42,12 @@ func _run() -> void:
 	_check_settings_file()
 	_world = load("res://scenes/world.tscn").instantiate()
 	add_child(_world)
-	_world.get_node("Encounters").process_mode = Node.PROCESS_MODE_DISABLED
 	_city = _world.get_node("City")
 	_options = _world.get_node("HUD/OptionsPanel")
-	_coop = _world.get_node("HUD/CoopPanel")
 	_quality = _world.get_node("Quality")
 	_traffic = _world.get_node("Traffic")
 	_trains = _world.get_node("Trains")
 	_crowd = _world.get_node("Crowd")
-	_encounters = _world.get_node("Encounters")
 	_camera = _world.get_node("HeroCamera")
 	_time_of_day = _world.get_node("TimeOfDay")
 	_input = _world.get_node("PlayerInput")
@@ -134,9 +126,6 @@ func _check_high_preset() -> void:
 	compare.call("cars", _traffic.max_cars, high.cars)
 	compare.call("traffic minimum radius", _traffic.minimum_radius, high.traffic_min_radius)
 	compare.call("trains", _trains.max_trains, high.trains)
-	compare.call("gangs", _encounters.max_gangs, high.gangs)
-	compare.call("gang size", _encounters.gang_size, high.gang_size)
-	compare.call("bodies", _encounters.max_bodies, high.bodies)
 	_check(differences.is_empty(), "the game starts as Quality.PRESETS' \"high\" says %s" % ", ".join(differences))
 
 
@@ -161,7 +150,6 @@ func _check_quality() -> void:
 	_check(_traffic.max_cars == 12 and _traffic.car_count <= 12 and _traffic.radius <= 100.0,
 		"low: at most 12 simulated cars in 100 m (%d before, %d now)" % [cars_before, _traffic.car_count])
 	_check(_trains.max_trains == 1 and _trains.trains.size() <= 1, "low: at most 1 train (%d now)" % _trains.trains.size())
-	_check(_encounters.max_gangs == 1 and _encounters.max_bodies == 6, "low: 1 gang, 6 bodies")
 	var furniture := 0
 	var right := 0
 	var tree_shadows_shown := 0
@@ -255,24 +243,7 @@ func _check_menu() -> void:
 	_check(not _options.visible and not get_tree().paused and _input.enabled, "O again closes it and the game goes on")
 	await _press(KEY_ESCAPE)
 	_check(_options.visible, "Esc opens it too (desktop builds)")
-	await _press(KEY_M)
-	_check(_coop.visible and not _options.visible and not get_tree().paused and not _input.enabled,
-		"M swaps it for the co-op menu (one menu at a time, not paused)")
-	await _press(KEY_O)
-	_check(_options.visible and not _coop.visible, "O swaps the co-op menu for the options menu")
-	_options._open_coop()
-	_check(_coop.visible and not _options.visible, "the Co-op button opens the co-op menu instead")
-	await _press(KEY_ESCAPE)
-	_check(not _coop.visible and not _options.visible and _input.enabled, "Esc closes the co-op menu")
-	_options.open()
-	var label: Control = _world.get_node("HUD/DebugLabel")
-	_options._stats.toggled.emit(false)
-	_check(not label.visible and Settings.get_value("show_stats", true) == false, "\"Show FPS and stats\" off hides the stats, saved")
-	_options._stats.toggled.emit(true)
-	_check(label.visible, "and on shows them")
-	_options._public.toggled.emit(false)
-	_check(Settings.get_value("online_public", true) == false, "\"Join the public game automatically\" off is saved (online_public)")
-	_options._public.toggled.emit(true)
+	_check(not _world.get_node("HUD/DebugLabel").visible, "stats are opt-in")
 	_options._time_buttons[3].pressed.emit()
 	_check(_time_of_day.phase_name() == "night", "Night while paused: the clock goes there at once (%s)" % _time_of_day.clock_text())
 	_options.close()

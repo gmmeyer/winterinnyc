@@ -31,7 +31,7 @@
 // light (night.gdshaderinc).
 // Lighting is the shared toon model (toon.gdshaderinc).
 shader_type spatial;
-render_mode ambient_light_disabled, cull_disabled, skip_vertex_transform;
+render_mode cull_disabled, skip_vertex_transform;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -203,6 +203,18 @@ void vertex() {
 			float pixel = 2.0 * distance_to_camera / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
 			v = pivot + (v - pivot) * clamp(light_min_pixels * pixel / (2.0 * CUSTOM1.w), 1.0, light_max_growth);
 		}
+		// Snow's thickness on the flat tops: a top face and the top edges of
+		// the sides under it rise together (UV2.y 1), so the cap stays closed.
+		float depth = part == ROOF || part == NEWSSTAND_ROOF ? 0.11 : (part == BENCH || part == COMPACTOR
+				|| part == COMPACTOR_DOOR || part == SOLAR_PANEL || part == LINK || part == LINK_FRONT ? 0.07
+				: (part == SIGNAL_HEAD || part == SIGNAL_FACE || part == HYDRANT_CAP || part == RAILING ? 0.045 : 0.0));
+		float top = part == HYDRANT_CAP ? step(0.5, NORMAL.y)
+				: max(step(0.8, NORMAL.y), step(abs(NORMAL.y), 0.3) * step(0.99, UV2.y));
+		if (part == RAILING || part == BENCH) {
+			// (Panels: whichever way they face, their top edge.)
+			top = step(0.99, UV2.y);
+		}
+		v.y += depth * top * snow_cover;
 		local_position = v;
 		face_size = CUSTOM1.w > 0.0 ? vec2(1.0) : CUSTOM1.xy;
 
@@ -578,8 +590,37 @@ void fragment() {
 		}
 	}
 
+	// Snow on what faces the sky and along top edges; never inside a shelter,
+	// on the lit lenses, screens and ads, or down the subway's stairs.
+	vec3 snow_normal = world_normal;
+	float exposure = 1.0;
+	if (type == TYPE_BUS_SHELTER) {
+		exposure = part == ROOF ? 1.0 : 0.0;
+	} else if (part == SCREEN || part == POSTER || part == SIGNAL_LAMP || part == WALK_LAMP || part == MAGAZINES) {
+		exposure = 0.0;
+	} else if (part == STAIRWELL) {
+		// On the granite coping only.
+		vec2 edge = STAIR_HALF - abs(local_position.xz);
+		exposure = min(edge.y, local_position.x + STAIR_HALF.x) < 0.11 ? 1.0 : 0.0;
+	} else if (part == BASKET_FILL) {
+		exposure = 0.7;
+	}
+	// Caps over the top edge of upright faces (how far under it, m).
+	float cap = part == ROOF || part == NEWSSTAND_ROOF ? 0.1 : (part == RAILING ? 0.075 : (part == BENCH ? 0.09
+			: (part == COMPACTOR || part == COMPACTOR_DOOR || part == LINK || part == LINK_FRONT ? 0.07
+			: (part == SIGNAL_HEAD || part == SIGNAL_FACE || part == BENCH_END || part == METER_SIGN ? 0.04 : 0.0))));
+	if (cap > 0.0 && (1.0 - uv.y) * face_size.y < cap && abs(world_normal.y) < 0.8) {
+		snow_normal = vec3(0.0, 1.0, 0.0);
+	}
+	vec3 world_position = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz + world_offset;
+	float snow = snow_amount(snow_normal, world_position, exposure);
+	color = mix(color, snow_color(world_position), snow);
+	glint *= 1.0 - snow;
+	glow *= 1.0 - snow;
+
 	ALBEDO = toon_night_albedo(color);
-	EMISSION = ALBEDO * toon_ambient(world_normal, occlusion) + glow;
+	TOON_AMBIENT(world_normal, occlusion);
+	EMISSION = glow;
 	toon_glint = glint;
 	if (city_lights > 0.0) {
 		// Street light from below, more near the ground; shelters and

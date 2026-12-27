@@ -65,6 +65,7 @@ render_mode cull_back;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
+#include "res://shaders/materials.gdshaderinc"
 #include "res://shaders/aerial.gdshaderinc"
 
 const vec3 SNOW_WHITE = vec3(0.80, 0.84, 0.90);
@@ -974,6 +975,7 @@ struct WindowLight {
 	vec2 cell_pixels;
 	float up;
 	float amount;
+	vec3 room;  // what the light falls on (room())
 };
 
 WindowLight no_window_light() {
@@ -985,6 +987,7 @@ WindowLight no_window_light() {
 	w.cell_pixels = vec2(1.0);
 	w.up = 0.0;
 	w.amount = 0.0;
+	w.room = vec3(0.6);
 	return w;
 }
 
@@ -1011,19 +1014,21 @@ vec2 wall_span(vec4 m) {
 	return vec2(0.5 * (s - root), 0.5 * (s + root)) * 100.0 - 1.0;
 }
 
-vec3 wall_texture(vec3 color, int surface, vec2 p, vec2 footprint) {
+// The scan (materials.gdshaderinc) that suits a wall of this surface and color.
+int wall_layer(int surface, vec3 color) {
 	if (surface == BRICK) {
-		// Courses of brick with lighter mortar, each brick a little different.
-		const float COURSE = 0.076;
-		const float BRICK_LENGTH = 0.2;
-		float detail = visible(COURSE, max(footprint.x, footprint.y));
-		float row = p.y / COURSE;
-		float shift = mod(floor(row), 2.0) * 0.5 * detail;
-		float joints = max(stripes(row, 0.16, footprint.y / COURSE),
-				stripes(p.x / BRICK_LENGTH + shift, 0.08, footprint.x / BRICK_LENGTH) * detail);
-		float tint = (hash(vec2(floor(p.x / BRICK_LENGTH + shift), floor(row))) - 0.5) * 0.14 * detail;
-		return mix(color * (1.0 + tint), mix(color, srgb(MORTAR), 0.45), joints * 0.55);
+		float light = dot(color, vec3(0.2126, 0.7152, 0.0722));
+		if (light > 0.34) {
+			return M_PAINTED_BRICK;
+		}
+		return color.r > 2.6 * color.b ? M_RED_BRICK : (light < 0.09 ? M_DARK_BRICK : M_BUFF_BRICK);
 	}
+	return surface == STONE ? M_CONCRETE : M_STONE;
+}
+
+vec3 wall_texture(vec3 color, int surface, vec2 p, vec2 footprint) {
+	vec3 tint = scan(wall_layer(surface, color), p).tint;
+	color *= mix(vec3(dot(tint, vec3(0.3333))), tint, 0.6);
 	if (surface == STONE) {
 		// Ashlar blocks with thin dark joints.
 		const vec2 BLOCK = vec2(1.3, 0.62);
@@ -1032,16 +1037,48 @@ vec3 wall_texture(vec3 color, int surface, vec2 p, vec2 footprint) {
 		float shift = mod(floor(row), 2.0) * 0.5 * detail;
 		float joints = max(stripes(row, 0.03, footprint.y / BLOCK.y),
 				stripes(p.x / BLOCK.x + shift, 0.015, footprint.x / BLOCK.x) * detail);
-		float tint = (hash(vec2(floor(p.x / BLOCK.x + shift), floor(row))) - 0.5) * 0.06 * detail;
-		return color * (1.0 + tint) * (1.0 - 0.28 * joints);
+		float block = (hash(vec2(floor(p.x / BLOCK.x + shift), floor(row))) - 0.5) * 0.12 * detail;
+		return color * (1.0 + block) * (1.0 - 0.45 * joints);
 	}
 	if (surface == SIDING) {
 		// Clapboards: a shadow line under each board.
 		const float BOARD = 0.2;
 		float shadow = stripes(p.y / BOARD, 0.18, footprint.y / BOARD);
-		return color * (1.0 - 0.22 * shadow);
+		return color * (1.0 - 0.3 * shadow);
 	}
 	return color;
+}
+
+// What's behind a window: a plain room (walls, floor, ceiling, some furniture
+// against the back), found by following the view into a box behind the pane.
+// `at`: (m from the bay's middle, m above the floor), `into`: the view ray in
+// the wall's frame (x along, y up, z out of the wall), `size`: the room's
+// width, height and depth.
+vec3 room(vec2 at, vec3 into, vec3 size, vec2 cell, float seed) {
+	vec3 d = vec3(into.xy, max(-into.z, 0.05));
+	vec3 inverse_d = 1.0 / (abs(d) + 1e-4);
+	float tx = (0.5 * size.x - at.x * sign(d.x)) * inverse_d.x;
+	float ty = (d.y > 0.0 ? size.y - at.y : at.y) * inverse_d.y;
+	float tz = size.z * inverse_d.z;
+	float t = max(min(tx, min(ty, tz)), 0.0);
+	vec3 hit = vec3(at, 0.0) + d * t;
+	float r = hash(cell + seed * 31.0 + 3.1);
+	vec3 paint = mix(vec3(0.62, 0.56, 0.46), vec3(0.50, 0.55, 0.58), step(0.6, r)) * mix(0.6, 1.1, hash(cell + 9.7));
+	vec3 color;
+	if (tz <= tx && tz <= ty) {
+		// The back wall, with a dark doorway or shelves and a picture.
+		color = paint;
+		float u = hit.x / size.x + 0.5;
+		float piece = step(abs(u - mix(0.25, 0.75, r)), 0.13) * step(hit.y, size.y * mix(0.35, 0.75, hash(cell + 4.4)));
+		color = mix(color, vec3(0.10, 0.07, 0.05), piece);
+		float picture = step(abs(u - mix(0.75, 0.25, r)), 0.09) * step(abs(hit.y - 1.7), 0.28);
+		color = mix(color, vec3(0.35, 0.22, 0.14) * (0.5 + hash(cell + 6.0)), picture);
+	} else if (tx <= ty) {
+		color = paint * 0.8;
+	} else {
+		color = d.y > 0.0 ? vec3(0.80, 0.78, 0.74) : vec3(0.22, 0.14, 0.09);
+	}
+	return color * mix(1.0, 0.55, clamp(hit.z / size.z, 0.0, 1.0));
 }
 
 // Ground-floor shops along a street front: a sign band, maybe an awning,
@@ -1182,7 +1219,8 @@ vec2 fire_escape(vec2 p, vec2 footprint, float floor_height, float bay, float si
 // texture (wall_texture() of f.wall and f.surface at p); `lights` its lit
 // window at night.
 Surface facade(Facade f, vec3 wall, vec2 p, vec2 footprint, int archetype, int flags, float floor_height, float seed,
-		float below_top, out WindowLight lights) {
+		float below_top, vec3 to_eye, vec3 to_light, out WindowLight lights) {
+	vec3 behind = vec3(0.6);  // the room behind the glass
 	float sill_snow = 0.0;
 	bool landmark = (flags & LANDMARK) != 0;
 	bool front = (flags & FRONT) != 0 || merged_blocks;
@@ -1242,6 +1280,8 @@ Surface facade(Facade f, vec3 wall, vec2 p, vec2 footprint, int archetype, int f
 		float pane = (1.0 - mullions) * (1.0 - spandrel) * (1.0 - transoms);
 		float blind = step(w2, f.shades) * step(1.0 - w3 * 0.45, (fy - f.spandrel) / max(floor_height - f.spandrel, 0.1)) * detail;
 		vec3 pane_color = glass_color * mix(1.0, mix(0.9, 1.1, w3), detail) + glass_sweep(p, 9.0, detail);
+		behind = room(vec2(p.x - (floor(q.x * 0.5) * 2.0 + 1.0) * f.bay, fy), -to_eye, vec3(2.0 * f.bay, floor_height, 6.0), floor(vec2(q.x * 0.5, q.y)), seed);
+		pane_color = mix(pane_color, pane_color * 0.6 + behind * 0.10, detail);
 		pane_color = mix(pane_color, srgb(SHADES[1]) * 0.8, blind * 0.6);
 		color = mix(f.frame, f.accent, (1.0 - mullions) * spandrel);
 		color = mix(color, pane_color, pane);
@@ -1253,6 +1293,16 @@ Surface facade(Facade f, vec3 wall, vec2 p, vec2 footprint, int archetype, int f
 		float height = f.window_height * floor_height;
 		float sill = f.sill * floor_height;
 		float frame = f.frame_width;
+		// Windows sit back in the wall: what shows through the opening here is
+		// the pane, where the view meets it `recess` behind the wall's face.
+		float recess = (f.surface == SIDING ? 0.05 : 0.2) * detail;
+		vec2 seen = p - clamp(to_eye.xy / max(to_eye.z, 0.12), vec2(-4.0), vec2(4.0)) * recess;
+		vec2 qs = seen / cell_size;
+		float bxs = seen.x - (cell.x + 0.5) * f.bay;
+		float fys = seen.y - cell.y * floor_height;
+		vec2 sunward = seen + clamp(to_light.xy / max(to_light.z, 0.05), vec2(-8.0), vec2(8.0)) * recess;
+		float bxl = sunward.x - (cell.x + 0.5) * f.bay;
+		float fyl = sunward.y - cell.y * floor_height;
 		float wx;
 		float gx;
 		if (f.windows == RIBBON) {
@@ -1260,10 +1310,10 @@ Surface facade(Facade f, vec3 wall, vec2 p, vec2 footprint, int archetype, int f
 			gx = wx;
 		} else {
 			wx = centered_stripes(q.x - 0.5, width / f.bay, fq.x);
-			gx = centered_stripes(q.x - 0.5, (width - 2.0 * frame) / f.bay, fq.x);
+			gx = centered_stripes(qs.x - 0.5, (width - 2.0 * frame) / f.bay, fq.x);
 		}
 		float wy = stripes(q.y - sill / floor_height, height / floor_height, fq.y);
-		float gy = stripes(q.y - (sill + frame) / floor_height, (height - 2.0 * frame) / floor_height, fq.y);
+		float gy = stripes(qs.y - (sill + frame) / floor_height, (height - 2.0 * frame) / floor_height, fq.y);
 		float window = wx * wy;
 		float pane = gx * gy;
 		if (f.windows == ARCHED) {
@@ -1271,23 +1321,30 @@ Surface facade(Facade f, vec3 wall, vec2 p, vec2 footprint, int archetype, int f
 			float radius = 0.5 * width;
 			float center = sill + height - radius;
 			float outside = smoothstep(radius - pixel, radius + pixel, length(vec2(bx, max(fy - center, 0.0)))) * detail;
-			float outside_glass = smoothstep(radius - frame - pixel, radius - frame + pixel, length(vec2(bx, max(fy - center, 0.0)))) * detail;
+			float outside_glass = smoothstep(radius - frame - pixel, radius - frame + pixel, length(vec2(bxs, max(fys - center, 0.0)))) * detail;
 			window *= 1.0 - outside;
 			pane *= 1.0 - outside_glass;
 		}
 		if (f.windows == PUNCHED || f.windows == ARCHED) {
 			// Double-hung sash: a meeting rail across the middle.
-			float rail = centered_stripes(q.y - (sill + 0.55 * height) / floor_height, frame / floor_height, fq.y) * fine;
+			float rail = centered_stripes(qs.y - (sill + 0.55 * height) / floor_height, frame / floor_height, fq.y) * fine;
 			pane *= 1.0 - rail;
 		} else if (f.windows == FACTORY) {
 			// Steel sash: a grid of small panes.
-			float muntins = max(centered_stripes(p.x / 0.55, 0.1, footprint.x / 0.55),
-					centered_stripes(p.y / 0.45, 0.12, footprint.y / 0.45));
+			float muntins = max(centered_stripes(seen.x / 0.55, 0.1, footprint.x / 0.55),
+					centered_stripes(seen.y / 0.45, 0.12, footprint.y / 0.45));
 			pane *= 1.0 - muntins * visible(0.45, pixel);
 			glass_color *= mix(1.0, mix(0.6, 1.5, hash(floor(p / vec2(0.55, 0.45)) + seed)), detail * 0.5);
 		}
 		window *= present;
 		pane *= present;
+		float in_depth = f.windows == RIBBON ? band(fys, sill, sill + height, footprint.y)
+				: band(bxs, -0.5 * width, 0.5 * width, footprint.x) * band(fys, sill, sill + height, footprint.y);
+		in_depth = mix(1.0, in_depth, detail);
+		float sunlit = f.windows == RIBBON ? band(fyl, sill, sill + height, footprint.y + 0.02)
+				: band(bxl, -0.5 * width, 0.5 * width, footprint.x + 0.02) * band(fyl, sill, sill + height, footprint.y + 0.02);
+		sunlit = mix(1.0, to_light.z > 0.0 ? sunlit : 0.0, detail);
+		pane *= in_depth;
 		if (f.lintels) {
 			float lintel = centered_stripes(q.x - 0.5, (width + 0.26) / f.bay, fq.x)
 					* stripes(q.y - (sill + height) / floor_height, 0.3 / floor_height, fq.y);
@@ -1318,13 +1375,23 @@ Surface facade(Facade f, vec3 wall, vec2 p, vec2 footprint, int archetype, int f
 		}
 		// Glass a little lighter toward the top, with a soft diagonal
 		// reflection sweeping across the facade; shades pulled partway down.
-		float t = (fy - sill) / height;
-		vec3 pane_color = glass_color * mix(0.85, 1.2, clamp(t, 0.0, 1.0)) + glass_sweep(p, 3.2, detail);
+		float t = (fys - sill) / height;
+		vec3 pane_color = glass_color * mix(0.85, 1.2, clamp(t, 0.0, 1.0));
+		behind = room(vec2(bxs, fys), -to_eye, vec3(max(f.bay, width + 0.4), floor_height, 4.5), cell, seed);
+		pane_color = mix(pane_color, pane_color * 0.35 + behind * 0.09, detail);
+		// Curtains drawn aside, in some windows.
+		float curtain = step(0.45, fract(w1 * 7.3)) * step(mix(0.24, 0.4, w3) * width, abs(bxs)) * detail;
+		pane_color = mix(pane_color, vec3(0.42, 0.39, 0.35) * mix(0.6, 1.2, w2) * (0.8 + 0.2 * sin(bxs * 55.0)), curtain * 0.75);
 		float shade = step(w2, f.shades) * step(1.0 - w3 * 0.7, t) * detail;
 		vec3 shade_color = srgb(SHADES[pick(w1, 4)]);
 		pane_color = mix(pane_color, shade_color, shade);
-		color = mix(color, f.frame, window);
-		color = mix(color, pane_color, pane);
+		float in_shade = mix(0.42, 1.0, sunlit);
+		// The opening's sides (its foot with snow on it), then frame and glass.
+		vec3 reveal = wall * mix(0.55, 0.9, sunlit);
+		reveal = mix(reveal, SNOW_WHITE, step(fys, sill) * step(w3, 0.85) * smoothstep(0.1, 0.6, snow_cover));
+		color = mix(color, reveal, window);
+		color = mix(color, f.frame * in_shade, window * in_depth);
+		color = mix(color, pane_color * in_shade, pane);
 		glass = pane * (1.0 - shade);
 		glow = pane * (1.0 - 0.4 * shade);
 		window_up = clamp(t, 0.0, 1.0);
@@ -1510,6 +1577,7 @@ Surface facade(Facade f, vec3 wall, vec2 p, vec2 footprint, int archetype, int f
 		lights.cell_pixels = cell_size / footprint;
 		lights.up = window_up;
 		lights.amount = glow * window_glow * city_lights;
+		lights.room = mix(vec3(0.6), behind, detail);
 	}
 
 	// Calm distance: once windows are only a few pixels, pull the grid toward
@@ -2930,6 +2998,19 @@ void fragment() {
 		face = wall_span(wall_x_moments);
 	}
 
+	// The wall's own frame: along (as UV.x runs), up and out.
+	vec3 along = normalize(cross(vec3(0.0, 1.0, 0.0), world_normal) + vec3(1e-5, 0.0, 0.0));
+	vec3 px = (INV_VIEW_MATRIX * vec4(dFdx(VERTEX), 0.0)).xyz;
+	vec3 py = (INV_VIEW_MATRIX * vec4(dFdy(VERTEX), 0.0)).xyz;
+	along *= dot(px, along) * dFdx(UV.x) + dot(py, along) * dFdy(UV.x) < 0.0 ? -1.0 : 1.0;
+	vec3 upward = normalize(cross(world_normal, cross(vec3(0.0, 1.0, 0.0), world_normal)) + vec3(0.0, 1e-5, 0.0));
+	vec3 to_eye = vec3(dot(world_view, along), dot(world_view, upward), dot(world_view, world_normal));
+	vec3 to_light = vec3(dot(light_direction, along), dot(light_direction, upward), dot(light_direction, world_normal));
+	Scan rough;
+	rough.slope = vec2(0.0);
+	rough.roughness = 0.85;
+	rough.occlusion = 1.0;
+
 	Surface s;
 	// Walls' sky light, less low down in a street canyon (vertex()).
 	float canyon = mix(canyon_shade.x, 1.0, smoothstep(0.0, canyon_shade.y, UV.y));
@@ -2972,6 +3053,9 @@ void fragment() {
 			scale = part == STEPS ? vec2(0.6, 1.0) : vec2(1.0);
 		}
 		vec3 textured = wall_texture(stone, surface, UV * scale, footprint * scale);
+		if (f.windows != CURTAIN) {
+			rough = scan(wall_layer(surface, stone), UV * scale);
+		}
 		if (stoop_part) {
 			s = stoop(f, textured, part, UV, footprint, material, seed);
 			occlusion = canyon_shade.x;
@@ -2989,7 +3073,7 @@ void fragment() {
 			s.emission = vec3(0.0);
 			s.glass = 0.0;
 			if (zone.cover < 1.0) {
-				s = facade(f, textured, UV, footprint, archetype, flags, floor_height, seed, below_top, lights);
+				s = facade(f, textured, UV, footprint, archetype, flags, floor_height, seed, below_top, to_eye, to_light, lights);
 			}
 			if (signs) {
 				s = sign_wall(s, UV, footprint, seed, zone);
@@ -3001,7 +3085,7 @@ void fragment() {
 
 	if (lights.amount > 0.0) {
 		s.emission += window_light(lights.archetype, lights.curtain, lights.cell, lights.seed, lights.cell_pixels, lights.up)
-				* lights.amount;
+				* lights.room * (lights.amount * 1.7);
 	}
 
 	// Snow on roofs, parapets' tops, cornices and steps, and blown against the
@@ -3033,8 +3117,14 @@ void fragment() {
 	vec3 reflection = sky_reflection(reflect(-world_view, world_normal)) * mirror;
 
 	ALBEDO = toon_night_albedo(s.albedo * (1.0 - 0.6 * mirror));
-	TOON_AMBIENT(world_normal, occlusion);
-	EMISSION = s.emission + reflection;
+	float shine = clamp(s.glass, 0.0, 1.0);
+	float relief = (1.0 - shine) * (1.0 - snow);
+	vec3 bumped = normalize(world_normal + (along * rough.slope.x + upward * rough.slope.y) * (0.9 * relief));
+	NORMAL = normalize((VIEW_MATRIX * vec4(bumped, 0.0)).xyz);
+	TOON_AMBIENT(bumped, occlusion * mix(1.0, rough.occlusion, relief));
+	ROUGHNESS = mix(mix(rough.roughness, 0.07, shine), 0.8, snow);
+	SPECULAR = mix(0.35, 0.9, shine) * (1.0 - 0.7 * snow);
+	EMISSION = s.emission + reflection * 0.6;
 	toon_glint = s.glass;
 
 	// Street lights reach landmarks' walls whose UV.y is the height above ground.

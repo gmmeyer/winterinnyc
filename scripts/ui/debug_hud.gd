@@ -1,20 +1,12 @@
 class_name DebugHud
 extends Label
-## Debug overlay: frame rate, hero (or free camera) status and position, the
-## time of day, tile streaming, and controls. Shown on computers and hidden
-## on phones and tablets unless the options menu's "Show FPS and stats" says
-## otherwise (Settings "show_stats"); ?stats (--stats on desktop) shows it
-## for the session and also logs it to the console. It keeps counting while
-## the options menu pauses the game (to see what a preset does).
+## Diagnostics for --stats only.
 
 const ORIGIN_LAT := 40.7580
 const ORIGIN_LON := -73.9855
 const METERS_PER_DEGREE := 111320.0
 const REFRESH_INTERVAL := 0.25
 const LOG_INTERVAL := 2.0
-const HERO_HELP := "WASD move  ·  Left mouse punch (in the air: dive)  ·  Space jump (hold: super jump)  ·  Shift super speed  ·  F fly (Space/C up/down)  ·  E / right mouse web  ·  M co-op  ·  O options  ·  T time of day  ·  N mute  ·  F1 free camera"
-const FREE_CAMERA_HELP := "Free camera: WASD move  ·  Space/C up/down  ·  Shift boost  ·  Wheel speed  ·  O options  ·  T time of day  ·  N mute  ·  F1 back to hero"
-
 @export var city: CityStreamer
 @export var hero: Hero
 @export var free_camera: FreeFlyCamera
@@ -28,13 +20,7 @@ var _log_stats := false
 func _ready() -> void:
 	_log_stats = LaunchOptions.has("stats")
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	visible = wanted()
-
-
-## Whether it's shown at the start: ?stats, else the options menu's choice
-## (computers yes, phones and tablets no).
-static func wanted() -> bool:
-	return LaunchOptions.has("stats") or bool(Settings.get_value("show_stats", not Device.is_mobile()))
+	visible = _log_stats
 
 
 func _process(delta: float) -> void:
@@ -67,20 +53,15 @@ func _process(delta: float) -> void:
 	var tiles := "Tiles: %d near, %d mid, %d far, %d loading  ·  %d props  ·  last tile build %.1f ms  ·  %d photos (last %.0f ms)" % [
 		city.loaded_counts[0], city.loaded_counts[1], city.loaded_counts[2],
 		city.pending_count(), city.prop_count, city.last_build_msec, city.photo_count, city.last_photo_msec]
-	var standing := Combat.thugs.filter(func(thug: Thug) -> bool: return not thug.is_down()).size()
-	var people := "Pedestrians %d  ·  thugs %d standing, %d down  ·  health %d" % [
-		get_tree().get_node_count_in_group("pedestrians"), standing, Combat.defeated_count, int(hero.health)]
+	var people := "Pedestrians %d" % get_tree().get_node_count_in_group("pedestrians")
 	var traffic := get_node_or_null("../../Traffic") as Traffic
 	if traffic:
 		people += "  ·  %d cars (%.2f ms)" % [traffic.car_count, traffic.update_msec]
 	var trains := get_node_or_null("../../Trains") as Trains
 	if trains:
 		people += "  ·  %d trains (%.2f ms)" % [trains.trains.size(), trains.update_msec]
-	if Net.is_online():
-		people += "  ·  co-op: %sroom %s, player %d of %d" % ["public " if Net.is_public else "", Net.room_code,
-			Net.local_id(), Net.peers().size() + 1]
 	tiles += "  ·  " + people
-	text = "\n".join([render, status, tiles, FREE_CAMERA_HELP if free else HERO_HELP])
+	text = "\n".join([render, status, tiles])
 
 	if _log_stats:
 		_log_cooldown -= REFRESH_INTERVAL

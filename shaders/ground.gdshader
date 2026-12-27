@@ -45,6 +45,7 @@ render_mode cull_disabled;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
+#include "res://shaders/materials.gdshaderinc"
 #include "res://shaders/aerial.gdshaderinc"
 
 const int PAVEMENT = 0;
@@ -614,12 +615,21 @@ vec3 wall_surface(int kind, vec2 p, vec2 footprint, vec3 color) {
 // Winter on ground that faces the sky: returns how much of it is snow (0..1);
 // darkens and wets what isn't (`wet`, 0..1: a mirror-like film), and gives
 // the snow's surface its shape in `normal` (world). p: world x/z.
-float winter_ground(int kind, vec2 p, vec2 footprint, inout vec3 color, inout vec3 normal, out float wet) {
+float winter_ground(int kind, vec2 p, vec2 footprint, inout vec3 color, inout vec3 normal, out float wet, out float roughness) {
 	float pixel = max(footprint.x, footprint.y);
 	float fine = visible(0.35, pixel);
 	wet = 0.0;
+	roughness = 0.95;
 	float snow = 0.0;
 	float relief = 0.0;
+	bool street = kind == ROAD || kind == COBBLES;
+	bool natural = kind == PARK || kind == YARD || kind == MARSH || kind == SAND || kind == SHRUBS;
+	// The bare ground, scanned.
+	Scan base = scan_ground(kind == COBBLES ? M_COBBLES : (street ? M_ASPHALT : M_SIDEWALK), p);
+	float low = 0.5 - base.height;  // hollows hold snow and water longest
+	if (!natural) {
+		color *= mix(vec3(1.0), base.tint, street ? 1.0 : 0.8);
+	}
 	if (kind == PARK || kind == YARD || kind == MARSH || kind == SAND || kind == SHRUBS) {
 		// Lying deep, with tufts and leaves poking through here and there.
 		float thin = value_noise(p * 0.09 + 2.0) * 0.55 + value_noise(p * 1.7) * 0.3 + value_noise(p * 9.0) * 0.15 * fine;
@@ -627,9 +637,9 @@ float winter_ground(int kind, vec2 p, vec2 footprint, inout vec3 color, inout ve
 		snow *= smoothstep(0.05, 0.5, snow_cover);
 		relief = 1.0;
 	} else if (kind == ROAD || kind == COBBLES) {
-		snow = road_snow(p) * snow_cover * (kind == COBBLES ? 0.9 : 0.8);
+		snow = clamp(road_snow(p) * 1.25 + low * 0.9 * step(0.02, road_snow(p)), 0.0, 1.0) * snow_cover * (kind == COBBLES ? 0.95 : 0.85);
 		// Meltwater: dark and shiny in the low spots, dried white with salt between.
-		float damp = smoothstep(0.34, 0.62, value_noise(p * 0.13 + 8.0) * 0.6 + value_noise(p * 0.9 + 2.0) * 0.4);
+		float damp = smoothstep(0.34, 0.62, value_noise(p * 0.13 + 8.0) * 0.6 + value_noise(p * 0.9 + 2.0) * 0.4 + low * 0.25);
 		wet = damp * smoothstep(0.0, 0.4, snow_cover);
 		float salt = (1.0 - damp) * (0.55 + 0.45 * value_noise(p * vec2(1.3, 1.9))) * snow_cover;
 		color = mix(color * mix(1.0, 0.55, wet), vec3(0.24, 0.24, 0.245), salt * 0.55);
@@ -639,7 +649,7 @@ float winter_ground(int kind, vec2 p, vec2 footprint, inout vec3 color, inout ve
 		// left in patches and along the joints.
 		float left = value_noise(p * 0.21 + 21.0) * 0.45 + value_noise(p * 0.95 + 4.0) * 0.35 + value_noise(p * 4.3) * 0.2;
 		float open = value_noise(p * 0.017 + 6.0);  // some fronts are shovelled better
-		snow = smoothstep(0.50, 0.64, left + (open - 0.5) * 0.35) * smoothstep(0.1, 0.8, snow_cover) * 0.9;
+		snow = smoothstep(0.50, 0.60, left + (open - 0.5) * 0.35 + low * 0.18) * smoothstep(0.1, 0.8, snow_cover) * 0.9;
 		wet = smoothstep(0.42, 0.62, value_noise(p * 0.45 + 13.0) * 0.6 + left * 0.4) * 0.75 * smoothstep(0.0, 0.5, snow_cover);
 		float salt = (1.0 - wet) * value_noise(p * 2.1 + 9.0) * snow_cover;
 		color = mix(color * mix(1.0, 0.6, wet), vec3(0.42, 0.42, 0.42), salt * 0.3);
@@ -653,7 +663,12 @@ float winter_ground(int kind, vec2 p, vec2 footprint, inout vec3 color, inout ve
 	if (snow > 0.01) {
 		// Trodden and driven-on snow is gray; parks stay clean but for paths of feet.
 		vec3 clean = snow_color(vec3(p.x, 0.0, p.y));
-		bool street = kind == ROAD || kind == COBBLES;
+		// Scanned snow: smooth in the parks, trodden and clumped on streets.
+		Scan lying = scan_ground(natural ? M_SNOW : M_SLUSH, p);
+		Scan clumps = scan(M_SNOW_CLUMPS, p * 0.83 + 3.0);
+		float broken = natural ? 0.12 : 0.45;
+		clean *= mix(vec3(1.0), lying.tint, natural ? 0.5 : 0.35);
+		clean *= mix(1.0, mix(0.72, 1.12, clumps.height), broken);
 		float dirt = street ? 0.65 : (relief < 1.0 ? 0.3 : 0.04);
 		dirt *= 0.6 + 0.8 * value_noise(p * 1.3 + 30.0);
 		clean = mix(clean, vec3(0.30, 0.285, 0.27), clamp(dirt, 0.0, 1.0));
@@ -670,7 +685,14 @@ float winter_ground(int kind, vec2 p, vec2 footprint, inout vec3 color, inout ve
 			slope += (vec2(value_noise((p + vec2(d, 0.0)) * 3.6), value_noise((p + vec2(0.0, d)) * 3.6)) - feet) * 2.4 * fine;
 		}
 		normal = normalize(normal - vec3(slope.x, 0.0, slope.y) * (snow * max(relief, 0.4)));
+		vec2 tilt = lying.slope * 0.9 + clumps.slope * broken;
+		normal = normalize(normal + vec3(tilt.x, 0.0, tilt.y) * snow);
 	}
+	if (!natural) {
+		// Water lies flat; the rest shows the pavement's grain.
+		normal = normalize(normal + vec3(base.slope.x, 0.0, base.slope.y) * (0.9 * (1.0 - snow) * (1.0 - 0.85 * wet)));
+	}
+	roughness = mix(mix(natural ? 0.95 : base.roughness, 0.09, wet * wet), 0.82, snow);
 	return snow;
 }
 
@@ -723,12 +745,13 @@ void fragment() {
 	// Winter. (Woods seen from afar are bare trees over snow already.)
 	float wet = 0.0;
 	float snow = 0.0;
+	float roughness = 0.9;
 	vec3 winter_position = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz + world_offset;
 	if (snow_cover > 0.0) {
 		if (world_normal.y > 0.7 && (kind < STEEL || kind >= SHRUBS || kind == WALKWAY) && kind != CABLE && kind != STONE && kind != SEAWALL) {
 			vec3 bare = color;
 			vec3 snowy_normal = shading_normal;
-			snow = winter_ground(kind, winter_position.xz, max(fwidth(winter_position.xz), vec2(1e-4)), color, snowy_normal, wet);
+			snow = winter_ground(kind, winter_position.xz, max(fwidth(winter_position.xz), vec2(1e-4)), color, snowy_normal, wet, roughness);
 			if (kind == PARK || kind == YARD || kind == MARSH) {
 				float under_trees = smoothstep(0.1, 0.7, cover) * smoothstep(woods_distance.x, woods_distance.y, length(VERTEX));
 				color = mix(color, bare, under_trees * 0.75);
@@ -758,8 +781,8 @@ void fragment() {
 	EMISSION = vec3(0.0);
 	toon_glint = (kind == CABLE ? 0.3 : (kind == STEEL ? 0.12 : 0.0)) * (1.0 - snow);
 	// Meltwater mirrors the street (screen-space reflections).
-	ROUGHNESS = mix(0.95, 0.12, wet);
-	SPECULAR = mix(0.0, 0.5, wet);
+	ROUGHNESS = roughness;
+	SPECULAR = mix(0.3, 0.5, wet);
 
 	if (city_lights > 0.0) {
 		float distance_to_camera = length(VERTEX);

@@ -54,7 +54,7 @@ func _ready() -> void:
 	var world: Game = load("res://scenes/world.tscn").instantiate()
 	add_child(world)
 	_world = world
-	for node_name in ["PlayerInput", "Crowd", "Encounters"]:
+	for node_name in ["PlayerInput", "Crowd"]:
 		world.get_node(node_name).process_mode = Node.PROCESS_MODE_DISABLED
 	_city = world.get_node("City")
 	_traffic = world.get_node("Traffic")

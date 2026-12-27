@@ -28,7 +28,7 @@
 // street light catch its light (night.gdshaderinc). Lighting is the shared
 // toon model (toon.gdshaderinc).
 shader_type spatial;
-render_mode ambient_light_disabled, cull_disabled, skip_vertex_transform;
+render_mode cull_disabled, skip_vertex_transform;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -123,6 +123,13 @@ void vertex() {
 		vec3 scale = vec3(x_rule == BY_WIDTH ? width : 1.0, height,
 				z_rule == BY_WIDTH ? width : (z_rule == BY_REACH ? reach : 1.0));
 		vec3 v = VERTEX * scale;
+		// Winter: a ridge of snow along a sign's top, and drifted against the
+		// wall on an awning's slope.
+		if (type != TYPE_AWNING && (part == FACE || part == EDGE)) {
+			v.y += 0.05 * snow_cover * step(0.99, VERTEX.y);
+		} else if (type == TYPE_AWNING && (part == CLOTH || part == ALUMINUM)) {
+			v.y += 0.09 * snow_cover * step(0.99, VERTEX.y) * step(VERTEX.z, 0.01);
+		}
 		local_position = v;
 		face_size = vec2(width, height);
 		if (type != TYPE_AWNING && variant == BLADE) {
@@ -302,8 +309,34 @@ void fragment() {
 		occlusion = mix(0.75, 1.0, uv.y);
 	}
 
+	// Snow: a line on signs' tops (never over the lit faces); on awnings it
+	// has slid to a band by the wall, the lower half bare.
+	vec3 world_position = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz + world_offset;
+	vec3 snow_normal = world_normal;
+	float exposure = 1.0;
+	if (!awning) {
+		float under_top = (1.0 - uv.y) * face_size.y;
+		if ((part == FACE || part == EDGE) && abs(world_normal.y) < 0.8 && under_top < 0.045) {
+			snow_normal = vec3(0.0, 1.0, 0.0);
+		} else if (part == LETTERS || part == LETTER_BACKS) {
+			exposure = 0.0;
+		}
+	} else if (part == VALANCE || !FRONT_FACING) {
+		exposure = 0.0;
+	} else if (world_normal.y > 0.15) {
+		float edge = 0.55 + 0.25 * (winter_noise(world_position.xz * 2.2) - 0.5) + 0.15 * (rnd(seed, 40.0) - 0.5);
+		exposure = smoothstep(edge - 0.03, edge + 0.03, uv.y);
+		snow_normal = vec3(0.0, 1.0, 0.0);
+	}
+	float snow = snow_amount(snow_normal, world_position, exposure);
+	color = mix(color, snow_color(world_position), snow);
+	glint *= 1.0 - snow;
+	glow *= 1.0 - snow;
+	lit *= 1.0 - snow;
+
 	ALBEDO = toon_night_albedo(color);
-	EMISSION = ALBEDO * toon_ambient(world_normal, occlusion) + glow + color * lit;
+	TOON_AMBIENT(world_normal, occlusion);
+	EMISSION = glow + color * lit;
 	toon_glint = glint;
 	if (city_lights > 0.0) {
 		EMISSION += ALBEDO * item_light * street_light_catch;

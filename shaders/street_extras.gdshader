@@ -31,7 +31,7 @@
 // light (night.gdshaderinc). Lighting is the shared toon model
 // (toon.gdshaderinc).
 shader_type spatial;
-render_mode ambient_light_disabled, cull_disabled, skip_vertex_transform;
+render_mode cull_disabled, skip_vertex_transform;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -146,6 +146,21 @@ void vertex() {
 			scale.z = COLOR.r / SHED_DEPTH;
 		}
 		vec3 v = VERTEX * scale;
+		// Winter: the cafe umbrellas are furled.
+		float furled = smoothstep(0.0, 0.25, snow_cover);
+		if (part == UMBRELLA) {
+			v.xz *= mix(1.0, 0.11, furled);
+			v.y = mix(v.y, 2.42 * scale.y - (2.42 * scale.y - v.y) * 2.2, furled);
+		}
+		// Snow's thickness on flat tops (and the top edges of the sides).
+		float depth = part == SHED_DECK || part == SHED_PLYWOOD || part == KIOSK_ROOF ? 0.12
+				: (part == TABLE || part == BIKE_SEAT ? 0.07 : (part == BIKE || part == DOCK ? 0.05 : 0.0));
+		float top = max(step(0.95, NORMAL.y), step(abs(NORMAL.y), 0.3) * step(0.99, UV2.y));
+		if (part == BIKE) {
+			// Only the basket's flat rack, not the frame's tubes.
+			top = step(0.999, NORMAL.y);
+		}
+		v.y += depth * top * snow_cover;
 		local_position = v;
 		face_size = CUSTOM1.xy;
 
@@ -308,8 +323,41 @@ void fragment() {
 		inside = 1.0;
 	}
 
+	// Winter planting: evergreen boughs and bare twigs, no flowers.
+	vec3 snow_normal = world_normal;
+	float exposure = 1.0;
+	vec3 world_position = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz + world_offset;
+	if (part == PLANTS) {
+		vec3 w = local_position * 14.0 + seed;
+		float twigs = winter_noise(w.xz + w.y);
+		vec3 winter = mix(srgb(vec3(0.07, 0.17, 0.11)), srgb(vec3(0.17, 0.28, 0.17)), twigs);
+		winter = mix(winter, srgb(vec3(0.33, 0.24, 0.17)), step(0.68, winter_noise(w.zx * 0.8 - w.y)));
+		color = mix(color, winter, smoothstep(0.0, 0.3, snow_cover));
+		// Caught in the clumps, the green showing through.
+		exposure = 0.3 + 0.5 * step(0.45, winter_noise(world_position.xz * 7.0));
+	}
+	// Caps over the top edge of upright faces (how far under it, m); never
+	// under a shed's deck or in a kiosk.
+	float cap = part == SHED_PLYWOOD || part == SHED_DECK || part == KIOSK_ROOF ? 0.11
+			: (part == CHAIR ? 0.05 : (part == DOCK || part == PLANTER ? 0.04 : 0.0));
+	if (cap > 0.0 && (1.0 - uv.y) * face_size.y < cap && abs(world_normal.y) < 0.8) {
+		snow_normal = vec3(0.0, 1.0, 0.0);
+	}
+	if (part == BIKE_TIRE && uv.y > 0.93) {
+		snow_normal = vec3(0.0, 1.0, 0.0);
+	}
+	if (type == TYPE_SHED && local_position.y < 2.9 || part == SHED_CEILING || part == KIOSK_CEILING
+			|| part == KIOSK_WINDOW || part == CHAIR_LEGS) {
+		exposure = 0.0;
+	}
+	float snow = snow_amount(snow_normal, world_position, exposure);
+	color = mix(color, snow_color(world_position), snow);
+	glint *= 1.0 - snow;
+	glow *= 1.0 - snow;
+
 	ALBEDO = toon_night_albedo(color);
-	EMISSION = ALBEDO * toon_ambient(world_normal, occlusion) + glow;
+	TOON_AMBIENT(world_normal, occlusion);
+	EMISSION = glow;
 	toon_glint = glint;
 	if (city_lights > 0.0) {
 		// Street light from below, more near the ground; under sheds their

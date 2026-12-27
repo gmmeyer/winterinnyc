@@ -1,158 +1,127 @@
 class_name HeroAnimator
 extends Node3D
-## Draws the hero: follows it smoothly between physics ticks, turns and tilts
-## the model to match the movement, and picks animations from the hero's state.
-
-const BLEND_TIME := 0.18
-const HARD_LANDING_SPEED := 35.0
-## Height of the body's middle; the model tilts around it.
-const PIVOT_HEIGHT := 0.9
+## Drives the mannequin in its native +Z-forward skeleton space. Evaluate
+## animation first, then blend the rider's joint rotations over that pose.
 
 @export var hero: Hero
-
 var _player: AnimationPlayer
-var _hand: BoneAttachment3D
+var _rig: Skeleton3D
 var _yaw := 0.0
-var _up := Vector3.UP
-var _land_timer := 0.0
-var _hard_landing := false
-var _punch_id := -1
-var outfit: HeroOutfit
-var appearance: Dictionary = {}
+var _mounted := 0.0
+var _from := Vector3.ZERO
+var _transition := 0.0
 
 
 func _ready() -> void:
 	_player = find_child("AnimationPlayer", true, false) as AnimationPlayer
-	var skeleton := find_child("Skeleton3D", true, false) as Skeleton3D
-	_hand = BoneAttachment3D.new()
-	_hand.bone_name = "DEF-hand.R"
-	skeleton.add_child(_hand)
-	var body := find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D
-	outfit = HeroOutfit.new()
-	outfit.name = "Outfit"
-	skeleton.add_child(outfit)
-	if appearance.is_empty():
-		appearance = HeroAppearance.current() if hero.remote_id == 0 else HeroAppearance.DEFAULT.duplicate()
-	outfit.setup(skeleton, body, appearance)
-	if hero.remote_id == 0:
-		Settings.changed.connect(_appearance_changed)
-	SkinWarmup.add_to(self)
-	hero.landed.connect(_on_landed)
-	_yaw = hero.facing
+	_player.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	_rig = find_child("Skeleton3D", true, false) as Skeleton3D
+	var look: Script = NpcLook
+	if look.has_method(&"paint_player"):
+		look.call(&"paint_player", $Character)
+	else:
+		NpcLook.paint_pedestrian($Character)
+	hero.mode_changed.connect(_changed)
 
 
-## Network identities are shown by name tags; cosmetics belong to the player.
-func set_appearance(value: Dictionary) -> void:
-	appearance = HeroAppearance.sanitize(value)
-	if outfit:
-		outfit.apply(appearance)
-
-
-func _appearance_changed(key: String) -> void:
-	if key == HeroAppearance.KEY:
-		set_appearance(HeroAppearance.current())
-
-
-## World position of the hand that shoots webs.
-func hand_position() -> Vector3:
-	return _hand.global_position
+func _changed(_mode: StringName) -> void:
+	_from = WorldOrigin.to_world(global_position)
+	_transition = 0.37 if hero.grounded() else 0.0
 
 
 func _process(delta: float) -> void:
-	if outfit:
-		outfit.set_motion(hero.velocity.length())
-	_land_timer -= delta
-	_yaw = lerp_angle(_yaw, hero.facing, 1.0 - exp(-14.0 * delta))
-	# Blend and renormalize (Vector3.slerp errors when the vectors are nearly equal).
-	var target_up := _target_up()
-	var blended_up := _up.lerp(target_up, 1.0 - exp(-8.0 * delta))
-	_up = blended_up.normalized() if blended_up.length_squared() > 0.000001 else target_up
-	var basis := _tilt_to(_up) * Basis(Vector3.UP, _yaw)
-	var pivot := hero.get_visual_position() + Vector3.UP * PIVOT_HEIGHT
-	global_transform = Transform3D(basis, pivot - basis * (Vector3.UP * PIVOT_HEIGHT))
-	var choice := _choose_animation()
-	_play(choice[0], choice[1], choice.size() > 2 and choice[2])
-
-
-## Which way the body's head should point.
-func _target_up() -> Vector3:
-	match hero.mode.name:
-		&"Flight", &"Dive":
-			var speed := hero.velocity.length()
-			if speed < 8.0:
-				return Vector3.UP
-			# Superhero pose: lean head-first into the direction of travel.
-			var lean := clampf((speed - 8.0) / 25.0, 0.0, 0.92)
-			return Vector3.UP.lerp(hero.velocity / speed, lean).normalized()
-		&"Swing":
-			var anchor := (hero.get_mode(&"Swing") as SwingMode).anchor
-			return Vector3.UP.lerp((anchor - hero.global_position).normalized(), 0.8).normalized()
-		_:
-			var speed := hero.horizontal_speed()
-			if hero.grounded() and speed > 12.0:
-				# Lean into super speed.
-				var forward := Vector3(hero.velocity.x, 0.0, hero.velocity.z) / speed
-				return Vector3.UP.lerp(forward, clampf((speed - 12.0) / 60.0, 0.0, 0.35)).normalized()
-			return Vector3.UP
-
-
-## Rotation that tips straight up onto `up` (a unit vector).
-static func _tilt_to(up: Vector3) -> Basis:
-	var axis := Vector3.UP.cross(up)
-	var sine := axis.length()
-	if sine < 0.01:
-		# Too small an angle for a reliable axis: upright, or upside down.
-		return Basis.IDENTITY if up.y > 0.0 else Basis(Vector3.RIGHT, PI)
-	return Basis(axis / sine, atan2(sine, up.y))
-
-
-## Returns [animation name, playback speed, restart from the beginning?].
-func _choose_animation() -> Array:
+	var riding := hero.mode == hero.bike
+	_mounted = move_toward(_mounted, 1.0 if riding else 0.0, delta / 0.37)
+	_transition = maxf(_transition - delta, 0.0)
+	_yaw = hero.facing if riding else lerp_angle(_yaw, hero.facing, 1.0 - exp(-22.0 * delta))
+	var at := hero.get_visual_position().lerp(WorldOrigin.to_local(_from), smoothstep(0.0, 0.37, _transition))
+	var orientation := hero.bike.model.global_basis if riding else Basis(Vector3.UP, _yaw)
+	global_transform = Transform3D(orientation, at)
 	var speed := hero.horizontal_speed()
-	match hero.mode.name:
-		&"Flight":
-			return [&"Jump", 0.6] if hero.velocity.length() > 8.0 else [&"Idle", 0.6]
-		&"Swing", &"Dive":
-			return [&"Jump", 1.0]
-		&"KnockedOut":
-			return [&"Death01", 1.0]
-		&"Melee":
-			var melee := hero.mode as MeleeMode
-			var punch := melee.current_punch()
-			var new_punch := melee.punch_id != _punch_id
-			_punch_id = melee.punch_id
-			return [punch.animation, punch.speed, new_punch]
-	var on_foot := hero.mode as OnFootMode
-	if hero.is_in_water():
-		return [&"Swim_Fwd", 1.0] if speed > 1.0 else [&"Swim_Idle", 1.0]
-	if hero.hurt_time > 0.0:
-		return [&"Hit_Chest", 1.0]
-	if not hero.grounded():
-		return [&"Jump", 1.0]
-	if (on_foot.charging and on_foot.charge > 0.0) or (_land_timer > 0.0 and _hard_landing):
-		return [&"Crouch_Idle", 1.0]
-	if _land_timer > 0.0:
-		return [&"Jump_Land", 2.0]
-	if speed < 0.5:
-		return [&"Idle", 1.0]
-	if speed < 4.0:
-		return [&"Walk", speed / 1.6]
-	if speed < 8.0:
-		return [&"Jog_Fwd", speed / 4.5]
-	return [&"Sprint", clampf(speed / 8.0, 1.0, 3.5)]
+	if riding or (hero.grounded() and speed < 0.09):
+		_play(&"Idle", 1.0)
+	elif not hero.grounded():
+		_play(&"Jump", 1.0)
+	elif speed < 2.45:
+		# Stance-foot velocities sampled from the mannequin's in-place clips.
+		_play(&"Walk", speed / 1.05)
+	elif speed < 5.35:
+		_play(&"Jog_Fwd", speed / 5.28)
+	else:
+		_play(&"Sprint", speed / 6.0)
+	_player.advance(delta)
+	if _mounted > 0.0:
+		_pose_rider(smoothstep(0.0, 1.0, _mounted))
 
 
-func _play(animation: StringName, speed_scale: float, restart := false) -> void:
-	# assigned_animation (not current_animation) so one-shots like Death01 hold their last frame.
-	if restart or _player.assigned_animation != animation:
-		_player.play(animation, 0.05 if restart else BLEND_TIME)
-		if restart:
-			_player.seek(0.0, true)
-	_player.speed_scale = speed_scale
+func _play(clip: StringName, rate: float) -> void:
+	if _player.assigned_animation != clip:
+		_player.play(clip, 0.15)
+	_player.speed_scale = rate
 
 
-func _on_landed(impact_speed: float) -> void:
-	if impact_speed < 8.0:
-		return
-	_hard_landing = impact_speed >= HARD_LANDING_SPEED
-	_land_timer = 0.45 if _hard_landing else 0.25
+func _pose_rider(weight: float) -> void:
+	var original: Array[Transform3D] = []
+	if weight < 1.0:
+		for i in _rig.get_bone_count():
+			original.append(_rig.get_bone_pose(i))
+	_rig.reset_bone_poses()
+	var hips := _rig.find_bone("DEF-hips")
+	var seat := CitiBikeModel.SEAT
+	var seated := _rig.get_bone_global_rest(hips)
+	seated.origin = Vector3(0, seat.y + 0.087, -seat.z - 0.052)
+	_rig.set_bone_global_pose(hips, seated)
+	_rotate("DEF-spine.001", Basis(Vector3.RIGHT, 0.32))
+	_rotate("DEF-neck", Basis(Vector3.RIGHT, -0.28))
+	for i in 2:
+		var suffix := ".L" if i == 0 else ".R"
+		var side := -1.0 if i == 0 else 1.0
+		var bike := hero.bike.model
+		var pedal := bike.crankset.transform * bike.pedals[i].position
+		var ankle := Vector3(-pedal.x, pedal.y + 0.115, -pedal.z - 0.078)
+		_solve("thigh", "shin", "foot", suffix, ankle, Vector3(-side * 0.12, 0, 1), Basis.IDENTITY)
+		var grip := CitiBikeModel.GRIP
+		grip.x *= side
+		grip = bike.fork.transform * (grip - CitiBikeModel.PIVOT)
+		var wrist := Vector3(-grip.x, grip.y + 0.048, -grip.z - 0.08)
+		var palm := Basis(Vector3.RIGHT, 0.35) * Basis(Vector3.UP, side * PI / 2.0)
+		_solve("upper_arm", "forearm", "hand", suffix, wrist, Vector3(-side * 0.5, -1, -0.5), palm)
+		for finger in ["index", "middle", "ring", "pinky"]:
+			for joint in ["01", "02", "03"]:
+				_rotate("DEF-f_" + finger + "." + joint + suffix, Basis(Vector3.RIGHT, 0.85))
+	if weight < 1.0:
+		for i in original.size():
+			_rig.set_bone_pose(i, original[i].interpolate_with(_rig.get_bone_pose(i), weight))
+
+
+func _rotate(bone: String, rotation_basis: Basis) -> void:
+	var id := _rig.find_bone(bone)
+	var pose := _rig.get_bone_global_pose(id)
+	pose.basis = rotation_basis * pose.basis
+	_rig.set_bone_global_pose(id, pose)
+
+
+## Analytic two-link IK. The pole selects the forward knee or trailing elbow.
+func _solve(upper: String, lower: String, end: String, suffix: String, target: Vector3, pole: Vector3, orientation: Basis) -> void:
+	var a := _rig.find_bone("DEF-" + upper + suffix)
+	var b := _rig.find_bone("DEF-" + lower + suffix)
+	var c := _rig.find_bone("DEF-" + end + suffix)
+	var start := _rig.get_bone_global_pose(a).origin
+	var l1 := _rig.get_bone_rest(b).origin.length()
+	var l2 := _rig.get_bone_rest(c).origin.length()
+	var axis := (target - start).normalized()
+	var d := clampf(start.distance_to(target), absf(l1 - l2) + 0.001, l1 + l2 - 0.001)
+	var along := (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
+	var joint := start + axis * along + pole.slide(axis).normalized() * sqrt(maxf(0, l1 * l1 - along * along))
+	_aim(a, b, joint)
+	_aim(b, c, start + axis * d)
+	var tip := _rig.get_bone_global_pose(c)
+	tip.basis = orientation * _rig.get_bone_global_rest(c).basis
+	_rig.set_bone_global_pose(c, tip)
+
+
+func _aim(bone: int, child: int, point: Vector3) -> void:
+	var pose := _rig.get_bone_global_pose(bone)
+	var current := _rig.get_bone_global_pose(child).origin - pose.origin
+	pose.basis = Basis(Quaternion(current.normalized(), (point - pose.origin).normalized())) * pose.basis
+	_rig.set_bone_global_pose(bone, pose)

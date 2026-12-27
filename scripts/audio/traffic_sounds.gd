@@ -39,7 +39,7 @@ func _ready() -> void:
 	var entry := SoundBank.entry(&"engine")
 	for i in VOICES:
 		var player := AudioStreamPlayer3D.new()
-		player.bus = &"Ambience"
+		player.bus = GameAudio.MUFFLED_BUS
 		player.stream = files[0] if not files.is_empty() else null
 		player.unit_size = entry.get("unit", 6.0)
 		player.max_distance = HEAR_DISTANCE + 10.0

@@ -11,7 +11,7 @@
 // box-filtered or fade with their size on screen, like the buildings'.
 // Lighting is the shared toon model (toon.gdshaderinc).
 shader_type spatial;
-render_mode ambient_light_disabled, cull_disabled;
+render_mode cull_disabled;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -66,6 +66,11 @@ void vertex() {
 	float c = cos(INSTANCE_CUSTOM.x);
 	float s = sin(INSTANCE_CUSTOM.x);
 	VERTEX.xz = vec2(c * VERTEX.x + s * VERTEX.z, c * VERTEX.z - s * VERTEX.x);
+	// Winter: snow heaped on the conical roof's peak (and the finial with it).
+	int part = int(UV.x + 0.5);
+	if (part == ROOF && UV.y > 0.5 || part == FINIAL) {
+		VERTEX.y += 0.18 * snow_cover / height;
+	}
 	vec3 n = NORMAL;
 	n.xz = vec2(c * n.x + s * n.z, c * n.z - s * n.x);
 	// Godot turns normals by the instance's scale; dividing by its square
@@ -151,7 +156,12 @@ void fragment() {
 	if (!FRONT_FACING) {
 		color *= 0.6;
 	}
+	// A white cone on the roof; the struts and platform catch a little.
+	vec3 world_position = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz + world_offset;
+	float snow = snow_amount(world_normal, world_position, FRONT_FACING ? 1.0 : 0.0);
+	color = mix(color, snow_color(world_position), snow);
 	ALBEDO = toon_night_albedo(color);
-	EMISSION = ALBEDO * toon_ambient(world_normal, occlusion);
-	toon_glint = steel && part == TANK ? 0.15 : 0.0;
+	TOON_AMBIENT(world_normal, occlusion);
+	EMISSION = vec3(0.0);
+	toon_glint = (steel && part == TANK ? 0.15 : 0.0) * (1.0 - snow);
 }

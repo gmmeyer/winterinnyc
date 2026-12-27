@@ -28,7 +28,7 @@
 // shines a little.
 // Lighting is the shared toon model (toon.gdshaderinc).
 shader_type spatial;
-render_mode ambient_light_disabled, cull_disabled, skip_vertex_transform;
+render_mode cull_disabled, skip_vertex_transform;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -139,6 +139,10 @@ void vertex() {
 			v = vec3(VERTEX.x + sign(VERTEX.x) * (0.5 * len - HANGER_INSET - 0.5),
 					top + (VERTEX.y - 1.0) * HANGER_HEIGHT, VERTEX.z);
 		}
+		// Winter: a little ridge of snow on the blade's top edge.
+		if (part <= EDGE) {
+			v.y += 0.03 * snow_cover * step(0.99, VERTEX.y);
+		}
 		local_position = vec3(v.x, v.y - bottom, v.z);
 
 		// Turn to the yaw (about +Y, as Godot's Basis turns: +z goes to (sin, cos)).
@@ -151,7 +155,7 @@ void vertex() {
 		VERTEX = (VIEW_MATRIX * vec4(base + turned * shown, 1.0)).xyz;
 		NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
 
-		item = vec4(float(variant), name, len, 0.0);
+		item = vec4(float(variant), name, len, h);
 		item_light = vec3(0.0);
 		if (city_lights > 0.0 && !IN_SHADOW_PASS) {
 			item_light = street_light_at(base.xz, distance_to_camera) * city_lights;
@@ -248,8 +252,20 @@ void fragment() {
 		color = srgb(ALUMINUM);
 	}
 
+	// A thin line of snow along the blade's top, and on the posts' tops.
+	vec3 snow_normal = world_normal;
+	if (part <= EDGE && local_position.y > item.w - 0.008) {
+		snow_normal = vec3(0.0, 1.0, 0.0);
+	}
+	vec3 world_position = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz + world_offset;
+	float snow = snow_amount(snow_normal, world_position, 1.0);
+	color = mix(color, snow_color(world_position), snow);
+	glint *= 1.0 - snow;
+	shine *= 1.0 - snow;
+
 	ALBEDO = toon_night_albedo(color);
-	EMISSION = ALBEDO * toon_ambient(world_normal, 1.0);
+	TOON_AMBIENT(world_normal, 1.0);
+	EMISSION = vec3(0.0);
 	toon_glint = glint;
 	if (city_lights > 0.0) {
 		EMISSION += ALBEDO * item_light * street_light_catch;

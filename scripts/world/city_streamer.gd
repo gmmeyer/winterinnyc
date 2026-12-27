@@ -13,8 +13,7 @@ extends Node3D
 ## drawn until all its children have loaded; then the children are drawn
 ## instead, so there's never doubled-up or missing geometry. Collision comes
 ## from lod0 tiles whether or not they're drawn.
-## Web builds fetch tiles over HTTP from tiles/<region>/ next to index.html
-## (tools/build_web.ps1 copies them there).
+## A missing local tile never triggers a network request.
 ## Buildings and ground are drawn by their own shaders (stylized facades from
 ## the tiles' per-building data), and so are road markings; trees, water
 ## towers, street lights, street furniture and parked cars are a few
@@ -35,14 +34,8 @@ extends Node3D
 ## trees cost). On desktop, --tiles=DIR reads the tiles from DIR/<region>/
 ## instead (e.g. a copy with a few tiles rebuilt, for tests), and so does a
 ## tiles folder next to the executable; the editor reads data/tiles.
-## Otherwise desktop builds stream the tiles from the public site like the web
-## build (TILES_URL; --tiles_url=URL for another server), and keep each tile
-## and the canopy map in user://tiles/<build>/<region>/, so places visited once
-## load from disk after that. A new build of the tiles (the manifest's build
-## id) starts a new cache and deletes the old one; without a network, the last
-## build's cache is played from. Desktop builds also decode tiles on worker
-## threads (WorkerThreadPool: reading the cache, unpacking, and laying out
-## arrays and collision faces), making their meshes, nodes and collision on
+## Worker threads decode tiles (unpacking and laying out arrays and
+## collision faces), making their meshes, nodes and collision on
 ## the main thread within the same per-frame budget; --decode_threads=0
 ## decodes on the main thread instead, as the web build does.
 
@@ -231,6 +224,8 @@ class Tile:
 	## the ground (x, z), lod0 only, while loaded.
 	var lanes: Array[PackedVector3Array] = []
 	var lane_bounds: Array[Rect2] = []
+	## Docks, signs and parked cars in world coordinates, while loaded.
+	var landmarks_nearby: Dictionary = {}
 	## Driving lanes (world-space polylines) and their info, lod0 only, while
 	## loaded.
 	var traffic_lanes: Array[PackedVector3Array] = []
@@ -274,23 +269,8 @@ func _ready() -> void:
 	add_child(_light_map)
 	_props.light_map = _light_map
 	set_city_lights(city_lights)
-	var web := OS.has_feature("web")
-	if web:
-		var page_dir := str(JavaScriptBridge.eval("location.href.split(/[?#]/)[0].replace(/[^/]*$/, '')"))
-		_base_url = page_dir + "tiles/%s/" % region
-	elif _streams():
-		_base_url = LaunchOptions.get_string("tiles_url", TILES_URL).trim_suffix("/") + "/%s/" % region
-	if not _base_url.is_empty():
-		for n in max_requests:
-			var request := HTTPRequest.new()
-			# The browser's fetch already undoes any compression the host
-			# applied (Cloudflare does); Godot would unzip it a second time.
-			# Desktop builds unzip it themselves, and download on threads.
-			request.accept_gzip = not web
-			request.use_threads = not web
-			add_child(request)
-			_idle_requests.append(request)
-	_threaded = not web and OS.get_processor_count() > 1 and LaunchOptions.get_string("decode_threads", "1") != "0"
+	# Winter Manhattan is offline even if the local manifest is missing.
+	_threaded = OS.get_processor_count() > 1 and LaunchOptions.get_string("decode_threads", "1") != "0"
 	_load_file("manifest.json", _on_manifest_loaded)
 
 
@@ -444,7 +424,27 @@ func has_collision_at(world_position: Vector3) -> bool:
 ## True if the city's map has streets at this world position: a lod0 tile
 ## (false before the manifest is in, and out on the water or past the city).
 func covers(world_position: Vector3) -> bool:
-	return not _levels.is_empty() and _tile_at(LEVEL_NEAR, world_position) != null
+	if _levels.is_empty():
+		return false
+	var tile := _tile_at(LEVEL_NEAR, world_position)
+	return tile != null and (tile.node != null or FileAccess.file_exists(_local_dir() + _tile_file(tile)))
+
+
+## Read-only world-space positions and encoded attributes of loaded props.
+func props_near(kind: int, point: Vector3, radius: float) -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	if _levels.is_empty():
+		return result
+	var size: float = _levels[LEVEL_NEAR]["size"]
+	var by_coord: Dictionary = _levels[LEVEL_NEAR]["by_coord"]
+	for j in range(floori((point.z - radius) / size), floori((point.z + radius) / size) + 1):
+		for i in range(floori((point.x - radius) / size), floori((point.x + radius) / size) + 1):
+			var tile: Tile = by_coord.get(Vector2i(i, j))
+			if tile and tile.node:
+				for entry: Dictionary in tile.landmarks_nearby.get(kind, []):
+					if point.distance_squared_to(entry.at) <= radius * radius:
+						result.append(entry)
+	return result
 
 
 ## Sidewalk lanes (world-space polylines) of loaded tiles that come within
@@ -924,7 +924,7 @@ func _add_tile_surface(tile: Tile, node: Node3D, surface: Dictionary) -> void:
 	if surface.kind == CityTileDecoder.SURFACE_PROPS:
 		tile.prop_count = _props.add_to(node, surface, tile.level)
 		if near:
-			tile.busy = _busy_squares(surface, tile.size)
+			tile.busy = _busy_squares(surface, tile.size, tile, node.position)
 		return
 	if surface.kind == CityTileDecoder.SURFACE_MARKINGS:
 		# Paint on the road, without collision or shadows.
@@ -1069,7 +1069,7 @@ func _building_material(level: int) -> Material:
 
 ## A near tile's busy squares (see busyness_at()) from its props, which are
 ## sorted by type.
-func _busy_squares(props: Dictionary, size: float) -> PackedFloat32Array:
+func _busy_squares(props: Dictionary, size: float, tile: Tile, origin: Vector3) -> PackedFloat32Array:
 	var cells := roundi(size / BUSY_CELL)
 	var squares := PackedFloat32Array()
 	squares.resize(cells * cells)
@@ -1080,6 +1080,12 @@ func _busy_squares(props: Dictionary, size: float) -> PackedFloat32Array:
 	var uv2: PackedVector2Array = props.uv2
 	var columns := Image.create_from_data(2, count, false, Image.FORMAT_RF, uv2.to_byte_array())
 	var types := columns.get_region(Rect2i(0, 0, 1, count)).get_data().to_float32_array()
+	# Retain only the three sorted slices needed for street-level interaction.
+	for kind in [CityTileDecoder.PROP_BIKE_DOCK, CityTileDecoder.PROP_STREET_SIGN, CityTileDecoder.PROP_PARKED_CAR]:
+		var entries: Array[Dictionary] = []
+		for k in range(types.bsearch(kind - 0.5), types.bsearch(kind + 0.5)):
+			entries.append({"at": positions[k] + origin, "uv": props.uv[k], "dimensions": props.normals[k]})
+		tile.landmarks_nearby[kind] = entries
 	for kind: int in BUSY_WEIGHTS:
 		var weight: float = BUSY_WEIGHTS[kind]
 		for k in range(types.bsearch(kind - 0.5), types.bsearch(kind + 0.5)):
@@ -1119,6 +1125,7 @@ func _unload(tile: Tile) -> void:
 		train_tracks_changed.emit(Vector2i(tile.i, tile.j), tile.train_tracks)
 	prop_count -= tile.prop_count
 	tile.prop_count = 0
+	tile.landmarks_nearby.clear()
 	tile.busy = PackedFloat32Array()
 	loaded_counts[tile.level] -= 1
 	if tile.photo == Photo.SHOWN:
@@ -1160,16 +1167,6 @@ func _local_dir() -> String:
 	if OS.has_feature("editor"):
 		return "res://data/tiles/%s/" % region
 	return OS.get_executable_path().get_base_dir().path_join("tiles/%s/" % region)
-
-
-## Whether a desktop build streams its tiles from a server (--tiles_url, or
-## none of the tile folders _local_dir() looks in).
-func _streams() -> bool:
-	if LaunchOptions.has("tiles_url"):
-		return true
-	if LaunchOptions.has("tiles") or OS.has_feature("editor"):
-		return false
-	return not FileAccess.file_exists(_local_dir() + "manifest.json")
 
 
 ## Whether this game keeps the tiles it downloads (desktop builds streaming).

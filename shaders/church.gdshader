@@ -22,7 +22,6 @@
 //         length) + the church's seed (0..0.999)
 // Flags: FRONT (1, the wall faces a street), the kind * 2, the material * 8.
 shader_type spatial;
-render_mode ambient_light_disabled;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -97,6 +96,7 @@ varying flat vec4 church_data;
 struct Surface {
 	vec3 albedo;
 	vec3 emission;
+	float ledge;  // how much of the pixel is a ledge snow can lie on
 };
 
 // A random number per church (and salt).
@@ -314,9 +314,21 @@ Surface church_wall(int part, vec2 p, vec2 fp, float width, float top, int kind,
 		color = mix(color, trim, band(d, clock_radius, clock_radius + 0.2, pixel));
 	}
 
+	// Ledges catch snow: the base course, the corbel table, the openings'
+	// sills, and on towers the belfry's sill and the string courses.
+	float ledge = band(p.y, 0.5, 0.66, fp.y) + band(p.y, top - 0.12, top, fp.y) * float(part == WALL && traditional);
+	ledge += band(p.y, sill - 0.04, sill + 0.11, fp.y) * band(abs(q.x), -1.0, 0.5 * ow + 0.12, fp.x)
+			* step(0.01, ow) * float(fill != DOORS);
+	if (part == TOWER) {
+		ledge += band(p.y, top - belfry - 0.04, top - belfry + 0.1, fp.y);
+	}
+	// A rim along the portal's arch and the rose window's ring.
+	ledge += surround * step(spring + 0.2 * ow, p.y) * step(0.0, inset + 0.3);
+
 	Surface s;
 	s.albedo = color;
 	s.emission = vec3(0.0);
+	s.ledge = clamp(ledge, 0.0, 1.0);
 	if (city_lights > 0.0) {
 		// Evening services: some churches' windows glow, warm through the colors.
 		float h = clock_hours < 6.0 ? clock_hours + 24.0 : clock_hours;
@@ -386,6 +398,7 @@ void fragment() {
 
 	Surface s;
 	s.emission = vec3(0.0);
+	s.ledge = 0.0;
 	float occlusion = 1.0;
 	bool walls = part <= TOWER;
 	if (walls) {
@@ -395,8 +408,15 @@ void fragment() {
 		s.albedo = church_roof(part, UV, fp, kind, material, seed, textured);
 	}
 
+	// Snow on the roofs by their pitch (steep spires stay bare) and on ledges.
+	vec3 world_position = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz + world_offset;
+	vec3 snow_normal = normalize(mix(world_normal, vec3(0.0, 1.0, 0.0), s.ledge));
+	float snow = snow_amount(snow_normal, world_position, 1.0);
+	s.albedo = mix(s.albedo, snow_color(world_position), snow);
+	s.emission *= 1.0 - snow;
 	ALBEDO = toon_night_albedo(s.albedo);
-	EMISSION = ALBEDO * toon_ambient(world_normal, occlusion) + s.emission;
+	TOON_AMBIENT(world_normal, occlusion);
+	EMISSION = s.emission;
 	toon_glint = 0.0;
 
 	// Street lights on the feet of the walls near them.

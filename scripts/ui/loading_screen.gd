@@ -1,33 +1,17 @@
 class_name LoadingScreen
 extends Control
-## Covers the game while the city first loads, so it doesn't look frozen:
-## the title, a bar for the tiles loaded so far (CityStreamer: loaded_counts
-## and pending_count; it never goes back), what's happening, a spinner and a
-## tip. Once the city has loaded and the hero stands on the ground (the hero
-## isn't frozen any more), it fades out and goes. Game adds it under the
-## NamePrompt, so a name can be picked meanwhile; the world draws behind it
-## all along, so shaders are ready when it lifts.
+## Covers the initial tile load and fades out once the player can move.
 
 ## Gone this long after the city has loaded, even if the hero isn't down yet (s).
 const AFTER_LOAD_LIMIT := 6.0
 const FADE_TIME := 0.6
 const BACKGROUND := Color(0.05, 0.06, 0.09)
-const ACCENT := Color(0.85, 0.12, 0.12)
+const ACCENT := Color("416785")
 const TIPS: Array[String] = [
-	"Shift: super speed. Run into thugs to bowl them over.",
-	"Hold Space to charge a super jump.",
-	"F to fly; Space and C go up and down.",
-	"E or right mouse shoots a web to swing from.",
-	"Punch in the air for a dive attack.",
-	"M: play with everyone online, alone, or with friends.",
-	"T steps the time of day on.",
-	"O opens the options: graphics, sound, controls.",
-]
-const TOUCH_TIPS: Array[String] = [
-	"The right side of the screen looks around.",
-	"Hold jump to charge a super jump.",
-	"The co-op button: play with everyone online, alone, or with friends.",
-	"The gear opens the options: graphics, sound, controls.",
+	"Walk with WASD. Hold Shift to run.",
+	"Press B to bring a bike over, then E to ride.",
+	"Press V for a first-person view.",
+	"Press T to change the time of day.",
 ]
 const TIP_TIME := 5.0
 
@@ -52,12 +36,6 @@ func _ready() -> void:
 	city.initial_load_finished.connect(func(_seconds: float) -> void: _loaded_at = _time, CONNECT_ONE_SHOT)
 
 
-## Touch screens get tips about the on-screen controls.
-func use_touch_layout() -> void:
-	_tips = TOUCH_TIPS
-	_tip.text = _tips[0]
-
-
 func _process(delta: float) -> void:
 	_time += delta
 	_spinner.rotation += delta * 4.0
@@ -79,7 +57,7 @@ func _process(delta: float) -> void:
 	if _loaded_at < 0.0:
 		_status.text = "Getting the city ready..." if loaded == 0 else "Building New York  ·  %d tiles" % loaded
 	else:
-		_status.text = "Landing in Times Square..."
+		_status.text = "Almost there..."
 		if not hero.frozen or _time - _loaded_at > AFTER_LOAD_LIMIT:
 			_fading = true
 			mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -107,7 +85,7 @@ func _build() -> void:
 	add_child(column)
 
 	var title := Label.new()
-	title.text = "NYC HEROES"
+	title.text = "Winter Manhattan"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 52)
 	title.add_theme_color_override("font_color", Color.WHITE)

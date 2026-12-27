@@ -2,7 +2,7 @@ class_name SoundSettings
 ## The sound's settings, kept by Settings between visits: whether it's
 ## switched off (N, the touch speaker button, the options menu), and the
 ## options menu's volumes for the Master bus, Effects (the SFX bus: the hero
-## and fights) and Ambience (the city, cars and trains). ?mute=1 / ?mute=0
+## and the bike) and Ambience (the city, cars and trains). ?mute=1 / ?mute=0
 ## (--mute=1 on desktop) overrides the switch for the session. A volume is a
 ## share (0..1), squared on its way to the bus, so half way sounds about half
 ## as loud (-12 dB).

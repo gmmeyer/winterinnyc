@@ -24,7 +24,7 @@
 // by day and brightly at night (city_lights). Lighting is the shared toon
 // model (toon.gdshaderinc).
 shader_type spatial;
-render_mode ambient_light_disabled, skip_vertex_transform;
+render_mode skip_vertex_transform;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -203,7 +203,16 @@ void fragment() {
 		glint = 0.05;
 	}
 
+	// Snowy roofs (only trains out in the open exist). The pattern rides with
+	// the car.
+	vec3 snow_at = p + vec3(seed * 0.37, 0.0, seed * 0.11);
+	float snow = snow_amount(world_normal, snow_at, part == ROOF ? 1.0 : 0.0);
+	color = mix(color, snow_color(snow_at), snow);
+	glint *= 1.0 - snow;
+	glow *= 1.0 - snow;
+
 	ALBEDO = toon_night_albedo(color);
-	EMISSION = ALBEDO * toon_ambient(world_normal, 1.0) + glow;
+	TOON_AMBIENT(world_normal, 1.0);
+	EMISSION = glow;
 	toon_glint = glint;
 }

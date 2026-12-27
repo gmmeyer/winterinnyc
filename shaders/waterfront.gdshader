@@ -16,7 +16,6 @@
 // Lighting is the shared toon model; glass reflects the sky; at night the
 // terminals' glass and the boats' and panels' windows glow.
 shader_type spatial;
-render_mode ambient_light_disabled;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -160,6 +159,13 @@ void fragment() {
 		emission = srgb(LAMP_SOFT) * (window * 0.8 * city_lights);
 	}
 
+	// Snow on the roofs, decks and the tops of the timbers.
+	vec3 world_position = scene + world_offset;
+	float snow = snow_amount(world_normal, world_position, 1.0);
+	color = mix(color, snow_color(world_position), snow);
+	glass *= 1.0 - snow;
+	emission *= 1.0 - snow;
+
 	// Glass reflects the sky, more at grazing angles.
 	float n_dot_v = clamp(dot(world_normal, world_view), 0.0, 1.0);
 	float fresnel = mix(0.3, 1.0, pow(1.0 - n_dot_v, 3.0));
@@ -168,7 +174,8 @@ void fragment() {
 	float occlusion = roof ? 1.0 : mix(canyon_occlusion, 1.0, smoothstep(0.0, canyon_height, UV.y));
 
 	ALBEDO = toon_night_albedo(color * (1.0 - 0.6 * mirror));
-	EMISSION = ALBEDO * toon_ambient(world_normal, occlusion) + emission + reflection;
+	TOON_AMBIENT(world_normal, occlusion);
+	EMISSION = emission + reflection;
 	toon_glint = glass;
 
 	// Street lights on the feet of the walls near them.

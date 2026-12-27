@@ -18,11 +18,24 @@ centroid and, for loops, the discontinuity at the loop point).
 """
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import numpy as np
+
+try:
+    import soundfile as sf
+except ImportError:
+    # Homebrew's ffmpeg on this machine has no libvorbis encoder (its built-in
+    # Vorbis encoder only takes stereo), so libsndfile via soundfile writes
+    # the mono Ogg Vorbis files. Re-run under uv with it added to the env.
+    if os.environ.get("WINTER_SOUNDS_REEXEC") == "1":
+        raise
+    os.environ["WINTER_SOUNDS_REEXEC"] = "1"
+    os.execvp("uv", ["uv", "run", "--with", "numpy", "--with", "scipy", "--with", "soundfile",
+                     "python", __file__, *sys.argv[1:]])
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets" / "audio"
@@ -66,11 +79,12 @@ def periodic_noise(rng: np.random.Generator, n: int, gain) -> np.ndarray:
 
 
 def normalize(x: np.ndarray, rms_db: float = -16.0, peak_db: float = -1.0) -> np.ndarray:
-    """To an RMS over the loud part, without peaks above peak_db."""
+    """To an RMS over the loud part, without peaks above peak_db. Leaves a dB
+    of headroom below peak_db for Vorbis overshoot on sharp transients."""
     peak = np.max(np.abs(x)) + 1e-12
     loud = x[np.abs(x) > peak * db(-40.0)]
     rms = np.sqrt(np.mean(loud ** 2)) + 1e-12
-    return x * min(db(rms_db) / rms, db(peak_db) / peak)
+    return x * min(db(rms_db) / rms, db(peak_db - 1.2) / peak)
 
 
 def fades(x: np.ndarray, fade_in: float = 0.002, fade_out: float = 0.02) -> np.ndarray:
@@ -151,7 +165,7 @@ def step_snow(seed: int, seconds: float) -> np.ndarray:
     out = (0.95 * normalize(grains, -12.0, 0.0) + 0.55 * normalize(body, -14.0, 0.0)
            + 0.22 * normalize(squeak, -18.0, 0.0) + 0.6 * normalize(low, -12.0, 0.0))
     out = shape_finite(out, lambda f: highpass(f, 70.0) * lowpass(f, 7500.0))
-    return fades(out, 0.0015, 0.018)
+    return fades(normalize(out, -16.0, -1.0), 0.0015, 0.018)
 
 
 def step_slush(seed: int, seconds: float) -> np.ndarray:
@@ -176,7 +190,7 @@ def step_slush(seed: int, seconds: float) -> np.ndarray:
     out = (0.95 * normalize(wet, -12.0, 0.0) + 0.32 * normalize(squelch, -16.0, 0.0)
            + 0.32 * normalize(droplets, -17.0, 0.0) + 0.5 * normalize(low, -13.0, 0.0))
     out = shape_finite(out, lambda f: highpass(f, 55.0) * lowpass(f, 6000.0))
-    return fades(out, 0.002, 0.02)
+    return fades(normalize(out, -16.0, -1.0), 0.002, 0.02)
 
 
 # ---------------------------------------------------------------- bicycle
@@ -207,7 +221,10 @@ def bike_freewheel() -> np.ndarray:
     envelope = np.exp(-phases / (0.012 * RATE))
     out += 0.035 * normalize(ring * envelope, -20.0, 0.0)
     out = shape_finite(out, lambda f: highpass(f, 250.0) * lowpass(f, 9500.0))
-    return normalize(out, -18.0, -1.5)
+    # Tame the single-tick peaks so the ticks sit at a useful level under the
+    # engine and speed pitch instead of being mostly crest.
+    out = np.tanh(out / (np.max(np.abs(out)) + 1e-12) * 2.4)
+    return normalize(out, -19.0, -1.5)
 
 
 def bike_chain() -> np.ndarray:
@@ -271,7 +288,7 @@ def bike_brake() -> np.ndarray:
     scrape = shape_finite(rng.normal(0, 1, n), lambda f: band(f, 520.0, 0.9) * highpass(f, 180.0) * lowpass(f, 2500.0))
     out = normalize(squeal * env, -14.0, 0.0) + 0.45 * normalize(noise * env, -16.0, 0.0) + 0.25 * normalize(scrape * env, -17.0, 0.0)
     out = shape_finite(out, lambda f: highpass(f, 150.0) * lowpass(f, 8000.0))
-    return fades(out, 0.002, 0.04)
+    return fades(normalize(out, -16.0, -3.0), 0.002, 0.04)
 
 
 def bike_bell(seed: int, f0: float, second_gap: float) -> np.ndarray:
@@ -490,23 +507,20 @@ def all_sounds() -> dict:
     return sounds
 
 
-def write_ogg(name: str, x: np.ndarray, ffmpeg: str) -> Path:
+def write_ogg(name: str, x: np.ndarray) -> Path:
     out = OUT / f"{name}.ogg"
-    pcm = np.clip(x, -1.0, 1.0).astype(np.float32).tobytes()
-    subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "1", "-i", "-",
-                    "-c:a", "libvorbis", "-q:a", "5", "-map_metadata", "-1", str(out)],
-                   input=pcm, check=True)
+    sf.write(out, np.clip(x, -1.0, 1.0).astype(np.float32), RATE, format="OGG", subtype="VORBIS",
+             compression_level=0.3)
     return out
 
 
-def decode(path: Path, ffmpeg: str) -> np.ndarray:
-    raw = subprocess.run([ffmpeg, "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "1",
-                          "-ar", str(RATE), "-"], capture_output=True, check=True).stdout
-    return np.frombuffer(raw, np.float32).astype(np.float64)
+def decode(path: Path) -> np.ndarray:
+    x, _ = sf.read(path, dtype="float64")
+    return x
 
 
-def check(path: Path, ffmpeg: str, loop: bool) -> str:
-    x = decode(path, ffmpeg)
+def check(path: Path, loop: bool) -> str:
+    x = decode(path)
     n = len(x)
     peak = 20.0 * np.log10(np.max(np.abs(x)) + 1e-12)
     rms = 20.0 * np.log10(np.sqrt(np.mean(x ** 2)) + 1e-12)
@@ -549,9 +563,9 @@ def main() -> None:
     written = []
     for name in selected:
         x, loop = sounds[name]
-        path = write_ogg(name, x, args.ffmpeg)
+        path = write_ogg(name, x)
         written.append(path)
-        print(check(path, args.ffmpeg, loop))
+        print(check(path, loop))
     if args.spectrograms is not None:
         spectrograms(written, args.spectrograms, args.ffmpeg)
     print(f"{len(written)} sounds written to {OUT}")

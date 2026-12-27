@@ -64,7 +64,6 @@ func _ready() -> void:
 	if LaunchOptions.has("peds"):
 		max_pedestrians = int(LaunchOptions.get_string("peds"))
 	_log_stats = LaunchOptions.has("stats")
-	Combat.danger.connect(_on_danger)
 
 
 func _process(delta: float) -> void:
@@ -215,9 +214,3 @@ func _count_in_sight() -> int:
 		if _sees(camera, pedestrian.world_position):
 			seen += 1
 	return seen
-
-
-func _on_danger(world_position: Vector3, radius: float) -> void:
-	for pedestrian in pedestrians:
-		if pedestrian.world_position.distance_to(world_position) < radius:
-			pedestrian.scare(world_position)

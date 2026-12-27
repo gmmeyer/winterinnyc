@@ -35,8 +35,6 @@ extends Node
 ##   (Times Square)      6               36              up to 68
 ##   moving cars         12              90              180
 ##   trains on the els   1               3               4
-##   gangs (thugs; most  1 (2-4; 6)      2 (3-4; 10)     2 (3-5; 16)
-##   bodies left lying)
 ##
 ## "Lines" is the 3-D image's height in pixels (its width follows the screen;
 ## never more than the screen's own pixels): the HUD and touch buttons stay
@@ -51,7 +49,7 @@ extends Node
 ##
 ## Switching presets while playing (change_level()) applies most of this at
 ## once: the 3-D resolution, antialiasing, shadows, fog, load distances,
-## pedestrians, cars, trains and gangs, and how far tiles already built draw
+## pedestrians, cars and trains, and how far tiles already built draw
 ## their furniture, cars, rowhouse fronts and woods' crowns. Tiles built
 ## under a lower preset get trees' shadows and far woods' crowns only when
 ## they're built again (as the hero moves on); they lose them at once.
@@ -84,9 +82,6 @@ const PRESETS := {
 		"cars": 12,
 		"traffic_min_radius": 100.0,
 		"trains": 1,
-		"gangs": 1,
-		"gang_size": Vector2i(2, 4),
-		"bodies": 6,
 	},
 	Level.MEDIUM: {
 		"render_height": 720.0,
@@ -111,9 +106,6 @@ const PRESETS := {
 		"cars": 90,
 		"traffic_min_radius": 160.0,
 		"trains": 3,
-		"gangs": 2,
-		"gang_size": Vector2i(3, 4),
-		"bodies": 10,
 	},
 	# The scene's own values (world.tscn, the project settings and the
 	# scripts' defaults), only applied when switching to "high" while playing.
@@ -141,9 +133,6 @@ const PRESETS := {
 		"cars": 180,
 		"traffic_min_radius": 160.0,
 		"trains": 4,
-		"gangs": 2,
-		"gang_size": Vector2i(3, 5),
-		"bodies": 16,
 	},
 }
 ## Launch options that other nodes read when they start, which presets below
@@ -184,7 +173,6 @@ var _sun: DirectionalLight3D
 var _environment: Environment
 var _city: CityStreamer
 var _crowd: CrowdManager
-var _encounters: EncounterDirector
 var _traffic: Traffic
 var _trains: Trains
 var _time_of_day: TimeOfDay
@@ -260,13 +248,12 @@ static func set_launch_defaults() -> void:
 
 ## Applies the preset to the world's nodes (after they've started).
 func apply(sun: DirectionalLight3D, environment: Environment, city: CityStreamer,
-		crowd: CrowdManager, encounters: EncounterDirector, traffic: Traffic = null, trains: Trains = null,
+		crowd: CrowdManager, traffic: Traffic = null, trains: Trains = null,
 		time_of_day: TimeOfDay = null) -> void:
 	_sun = sun
 	_environment = environment
 	_city = city
 	_crowd = crowd
-	_encounters = encounters
 	_traffic = traffic
 	_trains = trains
 	_time_of_day = time_of_day
@@ -323,9 +310,6 @@ func _apply_preset(live: bool) -> void:
 	_crowd.despawn_distance = _preset.pedestrian_despawn
 	if _traffic:
 		_traffic.set_minimum_radius(_preset.traffic_min_radius)
-	_encounters.max_gangs = _preset.gangs
-	_encounters.gang_size = _preset.gang_size
-	_encounters.max_bodies = _preset.bodies
 	if not live:
 		return  # (the rest was read from the launch options as the nodes started)
 	if not _given.has("tree_shadows"):
@@ -343,12 +327,12 @@ func _apply_preset(live: bool) -> void:
 
 func _log() -> void:
 	var root := get_tree().root
-	print("[quality] %s (%s): 3-D %s, MSAA %s, shadows %s, tiles %s, %d pedestrians, %d cars, %d gang(s)" % [
+	print("[quality] %s (%s): 3-D %s, MSAA %s, shadows %s, tiles %s, %d pedestrians, %d cars" % [
 		level_name(), _reason,
 		"%dx%d" % [roundi(root.size.x * root.scaling_3d_scale), roundi(root.size.y * root.scaling_3d_scale)],
 		["off", "2x", "4x", "8x"][root.msaa_3d], "on" if _sun.shadow_enabled else "off",
 		"/".join(_city.load_distances.map(func(d: float) -> String: return str(int(d)))),
-		_crowd.max_pedestrians, _traffic.max_cars if _traffic else 0, _encounters.max_gangs])
+		_crowd.max_pedestrians, _traffic.max_cars if _traffic else 0])
 
 
 func _process(delta: float) -> void:

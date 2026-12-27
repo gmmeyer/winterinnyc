@@ -63,7 +63,7 @@ var _furniture_in_file := {}
 func _ready() -> void:
 	var world: Node = load("res://scenes/world.tscn").instantiate()
 	add_child(world)
-	for node_name in ["PlayerInput", "Crowd", "Encounters", "Hero"]:
+	for node_name in ["PlayerInput", "Crowd", "Hero"]:
 		world.get_node(node_name).process_mode = Node.PROCESS_MODE_DISABLED
 	_city = world.get_node("City")
 	var manifest = JSON.parse_string(FileAccess.get_file_as_string(_city._local_dir() + "manifest.json"))

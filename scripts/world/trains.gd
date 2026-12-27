@@ -6,7 +6,7 @@ extends Node3D
 ## platform for DWELL seconds. Between stations they run at up to TOP_SPEED,
 ## slower on curves (each point of track has its curve's speed limit), keep
 ## well back from the train ahead, take turns where tracks merge, and stop
-## for anyone on the tracks ahead (heroes and thugs). In the rush hours
+## for anyone on the tracks ahead (player). In the rush hours
 ## (EXPRESS_HOURS, by the time of day at the start) express trains run on
 ## the middle tracks of three-track els, toward Manhattan in the morning and
 ## away from it in the evening, past the local stops. At a terminal's bumper
@@ -854,9 +854,7 @@ func _update_bodies(delta: float) -> void:
 		if checking:
 			var near := INF
 			var along := train.head - train.tail
-			for hero in Combat.heroes:
-				if hero.is_remote():
-					continue
+			for hero: Hero in get_tree().get_nodes_in_group("player"):
 				var at := hero.world_position()
 				var t := clampf((at - train.tail).dot(along) / maxf(along.length_squared(), 1.0), 0.0, 1.0)
 				near = minf(near, at.distance_to(train.tail + along * t))
@@ -914,13 +912,11 @@ func _place_bodies(train: Train, delta: float) -> void:
 		train.headings[k] = forward
 
 
-## Where people are whom trains stop for: heroes and thugs (world).
+## Where people are whom trains stop for: player (world).
 func _find_people() -> void:
 	_people.clear()
-	for hero in Combat.heroes:
+	for hero: Hero in get_tree().get_nodes_in_group("player"):
 		_people.append(hero.world_position())
-	for thug in Combat.thugs:
-		_people.append(WorldOrigin.to_world(thug.ground_position()))
 
 
 ## Trains too far away, run off into a tunnel, or stuck for good out of
