@@ -3,11 +3,12 @@
 // pictures of it.   node tools/page.mjs OUTDIR        (needs WINTER_CITY in a git worktree, as shot.mjs does)
 import puppeteer from 'puppeteer-core'
 import { spawn } from 'node:child_process'
+import { createServer } from 'node:net'
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 const out = process.argv[2] ?? '/tmp/winter-page'
 mkdirSync(out, { recursive: true })
-const port = 5200 + Math.floor(Math.random() * 700)
+const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
 const server = spawn(join(import.meta.dirname, '../node_modules/.bin/vite'), ['--port', String(port), '--strictPort'], { cwd: join(import.meta.dirname, '..'), stdio: 'ignore' })
 const url = `http://localhost:${port}/`
 for (let k = 0; k < 300; k++) { try { await fetch(url); break } catch { await new Promise(r => setTimeout(r, 100)) } }
