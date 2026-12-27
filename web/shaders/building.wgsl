@@ -265,6 +265,17 @@ fn glazing(d: Face, k: u32, cell: vec2f, pane: vec2f, size: vec2f, radiance: vec
       let at = pane+vec2f(offset,0);
       let mapped = interior(d,at,vec2f(max(span,size.x+0.12),max(d.h-0.11,size.y+0.03)),id,office,shop);
       room = mix(room,mapped,d.fine);
+    } else if (shop && F.quality.x < 0.5) {
+      // Two planes on phones. Keep the display moving against the back wall
+      // without intersecting the full room or resolving individual products.
+      let back = pane-d.eye*2.3;
+      let shelf = stripes(back.y*2.2,0.13,d.fp.y*2.2);
+      let column = stripes(back.x*0.67,0.076,d.fp.x*0.67);
+      let front = pane-d.eye*0.84;
+      let counter = band(front.x,-1.61,2.48,d.fp.x)*band(front.y,-3.0,-0.39,d.fp.y);
+      let pool = sat(1.0-abs(fract(back.x*0.51)-0.5)*1.92);
+      let display = vec3f(0.21+0.29*pool+0.17*shelf)*(1.0-0.72*column-0.26*counter);
+      room = mix(room,display,d.detail);
     }
     if (!shop) {
       let blind_y = local.y+0.5+0.055*d.eye.y/size.y;
