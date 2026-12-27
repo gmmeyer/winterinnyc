@@ -7,6 +7,7 @@ import { makeQuests } from './quests'
 import { makeAlbum } from './album'
 import { makePhoto } from './photo'
 import { makeLetter } from './letter'
+import { makeMap } from './map'
 
 // Input kinds: 1 key down, 2 key up, 3 look (pixels), 4 stick (-1..1), 5 wheel, 6 button (named by code),
 // 7 pointer lock (x 0/1), 8 set (code SET.*, x, y)
@@ -36,7 +37,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
   // What the engine last said.
   const state = { hour: 14.6, x: 0, z: 0, yaw: 0, mode: 'walk', weather: 1, awaiting: -1 }
   let started = false, ready = false, total = 0, fadeAt = 0, openedAt = 0, travelling = 0
-  const playing = () => started && !sheet.open && !album.isOpen() && !letter.isOpen() && !travelling
+  const playing = () => started && !sheet.open && !album.isOpen() && !letter.isOpen() && !map.isOpen() && !travelling
   // The first morning: 'bed', 'up' and about, 'out' of the door, or over ('').
   let telling = '', room = false
   const tell = (now: string) => { telling = now; if (now) document.body.dataset.story = now; else delete document.body.dataset.story }
@@ -178,6 +179,15 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
     before: () => { close(); release(); if (document.pointerLockElement) document.exitPointerLock() },
     after: () => { canvas.focus(); show_again(); lock() },
   })
+  // (M, its button, or the settings. There's nowhere to go yet on the first morning.)
+  const map = makeMap({
+    hud, base, may: () => started && !travelling && !indoors() && !album.isOpen() && !letter.isOpen(),
+    before: () => { close(); release(); if (document.pointerLockElement) document.exitPointerLock() },
+    after: () => { canvas.focus(); show_again(); lock() },
+    go: spot => { go(spot); lock() }, known: quests.known, goal: () => quests.state().goal,
+  })
+  $('#b-map').addEventListener('click', () => map.open())
+  $('#open-map').addEventListener('click', () => map.open())
   const skipStory = () => { if (indoors() && playing()) press(88) }
   $('#skip').addEventListener('click', skipStory)
   $('#again').addEventListener('click', () => {
@@ -203,7 +213,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
   setInterval(say_today, 60000)
 
   function open() {
-    if (!started || sheet.open || album.isOpen() || letter.isOpen()) return
+    if (!started || sheet.open || album.isOpen() || letter.isOpen() || map.isOpen()) return
     release()
     openedAt = performance.now()
     setTime(Math.floor(state.hour * 4) / 4)
@@ -228,7 +238,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
 
   // ---- Keys and mouse ----
   addEventListener('keydown', e => {
-    if (!started || sheet.open || album.isOpen() || letter.isOpen()) return
+    if (!started || sheet.open || album.isOpen() || letter.isOpen() || map.isOpen()) return
     if (e.code === 'Escape') { if (!e.repeat) open(); e.preventDefault(); return }
     // Leave the browser's shortcuts, and a focused button's own keys, alone.
     if (e.metaKey || (e.ctrlKey && e.code !== 'ControlLeft')) return
@@ -236,6 +246,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
     const c = codeOf(e)
     if (!c || travelling) return
     if (e.code === 'KeyJ') { if (!e.repeat) album.open(); e.preventDefault(); return }
+    if (e.code === 'KeyM') { if (!e.repeat) map.open(); e.preventDefault(); return }
     if (!e.repeat) { send(1, c, 0, 0); if (c === 86) otherView(); quests.key(e.code) }
     if (e.code !== 'Tab') e.preventDefault()
   })
@@ -273,6 +284,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
       const [key, value] = line.split('=')
       if (key === 'album') return album.tell(value)
       if (key === 'stamp') return album.stamped(value)
+      if (key === 'bike') return map.bike(value)
       if (key === 'photo') return photo.show(value)
       // (Not now: we're inside a frame, and the engine takes no keys in one.)
       if (key === 'open') return void setTimeout(() => value === 'album' ? album.open() : letter.open(value === 'card'))
@@ -294,6 +306,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
         progress(0.15 + 0.83 * (total ? 1 - state.awaiting / total : 0))
       }
       if (document.body.dataset.mode !== state.mode) show_mode()
+      map.tell({ x: state.x, z: state.z, yaw: state.yaw, hour: state.hour, mode: state.mode, below: f[7] === '1' })
       if (started && !bare) show_where()
     },
     /** A frame has been drawn: a picture may have been asked of it. */
@@ -317,6 +330,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
     room: () => room,
     quests: quests.state,
     album: album.state,
+    map: map.state,
     // Still behind a curtain: take tiles faster.
     covered: () => !started || !!travelling,
     stats(report: object) { if (!debug.isConnected) hud.append(debug); debug.textContent = JSON.stringify(report, null, 1) },

@@ -169,6 +169,8 @@ export function makeQuests({ hud, send, playing, go, leave }: Setup) {
     },
     // L looks at the note.
     key(code: string) { if (code === 'KeyL') toggleNote() },
+    /** Those one may know of, as the list has them (for the map). */
+    known: () => all.filter((q, k) => q && (k < SMALL || q.met)),
     state: () => ({ ...shown, noteUp: note.classList.contains('up'), quests: all.filter(Boolean).map(q => ({ ...q })) }),
   }
 }
