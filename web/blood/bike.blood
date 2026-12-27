@@ -1,0 +1,293 @@
+/// Riding: a single-track bike with a freewheel (ported from scripts/bike/bike_mode.gd, with wheels that each find
+/// their ground), and the rider's pose on it. `player` decides when; bike_model.blood is what it looks like.
+///
+/// Yaw as the camera's: 0 north, growing to the left. Steering, curve and lean are positive to the left.
+namespace bike
+
+const CRUISE: f32 = 6.0
+const SPRINT: f32 = 9.0
+/// Sideways acceleration (m/s2) a careful rider leans into on dry pavement.
+const CORNER: f32 = 3.4
+/// The wheels' circles stand this far from the middle.
+const REACH: f32 = 0.55
+const WHEEL_WIDE: f32 = 0.22
+
+/// What the rider asks for. push -1..1 (pedal, brake), turn -1..1 (left positive).
+@derive(Copy)
+pub struct Hands { pub push: f32, pub turn: f32, pub sprint: bool }
+
+@derive(Copy)
+pub struct Ride {
+    pub x: f64 = 0.0
+    pub y: f64 = 0.0
+    pub z: f64 = 0.0
+    pub yaw: f32 = 0.0
+    pub speed: f32 = 0.0
+    /// Turning, 1/m.
+    pub curve: f32 = 0.0
+    pub lean: f32 = 0.0
+    pub steer: f32 = 0.0
+    /// Nose up (radians).
+    pub grade: f32 = 0.0
+    pub crank: f32 = 0.0
+    /// Pedal turns a second.
+    pub cadence: f32 = 0.0
+    pub roll: f32 = 0.0
+    pub pedalling: bool = false
+    pub braking: f32 = 0.0
+    pub skid: f32 = 0.0
+    pub grounded: bool = true
+    /// How hard the last curb or wall was, fading (m/s).
+    pub jolt: f32 = 0.0
+    /// A foot on the ground while standing, 0..1.
+    pub foot: f32 = 1.0
+    front: f64 = 0.0
+    rear: f64 = 0.0
+    fall_front: f32 = 0.0
+    fall_rear: f32 = 0.0
+    held: f32 = 0.0
+    sway: f32 = 0.0
+}
+
+pub fn Ride.at(x: f64, y: f64, z: f64, yaw: f32) -> Ride { Ride { x, y, z, yaw, front: y, rear: y } }
+/// Its way ahead on the ground, (x, z).
+pub fn ahead(yaw: f32) -> (f32, f32) {
+    let (s, c) = std.f32.sin_cos(yaw)
+    (-s, -c)
+}
+
+/// Moves it by a fixed step. grip: 1 on dry pavement.
+pub fn Ride.step(mut b: Ride, world: engine.World, things: [player.Obstacle], hands: Hands, grip: f32, energy: f32, dt: f32) {
+    let was = b
+    let g: f32 = 9.81
+    let slope = std.f32.sin(b.grade)
+    let v = b.speed
+    // Along.
+    let brake = std.f32.max(-hands.push, 0.0)
+    let push = std.f32.max(hands.push, 0.0)
+    let hill = std.f32.clamp(1.0 - 4.2 * slope, 0.35, 1.25)
+    let limit = (if hands.sprint { std.f32.lerp(7.4, SPRINT, energy) } else { CRUISE }) * hill
+    b.pedalling = push > 0.05 && v <= limit + 0.2 && b.grounded
+    b.braking = if v > 0.02 { brake } else { 0.0 }
+    let sliding: f32 = 0.0
+    if b.grounded {
+        // The hill's own pull is in `hill` while pedalling against it.
+        if !(b.pedalling && slope > 0.0) { b.speed -= slope * g * dt }
+        if brake > 0.05 {
+            let want = 5.2 * brake
+            let have = 8.5 * grip
+            if want > have * 0.8 || (v > 6.5 && brake > 0.9) { sliding = std.f32.smoothstep(1.2, 4.0, v) * std.f32.clamp(1.5 - grip, 0.35, 1.0) }
+            b.held = if v <= 0.02 { b.held + dt } else { 0.0 }
+            b.speed = toward(b.speed, if b.held > 0.35 { -1.0 } else { 0.0 }, std.f32.min(want, have) * dt)
+        } else {
+            b.held = 0.0
+            if b.pedalling { b.speed = toward(b.speed, limit * push, (2.5 - std.f32.abs(v) * 0.16) * std.f32.min(1.0, 0.45 + grip) * dt) }
+            else { b.speed = toward(b.speed, 0.0, (0.30 + v * v * 0.011) * dt) }
+        }
+    }
+    b.speed = std.f32.clamp(b.speed, -1.2, 14.0)
+    b.skid = toward(b.skid, sliding, 5.0 * dt)
+    b.sway = std.f32.rem_euclid(b.sway + dt * 8.0, 6.2831853)
+    // Turning: the bike leans first and the turn follows the lean; slowly, the bars alone do it.
+    let v2 = std.f32.max(b.speed * b.speed, 0.1)
+    let most = std.f32.min(std.f32.tan(0.62) / bike_model.WHEELBASE, CORNER * std.f32.clamp(grip * 1.1, 0.3, 1.0) / v2)
+    let want = hands.turn * most
+    let quick = std.f32.lerp(9.0, 5.0, std.f32.smoothstep(1.0, 5.0, b.speed))
+    b.curve += (want - b.curve) * (1.0 - std.f32.exp(-dt * quick))
+    b.curve = std.f32.clamp(b.curve, -most, most)
+    let before = b.lean
+    let balance = 0.035 * std.f32.sin(b.sway * 0.62) * std.f32.smoothstep(2.6, 0.7, b.speed) * std.f32.smoothstep(0.1, 0.5, std.f32.abs(b.speed))
+    let into = std.f32.atan(b.speed * b.speed * b.curve / g) + balance + 0.11 * b.foot
+    b.lean += (into - b.lean) * (1.0 - std.f32.exp(-dt * 8.0))
+    // A touch of the other way as it tips in, as one steers a real one.
+    let bars = std.f32.atan(b.curve * bike_model.WHEELBASE) - (b.lean - before) / dt * 0.035 + balance * 1.6
+    b.steer += (bars - b.steer) * (1.0 - std.f32.exp(-dt * 16.0))
+    b.yaw += b.speed * b.curve * dt
+    // Move.
+    let (fx, fz) = ahead(b.yaw + b.skid * std.f32.sin(b.sway) * 0.10)
+    b.x += (fx * b.speed * dt).to_f64()
+    b.z += (fz * b.speed * dt).to_f64()
+    b.bump_into(world, things, was)
+    b.settle(world, was, dt)
+    // Parts.
+    b.foot = toward(b.foot, if std.f32.abs(b.speed) < 0.45 { 1.0 } else { 0.0 }, dt * 3.5)
+    b.cadence = if b.pedalling && b.speed > 0.05 { std.f32.clamp(b.speed / 5.4, 0.42, 1.55) } else { 0.0 }
+    b.crank = std.f32.rem_euclid(b.crank + b.cadence * 6.2831853 * dt, 6.2831853)
+    b.roll = std.f32.rem_euclid(b.roll + b.speed * dt / bike_model.RADIUS, 6.2831853)
+    b.jolt *= std.f32.exp(-dt * 9.0)
+}
+fn toward(x: f32, to: f32, by: f32) -> f32 { if x < to { std.f32.min(x + by, to) } else { std.f32.max(x - by, to) } }
+
+/// Keeps both wheels and the rider out of walls and things: glancing along them turns the bike, meeting them stops it.
+priv fn Ride.bump_into(mut b: Ride, world: engine.World, things: [player.Obstacle], was: Ride) {
+    let total = math.Vec2.ZERO
+    let y = b.y.to_f32()
+    let left: f32 = 0.0
+    for _k in 0..4 {
+        let (fx, fz) = ahead(b.yaw)
+        let r = REACH.to_f64()
+        let (ax, az, _) = player.shove(world, things, b.x + fx.to_f64() * r, b.z + fz.to_f64() * r, y + 0.30, y + 1.0, WHEEL_WIDE, 1)
+        let (cx, cz, _) = player.shove(world, things, b.x - fx.to_f64() * r, b.z - fz.to_f64() * r, y + 0.30, y + 1.0, WHEEL_WIDE, 1)
+        let (mx, mz, _) = player.shove(world, things, b.x, b.z, y + 0.45, y + 1.8, 0.27, 1)
+        left = std.f32.abs(ax) + std.f32.abs(az) + std.f32.abs(cx) + std.f32.abs(cz) + std.f32.abs(mx) + std.f32.abs(mz)
+        if left < 0.0002 { break }
+        // Sideways pushes turn it: left is (fz, -fx).
+        let side = (ax - cx) * fz - (az - cz) * fx
+        b.yaw += std.f32.clamp(side / (2.0 * REACH), -0.06, 0.06)
+        let p = math.Vec2.new(largest(ax, cx, mx), largest(az, cz, mz))
+        b.x += p.x.to_f64()
+        b.z += p.y.to_f64()
+        total = total.add(p)
+    }
+    let (fx, fz) = ahead(b.yaw)
+    if total.length() > 0.0003 {
+        let n = total.normalize_or_zero()
+        let facing = fx * n.x + fz * n.y
+        if facing * b.speed < 0.0 {
+            let lost = std.f32.abs(b.speed) * facing * facing
+            if lost > 0.35 { b.jolt = std.f32.max(b.jolt, std.f32.min(lost, 4.0)) }
+            b.speed *= 1.0 - facing * facing
+        }
+    }
+    // Never through a wall, nor squeezed into one.
+    let dx = (b.x - was.x).to_f32()
+    let dz = (b.z - was.z).to_f32()
+    let far = std.f32.sqrt(dx * dx + dz * dz)
+    let through = far > 0.0005 && world.ray(was.x, y + 0.7, was.z, math.Vec3.new(dx / far, 0.0, dz / far), far + 0.05) < far + 0.05
+    if through || left > 0.05 {
+        b.x = was.x
+        b.z = was.z
+        b.yaw = was.yaw
+        b.speed *= 0.5
+        if std.f32.abs(b.speed) < 0.3 { b.speed = 0.0 }
+    }
+}
+priv fn largest(a: f32, b: f32, c: f32) -> f32 {
+    let x = if std.f32.abs(b) > std.f32.abs(a) { b } else { a }
+    if std.f32.abs(c) > std.f32.abs(x) { c } else { x }
+}
+
+/// Lets each wheel find its ground, and the bike lie across the two.
+priv fn Ride.settle(mut b: Ride, world: engine.World, was: Ride, dt: f32) {
+    let (fx, fz) = ahead(b.yaw)
+    let r = REACH.to_f64()
+    let (hf, bank) = under_wheel(world, b.x + fx.to_f64() * r, b.front, b.z + fz.to_f64() * r)
+    let (hr, _) = under_wheel(world, b.x - fx.to_f64() * r, b.rear, b.z - fz.to_f64() * r)
+    if hf is .None && hr is .None && world.ground_at(b.x, b.z) != 1 {
+        // The city isn't here yet, or ends: wait at its edge.
+        b.x = was.x
+        b.z = was.z
+        b.speed *= 0.9
+        return
+    }
+    let up = if hf is .Some(h) { (h - b.front).to_f32() } else { 0.0f32 }
+    if up > 0.05 && b.speed > 1.2 {
+        // A curb takes some of the way off, and jars.
+        b.jolt = std.f32.max(b.jolt, up * b.speed * 1.4)
+        b.speed *= 1.0 - std.f32.min(up * 0.9, 0.3)
+    }
+    // Plowed snow: hard going, never a wall.
+    if bank > 0.06 {
+        let slow = std.f32.lerp(5.0, 1.3, std.f32.smoothstep(0.06, 0.40, bank))
+        if b.speed > slow { b.speed += (slow - b.speed) * (1.0 - std.f32.exp(-dt * 7.0)) }
+    }
+    let (f, vf, on_f) = roll_on(b.front, b.fall_front, hf, dt)
+    let (q, vr, on_r) = roll_on(b.rear, b.fall_rear, hr, dt)
+    if !(on_f || on_r) == false && was.grounded == false {
+        let drop = -std.f32.min(was.fall_front, was.fall_rear)
+        if drop > 0.6 { b.jolt = std.f32.max(b.jolt, drop) }
+    }
+    b.front = f
+    b.rear = q
+    b.fall_front = vf
+    b.fall_rear = vr
+    b.grounded = on_f || on_r
+    b.y = (f + q) * 0.5
+    b.grade = std.f32.atan(std.f32.clamp((f - q).to_f32() / (2.0 * REACH), -0.9, 0.9))
+}
+priv fn under_wheel(world: engine.World, x: f64, y: f64, z: f64) -> (Option<f64>, f32) {
+    let .Some(f) = world.floor_under(x, y.to_f32() + 0.34, z, 60.0) else { return (.None, 0.0) }
+    let bank = world.bank_over(x, f.y, z)
+    // It sinks in some.
+    (.Some((f.y + bank * 0.75).to_f64()), bank)
+}
+/// A wheel's height and fall after a step over ground at h.
+priv fn roll_on(y: f64, fall: f32, h: Option<f64>, dt: f32) -> (f64, f32, bool) {
+    let .Some(to) = h else { return (y, 0.0, false) }
+    if to >= y - 0.012 { return (y + (to - y) * (1.0 - std.f64.exp(-dt.to_f64() * 38.0)), 0.0, true) }
+    let v = std.f32.max(fall - 9.81 * dt, -20.0)
+    let next = y + (v * dt).to_f64()
+    if next <= to { return (to, 0.0, true) }
+    // Rolling down a slope it stays in touch.
+    (next, v, y - to < 0.03)
+}
+
+/// Sets a parked bike down on its two wheels.
+pub fn Ride.settle_now(mut b: Ride, world: engine.World) {
+    let was = b
+    for _k in 0..60 { b.settle(world, was, 1.0 / 60.0) }
+}
+/// Between two moments, k 0..1.
+pub fn Ride.between(a: Ride, b: Ride, k: f32) -> Ride {
+    let d = k.to_f64()
+    if std.f64.abs(a.x - b.x) + std.f64.abs(a.z - b.z) > 1.0 { return b }
+    Ride { x: std.f64.lerp(a.x, b.x, d), y: std.f64.lerp(a.y, b.y, d), z: std.f64.lerp(a.z, b.z, d), yaw: a.yaw + player.turn_to(a.yaw, b.yaw) * k
+        crank: a.crank + player.turn_to(a.crank, b.crank) * k
+        roll: a.roll + player.turn_to(a.roll, b.roll) * k, lean: std.f32.lerp(a.lean, b.lean, k), steer: std.f32.lerp(a.steer, b.steer, k), grade: std.f32.lerp(a.grade, b.grade, k)
+        foot: std.f32.lerp(a.foot, b.foot, k), ..b }
+}
+
+/// How the bike lies in the world, for its instance.
+pub fn Ride.turn(b: Ride) -> math.Quat { attitude(b.yaw, b.grade, b.lean) }
+pub fn attitude(yaw: f32, grade: f32, lean: f32) -> math.Quat {
+    math.Quat.from_rotation_y(yaw + 3.1415927).mul(math.Quat.from_rotation_x(-grade)).mul(math.Quat.from_rotation_z(-lean))
+}
+
+/// The rider, in the bike's model space divided by `size` (the figure's scale): on the saddle, hands on the grips, feet on
+/// the pedals; the left one on the ground when standing still.
+pub fn rider(rig: figure.Rig, crank: f32, steer: f32, foot: f32, effort: f32, size: f32) -> figure.Pose {
+    let pose = rig.rest()
+    let k = 1.0 / size
+    let (s, _) = std.f32.sin_cos(crank)
+    // Rocking a little with the pedals, harder when sprinting.
+    let rock = s * 0.012 * (0.4 + effort)
+    let bow = 0.30 + 0.16 * effort
+    rig.put_hips(mut pose, math.Vec3.new(0.02 * foot + rock * 0.5, bike_model.SEAT.y + 0.075 - 0.02 * foot, bike_model.SEAT.z - 0.045 + 0.03 * foot).scale(k))
+    rig.twist(mut pose, figure.HIPS, math.Quat.from_rotation_z(rock * 1.5))
+    rig.twist(mut pose, figure.SPINE, math.Quat.from_rotation_x(bow * 0.55))
+    rig.twist(mut pose, figure.SPINE_2, math.Quat.from_rotation_x(bow * 0.45).mul(math.Quat.from_rotation_y(steer * 0.18)))
+    rig.twist(mut pose, figure.NECK, math.Quat.from_rotation_x(-bow * 0.5))
+    rig.twist(mut pose, figure.HEAD, math.Quat.from_rotation_x(-bow * 0.4).mul(math.Quat.from_rotation_y(steer * 0.25)))
+    let turned = math.Quat.from_axis_angle(bike_model.AXIS, steer)
+    for i in 0..2u64 {
+        let side: f32 = if i == 0 { 1.0 } else { -1.0 }
+        // Legs.
+        let leg = if i == 0 { figure.LEG_L } else { figure.LEG_R }
+        let pedal = bike_model.pedal(side, crank)
+        let (ps, pc) = std.f32.sin_cos(crank + (if i == 0 { 0.0 } else { 3.1415927 }))
+        // The heel drops as the pedal comes down and lifts behind.
+        let tip = 0.10 - 0.16 * ps - 0.06 * pc
+        let ankle = pedal.add(math.Vec3.new(side * -0.012, 0.0, 0.0)).add(math.Quat.from_rotation_x(tip).mul_vec3(math.Vec3.new(0.0, 0.118, -0.118)))
+        let down: f32 = if i == 0 { foot } else { 0.0 }
+        let ground = math.Vec3.new(0.33, 0.155, -0.02)
+        rig.reach(mut pose, leg, ankle.lerp(ground, down).scale(k), math.Vec3.new(side * (0.16 + 0.3 * down), 0.0, 1.0))
+        let flat = math.Quat.from_rotation_x(tip * (1.0 - down) + 0.18 * down).mul(math.Quat.from_rotation_y(side * 0.10))
+        rig.set_turn(mut pose, leg + 2, flat.mul(rig.rest_turn(leg + 2)))
+        // Arms.
+        let arm = if i == 0 { figure.ARM_L } else { figure.ARM_R }
+        let hold = bike_model.GRIP.mul(math.Vec3.new(side, 1.0, 1.0)).add(math.Vec3.new(side * 0.018, 0.0, -0.022))
+        let wrist = bike_model.steered(hold.add(math.Vec3.new(side * 0.004, 0.036, -0.078)), steer)
+        rig.reach(mut pose, arm, wrist.scale(k), math.Vec3.new(side * 0.75, -1.0, -0.35))
+        // At rest the arm is out sideways, palm down: turn it to point ahead, then tip it over the grip.
+        let palm = turned.mul(math.Quat.from_rotation_y(side * -1.20)).mul(math.Quat.from_rotation_z(side * -0.30))
+        rig.set_turn(mut pose, arm + 2, palm.mul(rig.rest_turn(arm + 2)))
+        let first = if i == 0 { figure.FINGERS_L } else { figure.FINGERS_R }
+        // Index, middle, pinky and ring close around it; the thumb goes under.
+        let across = palm.mul_vec3(math.Vec3.new(0.0, 0.0, 1.0))
+        for f in 0..4u64 { for j in 0..3u64 {
+            let bend: f32 = if j == 0 { 0.95 } else { 1.0 }
+            rig.twist(mut pose, first + f * 3 + j, math.Quat.from_axis_angle(across, side * -bend))
+        } }
+    }
+    pose
+}

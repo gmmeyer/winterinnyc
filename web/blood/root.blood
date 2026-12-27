@@ -5,7 +5,7 @@ struct Game {
     world: engine.World
     renderer: engine.Renderer
     input: engine.Input
-    me: walker.Walker
+    me: player.Player
     lamps: lamps.Lamps
     people: people.People
     hour: f32
@@ -16,16 +16,17 @@ struct Game {
 }
 
 /// options: tier, render scale, canvas w, h, start 0 usual 1 flying 2 on foot there, x, y, z, yaw and pitch (degrees), hour, weather, still 0/1,
-/// on a bike 0/1, field of view (degrees; 0: the usual), 0. tiles: (level, i, j) each.
+/// on a bike 0/1, field of view (degrees; 0: the usual), F flies 0/1. tiles: (level, i, j) each.
 @export("game_new")
 pub fn game_new(options: [f32], tiles: [i32]) -> u64 needs { engine.Host } {
     let tier = engine.Tier.of(options[0].to_u32())
     let weather_kind = options[11].to_u32()
     let fly = options[4] == 1.0
     let rad: f32 = 0.017453293
-    let me = if options[4] > 0.5 { walker.Walker.new(options[5].to_f64(), options[6].to_f64(), options[7].to_f64(), options[8] * rad, options[9] * rad, fly) }
-        else { walker.Walker.new(-127.0, 0.0, 1445.0, 4.0 * rad, 0.03, false) }
     let renderer = engine.Renderer.new(tier, options[1], options[2].to_u32(), options[3].to_u32())
+    let there = options[4] > 0.5
+    let me = player.Player.new(mut renderer, if there { options[5].to_f64() } else { -127.0 }, if there { options[6].to_f64() } else { 0.0 }, if there { options[7].to_f64() } else { 1445.0 },
+        (if there { options[8] } else { 4.0 }) * rad, if there { options[9] * rad } else { 0.0 }, fly, options[13] > 0.5, options[15] > 0.5)
     let crowd = people.People.new(renderer)
     std.hot.box_new<Game>(Game {
         world: engine.World.new(tiles, tier.reach)
@@ -56,7 +57,10 @@ pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
     defer { std.hot.box_put<Game>(handle, move g) }
     let t = engine.TileInfo.of(g.world.tiles[id.to_u64()])
-    if kind == engine.KIND_PROPS { g.lamps.tile(id, t, data) }
+    if kind == engine.KIND_PROPS { 
+        g.lamps.tile(id, t, data)
+        g.me.tile(id, t, data)
+    }
     let _ = index
 }
 @export("tile_solid")
@@ -64,7 +68,7 @@ pub fn tile_solid(handle: u64, id: u32, data: [f32]) {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
     defer { std.hot.box_put<Game>(handle, move g) }
     let k = id.to_u64()
-    g.world.solids.insert(k, engine.Solid.new(g.world.tiles[k].x, g.world.tiles[k].z, data))
+    g.world.solids.push(engine.Solid.new(id, g.world.tiles[k].x, g.world.tiles[k].z, data))
 }
 @export("file_ready")
 pub fn file_ready(handle: u64, id: u32, data: [u8]) needs { engine.Host } {
@@ -73,6 +77,7 @@ pub fn file_ready(handle: u64, id: u32, data: [u8]) needs { engine.Host } {
     // Each module's files have a hundred numbers of their own.
     match id / 100 {
         1 => { g.people.file(mut g.renderer, id, data) }
+        2 => { g.me.file(mut g.renderer, id, data) }
         _ => {}
     }
 }
@@ -82,19 +87,37 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
     defer { std.hot.box_put<Game>(handle, move g) }
     g.renderer.resize(w, h)
-    if g.input.hit('F') { g.me.fly = !g.me.fly }
     if g.input.hit('K') { g.weather_kind = (g.weather_kind + 1) % 4 }
     if g.input.held('T') { g.hour = std.f32.rem_euclid(g.hour + dt * 1.5, 24.0) }
     if !g.still { g.hour = std.f32.rem_euclid(g.hour + dt / 240.0, 24.0) }
     g.weather = g.weather.toward(engine.Weather.of(g.weather_kind), 1.0 - std.f32.exp(-dt * 0.4))
-    g.me.update(g.world, g.input, dt)
-    let cam = g.me.camera(g.fov)
+    let things: Vec<player.Obstacle> = []   // cars and people near push theirs here
+    g.me.update(g.world, g.input, g.weather, things.view_of(), g.fov, dt)
+    let cam = g.me.cam
     g.world.update(cam.x, cam.z)
-    for id in g.world.gone { g.lamps.gone(id) }
+    for id in g.world.gone {
+        g.lamps.gone(id)
+        g.me.gone(id)
+    }
     g.world.gone.clear()
     let light = engine.light_at(g.hour, g.weather)
     g.people.update(mut g.renderer, g.world, cam, dt)
+    g.me.draw(mut g.renderer, g.world, g.people.rig, light.night, dt)
     g.lamps.shine(mut g.renderer, cam, light.night)
     g.renderer.draw(g.world, cam, g.hour, light, g.weather, dt)
     g.input.next()
+}
+
+/// What the player is doing, for tools/move.mjs: x, y, z, yaw, pitch, speed, grounded, on a bike, surface, foot fall, the bike's lean, skid and grade,
+/// the camera's x, y, z, energy, bank, jolt, landed, the bike's x, y, z, near things.
+@export("game_facts")
+pub fn game_facts(handle: u64, mut out: [f32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
+    defer { std.hot.box_put<Game>(handle, move g) }
+    let m = g.me
+    let f = m.facts
+    let all: [f32; 24] = [m.x.to_f32(), m.y.to_f32(), m.z.to_f32(), m.yaw, m.pitch, f.speed, if f.grounded { 1.0 } else { 0.0 }, if m.on_bike { 1.0 } else { 0.0 }
+        f.surface.to_f32(), f.foot_fall.to_f32(), m.ride.lean, m.ride.skid, m.ride.grade, m.cam.x.to_f32(), m.cam.y.to_f32(), m.cam.z.to_f32()
+        1.0 - f.breath, f.bank, f.jolt, f.landed, m.ride.x.to_f32(), m.ride.y.to_f32(), m.ride.z.to_f32(), 0.0]
+    for k in 0..std.num.min(out.len(), 24) { out[k] = all[k] }
 }

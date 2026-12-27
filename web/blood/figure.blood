@@ -190,6 +190,11 @@ pub fn Rig.set_turn(r: Rig, mut pose: Pose, b: u64, q: math.Quat) {
     let up = r.bones[b].parent
     pose.turns[b] = if up < 0 { q } else { r.joint(pose, up.to_u64()).q.conjugate().mul(q).normalize_or_identity() }
 }
+/// Puts the hips at a point in model space (`Pose.hips` is in the space of the bone above them, which lies on its back).
+pub fn Rig.put_hips(r: Rig, mut pose: Pose, at: math.Vec3) {
+    let up = r.joint(pose, r.bones[HIPS].parent.to_u64())
+    pose.hips = up.q.conjugate().mul_vec3(at.sub(up.p))
+}
 /// Turns a bone (and what hangs on it) about its joint, by a turn in model space.
 pub fn Rig.twist(r: Rig, mut pose: Pose, b: u64, q: math.Quat) { r.set_turn(mut pose, b, q.mul(r.joint(pose, b).q)) }
 

@@ -1,28 +1,57 @@
-/// Solid ground and walls to walk on and bump into: the near tiles' triangles, by square.
+/// Solid ground and walls to walk on and bump into: the near tiles' triangles, by square. `World`'s functions at the
+/// end ask every tile whose buildings reach the spot (they hang over their tile's edges by up to a block).
 namespace engine
 
 /// One tile's solid part, as unpack.blood sorts it (tile-local).
 pub struct Solid {
     pub x: f64
     pub z: f64
+    pub id: u32
     data: Vec<f32>
-    /// Where the grid's starts and the list begin, in `data` (read as bits).
+    /// Where the grid's starts, the list and the snowbanks begin, in `data` (read as bits).
     starts: u64
     list: u64
+    banks: u64
+    /// What it covers, with what hangs over (tile-local).
+    lo: math.Vec2
+    hi: math.Vec2
 }
 
-pub fn Solid.new(x: f64, z: f64, data: [f32]) -> Solid {
+pub fn Solid.new(id: u32, x: f64, z: f64, data: [f32]) -> Solid {
     let count = data[0].to_bits().to_u64()
-    let starts = 1 + count * 9
-    Solid { x, z, data: data.to_vec(), starts, list: starts + unpack.GRID * unpack.GRID + 1 }
+    let starts = 1 + count * unpack.TRI
+    let list = starts + unpack.GRID * unpack.GRID + 1
+    let lo = math.Vec2.new(0.0, 0.0)
+    let hi = math.Vec2.new(500.0, 500.0)
+    for t in 0..count {
+        for k in 0..3u64 {
+            let p = math.Vec2.new(data[1 + t * unpack.TRI + k * 3], data[3 + t * unpack.TRI + k * 3])
+            lo = lo.min(p)
+            hi = hi.max(p)
+        }
+    }
+    Solid { x, z, id, data: data.to_vec(), starts, list, banks: list + data[list - 1].to_bits().to_u64(), lo, hi }
+}
+priv fn Solid.covers(s: Solid, x: f64, z: f64, margin: f32) -> bool {
+    let lx = (x - s.x).to_f32()
+    let lz = (z - s.z).to_f32()
+    lx >= s.lo.x - margin && lx <= s.hi.x + margin && lz >= s.lo.y - margin && lz <= s.hi.y + margin
 }
 
 /// What a ray down from (x, y, z) lands on.
 @derive(Copy)
-pub struct Floor { pub y: f32, pub normal: math.Vec3 }
+pub struct Floor {
+    pub y: f32
+    pub normal: math.Vec3
+    /// The surface's kind (KIND_*), and on the ground and on structures what it's paved with (G_* in ground.wgsl).
+    pub kind: u32 = 1
+    pub ground: u32 = 0
+}
+/// Steeper than this (a normal's y) is a wall, not a floor.
+const STEEP: f32 = 0.55
 
 priv fn Solid.corner(s: Solid, t: u64, k: u64) -> math.Vec3 {
-    let at = 1 + t * 9 + k * 3
+    let at = 1 + t * unpack.TRI + k * 3
     math.Vec3.new(s.data[at], s.data[at + 1], s.data[at + 2])
 }
 
@@ -46,9 +75,10 @@ pub fn Solid.floor_under(s: Solid, wx: f64, y: f32, wz: f64, down: f32) -> Optio
         let at = a.y + (b.y - a.y) * u + (c.y - a.y) * v
         if at <= y && at > best_y {
             let n = b.sub(a).cross(c.sub(a)).normalize_or_zero()
-            if std.f32.abs(n.y) < 0.35 { continue }
+            if std.f32.abs(n.y) < STEEP { continue }
             best_y = at
-            best = .Some(Floor { y: at, normal: if n.y < 0.0 { n.neg() } else { n } })
+            let what = s.data[1 + t * unpack.TRI + 9].to_bits()
+            best = .Some(Floor { y: at, normal: if n.y < 0.0 { n.neg() } else { n }, kind: what & 255, ground: what >> 8 })
         }
     }
     best
@@ -70,7 +100,7 @@ pub fn Solid.push_out(s: Solid, wx: f64, wz: f64, lo: f32, hi: f32, radius: f32)
                 let c = s.corner(t, 2)
                 if std.f32.max(a.y, std.f32.max(b.y, c.y)) < lo || std.f32.min(a.y, std.f32.min(b.y, c.y)) > hi { continue }
                 let n = b.sub(a).cross(c.sub(a)).normalize_or_zero()
-                if std.f32.abs(n.y) > 0.6 { continue }
+                if std.f32.abs(n.y) > STEEP { continue }
                 // The wall's trace at the body's heights, as a segment on the ground.
                 let (ok, p, q) = trace_at(a, b, c, std.f32.clamp((lo + hi) * 0.5, std.f32.min(a.y, std.f32.min(b.y, c.y)) + 0.001,
                     std.f32.max(std.f32.max(a.y, std.f32.max(b.y, c.y)) - 0.001, std.f32.min(a.y, std.f32.min(b.y, c.y)) + 0.001)))
@@ -106,4 +136,104 @@ priv fn trace_at(a: math.Vec3, b: math.Vec3, c: math.Vec3, y: f32) -> (bool, mat
         found += 1
     }
     (found == 2, p, q)
+}
+
+/// How far along a short ray (a few squares at most) something solid stands, up to `far`.
+priv fn Solid.ray(s: Solid, wx: f64, y: f32, wz: f64, dir: math.Vec3, far: f32) -> f32 {
+    let from = math.Vec3.new((wx - s.x).to_f32(), y, (wz - s.z).to_f32())
+    let to = from.add(dir.scale(far))
+    let best = far
+    for sz in unpack.square(std.f32.min(from.z, to.z))..=unpack.square(std.f32.max(from.z, to.z)) {
+        for sx in unpack.square(std.f32.min(from.x, to.x))..=unpack.square(std.f32.max(from.x, to.x)) {
+            let square = sz * unpack.GRID + sx
+            for i in s.data[s.starts + square].to_bits().to_u64()..s.data[s.starts + square + 1].to_bits().to_u64() {
+                let t = s.data[s.list + i].to_bits().to_u64()
+                let a = s.corner(t, 0)
+                let e1 = s.corner(t, 1).sub(a)
+                let e2 = s.corner(t, 2).sub(a)
+                let h = dir.cross(e2)
+                let det = e1.dot(h)
+                if std.f32.abs(det) < 0.0000001 { continue }
+                let o = from.sub(a)
+                let u = o.dot(h) / det
+                if u < 0.0 || u > 1.0 { continue }
+                let q = o.cross(e1)
+                let v = dir.dot(q) / det
+                if v < 0.0 || u + v > 1.0 { continue }
+                let k = e2.dot(q) / det
+                if k > 0.0 && k < best { best = k }
+            }
+        }
+    }
+    best
+}
+
+/// A snowbank's height at one of its grid's points, 0 for none there (heights are 16 m up, so none is 0).
+priv fn Solid.bank_at(s: Solid, x: i32, z: i32) -> f32 {
+    let side = (unpack.GRID * unpack.BANK).to_i32()
+    if x < 0 || z < 0 || x >= side || z >= side { return 0.0 }
+    let (ux, uz) = (x.to_u64(), z.to_u64())
+    let block = s.data[s.banks + uz / unpack.BANK * unpack.GRID + ux / unpack.BANK].to_bits().to_u64()
+    if block == 0 { return 0.0 }
+    let cell = uz % unpack.BANK * unpack.BANK + ux % unpack.BANK
+    let word = s.data[s.banks + block + cell / 2].to_bits()
+    (if cell % 2 == 1 { word >> 16 } else { word & 65535 }).to_f32() / 128.0
+}
+
+/// The highest floor at or under y within `down` meters, if any. (Snowbanks aren't floors: see `bank_over`.)
+pub fn World.floor_under(w: World, x: f64, y: f32, z: f64, down: f32) -> Option<Floor> {
+    let best: Option<Floor> = .None
+    let left = down
+    for s in w.solids {
+        if !s.covers(x, z, 0.0) { continue }
+        if s.floor_under(x, y, z, left) is .Some(f) {
+            left = y - f.y
+            best = .Some(f)
+        }
+    }
+    best
+}
+/// How far (x, z) to push a standing cylinder out of the walls it touches between heights lo and hi.
+pub fn World.push_out(w: World, x: f64, z: f64, lo: f32, hi: f32, radius: f32) -> (f32, f32) {
+    let px: f32 = 0.0
+    let pz: f32 = 0.0
+    for s in w.solids {
+        if !s.covers(x, z, radius) { continue }
+        let (dx, dz) = s.push_out(x + px.to_f64(), z + pz.to_f64(), lo, hi, radius)
+        px += dx
+        pz += dz
+    }
+    (px, pz)
+}
+/// How far along a ray (dir: unit length; a few meters, no more) something solid stands, up to `far`.
+pub fn World.ray(w: World, x: f64, y: f32, z: f64, dir: math.Vec3, far: f32) -> f32 {
+    let best = far
+    for s in w.solids { if s.covers(x, z, far) { best = s.ray(x, y, z, dir, best) } }
+    best
+}
+/// How high the plowed snow lies over the ground at height y, 0 where there's none.
+pub fn World.bank_over(w: World, x: f64, y: f32, z: f64) -> f32 {
+    for s in w.solids {
+        let gx = (x - s.x).to_f32() / unpack.BANK_STEP
+        let gz = (z - s.z).to_f32() / unpack.BANK_STEP
+        if gx < 0.0 || gz < 0.0 || gx >= 2000.0 || gz >= 2000.0 { continue }
+        let (ix, iz) = (gx.to_i32(), gz.to_i32())
+        let fx = gx - ix.to_f32()
+        let fz = gz - iz.to_f32()
+        let h = [s.bank_at(ix, iz), s.bank_at(ix + 1, iz), s.bank_at(ix, iz + 1), s.bank_at(ix + 1, iz + 1)]
+        for k in 0..4u64 {
+            // Snow of the street under a bridge isn't the bridge's.
+            let over = h[k] - 16.0 - y
+            h[k] = if h[k] == 0.0 || over < 0.0 || over > 1.6 { 0.0 } else { over }
+        }
+        return std.f32.lerp(std.f32.lerp(h[0], h[1], fx), std.f32.lerp(h[2], h[3], fx), fz)
+    }
+    0.0
+}
+/// Whether the ground here is loaded: 0 it's coming, 1 it's here, 2 the city ends here.
+pub fn World.ground_at(w: World, x: f64, z: f64) -> u32 {
+    let k = w.find(0, std.f64.floor(x / 500.0).to_i32(), std.f64.floor(z / 500.0).to_i32())
+    if k == NONE { return 2 }
+    for s in w.solids { if s.id == k { return 1 } }
+    if w.tiles[k.to_u64()].load == .Ready { 2 } else { 0 }
 }

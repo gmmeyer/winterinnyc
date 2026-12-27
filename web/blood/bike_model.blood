@@ -1,0 +1,603 @@
+/// The bike-share bike: a step-through frame, enclosed chain, fenders and skirts, a front rack, dynamo lights. No logo.
+///
+/// One mesh; shaders/bike.wgsl turns its parts by an instance's data: the wheels' roll, the crank, the steering
+/// (radians) and flags (LIGHTS + STAND + SNOWED). `seed`: how fast the wheels spin (rad/s, for the spokes' blur).
+/// Model space: the ground at 0 midway between the wheels, y up, facing +z, left on +x. Meters.
+///
+///     bikes.add(pos, turn, bike_model.Look { roll, crank, steer, flags })   // every frame, for each bike near
+///     bikes.send(mut renderer)
+namespace bike_model
+
+pub const RADIUS: f32 = 0.345
+pub const WHEELBASE: f32 = 1.10
+/// Where the rider's contact points are, before steering and pedalling.
+pub const HUB: math.Vec3 = math.Vec3 { x: 0.0, y: 0.307, z: -0.075 }
+pub const SEAT: math.Vec3 = math.Vec3 { x: 0.0, y: 0.895, z: -0.207 }
+pub const GRIP: math.Vec3 = math.Vec3 { x: 0.285, y: 1.087, z: 0.302 }
+pub const CRANK: f32 = 0.17
+pub const PEDAL_OUT: f32 = 0.133
+/// The steering axis goes through here, leaning back as a head tube does (bike.wgsl has the same).
+pub const PIVOT: math.Vec3 = math.Vec3 { x: 0.0, y: 0.91, z: 0.428 }
+pub const AXIS: math.Vec3 = math.Vec3 { x: 0.0, y: 0.97793, z: -0.20893 }
+pub const HEADLAMP: math.Vec3 = math.Vec3 { x: 0.0, y: 0.852, z: 0.83 }
+pub const TAIL: math.Vec3 = math.Vec3 { x: 0.0, y: 0.556, z: -0.91 }
+const REAR: math.Vec3 = math.Vec3 { x: 0.0, y: 0.345, z: -0.55 }
+const FRONT: math.Vec3 = math.Vec3 { x: 0.0, y: 0.345, z: 0.55 }
+
+pub const LIGHTS: f32 = 1.0
+pub const STAND: f32 = 2.0
+pub const SNOWED: f32 = 4.0
+
+/// What a bike is doing, for its instance.
+@derive(Copy)
+pub struct Look { pub roll: f32 = 0.0, pub rear_locked: bool = false, pub crank: f32 = 0.0, pub steer: f32 = 0.0, pub flags: f32 = 2.0, pub spin: f32 = 0.0 }
+
+pub struct Bikes { set: u64, out: Vec<f32> }
+pub fn Bikes.new(mut r: engine.Renderer) -> Bikes needs { engine.Host } {
+    let material = r.material("bike", engine.MaterialOptions { holes: true })
+    let levels: Vec<engine.Level> = []
+    let far: [f32; 3] = [14.0, 50.0, 160.0]
+    for k in 0..3u64 { levels.push(engine.Level { far: far[k], parts: [engine.Part { mesh: engine.upload(build(k.to_u32())), material }] }) }
+    let set = r.set_new(engine.SetSpec { levels, center: math.Vec3.new(0.0, 0.55, 0.0), radius: 1.1, shadow_far: 70.0, moving: true })
+    Bikes { set, out: [] }
+}
+/// A bike standing at pos (world, on the ground), turned by `turn`.
+pub fn Bikes.add(mut b: Bikes, pos: math.Vec3, turn: math.Quat, look: Look) {
+    let i = engine.Inst { pos, turn: [turn.x, turn.y, turn.z, turn.w], seed: look.spin, data: [look.roll, look.crank, look.steer, look.flags] }
+    i.push_to(mut b.out)
+}
+pub fn Bikes.send(mut b: Bikes, mut r: engine.Renderer) {
+    r.set_all(b.set, b.out)
+    b.out.clear()
+}
+
+/// Where a point of the steered parts is when the bars are turned.
+pub fn steered(p: math.Vec3, steer: f32) -> math.Vec3 { math.Quat.from_axis_angle(AXIS, steer).mul_vec3(p.sub(PIVOT)).add(PIVOT) }
+/// A pedal's middle. side: 1 left, -1 right.
+pub fn pedal(side: f32, crank: f32) -> math.Vec3 {
+    let (s, c) = std.f32.sin_cos(crank)
+    HUB.add(math.Vec3.new(side * PEDAL_OUT, side * CRANK * c, side * CRANK * s))
+}
+
+// Parts (data.x) and what they're made of (data.y), as bike.wgsl reads them.
+const P_FRAME: f32 = 0.0
+const P_FORK: f32 = 1.0
+const P_FRONT: f32 = 2.0
+const P_REAR: f32 = 3.0
+const P_CRANK: f32 = 4.0
+const P_LEFT: f32 = 5.0
+const P_RIGHT: f32 = 6.0
+const P_STAND: f32 = 7.0
+const PAINT: f32 = 0.0
+const ALLOY: f32 = 1.0
+const RUBBER: f32 = 2.0
+const PLASTIC: f32 = 3.0
+const REFLECTOR: f32 = 4.0
+const LENS: f32 = 5.0
+const TAIL_LENS: f32 = 6.0
+const VINYL: f32 = 7.0
+const BLUR: f32 = 8.0
+const CHROME: f32 = 9.0
+const SPOKE: f32 = 10.0
+
+const BLUE: [f32; 4] = [0.0, 0.36, 0.66, 1.0]
+const NAVY: [f32; 4] = [0.05, 0.17, 0.34, 1.0]
+const SILVER: [f32; 4] = [0.74, 0.76, 0.78, 1.0]
+const DARK: [f32; 4] = [0.36, 0.38, 0.41, 1.0]
+const BLACK: [f32; 4] = [0.17, 0.175, 0.185, 1.0]
+const AMBER: [f32; 4] = [1.0, 0.62, 0.12, 1.0]
+const RED: [f32; 4] = [0.80, 0.05, 0.07, 1.0]
+const WHITE: [f32; 4] = [0.93, 0.95, 0.96, 1.0]
+
+struct Maker { mesh: engine.Mesh, part: f32, what: f32, color: [f32; 4], level: u32 }
+
+priv fn at(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3 { x, y, z } }
+priv fn Maker.of(mut m: Maker, part: f32, what: f32, color: [f32; 4]) {
+    m.part = part
+    m.what = what
+    m.color = color
+}
+priv fn Maker.put(mut m: Maker, p: math.Vec3, n: math.Vec3, u: f32, v: f32) -> u32 {
+    m.mesh.add(engine.Vertex { p, n, u, v, color: m.color, data: [m.part, m.what, 0.0, 0.0] })
+}
+/// Rounds a count down for the simpler levels.
+priv fn Maker.sides(m: Maker, n: u32) -> u32 { match m.level { 0 => n, 1 => std.num.max(n / 2, 4), _ => std.num.max(n / 4, 3) } }
+
+/// A round tube along a path, `radius` at each point, its ends closed.
+priv fn Maker.pipe(mut m: Maker, path: [math.Vec3], radius: [f32], around: u32) {
+    let sides = m.sides(around)
+    let n = path.len()
+    let first = m.mesh.count()
+    let side = math.Vec3.ZERO
+    for k in 0..n {
+        let before = path[if k == 0 { 0 } else { k - 1 }]
+        let after = path[if k + 1 == n { k } else { k + 1 }]
+        let axis = after.sub(before).normalize_or_zero()
+        // Carry the first ring's side along, so the tube doesn't twist.
+        if k == 0 { side = if std.f32.abs(axis.x) < 0.9 { at(1.0, 0.0, 0.0) } else { at(0.0, 1.0, 0.0) } }
+        side = side.sub(axis.scale(side.dot(axis))).normalize_or_zero()
+        let other = axis.cross(side)
+        for s in 0..=sides {
+            let (sn, cs) = std.f32.sin_cos(s.to_f32() / sides.to_f32() * 6.2831853)
+            let out = side.scale(cs).add(other.scale(sn))
+            let _ = m.put(path[k].add(out.scale(radius[std.num.min(k, radius.len() - 1)])), out, s.to_f32() / sides.to_f32(), k.to_f32())
+        }
+    }
+    for k in 0..(n - 1).to_u32() {
+        for s in 0..sides {
+            let i = first + k * (sides + 1) + s
+            m.mesh.tri(i, i + 1, i + sides + 1)
+            m.mesh.tri(i + 1, i + sides + 2, i + sides + 1)
+        }
+    }
+    if m.level > 1 { return }
+    for end in 0..2u64 {
+        let k = if end == 0 { 0u64 } else { n - 1 }
+        let out = if end == 0 { path[0].sub(path[1]).normalize_or_zero() } else { path[n - 1].sub(path[n - 2]).normalize_or_zero() }
+        let middle = m.put(path[k], out, 0.5, 0.5)
+        let ring = first + k.to_u32() * (sides + 1)
+        let start = m.mesh.count()
+        for s in 0..=sides {
+            let at_rim = (ring + s).to_u64() * engine.VERTEX_WORDS
+            let p = at(f32.from_bits(m.mesh.vertices[at_rim]), f32.from_bits(m.mesh.vertices[at_rim + 1]), f32.from_bits(m.mesh.vertices[at_rim + 2]))
+            let _ = m.put(p, out, 0.0, 0.0)
+        }
+        for s in 0..sides {
+            if end == 0 { m.mesh.tri(middle, start + s + 1, start + s) } else { m.mesh.tri(middle, start + s, start + s + 1) }
+        }
+    }
+}
+priv fn Maker.rod(mut m: Maker, a: math.Vec3, b: math.Vec3, r: f32, around: u32) { m.pipe([a, b], [r], around) }
+/// A smooth bend from a to c, pulled toward b.
+priv fn bend(a: math.Vec3, b: math.Vec3, c: math.Vec3, n: u64) -> Vec<math.Vec3> {
+    let out: Vec<math.Vec3> = []
+    for k in 0..=n {
+        let t = k.to_f32() / n.to_f32()
+        out.push(a.lerp(b, t).lerp(b.lerp(c, t), t))
+    }
+    out
+}
+
+/// Turned around the wheel's axle (x): a closed outline of (x, distance from the axle), counterclockwise seen with x to the right.
+/// smooth: its normals run on around the outline.
+priv fn Maker.turned(mut m: Maker, center: math.Vec3, outline: [math.Vec2], around: u32, smooth: bool) {
+    let sides = m.sides(around)
+    let n = outline.len()
+    for e in 0..n {
+        let a = outline[e]
+        let b = outline[(e + 1) % n]
+        let flat = math.Vec2.new(b.y - a.y, a.x - b.x).normalize_or_zero()
+        let na = flat
+        let nb = flat
+        if smooth {
+            let z = outline[(e + n - 1) % n]
+            let c = outline[(e + 2) % n]
+            na = flat.add(math.Vec2.new(a.y - z.y, z.x - a.x).normalize_or_zero()).normalize_or_zero()
+            nb = flat.add(math.Vec2.new(c.y - b.y, b.x - c.x).normalize_or_zero()).normalize_or_zero()
+        }
+        let first = m.mesh.count()
+        for s in 0..=sides {
+            let (sn, cs) = std.f32.sin_cos(s.to_f32() / sides.to_f32() * 6.2831853)
+            let u = s.to_f32() / sides.to_f32()
+            let _ = m.put(center.add(at(a.x, a.y * cs, a.y * sn)), at(na.x, na.y * cs, na.y * sn), u, a.y)
+            let _ = m.put(center.add(at(b.x, b.y * cs, b.y * sn)), at(nb.x, nb.y * cs, nb.y * sn), u, b.y)
+        }
+        for s in 0..sides {
+            let i = first + s * 2
+            m.mesh.tri(i, i + 2, i + 1)
+            m.mesh.tri(i + 1, i + 2, i + 3)
+        }
+    }
+}
+/// A tire's or tube's round outline.
+priv fn round_outline(r: f32, tube: f32, wide: f32, n: u64) -> Vec<math.Vec2> {
+    let out: Vec<math.Vec2> = []
+    for k in 0..n {
+        let (s, c) = std.f32.sin_cos(k.to_f32() / n.to_f32() * 6.2831853)
+        out.push(math.Vec2.new(c * wide, r + s * tube))
+    }
+    out
+}
+/// A box with softened edges: half sizes `h`, edges cut by `cut`, tipped about x by `tip`.
+priv fn Maker.block(mut m: Maker, center: math.Vec3, h: math.Vec3, cut: f32, tip: f32) {
+    let q = math.Quat.from_rotation_x(tip)
+    let bevel = if m.level == 0 { cut } else { 0.0 }
+    let inner = at(h.x - bevel, h.y - bevel, h.z - bevel)
+    for axis in 0..3u64 {
+        for way in 0..2u64 {
+            let s: f32 = if way == 0 { 1.0 } else { -1.0 }
+            let (n, u, v) = match axis {
+                0 => (at(s, 0.0, 0.0), at(0.0, inner.y, 0.0), at(0.0, 0.0, inner.z * s))
+                1 => (at(0.0, s, 0.0), at(0.0, 0.0, inner.z), at(inner.x * s, 0.0, 0.0))
+                _ => (at(0.0, 0.0, s), at(inner.x, 0.0, 0.0), at(0.0, inner.y * s, 0.0))
+            }
+            let mid = n.mul(h)
+            m.face(center, q, mid.sub(u).sub(v), mid.add(u).sub(v), mid.add(u).add(v), mid.sub(u).add(v), n)
+        }
+    }
+    if bevel == 0.0 { return }
+    // The twelve cut edges (their corners stay open: too small to see).
+    for axis in 0..3u64 {
+        for k in 0..4u64 {
+            let a: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+            let b: f32 = if k < 2 { 1.0 } else { -1.0 }
+            let (along, na, nb) = match axis {
+                0 => (at(inner.x, 0.0, 0.0), at(0.0, a, 0.0), at(0.0, 0.0, b))
+                1 => (at(0.0, inner.y, 0.0), at(0.0, 0.0, a), at(b, 0.0, 0.0))
+                _ => (at(0.0, 0.0, inner.z), at(a, 0.0, 0.0), at(0.0, b, 0.0))
+            }
+            let pa = na.mul(h).add(nb.mul(inner))
+            let pb = na.mul(inner).add(nb.mul(h))
+            let n = na.add(nb).normalize_or_zero()
+            if a * b > 0.0 { m.face(center, q, pa.sub(along), pa.add(along), pb.add(along), pb.sub(along), n) }
+            else { m.face(center, q, pa.add(along), pa.sub(along), pb.sub(along), pb.add(along), n) }
+        }
+    }
+}
+/// A four-cornered face wound to face n.
+priv fn Maker.face(mut m: Maker, center: math.Vec3, q: math.Quat, a: math.Vec3, b: math.Vec3, c: math.Vec3, d: math.Vec3, n: math.Vec3) {
+    let turned = q.mul_vec3(n)
+    let i = m.put(center.add(q.mul_vec3(a)), turned, 0.0, 0.0)
+    let _ = m.put(center.add(q.mul_vec3(b)), turned, 1.0, 0.0)
+    let _ = m.put(center.add(q.mul_vec3(c)), turned, 1.0, 1.0)
+    let _ = m.put(center.add(q.mul_vec3(d)), turned, 0.0, 1.0)
+    if b.sub(a).cross(c.sub(a)).dot(n) > 0.0 {
+        m.mesh.tri(i, i + 1, i + 2)
+        m.mesh.tri(i, i + 2, i + 3)
+    } else {
+        m.mesh.tri(i, i + 2, i + 1)
+        m.mesh.tri(i, i + 3, i + 2)
+    }
+}
+/// A strip bent around the axle: (x, distance) from a to b, over the angles from..to (0 up, growing forward), seen from both sides.
+priv fn Maker.arc(mut m: Maker, center: math.Vec3, a: math.Vec2, b: math.Vec2, from: f32, to: f32, steps: u32) {
+    let n = m.sides(steps)
+    let out = math.Vec2.new(b.y - a.y, a.x - b.x).normalize_or_zero()
+    for way in 0..2u32 {
+        let s: f32 = if way == 0 { 1.0 } else { -1.0 }
+        let first = m.mesh.count()
+        for k in 0..=n {
+            let (sn, cs) = std.f32.sin_cos(from + (to - from) * k.to_f32() / n.to_f32())
+            // The inside a hair away from the outside, for the shadows.
+            let gap = out.scale(if way == 0 { 0.0 } else { -0.0015 })
+            let u = k.to_f32() / n.to_f32()
+            let _ = m.put(center.add(at(a.x + gap.x, (a.y + gap.y) * cs, (a.y + gap.y) * sn)), at(out.x * s, out.y * cs * s, out.y * sn * s), u, 0.0)
+            let _ = m.put(center.add(at(b.x + gap.x, (b.y + gap.y) * cs, (b.y + gap.y) * sn)), at(out.x * s, out.y * cs * s, out.y * sn * s), u, 1.0)
+        }
+        for k in 0..n {
+            let i = first + k * 2
+            if way == 0 {
+                m.mesh.tri(i, i + 2, i + 1)
+                m.mesh.tri(i + 1, i + 2, i + 3)
+            } else {
+                m.mesh.tri(i, i + 1, i + 2)
+                m.mesh.tri(i + 1, i + 3, i + 2)
+            }
+        }
+    }
+}
+/// A fender: rounded over the wheel, with a lip at each edge.
+priv fn Maker.fender(mut m: Maker, center: math.Vec3, from: f32, to: f32) {
+    let steps: u32 = 40
+    let shape: [math.Vec2; 6] = [math.Vec2.new(0.037, 0.352), math.Vec2.new(0.033, 0.367), math.Vec2.new(0.015, 0.377), math.Vec2.new(-0.015, 0.377),
+        math.Vec2.new(-0.033, 0.367), math.Vec2.new(-0.037, 0.352)]
+    if m.level > 1 {
+        m.arc(center, math.Vec2.new(0.036, 0.368), math.Vec2.new(-0.036, 0.368), from, to, steps)
+        return
+    }
+    for k in 0..5u64 { m.arc(center, shape[k], shape[k + 1], from, to, steps) }
+}
+/// A ball squashed to radii r.
+priv fn Maker.ball(mut m: Maker, center: math.Vec3, r: math.Vec3, around: u32, dome: bool) {
+    let sides = m.sides(around)
+    let rings = std.num.max(sides / 2, 3)
+    let first = m.mesh.count()
+    let end: f32 = if dome { 1.5707963 } else { 3.1415927 }
+    for k in 0..=rings {
+        let (sv, cv) = std.f32.sin_cos(k.to_f32() / rings.to_f32() * end)
+        for s in 0..=sides {
+            let (su, cu) = std.f32.sin_cos(s.to_f32() / sides.to_f32() * 6.2831853)
+            let n = at(sv * cu, cv, sv * su)
+            let _ = m.put(center.add(n.mul(r)), at(n.x / r.x, n.y / r.y, n.z / r.z).normalize_or_zero(), s.to_f32() / sides.to_f32(), k.to_f32() / rings.to_f32())
+        }
+    }
+    for k in 0..rings {
+        for s in 0..sides {
+            let i = first + k * (sides + 1) + s
+            m.mesh.tri(i, i + 1, i + sides + 1)
+            m.mesh.tri(i + 1, i + sides + 2, i + sides + 1)
+        }
+    }
+}
+
+/// The saddle: a wide, sprung city one, lofted from nose to tail.
+priv fn Maker.saddle(mut m: Maker) {
+    let steps: u32 = if m.level == 0 { 18 } else { 7 }
+    let sides: u32 = if m.level == 0 { 16 } else { 6 }
+    let first = m.mesh.count()
+    for k in 0..=steps {
+        let t = k.to_f32() / steps.to_f32()
+        // Half its width, narrow at the nose, full where one sits, rounded off behind.
+        let wide = (0.022 + 0.086 * std.f32.smoothstep(0.30, 0.80, t)) * std.f32.sqrt(std.f32.max(1.0 - std.f32.pow(std.f32.abs(t * 2.0 - 1.0), 9.0), 0.0004))
+        let top = 0.018 + 0.016 * std.f32.smoothstep(0.55, 1.0, t) - 0.010 * std.f32.smoothstep(0.25, 0.0, t)
+        let deep = 0.038 + 0.026 * std.f32.smoothstep(0.35, 0.9, t)
+        let z = 0.140 - 0.275 * t
+        for s in 0..=sides {
+            let (sn, cs) = std.f32.sin_cos(s.to_f32() / sides.to_f32() * 6.2831853)
+            let round = std.f32.signum(sn) * std.f32.pow(std.f32.abs(sn), 0.7)
+            // A dip down the middle.
+            let dip = 0.006 * std.f32.exp(-cs * cs * 22.0) * std.f32.smoothstep(0.1, 0.4, t)
+            let p = at(cs * wide, if sn > 0.0 { top * round - dip } else { deep * round }, z)
+            let _ = m.put(SEAT.add(p), at(cs / std.f32.max(wide, 0.01), sn / (if sn > 0.0 { 0.03 } else { deep }), (if t < 0.12 { 14.0 } else if t > 0.93 { -20.0 } else { 0.0 })).normalize_or_zero(), s.to_f32() / sides.to_f32(), t)
+        }
+    }
+    for k in 0..steps {
+        for s in 0..sides {
+            let i = first + k * (sides + 1) + s
+            m.mesh.tri(i, i + sides + 1, i + 1)
+            m.mesh.tri(i + 1, i + sides + 1, i + sides + 2)
+        }
+    }
+}
+
+/// The case around the chain: the hull of two circles, `half` thick each way about x.
+priv fn Maker.chain_case(mut m: Maker, a: math.Vec3, ra: f32, b: math.Vec3, rb: f32, half: f32) {
+    // b is behind a (toward -z). Where the straight edges touch the circles:
+    let way = b.sub(a)
+    let len = std.f32.hypot(way.y, way.z)
+    let dir = std.f32.atan2(way.z, way.y)
+    let open = std.f32.acos(std.f32.clamp((ra - rb) / len, -1.0, 1.0))
+    let steps = m.sides(20)
+    let rim: Vec<math.Vec3> = []
+    let out: Vec<math.Vec3> = []
+    for c in 0..2u64 {
+        // Around the front circle from one touching point to the other the long way, then around the back one.
+        let (o, r, from, to) = if c == 0 { (a, ra, dir + open, dir + 6.2831853 - open) } else { (b, rb, dir - open, dir + open) }
+        for k in 0..=steps {
+            let (s, cs) = std.f32.sin_cos(from + (to - from) * k.to_f32() / steps.to_f32())
+            rim.push(o.add(at(0.0, cs * r, s * r)))
+            out.push(at(0.0, cs, s))
+        }
+    }
+    let n = rim.len()
+    for side in 0..2u64 {
+        let s: f32 = if side == 0 { -1.0 } else { 1.0 }
+        let mid = m.put(a.add(at(s * half, 0.0, 0.0)), at(s, 0.0, 0.0), 0.0, 0.0)
+        let first = m.mesh.count()
+        for k in 0..n { let _ = m.put(rim[k].add(at(s * half, 0.0, 0.0)).sub(out[k].scale(0.006)), at(s, 0.0, 0.0), 0.0, 0.0) }
+        for k in 0..n.to_u32() {
+            let next = (k + 1) % n.to_u32()
+            if side == 1 { m.mesh.tri(mid, first + k, first + next) } else { m.mesh.tri(mid, first + next, first + k) }
+        }
+    }
+    let first = m.mesh.count()
+    for k in 0..n {
+        for w in 0..4u64 {
+            let x: f32 = match w { 0 => -half, 1 => -half + 0.006, 2 => half - 0.006, _ => half }
+            let inset: f32 = if w == 0 || w == 3 { 0.006 } else { 0.0 }
+            let lean: f32 = match w { 0 => -0.7, 3 => 0.7, _ => 0.0 }
+            let _ = m.put(rim[k].add(at(x, 0.0, 0.0)).sub(out[k].scale(inset)), out[k].add(at(lean, 0.0, 0.0)).normalize_or_zero(), 0.0, 0.0)
+        }
+    }
+    for k in 0..n.to_u32() {
+        for w in 0..3u32 {
+            let i = first + k * 4 + w
+            let j = first + (k + 1) % n.to_u32() * 4 + w
+            m.mesh.tri(i, i + 1, j)
+            m.mesh.tri(i + 1, j + 1, j)
+        }
+    }
+}
+
+priv fn Maker.wheel(mut m: Maker, part: f32, c: math.Vec3) {
+    m.of(part, RUBBER, BLACK)
+    m.turned(c, round_outline(RADIUS - 0.0235, 0.0235, 0.0225, if m.level == 0 { 14 } else if m.level == 1 { 6 } else { 4 }).view_of(), 64, true)
+    // The thin reflecting line round each sidewall.
+    if m.level < 2 {
+        m.of(part, REFLECTOR, WHITE)
+        for side in [-1.0f32, 1.0] {
+            let x = side * 0.0222
+            let outline: [math.Vec2; 3] = if side > 0.0 { [math.Vec2.new(x + 0.0006, 0.3145), math.Vec2.new(x + 0.0004, 0.3185), math.Vec2.new(x - 0.004, 0.3165)] }
+                else { [math.Vec2.new(x - 0.0004, 0.3185), math.Vec2.new(x - 0.0006, 0.3145), math.Vec2.new(x + 0.004, 0.3165)] }
+            m.turned(c, outline, 64, false)
+        }
+    }
+    m.of(part, ALLOY, SILVER)
+    m.turned(c, [math.Vec2.new(0.0145, 0.303), math.Vec2.new(-0.0145, 0.303), math.Vec2.new(-0.0135, 0.285), math.Vec2.new(-0.006, 0.274), math.Vec2.new(0.006, 0.274), math.Vec2.new(0.0135, 0.285)], 64, false)
+    // The hub: a fat dynamo in front, the gears behind.
+    m.of(part, ALLOY, DARK)
+    let fat: f32 = if part == P_FRONT { 0.034 } else { 0.040 }
+    m.turned(c, [math.Vec2.new(0.047, 0.012), math.Vec2.new(0.047, fat + 0.009), math.Vec2.new(0.042, fat + 0.009), math.Vec2.new(0.038, fat), math.Vec2.new(-0.038, fat),
+        math.Vec2.new(-0.042, fat + 0.009), math.Vec2.new(-0.047, fat + 0.009), math.Vec2.new(-0.047, 0.012)], 24, false)
+    m.of(part, CHROME, SILVER)
+    m.rod(c.add(at(-0.07, 0.0, 0.0)), c.add(at(0.07, 0.0, 0.0)), 0.008, 10)
+    // Spokes, crossing; at speed the shader swaps them for a blur.
+    let count: u32 = if m.level == 0 { 32 } else { 16 }
+    if m.level < 2 {
+        m.of(part, SPOKE, SILVER)
+        for k in 0..count {
+            let a = k.to_f32() * 6.2831853 / count.to_f32()
+            let side: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+            let twist: f32 = if k / 2 % 2 == 0 { 0.9 } else { -0.9 }
+            let (s, cs) = std.f32.sin_cos(a)
+            let (si, ci) = std.f32.sin_cos(a + twist)
+            let thick: f32 = if m.level == 0 { 0.0012 } else { 0.0018 }
+            let from = c.add(at(side * 0.044, ci * (fat + 0.005), si * (fat + 0.005)))
+            let to = c.add(at(side * 0.003, cs * 0.276, s * 0.276))
+            m.mesh.tube(from, to, thick, thick, if m.level == 0 { 4 } else { 3 }, SILVER, [part, SPOKE, 0.0, 0.0])
+        }
+        if m.level == 0 {
+            m.of(part, REFLECTOR, AMBER)
+            for k in 0..2u32 {
+                let (s, cs) = std.f32.sin_cos(k.to_f32() * 3.1415927 + 0.1)
+                m.block(c.add(at(0.012, cs * 0.21, s * 0.21)), at(0.004, 0.036, 0.013), 0.003, std.f32.atan2(s, cs))
+            }
+        }
+    }
+    m.of(part, BLUR, SILVER)
+    m.arc(c, math.Vec2.new(0.02, 0.05), math.Vec2.new(0.004, 0.274), 0.0, 6.2831853, 32)
+}
+
+/// The mesh at a level of detail (0 the finest).
+pub fn build(level: u32) -> engine.Mesh {
+    let m = Maker { mesh: engine.Mesh.new(), part: 0.0, what: 0.0, color: BLUE, level }
+    let neck = at(0.0, 0.69, 0.475)
+    // The frame: one fat low tube you step over, a thinner one above it, the seat tube, stays.
+    m.of(P_FRAME, PAINT, BLUE)
+    let low = bend(neck.add(at(0.0, 0.01, 0.0)), at(0.0, 0.33, 0.24), HUB.add(at(0.0, 0.03, 0.03)), if level == 0 { 14 } else { 5 })
+    m.pipe(low.view_of(), [0.050], 18)
+    let high = bend(neck.add(at(0.0, 0.135, -0.03)), at(0.0, 0.47, 0.16), at(0.0, 0.475, -0.112), if level == 0 { 14 } else { 5 })
+    m.pipe(high.view_of(), [0.029], 14)
+    let up = SEAT.sub(HUB)
+    m.rod(HUB, HUB.add(up.scale(0.74)), 0.031, 16)
+    m.rod(neck.add(at(0.0, -0.035, 0.0075)), PIVOT.add(at(0.0, -0.01, 0.002)), 0.040, 18)
+    if level < 2 {
+        m.rod(HUB.add(at(-0.046, 0.0, 0.0)), HUB.add(at(0.046, 0.0, 0.0)), 0.040, 16)
+        for side in [-1.0f32, 1.0] {
+            let end = REAR.add(at(side * 0.068, 0.0, 0.0))
+            m.pipe([HUB.add(at(side * 0.036, 0.0, -0.02)), HUB.add(at(side * 0.052, 0.008, -0.13)), end], [0.016, 0.014, 0.012], 10)
+            m.pipe([HUB.add(up.scale(0.69)).add(at(side * 0.026, 0.0, -0.01)), HUB.add(up.scale(0.6)).add(at(side * 0.05, 0.0, -0.09)), end], [0.012], 10)
+            m.of(P_FRAME, ALLOY, DARK)
+            m.block(end, at(0.004, 0.024, 0.028), 0.003, 0.0)
+            m.rod(end, end.add(at(side * 0.018, 0.0, 0.0)), 0.011, 6)
+            m.of(P_FRAME, PAINT, BLUE)
+        }
+    }
+    // The rear fender, with skirts over the wheel's upper half.
+    m.fender(REAR, -1.85, 1.15)
+    if level < 2 {
+        for side in [-1.0f32, 1.0] {
+            let (a, b) = (math.Vec2.new(side * 0.044, 0.352), math.Vec2.new(side * 0.050, 0.212))
+            if side > 0.0 { m.arc(REAR, b, a, -1.05, 0.92, 30) } else { m.arc(REAR, a, b, -1.05, 0.92, 30) }
+        }
+        m.of(P_FRAME, ALLOY, DARK)
+        for side in [-1.0f32, 1.0] { m.rod(REAR.add(at(side * 0.070, 0.0, -0.01)), REAR.add(at(side * 0.040, 0.115, -0.336)), 0.0032, 6) }
+    }
+    // Post, clamp and saddle.
+    m.of(P_FRAME, CHROME, SILVER)
+    m.rod(HUB.add(up.scale(0.72)), SEAT.add(at(0.0, -0.03, 0.0)), 0.0158, 12)
+    m.of(P_FRAME, PLASTIC, BLACK)
+    m.rod(HUB.add(up.scale(0.725)), HUB.add(up.scale(0.765)), 0.036, 16)
+    m.of(P_FRAME, VINYL, BLACK)
+    m.saddle()
+    if level == 0 {
+        m.of(P_FRAME, ALLOY, DARK)
+        m.rod(HUB.add(up.scale(0.745)).add(at(-0.034, 0.0, 0.0)), HUB.add(up.scale(0.745)).add(at(-0.052, 0.0, -0.055)), 0.006, 8)
+        for side in [-1.0f32, 1.0] {
+            m.pipe([SEAT.add(at(side * 0.018, -0.028, 0.10)), SEAT.add(at(side * 0.024, -0.052, 0.03)), SEAT.add(at(side * 0.03, -0.052, -0.06)), SEAT.add(at(side * 0.05, -0.036, -0.115))], [0.0042], 6)
+        }
+        m.of(P_FRAME, PLASTIC, BLACK)
+        m.block(SEAT.add(at(0.0, -0.045, 0.0)), at(0.027, 0.017, 0.028), 0.005, 0.0)
+    }
+    // The tail lamp, in a housing on the fender.
+    m.of(P_FRAME, PLASTIC, BLACK)
+    m.block(at(0.0, 0.560, -0.862), at(0.052, 0.033, 0.030), 0.009, -0.25)
+    m.of(P_FRAME, TAIL_LENS, RED)
+    for side in [-1.0f32, 1.0] { m.block(at(side * 0.025, 0.554, -0.893), at(0.019, 0.017, 0.005), 0.003, -0.25) }
+    // The chain runs hidden on the right.
+    m.of(P_FRAME, PLASTIC, BLACK)
+    m.chain_case(HUB.add(at(-0.068, 0.0, 0.0)), 0.108, REAR.add(at(-0.068, 0.0, 0.0)), 0.056, 0.017)
+    if level < 2 {
+        m.of(P_FRAME, ALLOY, SILVER)
+        m.chain_case(HUB.add(at(-0.086, 0.012, -0.10)), 0.013, REAR.add(at(-0.086, 0.006, 0.09)), 0.009, 0.0016)
+    }
+    // Under the bars: a black cowl over the head tube and stem.
+    m.of(P_FORK, PLASTIC, BLACK)
+    m.pipe([PIVOT.add(at(0.0, -0.03, 0.006)), PIVOT.add(at(0.0, 0.02, -0.004)), PIVOT.add(at(0.0, 0.10, -0.012)), PIVOT.add(at(0.0, 0.142, -0.020)), PIVOT.add(at(0.0, 0.158, -0.022))],
+        [0.040, 0.043, 0.034, 0.030, 0.018], 18)
+    // Fork.
+    m.of(P_FORK, PAINT, BLUE)
+    m.block(at(0.0, 0.727, 0.470), at(0.062, 0.017, 0.024), 0.008, 0.21)
+    for side in [-1.0f32, 1.0] {
+        let end = FRONT.add(at(side * 0.062, 0.0, 0.0))
+        m.pipe([at(side * 0.050, 0.73, 0.470), at(side * 0.054, 0.52, 0.512), end], [0.018, 0.016, 0.012], 12)
+        if level < 2 {
+            m.of(P_FORK, ALLOY, DARK)
+            m.rod(end.add(at(side * -0.004, 0.0, 0.0)), end.add(at(side * 0.018, 0.0, 0.0)), 0.011, 6)
+            m.rod(end, FRONT.add(at(side * 0.036, 0.115, 0.334)), 0.0032, 6)
+            m.of(P_FORK, PAINT, BLUE)
+        }
+    }
+    m.of(P_FORK, PLASTIC, BLACK)
+    m.fender(FRONT, -1.45, 0.98)
+    // Bars: swept back, rubber grips, levers, a bell and the shifter.
+    m.of(P_FORK, ALLOY, DARK)
+    let stem = PIVOT.add(at(0.0, 0.128, -0.019))
+    for side in [-1.0f32, 1.0] {
+        let elbow = at(side * 0.150, 1.076, 0.402)
+        let grip = at(side * GRIP.x, GRIP.y, GRIP.z)
+        let tip = at(side * 0.338, 1.080, 0.262)
+        m.of(P_FORK, ALLOY, DARK)
+        let sweep: Vec<math.Vec3> = [stem]
+        for p in bend(at(side * 0.05, 1.050, 0.412), elbow, grip.lerp(tip, 0.2), if level == 0 { 8 } else { 3 }) { sweep.push(p) }
+        m.pipe(sweep.view_of(), [0.0125], 12)
+        m.of(P_FORK, RUBBER, BLACK)
+        m.pipe([grip.lerp(tip, -0.62), grip.lerp(tip, -0.58), grip.lerp(tip, 0.92), tip], [0.0150, 0.0172, 0.0168, 0.0130], 14)
+        if level == 0 {
+            m.of(P_FORK, ALLOY, SILVER)
+            let root = grip.lerp(tip, -1.05)
+            m.rod(root, root.add(at(0.0, -0.012, 0.030)), 0.009, 8)
+            m.pipe([root.add(at(0.0, -0.012, 0.030)), root.add(at(side * 0.035, -0.020, 0.036)), tip.add(at(side * -0.012, -0.030, 0.048))], [0.0062, 0.0055, 0.0048], 8)
+            // Cables, looping forward and down into the frame.
+            m.of(P_FORK, RUBBER, BLACK)
+            m.pipe(bend(root.add(at(0.0, -0.010, 0.036)), at(side * 0.13, 0.99, 0.56), at(side * 0.028, 0.885, 0.462), 9).view_of(), [0.0026], 6)
+        }
+    }
+    if level == 0 {
+        m.of(P_FORK, PLASTIC, BLACK)
+        m.pipe([at(-0.214, 1.0895, 0.362), at(-0.244, 1.0895, 0.336)], [0.0215], 14)
+        m.of(P_FORK, RUBBER, BLACK)
+        m.pipe(bend(at(-0.21, 1.076, 0.372), at(-0.10, 0.99, 0.54), at(-0.018, 0.88, 0.464), 9).view_of(), [0.0026], 6)
+        m.of(P_FORK, CHROME, SILVER)
+        m.ball(at(0.168, 1.098, 0.394), at(0.026, 0.021, 0.026), 18, true)
+        m.of(P_FORK, PLASTIC, BLACK)
+        m.rod(at(0.168, 1.080, 0.394), at(0.168, 1.099, 0.394), 0.022, 14)
+        m.rod(at(0.190, 1.100, 0.384), at(0.205, 1.104, 0.366), 0.0035, 6)
+    }
+    // The front rack: a tray with a rim, rails, and a strap.
+    m.of(P_FORK, PLASTIC, BLACK)
+    m.block(at(0.0, 0.790, 0.650), at(0.190, 0.007, 0.150), 0.003, 0.0)
+    m.block(at(0.0, 0.812, 0.799), at(0.194, 0.022, 0.005), 0.003, 0.0)
+    if level < 2 {
+        for side in [-1.0f32, 1.0] { m.block(at(side * 0.190, 0.812, 0.650), at(0.005, 0.022, 0.150), 0.003, 0.0) }
+        m.of(P_FORK, ALLOY, DARK)
+        for h in [0.868f32, 0.930] {
+            for side in [-1.0f32, 1.0] {
+                m.pipe([at(side * 0.180, h, 0.500), at(side * 0.200, h, 0.560), at(side * 0.204, h, 0.770), at(side * 0.186, h, 0.812), at(0.0, h, 0.822)], [0.0058], 8)
+            }
+            m.rod(at(-0.180, h, 0.500), at(0.180, h, 0.500), 0.0058, 8)
+        }
+        for x in [-0.186f32, -0.093, 0.0, 0.093, 0.186] { m.rod(at(x, 0.79, 0.806), at(x, 0.930, 0.818), 0.0045, 6) }
+        for z in [0.505f32, 0.590, 0.680, 0.765] { for side in [-1.0f32, 1.0] { m.rod(at(side * 0.190, 0.79, z), at(side * 0.202, 0.930, z), 0.0045, 6) } }
+        m.rod(at(0.0, 0.79, 0.53), at(0.0, 0.80, 0.462), 0.016, 8)
+        m.of(P_FORK, RUBBER, NAVY)
+        m.pipe([at(0.0, 0.932, 0.505), at(0.0, 0.950, 0.560), at(0.0, 0.953, 0.660), at(0.0, 0.950, 0.760), at(0.0, 0.932, 0.818)], [0.0085], 8)
+    }
+    // The headlamp under it.
+    m.of(P_FORK, PLASTIC, BLACK)
+    m.block(at(0.0, 0.852, 0.822), at(0.060, 0.030, 0.018), 0.009, 0.0)
+    m.of(P_FORK, LENS, WHITE)
+    m.block(at(0.0, 0.852, 0.841), at(0.046, 0.019, 0.004), 0.002, 0.0)
+    m.wheel(P_FRONT, FRONT)
+    m.wheel(P_REAR, REAR)
+    // Cranks and pedals.
+    for side in [-1.0f32, 1.0] {
+        let turn = HUB.add(at(side * PEDAL_OUT, side * CRANK, 0.0))
+        m.of(P_CRANK, ALLOY, SILVER)
+        m.pipe([HUB.add(at(side * 0.088, side * -0.018, 0.0)), HUB.add(at(side * 0.094, side * 0.05, 0.0)), HUB.add(at(side * 0.097, side * (CRANK + 0.012), 0.0))], [0.017, 0.013, 0.011], 10)
+        m.rod(HUB.add(at(side * 0.04, 0.0, 0.0)), HUB.add(at(side * 0.106, 0.0, 0.0)), 0.014, 10)
+        m.rod(HUB.add(at(side * 0.09, side * CRANK, 0.0)), turn, 0.006, 6)
+        m.of(if side > 0.0 { P_LEFT } else { P_RIGHT }, PLASTIC, BLACK)
+        m.block(turn.add(at(side * 0.012, 0.0, 0.0)), at(0.048, 0.0125, 0.042), 0.004, 0.0)
+        if level < 2 {
+            m.of(if side > 0.0 { P_LEFT } else { P_RIGHT }, REFLECTOR, AMBER)
+            for z in [-1.0f32, 1.0] { m.block(turn.add(at(side * 0.012, 0.0, z * 0.043)), at(0.034, 0.007, 0.002), 0.001, 0.0) }
+        }
+    }
+    // The stand, on the left.
+    m.of(P_STAND, ALLOY, DARK)
+    m.pipe([at(0.05, 0.300, -0.29), at(0.075, 0.24, -0.285), at(0.205, 0.022, -0.225)], [0.013, 0.012, 0.010], 8)
+    m.of(P_STAND, RUBBER, BLACK)
+    m.block(at(0.208, 0.012, -0.225), at(0.022, 0.012, 0.026), 0.005, 0.0)
+    m.mesh
+}

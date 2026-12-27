@@ -1,0 +1,39 @@
+/// What wheels and shoes leave: faint tracks in the snow, and the slush wheels throw up. A ring of marks on the GPU;
+/// shaders/bike_marks.wgsl moves and fades them by their age, so a mark is sent once.
+namespace marks
+
+/// Words a mark takes: place, when; along or speed, size (negative: a drop).
+const WORDS: u64 = 8
+
+pub struct Marks { pipeline: u32, bind: u32, buffer: u32, tracks: u32, drops: u32, next_track: u32, next_drop: u32, seed: u32, sent: bool }
+
+pub fn Marks.new(r: engine.Renderer) -> Marks needs { engine.Host } {
+    let layout = engine.Host.layout_new("[{'at':'v','read':1}]")
+    let (tracks, drops) = if r.tier.level == 0 { (160u32, 64u32) } else { (700u32, 220u32) }
+    let n = (tracks + drops) * WORDS.to_u32()
+    let buffer = engine.Host.buffer_new(n * 4, engine.STORAGE | engine.COPY_DST)
+    engine.Host.buffer_f32(buffer, 0, Vec.filled<f32>(n.to_u64(), -1000.0).view_of())
+    Marks { pipeline: r.veil_pipeline("bike_marks", layout), bind: engine.Host.bind_new(layout, [0, engine.BUF, buffer, 0]), buffer, tracks, drops,
+        next_track: 0, next_drop: 0, seed: 7, sent: false }
+}
+/// A pressed strip from a to b, `wide` across.
+pub fn Marks.track(mut m: Marks, r: engine.Renderer, a: math.Vec3, b: math.Vec3, wide: f32) needs { engine.Host } {
+    let d = b.sub(a)
+    engine.Host.buffer_f32(m.buffer, m.next_track * 32, [a.x, a.y, a.z, r.time.to_f32(), d.x, d.y, d.z, wide])
+    m.next_track = (m.next_track + 1) % m.tracks
+    m.sent = true
+}
+/// A drop of slush thrown from p.
+pub fn Marks.drop(mut m: Marks, r: engine.Renderer, p: math.Vec3, v: math.Vec3, size: f32) needs { engine.Host } {
+    engine.Host.buffer_f32(m.buffer, (m.tracks + m.next_drop) * 32, [p.x, p.y, p.z, r.time.to_f32(), v.x, v.y, v.z, -size])
+    m.next_drop = (m.next_drop + 1) % m.drops
+    m.sent = true
+}
+/// -1..1, a new one each time.
+pub fn Marks.chance(mut m: Marks) -> f32 {
+    m.seed = (m.seed * 25173 + 13849) % 65536
+    m.seed.to_f32() / 32768.0 - 1.0
+}
+pub fn Marks.draw(m: Marks, mut r: engine.Renderer) {
+    if m.sent { r.veils.push(engine.Veil { pipeline: m.pipeline, bind: m.bind, vertices: 4, instances: m.tracks + m.drops }) }
+}
