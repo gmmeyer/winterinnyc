@@ -11,8 +11,12 @@ struct Unpacked { vertices: Vec<u32>, solid: Vec<u32> }
 priv fn u16_at(d: [u8], at: u64) -> u32 { d[at].to_u32() | (d[at + 1].to_u32() << 8) }
 priv fn u32_at(d: [u8], at: u64) -> u32 { u16_at(d, at) | (u16_at(d, at + 2) << 16) }
 
-/// Kinds one can bump into or stand on: buildings, ground, bridges, landmarks, churches, waterfront, places.
-priv fn is_solid(kind: u32) -> bool { kind == 0 || kind == 1 || kind == 3 || kind == 8 || kind == 10 || kind == 12 || kind == 13 }
+/// City surfaces one can bump into or stand on.
+priv fn is_solid(kind: u32) -> bool {
+    kind == engine.KIND_BUILDINGS || kind == engine.KIND_GROUND || kind == engine.KIND_STRUCTURES ||
+        kind == engine.KIND_LANDMARKS || kind == engine.KIND_LANDMARK_PARTS || kind == engine.KIND_CHURCHES ||
+        kind == engine.KIND_WATERFRONT || kind == engine.KIND_PLACES
+}
 
 /// data: the planes; table: 16 floats per chunk (kind, first index, base vertex, index count as bits; origin,
 /// quantum, bounds, cell).

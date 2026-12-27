@@ -16,6 +16,7 @@ pub const KIND_CHURCHES: u32 = 10
 pub const KIND_FRONTS: u32 = 11
 pub const KIND_WATERFRONT: u32 = 12
 pub const KIND_PLACES: u32 = 13
+pub const KIND_LANDMARK_PARTS: u32 = 14
 pub const KIND_BANKS: u32 = 20
 
 /// Tiles' sizes (m) by level of detail.
@@ -156,6 +157,13 @@ pub fn World.update(mut w: World, x: f64, z: f64) needs { Host } {
         asked += 1
         Host.tile_load(best, w.tiles[k].lod, w.tiles[k].i, w.tiles[k].j, if w.tiles[k].lod == 0 { 1 } else { 0 })
     }
+}
+
+/// How many tiles within reach of (x, z) aren't here yet (for the page's progress).
+pub fn World.awaiting(w: World, x: f64, z: f64) -> u32 {
+    let n: u32 = 0
+    for t in w.tiles { if t.load != .Ready && t.away(x, z) <= w.reach[t.lod.to_u64()] { n += 1 } }
+    n
 }
 
 /// The streamed ground under (x, z), if it's here.

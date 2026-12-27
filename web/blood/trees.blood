@@ -1,0 +1,294 @@
+/// Bare winter trees: street trees, parks, and woods from afar.
+///
+/// Three looks by distance: branches and twigs (a set per species, two levels), one card per tree turned to the
+/// camera, and a card per clump of crowns. They crossfade by dithering (shaders/tree.wgsl). Everything comes from
+/// tools/winter/make_trees.py.
+namespace trees
+
+const KIND_TREE: f32 = 0.0
+const KIND_NARROW: f32 = 1.0
+const KIND_CONIFER: f32 = 2.0
+const KIND_CLUMP: f32 = 16.0
+
+// Species, and the clumps' rows after them, as in the files.
+const ELM: u64 = 0
+const PLANE: u64 = 1
+const HONEYLOCUST: u64 = 2
+const OAK: u64 = 3
+const PEAR: u64 = 4
+const GINKGO: u64 = 5
+const SPRUCE: u64 = 6
+const PINE: u64 = 7
+const SPECIES: u64 = 8
+const ROWS: u64 = 10
+
+/// Where the levels end (m, before the tier's detail): full meshes, light ones, cards in woods, lone trees' cards,
+/// near tiles' clumps, far tiles'.
+const ENDS: [f32; 6] = [20.0, 52.0, 380.0, 780.0, 2000.0, 11000.0]
+/// Nearer than this branches cast the shadows, farther cards do.
+const CAST: f32 = 28.0
+const FADE: f32 = 0.15
+/// The file's number for file_load (see root.blood's file_ready).
+pub const FILE: u32 = 300
+
+struct LitTree { id: u32, x: f64, y: f64, z: f64 }
+
+pub struct Trees {
+    /// The renderer's sets: one per species, then cards of trees in woods, alone, clumps near and far.
+    species: [u64; 8]
+    woods: u64
+    lone: u64
+    clumps: u64
+    far: u64
+    uniform: u32
+    detail: f32
+    /// Trunks' usual radius (m) at 1 m of height, by species.
+    trunks: [f32; 8]
+    lit: Vec<LitTree>
+}
+
+const NO_MESH: engine.GpuMesh = engine.GpuMesh { vertices: 0, indices: 0, count: 0 }
+
+pub fn Trees.new(mut r: engine.Renderer) -> Trees needs { engine.Host } {
+    let layout = engine.Host.layout_new("[{'at':'vf','uniform':1},{'at':'f'},{'at':'f'}]")
+    let uniform = engine.Host.buffer_new(192, engine.UNIFORM | engine.COPY_DST)
+    let twigs = engine.Host.texture_new("{'size':[1024,1024],'format':'rgba8unorm','mips':8,'usage':'TEXTURE_BINDING COPY_DST RENDER_ATTACHMENT'}")
+    let cards = engine.Host.texture_new("{'size':[2048,2560],'format':'rgba8unorm','mips':6,'usage':'TEXTURE_BINDING COPY_DST RENDER_ATTACHMENT'}")
+    engine.Host.image_load(twigs, 0, "trees/twigs.webp")
+    engine.Host.image_load(cards, 0, "trees/impostors.webp")
+    let bind = engine.Host.bind_new(layout, [0, engine.BUF, uniform, 0, 1, engine.TEX, engine.Host.view_new(twigs, ""), 0,
+        2, engine.TEX, engine.Host.view_new(cards, ""), 0])
+    let bark = r.material_sharing("tree_bark", "'tree',", engine.MaterialOptions { layout, bind })
+    let twig = r.material_sharing("tree_twig", "'tree',", engine.MaterialOptions { two_sided: true, holes: true, layout, bind })
+    let card = r.material_sharing("tree_card", "'tree',", engine.MaterialOptions { two_sided: true, holes: true, layout, bind })
+    let species: [u64; 8] = [0, 0, 0, 0, 0, 0, 0, 0]
+    for k in 0..SPECIES {
+        let levels: Vec<engine.Level> = []
+        for l in 0..2u64 {
+            levels.push(engine.Level { far: ENDS[l], parts: [engine.Part { mesh: NO_MESH, material: bark }, engine.Part { mesh: NO_MESH, material: twig }] })
+        }
+        // The far cascades get cards from everything.
+        species[k] = r.set_new(engine.SetSpec { levels, center: math.Vec3.ZERO, radius: 1.2, shadow_far: CAST, fade: FADE, views: 3 })
+    }
+    let square = engine.Mesh.new()
+    square.quad(math.Vec3.new(-1.0, 1.0, 0.0), math.Vec3.new(-1.0, -1.0, 0.0), math.Vec3.new(1.0, -1.0, 0.0), math.Vec3.new(1.0, 1.0, 0.0), [1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 0.0])
+    // uv: right and down.
+    for k in 0..4u64 {
+        let at = k * engine.VERTEX_WORDS
+        let x = std.f32.from_bits(square.vertices[at])
+        let y = std.f32.from_bits(square.vertices[at + 1])
+        square.vertices[at + 4] = (x * 0.5 + 0.5).to_bits()
+        square.vertices[at + 5] = (0.5 - y * 0.5).to_bits()
+    }
+    let mesh = engine.upload(square)
+    Trees {
+        species, uniform, detail: r.tier.detail, trunks: [0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02], lit: []
+        woods: r.set_new(cards_between(ENDS[1], ENDS[2], card, mesh))
+        lone: r.set_new(cards_between(ENDS[1], ENDS[3], card, mesh))
+        clumps: r.set_new(cards_between(ENDS[2], ENDS[4], card, mesh))
+        far: r.set_new(cards_between(ENDS[4], ENDS[5], card, mesh))
+    }
+}
+/// A set of cards shown from one distance to another: its first level is empty.
+priv fn cards_between(from: f32, to: f32, card: engine.Material, mesh: engine.GpuMesh) -> engine.SetSpec {
+    engine.SetSpec {
+        levels: [engine.Level { far: from, parts: [engine.Part { mesh: NO_MESH, material: card }] }, engine.Level { far: to, parts: [engine.Part { mesh, material: card }] }]
+        center: math.Vec3.ZERO, radius: 1.3, shadow_far: 750.0, fade: FADE, coarse: 1
+    }
+}
+
+// --- The meshes' file (make_trees.py describes it).
+
+priv fn u16_at(d: [u8], at: u64) -> u32 { d[at].to_u32() | (d[at + 1].to_u32() << 8) }
+priv fn u32_at(d: [u8], at: u64) -> u32 { u16_at(d, at) | (u16_at(d, at + 2) << 16) }
+priv fn f32_at(d: [u8], at: u64) -> f32 { std.f32.from_bits(u32_at(d, at)) }
+priv fn signed16(d: [u8], at: u64) -> f32 {
+    let x = u16_at(d, at).to_f32()
+    if x >= 32768.0 { x - 65536.0 } else { x }
+}
+priv fn signed8(d: [u8], at: u64) -> f32 {
+    let x = d[at].to_f32()
+    if x >= 128.0 { x - 256.0 } else { x }
+}
+priv fn vec_at(d: [u8], at: u64) -> math.Vec3 { math.Vec3.new(signed8(d, at) / 127.0, signed8(d, at + 1) / 127.0, signed8(d, at + 2) / 127.0) }
+priv fn point_at(d: [u8], at: u64) -> math.Vec3 { math.Vec3.new(signed16(d, at) / 16384.0, signed16(d, at + 2) / 16384.0, signed16(d, at + 4) / 16384.0) }
+
+priv fn index_buffer(d: [u8], at: u64, count: u64) -> u32 needs { engine.Host } {
+    let words: Vec<u32> = Vec.with_capacity<u32>(count)
+    for k in 0..count { words.push(u16_at(d, at + k * 2)) }
+    let b = engine.Host.buffer_new((count * 4).to_u32(), engine.INDEX | engine.COPY_DST)
+    engine.Host.buffer_u32(b, 0, words.view_of())
+    b
+}
+priv fn vertex_buffer(m: engine.Mesh) -> u32 needs { engine.Host } {
+    let b = engine.Host.buffer_new((m.vertices.len() * 4).to_u32(), engine.VERTEX | engine.COPY_DST)
+    engine.Host.buffer_u32(b, 0, m.vertices.view_of())
+    b
+}
+
+/// The meshes arrived.
+pub fn Trees.file(mut t: Trees, mut r: engine.Renderer, d: [u8]) needs { engine.Host } {
+    let words: Vec<f32> = []
+    for e in ENDS { words.push(e * t.detail) }
+    words.push(CAST * t.detail)
+    words.push(0.0)
+    for k in 0..ROWS * 4 { words.push(f32_at(d, 4 + k * 4)) }
+    engine.Host.buffer_f32(t.uniform, 0, words.view_of())
+    let at: u64 = 4 + ROWS * 16
+    for k in 0..SPECIES {
+        t.trunks[k] = f32_at(d, at)
+        let barks = u32_at(d, at + 4).to_u64()
+        let twigs = u32_at(d, at + 8).to_u64()
+        let counts: [u64; 4] = [0, 0, 0, 0]
+        for l in 0..4u64 { counts[l] = u32_at(d, at + 12 + l * 4).to_u64() }
+        at += 28
+        let bark = engine.Mesh.new()
+        for v in 0..barks {
+            let q = at + v * 16
+            let _ = bark.add(engine.Vertex { p: point_at(d, q), n: vec_at(d, q + 6), u: d[q + 9].to_f32() / 255.0, v: u16_at(d, q + 10).to_f32() / 2000.0
+                data: [u16_at(d, q + 12).to_f32() / 1048576.0, d[q + 14].to_f32(), 0.0, 0.0] })
+        }
+        at += barks * 16
+        let spray = engine.Mesh.new()
+        for v in 0..twigs {
+            let q = at + v * 16
+            let quad = d[q + 14].to_u32()
+            let along = vec_at(d, q + 10)
+            let u = (d[q + 13] % 16).to_f32() / 15.0
+            let w = (d[q + 13] / 16).to_f32() / 15.0
+            let _ = spray.add(engine.Vertex { p: point_at(d, q), n: vec_at(d, q + 6)
+                u: (quad % 2).to_f32() * 0.5 + 0.003 + u * 0.494, v: (quad / 2).to_f32() * 0.5 + 0.003 + w * 0.494
+                color: [if quad == 3 { 1.0 } else { 0.0 }, 0.0, 0.0, 1.0], data: [along.x, along.y, along.z, d[q + 9].to_f32() / 255.0] })
+        }
+        at += twigs * 16
+        let buffers: [u32; 2] = [vertex_buffer(bark), vertex_buffer(spray)]
+        // Lists: bark near, far, twigs near, far.
+        for l in 0..4u64 {
+            let mesh = engine.GpuMesh { vertices: buffers[l / 2], indices: index_buffer(d, at, counts[l]), count: counts[l].to_u32() }
+            r.sets[t.species[k]].spec.levels[l % 2].parts[l / 2].mesh = mesh
+            at += (counts[l] * 2 + 3) / 4 * 4
+        }
+    }
+}
+
+// --- Which trees stand where.
+
+/// Along Manhattan's grid (m): across the avenues (Fifth is about 590), and down them (59th St is about -1090, 34th 920).
+priv fn on_grid(x: f64, z: f64) -> (f32, f32) { ((0.8746 * x + 0.4848 * z).to_f32(), (0.8746 * z - 0.4848 * x).to_f32()) }
+
+/// Avenues that dress their trees in lights: Park's medians up to 96th Street, and in Midtown much of Fifth,
+/// Sixth and Madison.
+priv fn dressed(x: f64, z: f64, seed: f32) -> bool {
+    let (a, b) = on_grid(x, z)
+    if a > 870.0 && a < 901.0 && b > -4070.0 && b < 600.0 { return true }
+    if b < -1080.0 || b > 930.0 { return false }
+    (std.f32.abs(a - 575.0) < 32.0 && seed < 0.7) || (std.f32.abs(a - 307.0) < 24.0 && seed < 0.5) || (std.f32.abs(a - 728.0) < 16.0 && seed < 0.5)
+}
+/// The Mall in Central Park, and its elms' four rows.
+priv fn on_the_mall(x: f64, z: f64) -> bool {
+    let (ax, az) = (1008.0f64, -1254.0f64)
+    let (dx, dz) = (166.0f64, -409.0f64)
+    let k = std.f64.clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0.0, 1.0)
+    let (ex, ez) = (x - ax - dx * k, z - az - dz * k)
+    ex * ex + ez * ez < 34.0 * 34.0
+}
+priv fn in_bryant_park(x: f64, z: f64) -> bool {
+    let (a, b) = on_grid(x, z)
+    a > 320.0 && a < 480.0 && b > 200.0 && b < 370.0
+}
+priv fn pick(seed: f32, among: [u64]) -> u64 {
+    let k = std.f32.fract(seed * 7.13 + 0.37) * among.len().to_f32()
+    among[std.num.min(k.to_u64(), among.len() - 1)]
+}
+
+/// What covers a square of a near tile: clumps of crowns, in 10 m squares.
+const SQUARES: u64 = 52
+priv fn square_of(x: f32) -> u64 { std.f32.clamp(x / 10.0 + 1.0, 0.0, 51.0).to_u64() }
+
+pub fn Trees.tile(mut t: Trees, mut r: engine.Renderer, id: u32, info: engine.TileInfo, data: [f32]) {
+    let key = id.to_u64()
+    if info.lod > 0 {
+        let out: Vec<f32> = []
+        for k in 0..data.len() / 10 {
+            let p = data[k * 10..k * 10 + 10]
+            if p[8] != KIND_CLUMP { continue }
+            // Far woods: every other clump, wider.
+            let thin = info.lod == 2
+            if thin && k % 2 == 1 { continue }
+            let row = if p[6] == 1.0 || p[9] > 0.93 { 9u64 } else { 8 }
+            push_tree(mut out, info, p, row, if thin { 32.0 } else { 0.0 }, 1.0, if thin { 1.35 } else { 1.12 })
+        }
+        r.set_block(if info.lod == 1 { t.clumps } else { t.far }, key, move out)
+        return
+    }
+    // How many clumps are over and around each square: woods, or a street's row of trees?
+    let over: Vec<u32> = Vec.filled<u32>(SQUARES * SQUARES, 0)
+    for k in 0..data.len() / 10 {
+        let p = data[k * 10..k * 10 + 10]
+        if p[8] != KIND_CLUMP { continue }
+        let reach = p[4] * 0.5 + 3.0
+        for i in square_of(p[0] - reach)..=square_of(p[0] + reach) {
+            for j in square_of(p[2] - reach)..=square_of(p[2] + reach) { over[j * SQUARES + i] += 1 }
+        }
+    }
+    let near: Vec<Vec<f32>> = []
+    for _k in 0..SPECIES { near.push([]) }
+    let woods: Vec<f32> = []
+    let lone: Vec<f32> = []
+    for k in 0..data.len() / 10 {
+        let p = data[k * 10..k * 10 + 10]
+        if p[8] != KIND_TREE && p[8] != KIND_NARROW && p[8] != KIND_CONIFER { continue }
+        let x = info.x + p[0].to_f64()
+        let z = info.z + p[2].to_f64()
+        let n = over[square_of(p[2]) * SQUARES + square_of(p[0])]
+        let park = n >= 3
+        let seed = p[9]
+        let kind: u64 = if on_the_mall(x, z) { ELM }
+            else if p[8] == KIND_CONIFER { pick(seed, [SPRUCE, PINE]) }
+            else if in_bryant_park(x, z) { PLANE }
+            else if p[8] == KIND_NARROW { pick(seed, [PEAR, PEAR, GINKGO]) }
+            else if park { pick(seed, [ELM, OAK, OAK, PLANE, ELM]) }
+            else if p[6] == 1.0 { pick(seed, [HONEYLOCUST, HONEYLOCUST, GINKGO]) }
+            else { pick(seed, [HONEYLOCUST, PLANE, HONEYLOCUST, OAK, PLANE, ELM]) }
+        let lit = !park && kind < SPRUCE && dressed(x, z, seed)
+        let trunk = std.f32.clamp(p[7] * 0.5 / std.f32.max(t.trunks[kind] * p[3] / usual_height(kind), 0.01), 0.6, 1.7)
+        let flags: f32 = (if lit { 16.0 } else { 0.0 }) + (if n == 0 { 64.0 } else { 0.0 })
+        push_tree(mut near[kind], info, p, kind, flags, trunk, 1.0)
+        if n == 0 { push_tree(mut lone, info, p, kind, flags, trunk, 1.0) } else { push_tree(mut woods, info, p, kind, flags, trunk, 1.0) }
+        if lit { t.lit.push(LitTree { id, x, y: (p[1] + p[3] * 0.42).to_f64(), z }) }
+    }
+    for k in 0..SPECIES { r.set_block(t.species[k], key, near[k].clone()) }
+    r.set_block(t.woods, key, move woods)
+    r.set_block(t.lone, key, move lone)
+}
+priv fn usual_height(kind: u64) -> f32 {
+    let h: [f32; 8] = [17.0, 17.0, 13.0, 16.0, 10.0, 13.0, 14.0, 15.0]
+    h[kind]
+}
+priv fn push_tree(mut out: Vec<f32>, info: engine.TileInfo, p: [f32], row: u64, flags: f32, trunk: f32, wider: f32) {
+    let yaw = p[5]
+    let i = engine.Inst.standing(math.Vec3.new((info.x + p[0].to_f64()).to_f32(), p[1], (info.z + p[2].to_f64()).to_f32()), yaw)
+    let clump = row >= SPECIES
+    let wide = p[4] * wider * (if clump { 0.8 + 0.45 * std.f32.fract(p[9] * 17.7) } else { 1.0 })
+    let tall = p[3] * (if clump { 0.82 + 0.3 * std.f32.fract(p[9] * 31.3) } else { 1.0 })
+    engine.Inst { size: math.Vec3.new(wide, tall, wide), seed: p[9], data: [row.to_f32() + flags, tall, trunk, yaw], ..i }.push_to(mut out)
+}
+
+pub fn Trees.gone(mut t: Trees, mut r: engine.Renderer, id: u32) {
+    let key = id.to_u64()
+    for s in t.species { r.set_drop(s, key) }
+    for s in [t.woods, t.lone, t.clumps, t.far] { r.set_drop(s, key) }
+    t.lit.retain { l => l.id != id }
+}
+
+/// The light that trees' strings of bulbs throw around them at night.
+pub fn Trees.shine(t: Trees, mut r: engine.Renderer, cam: engine.Camera, night: f32) {
+    if night < 0.05 || r.tier.level == 0 { return }
+    for l in t.lit {
+        let dx = l.x - cam.x
+        let dz = l.z - cam.z
+        if dx * dx + dz * dz < 50.0 * 50.0 {
+            r.lamps.push(engine.Lamp { x: l.x, y: l.y, z: l.z, reach: 10.0, color: math.Vec3.new(2.6, 1.35, 0.45).scale(night) })
+        }
+    }
+}

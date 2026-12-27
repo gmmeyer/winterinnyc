@@ -21,7 +21,8 @@ fn sectors(lo: f32, hi: f32) -> u32 {
   let full = vec2f(textureDimensions(depth_map));
   let px = vec2i(i.uv * full); let depth = textureLoad(depth_map, px, 0);
   if (depth <= 0.0) { return vec4f(0, 0, 0, 1); }
-  let rel = rel_at(i.uv, depth); let away = length(rel); let look = -rel / away; let n = normal_at(px);
+  // Everything is measured between texels' middles, where the depths are true; else flat walls shade themselves.
+  let home = (vec2f(px) + 0.5) / full; let rel = rel_at(home, depth); let away = length(rel); let look = -rel / away; let n = normal_at(px);
   let bounce = F.quality.w > 0.5; let slices = select(1, 2, F.quality.x > 1.5); let steps = select(4, 7, F.quality.x > 1.5);
   let reach = 2.5 + away * 0.05;  // meters
   let radius = clamp(reach / (view_distance(depth) * F.lens.z * 2.0) , 0.01, 0.35);  // share of the screen's height
@@ -31,7 +32,7 @@ fn sectors(lo: f32, hi: f32) -> u32 {
     let a = PI * (f32(s) + noise0) / f32(slices);
     let dir = vec2f(cos(a), sin(a) * full.x / full.y) * radius * vec2f(full.y / full.x, full.y / full.x);
     // The slice's plane and the normal's angle in it.
-    let side = normalize(rel_at(i.uv + dir * 0.02, depth) - rel);
+    let side = normalize(rel_at(home + dir * 0.02, depth) - rel);
     let axis = normalize(cross(side, look)); let across = cross(look, axis);
     let flat = n - axis * dot(n, axis); let flat_len = max(length(flat), 1e-3);
     let gamma = atan2(dot(flat, across), dot(flat, look));
@@ -39,12 +40,12 @@ fn sectors(lo: f32, hi: f32) -> u32 {
     for (var half = 0; half < 2; half++) {
       let way = select(1.0, -1.0, half == 1);
       for (var k = 0; k < steps; k++) {
-        let t = (f32(k) + noise1) / f32(steps); let uv = i.uv + dir * way * (t * t + 0.004);
-        if (any(uv < vec2f(0)) || any(uv > vec2f(1))) { break; }
-        let q = vec2i(uv * full); let d = textureLoad(depth_map, q, 0);
+        let t = (f32(k) + noise1) / f32(steps); let step = dir * way * t * t; let uv0 = home + step + normalize(step * full) * 1.5 / full;
+        if (any(uv0 < vec2f(0)) || any(uv0 >= vec2f(1))) { break; }
+        let q = vec2i(uv0 * full); let uv = (vec2f(q) + 0.5) / full; let d = textureLoad(depth_map, q, 0);
         if (d <= 0.0) { continue; }
         let to = rel_at(uv, d) - rel; let len = length(to);
-        if (len < 1e-3) { continue; }
+        if (len < 1e-3 || dot(to, n) < 0.025 * len + 0.0006 * away) { continue; }   // level with us: hides nothing
         let behind = to - look * (0.35 + len * 0.15);   // things are about this thick
         var h0 = atan2(dot(to, across), dot(to, look)); var h1 = atan2(dot(behind, across), dot(behind, look));
         h0 = (h0 - gamma) / PI + 0.5; h1 = (h1 - gamma) / PI + 0.5;
