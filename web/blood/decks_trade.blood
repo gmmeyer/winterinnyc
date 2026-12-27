@@ -1,0 +1,222 @@
+/// Three blinks: Marisol minds the observatory's street door till eight. Ben takes the last boat home across the harbor. When they lived
+/// by the water she'd blink the kitchen light at him; now one goes up with her flashlight, finds the little boat among the ice, and blinks.
+namespace decks
+
+const ASKING: u32 = 0
+const LENT: u32 = 1
+const ANSWERED: u32 = 2
+const HOME_SAFE: u32 = 3
+
+/// How many times he answers.
+const BACK: u32 = 4
+/// The boat's way: from here, toward there, m/s.
+const BOAT: (f64, f64) = (-2880.0, 7020.0)
+const BOUND: (f32, f32) = (-0.200, 0.980)
+const KNOTS: f32 = 4.0
+
+pub struct Trade {
+    step: u32
+    times: u32
+    met: bool
+    greeted: bool
+    /// The flashlight's in the hand.
+    holding: bool
+    blinks: u32
+    flash: f32
+    since: f32
+    /// Seconds into his answer (-1: none yet).
+    answer: f32
+    sounded: bool
+    left: bool
+    boat_at: f32
+}
+fn Trade.new() -> Trade { Trade { step: ASKING, times: 0, met: false, greeted: false, holding: false, blinks: 0, flash: 0.0, since: 0.0, answer: -1.0, sounded: false, left: false, boat_at: 0.0 } }
+fn Trade.progress(t: Trade) -> str { match t.step { LENT => "Her flashlight's in your pocket", ANSWERED => "Four blinks. She's waiting to hear", _ => if t.times > 0 { "Four means soup" } else { "" } } }
+fn Trade.keep(t: Trade, mut s: quests.Stage) needs { engine.Host } { s.keep("harbor", [1, t.step, t.times, if s.active == quests.HARBOR { 1 } else { 0 }]) }
+fn Trade.load(mut t: Trade, mut s: quests.Stage, n: [u32]) {
+    if n.len() < 4 || n[0] != 1 { return }
+    t.met = true
+    t.step = std.num.min(n[1], HOME_SAFE)
+    t.times = n[2]
+    t.greeted = t.step != ASKING
+    if t.step == LENT || t.step == ANSWERED { on_again(mut s, n, quests.HARBOR) }
+}
+fn Trade.leave(mut t: Trade, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    t.pocket(mut me)
+    t.keep(mut s)
+}
+fn Trade.pocket(mut t: Trade, mut me: player.Player) {
+    if t.holding { me.hands.right.carry = .None; me.hands.right.lift = 0.0 }
+    t.holding = false
+    t.flash = 0.0
+}
+/// Where the boat is.
+fn Trade.boat(t: Trade) -> math.Vec3 {
+    let k = std.f32.min(t.boat_at, 420.0) * KNOTS
+    v3(BOAT.0.to_f32() + BOUND.0 * k, 0.0, BOAT.1.to_f32() + BOUND.1 * k)
+}
+/// Whether his light is on, so long into his answer.
+fn blinking(t: f32) -> bool {
+    let k = t - 1.6
+    k > 0.0 && k < BACK.to_f32() * 0.95 && std.f32.rem_euclid(k, 0.95) < 0.52
+}
+/// Into the elevator: it's evening when she sends somebody up.
+fn Decks.entered(mut d: Decks, mut s: quests.Stage) {
+    if d.at == TRADE && d.up {
+        d.trade.boat_at = 0.0
+        d.trade.blinks = 0
+        d.trade.answer = -1.0
+        if s.active == quests.HARBOR && d.trade.step == LENT && s.clock > 5.5 && s.clock < 17.2 { s.hour = .Some(17.2) }
+    }
+    d.edge.enters(d.at == EDGE, d.up)
+}
+
+fn Decks.trade_rules(mut d: Decks, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    let on = s.active == quests.HARBOR
+    let t = std.mem.replace(mut d.trade, Trade.new())
+    if !t.met && d.near[TRADE] < 14.0 && d.place == STREET {
+        t.met = true
+        t.keep(mut s)
+    }
+    if d.near[TRADE] > 200.0 && !on { t.greeted = t.step == LENT || t.step == ANSWERED }
+    if d.meets(TRADE, me) && s.quiet() {
+        if t.step == ASKING {
+            if !t.greeted {
+                if s.prompt("Ask about the view") {
+                    t.greeted = true
+                    s.say("Marisol", "The whole harbor tonight, clear as a bell. Sixty seconds in the elevator, and hold on to your ears.")
+                    s.say("Marisol", "Can I ask you something odd? My Ben takes the last boat home. When we lived by the water I blinked the kitchen light at him: three times, good night.")
+                    s.say("Marisol", "Now I have the late door, and no kitchen up there. But I do have a flashlight.")
+                }
+            } else if s.prompt("Take the flashlight") {
+                s.begin(quests.HARBOR)
+                t.step = LENT
+                t.keep(mut s)
+                let _ = s.play_here(d.sounds.click, 0.7, 1.0)
+                s.say("Marisol", "From the window on the harbor side. It's the little boat with the lit windows, going away from us through the ice.")
+                s.say("Marisol", "Three blinks. And count what comes back, will you? It matters how many.")
+            }
+        } else if t.step == LENT {
+            if !on && s.prompt("Go on with Marisol's flashlight") { s.begin(quests.HARBOR); t.keep(mut s) }
+        } else if t.step == ANSWERED {
+            if s.prompt("Tell her how many") {
+                if !on { s.begin(quests.HARBOR) }
+                s.hush()
+                s.say("", "\"Four,\" you say. \"And the horn.\"")
+                s.say("Marisol", "Four! Oh, that man. Three is good night. Four is: good night, and I've put the soup on.")
+                s.say("Marisol", "He can't have, he's on a boat. That's the joke. Eleven years, and he still blows the captain's horn for it.")
+                s.say("Marisol", "Keep the flashlight. And go up whenever you like: if you see a little boat, you know what to do.")
+                t.step = HOME_SAFE
+                t.times += 1
+                s.end()
+                t.keep(mut s)
+            }
+        } else if !t.greeted && s.prompt("Good evening, Marisol") {
+            t.greeted = true
+            s.say("Marisol", "There was soup. There really was: he'd left it with the neighbor at noon. Go on up, it's a good night for it.")
+        }
+    }
+    let up = d.place == TOP && d.at == TRADE
+    if up { t.boat_at += s.dt }
+    let can = up && d.going == 0 && (on && t.step == LENT || t.times > 0)
+    if can && !t.holding { t.holding = true } else if !can && t.holding { t.pocket(mut me) }
+    if t.holding {
+        me.hands.right.carry = .Cup
+        me.hands.right.lift = 0.0
+    }
+    if on && t.step == LENT { t.signal(mut s, me, up, d.place == CAB) }
+    else if t.holding {
+        // Later on it's only for fun; he looks up every time.
+        t.press(mut s, me, d.sounds)
+        t.since += s.dt
+        if t.blinks >= 3 && t.answer < 0.0 { t.answer = 0.0 }
+    }
+    if on && t.step == LENT && t.holding { t.press(mut s, me, d.sounds) }
+    if t.answer >= 0.0 && up {
+        let was = t.answer
+        t.answer += s.dt
+        // His horn takes as long as it takes: a second for every 340 m.
+        let far = quests.away(me, t.boat().x.to_f64(), t.boat().z.to_f64()) / 340.0
+        let at = 1.6 + BACK.to_f32() * 0.95 + far - 2.0
+        if was < at && t.answer >= at { let _ = s.play_here(d.sounds.horn, 0.45, 1.0) }
+        if t.answer > at + 3.0 {
+            t.answer = if t.step == LENT { 99999.0 } else { -1.0 }
+            t.blinks = 0
+        }
+        if on && t.step == LENT && t.answer > at + 2.5 {
+            t.step = ANSWERED
+            t.answer = -1.0
+            s.hush()
+            s.say("", "Four blinks. And a horn, long after: that's how far away he is")
+            t.keep(mut s)
+        }
+    }
+    if on && t.step == ANSWERED { s.goal(if d.place == TOP { "Down again, and tell Marisol: four" } else { "Tell Marisol how many" }) }
+    d.trade = move t
+}
+/// The key: a blink. It counts when one looks at the boat.
+fn Trade.press(mut t: Trade, mut s: quests.Stage, me: player.Player, sounds: Sounds) needs { engine.Host } {
+    t.flash = std.f32.max(t.flash - s.dt, 0.0)
+    if t.answer >= 0.0 { return }
+    if s.can_use("Blink the light") && t.flash < 0.08 {
+        t.flash = 0.42
+        let _ = s.play_here(sounds.click, 0.6, 1.3)
+        let b = t.boat()
+        if off(me.cam, b.x.to_f64(), 8.0, b.z.to_f64()) < 0.16 {
+            t.blinks += 1
+            t.since = 0.0
+        } else if s.quiet() && s.active == quests.HARBOR { s.say("", "Not that way. Look for the little boat first") }
+    }
+}
+/// Whether one has found it, flashlight in hand: then the eyes narrow by themselves.
+fn Trade.spied(t: Trade, me: player.Player) -> bool {
+    let b = t.boat()
+    t.holding && off(me.cam, b.x.to_f64(), 8.0, b.z.to_f64()) < 0.12
+}
+fn Trade.signal(mut t: Trade, mut s: quests.Stage, me: player.Player, up: bool, in_cab: bool) needs { engine.Host } {
+    if !up {
+        s.goal(if in_cab { "To the hundredth floor" } else { "Up to the observatory" })
+        return
+    }
+    let b = t.boat()
+    let there = off(me.cam, b.x.to_f64(), 8.0, b.z.to_f64()) < 0.16
+    if t.answer >= 0.0 { s.goal("Count...") }
+    else if t.blinks == 0 { s.goal(if there { "There he goes. Three blinks" } else { "From the harbor windows, find the little lit boat: left of the statue, past the tip of the island" }) }
+    else { s.goal(if t.blinks == 1 { "One..." } else { "Two..." }) }
+    t.since += s.dt
+    if t.blinks > 0 && t.blinks < 3 && t.since > 9.0 { t.blinks = 0 }
+    if t.blinks >= 3 && t.answer < 0.0 && t.flash <= 0.0 { t.answer = 0.0 }
+}
+
+fn marisol_look() -> people.Outfit { people.Outfit { coat: 0x1f3a5c, skin: 0xb97754, cut: 2, hat: 3, scarf: true, seed: 0.22, scale: 0.93, width: 0.98 } }
+fn Decks.trade_draw(mut d: Decks, mut a: Models, s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32) {
+    let t = d.trade
+    if d.near[TRADE] < 110.0 && d.ground[TRADE] != 0.0 && d.place == STREET && me.cam.y < 160.0 { d.stands(TRADE, marisol_look(), s, r, mut crowd, me, if t.step == HOME_SAFE { 1.0 } else { 0.0 }) }
+    if d.place != TOP || d.at != TRADE { return }
+    let b = t.boat()
+    let heading = std.f32.atan2(BOUND.0, BOUND.1)
+    let rock = math.Quat.from_rotation_y(heading).mul(math.Quat.from_rotation_z(0.03 * std.f32.sin(d.time * 0.9)))
+    a.boat.put(b, rock, 1.35, places.WHITE)
+    a.wake.put(b.add(v3(0.0, 0.12, 0.0)), math.Quat.from_rotation_y(heading), 1.0, places.WHITE)
+    if t.answer >= 0.0 && t.answer < 90.0 && blinking(t.answer) { a.beam.put(b.add(v3(0.0, 23.0, 0.0)), rock, 7.0, places.WHITE) }
+    if t.holding && me.hands.right.holds() {
+        let (at, turn) = me.hands.right.grip()
+        a.torch.put(at, turn, 1.0, places.WHITE)
+        if t.flash > 0.10 {
+            let ahead = turn.mul_vec3(v3(0.0, 0.0, 1.0))
+            a.beam.put(at.add(ahead.scale(0.095)), turn, 0.021, places.WHITE)
+            let p = at.add(ahead.scale(0.12))
+            r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: 9.0, color: v3(9.0, 8.4, 7.2).scale(std.f32.lerp(4.0, 1.0, night)), dir: ahead, cone: 0.86, soft: 0.7 })
+        }
+    }
+}
+test "three blinks come back as four" {
+    let n: u32 = 0
+    let was = false
+    for k in 0..800u32 {
+        let now = blinking(k.to_f32() * 0.01)
+        if now && !was { n += 1 }
+        was = now
+    }
+    assert n == BACK
+}

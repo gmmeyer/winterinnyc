@@ -135,6 +135,8 @@ pub struct Renderer {
     pub room: math.Vec3
     /// How far up over the roofs the camera is, 0 (street) .. 1 (an observation deck): the far city gets its shadows, lights and haze.
     pub aloft: f32
+    /// Through a long lens, 0..1: it cuts through some of the haze.
+    pub lens: f32
     city: Map<u32, Material>
     cascades: [Cascade; 4]
     before: Camera
@@ -283,7 +285,7 @@ pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { 
     city.insert(KIND_BANKS, city_material(l, "bank", "none", true, true, ""))
     let snow_pipeline = Host.pipeline_new("{'label':'snowfall','shaders':['common','lit','snowfall'],'layouts':[${l.frame},0,0,${l.lit}],'topology':'triangle-strip','targets':[{'format':'rgba16float','blend':'premultiplied'}],'depth':{'write':false,'compare':'greater'}}")
     let r = Renderer {
-        tier, scale, width: 0, height: 0, out_width: 0, out_height: 0, frame: 0, time: 0.0, layouts, sets: [], lamps: [], indoors: false, veils: [], wall: math.Vec4.ZERO, room: math.Vec3.ZERO, aloft: 0.0, city
+        tier, scale, width: 0, height: 0, out_width: 0, out_height: 0, frame: 0, time: 0.0, layouts, sets: [], lamps: [], indoors: false, veils: [], wall: math.Vec4.ZERO, room: math.Vec3.ZERO, aloft: 0.0, lens: 0.0, city
         cascades: [Cascade {}, Cascade {}, Cascade {}, Cascade {}], before: Camera {}, before_jitter: math.Vec2.ZERO
         cmd: Cmd.new(), data: [], chunk_data: [], chunk_cap: 0, chunk_buffer: 0, chunk_bind: 0, shop_buffer: Host.buffer_new(SHOP_BYTES, STORAGE | COPY_DST), frame_buffer, frame_bind
         cascade_bind: Host.bind_new(l.cascade, [0, BUF, which, 16])
@@ -551,7 +553,7 @@ pub fn Renderer.draw(mut r: Renderer, world: World, cam: Camera, hour: f32, ligh
     put4(mut d, light.dir.x, light.dir.y, light.dir.z, 1.0 + weather.clouds * 2.0)
     put4(mut d, light.color.x, light.color.y, light.color.z, light.night)
     put4(mut d, weather.snow_cover, weather.falling, weather.wind_x, weather.wind_z)
-    put4(mut d, weather.haze * std.f32.lerp(1.0, 0.42, r.aloft), std.f32.lerp(220.0, 900.0, r.aloft), weather.clouds, weather.wet)
+    put4(mut d, weather.haze * std.f32.lerp(1.0, 0.42, r.aloft) * (1.0 - 0.5 * r.lens), std.f32.lerp(220.0, 900.0, r.aloft), weather.clouds, weather.wet)
     let ty = std.f32.tan(cam.fov * 0.5)
     put4(mut d, NEAR, ty * aspect, ty, light.exposure)
     for m in mats { put_mat(mut d, m) }

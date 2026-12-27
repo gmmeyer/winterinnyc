@@ -1,0 +1,173 @@
+/// Eighty-six, everybody out: Augie ran an elevator in the Empire State Building for thirty-one years, and hardly ever got to look. His
+/// eyes aren't what they were. Would one go up, put a quarter in a viewer, and see if three things are still there?
+namespace decks
+
+const ASLEEP: u32 = 0
+const FINDING: u32 = 1
+const FOUND: u32 = 2
+const TOLD: u32 = 3
+
+/// The duster in a window of the Chrysler Building's sixtieth floor.
+const DUSTER: (f64, f64, f64) = (850.3, 236.0, 721.9)
+/// Where the three are, and where he says to look.
+const THREE: [((f64, f64, f64), str); 3] = [
+    ((-4975.0, 62.0, 7635.0), "The lady in the harbor: downtown, out past the last towers and a little to the right")
+    ((-757.0, 50.0, 5975.0), "The bridge with the harps: downtown, a little to the left")
+    (DUSTER, "Rosa's window: uptown on the right, the tower with the steel crown, just under it")
+]
+
+pub struct Empire {
+    step: u32
+    times: u32
+    met: bool
+    /// Bit k: the k-th has been seen. How long it's been in the picture.
+    seen: u32
+    hold: f32
+    after: f32
+    greeted: bool
+}
+fn Empire.new() -> Empire { Empire { step: ASLEEP, times: 0, met: false, seen: 0, hold: 0.0, after: 0.0, greeted: false } }
+fn Empire.asking(e: Empire) -> bool { e.step == FINDING }
+/// What's still to be found: where, and which.
+fn Empire.left(e: Empire) -> Vec<((f64, f64, f64), u64)> {
+    let all: Vec<((f64, f64, f64), u64)> = []
+    if e.step == FINDING { for k in 0..3u64 { if e.seen >> k.to_u32() & 1 == 0 { all.push((THREE[k].0, k)) } } }
+    all
+}
+fn Empire.count(e: Empire) -> u32 { (e.seen & 1) + (e.seen >> 1 & 1) + (e.seen >> 2 & 1) }
+fn Empire.progress(e: Empire) -> str {
+    if e.step == FINDING { "${e.count()} of 3 still there" } else if e.step == FOUND { "All three. He's waiting to hear" } else if e.times > 0 { "Everybody out" } else { "" }
+}
+fn Empire.keep(e: Empire, mut s: quests.Stage) needs { engine.Host } { s.keep("empire", [1, e.step, e.times, if s.active == quests.EMPIRE { 1 } else { 0 }, e.seen]) }
+fn Empire.load(mut e: Empire, mut s: quests.Stage, n: [u32]) {
+    if n.len() < 5 || n[0] != 1 { return }
+    e.met = true
+    e.step = std.num.min(n[1], TOLD)
+    e.times = n[2]
+    e.seen = n[4] & 7
+    e.greeted = e.step != ASLEEP
+    if e.step == FINDING && e.seen == 7 { e.step = FOUND }
+    if e.step == FINDING || e.step == FOUND { on_again(mut s, n, quests.EMPIRE) }
+}
+fn Empire.leave(mut e: Empire, mut s: quests.Stage) needs { engine.Host } { e.keep(mut s) }
+
+fn Decks.empire_rules(mut d: Decks, mut s: quests.Stage, me: player.Player) needs { engine.Host } {
+    let e = std.mem.replace(mut d.empire, Empire.new())
+    d.asks(mut e, mut s, me)
+    d.empire = move e
+}
+fn Decks.asks(mut d: Decks, mut e: Empire, mut s: quests.Stage, me: player.Player) needs { engine.Host } {
+    let on = s.active == quests.EMPIRE
+    if !e.met && d.near[EMPIRE] < 14.0 && d.place == STREET {
+        e.met = true
+        e.keep(mut s)
+    }
+    if d.near[EMPIRE] > 200.0 && !on { e.greeted = e.step == FINDING || e.step == FOUND }
+    let here = d.meets(EMPIRE, me)
+    if here && s.quiet() {
+        if e.step == ASLEEP {
+            if !e.greeted {
+                if s.prompt("Good evening") {
+                    e.greeted = true
+                    s.say("Augie", "Thirty-one years I ran car number six in this building. Up, down, up, down. Eighty-six, everybody out!")
+                    s.say("Augie", "You know how often I got out myself, and looked? Twice. And now it's my eyes that don't go up there any more.")
+                    s.say("Augie", "Three things I always meant to look at longer. You wouldn't be going up?")
+                }
+            } else if s.prompt("I'll go and look for you") {
+                s.begin(quests.EMPIRE)
+                e.step = FINDING
+                e.seen = 0
+                e.keep(mut s)
+                let _ = s.play_here(d.sounds.coins, 0.5, 1.0)
+                s.say("Augie", "Here, quarters, for the viewers. See if they're still there. One: the lady in the harbor.")
+                s.say("Augie", "Two: the bridge with the harps, where my father sold oysters.")
+                s.say("Augie", "Three: the tower with the steel crown. My Rosa cleaned up there, on sixty. Four o'clock, every day, she shook a yellow duster out of the window at me.")
+            }
+        } else if e.step == FINDING {
+            if !on { if s.prompt("Go on looking for Augie") { s.begin(quests.EMPIRE); e.keep(mut s) } }
+        } else if e.step == FOUND {
+            if s.prompt("Tell him") {
+                if !on { s.begin(quests.EMPIRE) }
+                s.hush()
+                s.say("", "You tell him: the lady is there, with snow on her shoulders. The harps are there. And under the steel crown, in a window on sixty...")
+                s.say("Augie", "...Yellow? You're sure it was yellow?")
+                s.say("Augie", "She left it to the girl who came after her. \"Four o'clock,\" she said, \"there's an old fool on Thirty-Fourth Street.\" And I thought nobody...")
+                s.say("Augie", "Well. Well! Eighty-six, everybody out. Go up any time you like, and stay as long as you want. That's an order from car number six.")
+                e.step = TOLD
+                e.times += 1
+                e.after = 0.0
+                s.end()
+                e.keep(mut s)
+            }
+        } else if !e.greeted && s.prompt("Good evening, Augie") {
+            e.greeted = true
+            s.say("Augie", "Four o'clock I stand here now, and I wave. Can't see a thing. Doesn't matter a bit.")
+        }
+    }
+    if !on || e.step == ASLEEP || e.step == TOLD { return }
+    if e.step == FOUND { s.goal(if d.place == TOP { "Down again, and tell Augie" } else { "Tell Augie, by the door" }); return }
+    if d.place != TOP || d.at != EMPIRE { s.goal(if d.place == CAB { "To the eighty-sixth floor" } else { "Up to the terrace on the eighty-sixth floor" }); return }
+    // Up top: which to look for from here.
+    let (_, z) = top(EMPIRE).local(me.x, me.z)
+    let looking = d.viewer != NONE && d.bent >= 1.0
+    let next: u64 = NONE
+    for k in 0..3u64 {
+        if e.seen >> k.to_u32() & 1 == 1 { continue }
+        // (Downtown's two from downtown's side.)
+        let fits = (k == 2) == (z < 0.0)
+        if next == NONE || fits { next = k; if fits { break } }
+    }
+    if next == NONE { return }
+    s.goal(if looking || d.viewer != NONE { THREE[next].1 } else if (next == 2) != (z < 0.0) { "Round the corner, to the ${if next == 2 { "uptown" } else { "downtown" }} side" } else { "Put a quarter in a viewer: ${THREE[next].1}" })
+    let hit = NONE
+    if looking { for (at, k) in e.left() { if off(me.cam, at.0, at.1, at.2) < 0.028 { hit = k } } }
+    e.hold = if hit != NONE { e.hold + s.dt } else { 0.0 }
+    if hit == NONE || e.hold < 1.5 { return }
+    e.hold = 0.0
+    e.seen |= 1 << hit.to_u32()
+    // (Its name needn't be told twice.)
+    d.named = hit
+    s.hush()
+    s.say("", match hit {
+        0 => "There she is, no bigger than a candle, with her arm up and ice all round her"
+        1 => "The harps: every string of them, white with snow on one side"
+        _ => "A window under the crown. Somebody leans out, and shakes something. It's yellow"
+    })
+    let _ = s.play_here(d.sounds.ding, 0.35, 1.5)
+    if e.seen == 7 {
+        e.step = FOUND
+        s.say("", "All three. He'll want to hear this")
+    }
+    e.keep(mut s)
+}
+
+fn augie_look() -> people.Outfit { people.Outfit { coat: 0x3a2226, skin: 0xe0b08e, cut: 1, hat: 0, scarf: true, beard: false, seed: 0.71, scale: 0.94, width: 1.06 } }
+fn Decks.empire_draw(mut d: Decks, mut a: Models, s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32) {
+    let e = d.empire
+    if d.near[EMPIRE] < 110.0 && d.ground[EMPIRE] != 0.0 && d.place == STREET && me.cam.y < 160.0 {
+        d.stands(EMPIRE, augie_look(), s, r, mut crowd, me, if e.step == TOLD { 1.0 } else { 0.0 })
+    }
+    // Four o'clock is whenever somebody looks.
+    if d.place == TOP && d.at == EMPIRE || me.fly && std.f64.abs(me.cam.x - DUSTER.0) < 400.0 && std.f64.abs(me.cam.z - DUSTER.2) < 400.0 {
+        let t = d.time
+        let shake = std.f32.sin(t * 7.5) * ease(-0.2, 0.3, std.f32.sin(t * 0.9))
+        let at = v3(DUSTER.0.to_f32(), DUSTER.1.to_f32(), DUSTER.2.to_f32())
+        a.duster.put(at, math.Quat.from_rotation_y(GRID).mul(math.Quat.from_rotation_x(0.35 + 0.55 * shake)).mul(math.Quat.from_rotation_z(0.25 * std.f32.sin(t * 5.1))), 1.0, places.WHITE)
+        a.sill.put(at, math.Quat.from_rotation_y(GRID), 1.0, places.WHITE)
+    }
+    let _ = night
+}
+/// Whoever stands by a street door, regarding the player.
+fn Decks.stands(d: Decks, k: u64, look: people.Outfit, s: quests.Stage, r: engine.Renderer, mut crowd: people.People, me: player.Player, wave: f32) {
+    let p = errands.Spot { y: d.ground[k].to_f64(), ..street(k) }
+    let at = p.at(HOST.0, 0.0, HOST.1)
+    let yaw = p.yaw - 0.55
+    let pose: Option<figure.Pose> = .None
+    if crowd.rig.ready() && crowd.due(at, me.cam, r.frame) {
+        let near = quests.away(me, at.x.to_f64(), at.z.to_f64()) < 7.0
+        let (turn, pitch) = if near { errands.regard(at, yaw, 1.6 * look.scale, me) } else { (0.4 * std.f32.sin(d.time * 0.31), -0.12f32) }
+        let hello = if near && s.quiet() { wave * ease(0.3, 0.7, std.f32.sin(d.time * 0.6)) } else { 0.0 }
+        pose = .Some(errands.standing(crowd.rig, d.time + k.to_f32() * 3.0, turn, pitch, if near && !s.quiet() { 1.0 } else { 0.0 }, hello))
+    }
+    crowd.act(r, me.cam, at, yaw, look, move pose)
+}

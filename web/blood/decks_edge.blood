@@ -1,0 +1,276 @@
+/// The beam with her name: June's father was an ironworker on the sky deck, and chalked her name on a beam under the glass floor. She
+/// has never seen it: she doesn't do heights. One goes up with her, no faster than she can, and steps on the glass first.
+namespace decks
+
+const WAITING: u32 = 0
+const COMING: u32 = 1
+const DARED: u32 = 2
+const READING: u32 = 3
+const TO_POINT: u32 = 4
+const DONE: u32 = 5
+
+/// Her way over the deck: from the elevator, to the glass, onto it, and out to the point.
+const PATH: [(f32, f32); 6] = [(24.6, 13.2), (26.6, 16.9), (28.5, 20.3), (31.1, 21.6), (37.6, 26.0), (42.6, 30.35)]
+/// How far along it (m) the glass begins, she stands to read, and the point is.
+const TO_GLASS: f32 = 8.10
+const TO_NAME: f32 = 11.00
+const TO_END: f32 = 25.45
+/// Her name on the beam: x, height, z.
+const NAME: (f32, f32, f32) = (32.2, -0.62, 22.3)
+
+pub struct Edge {
+    step: u32
+    times: u32
+    met: bool
+    greeted: bool
+    /// She's up there with one. How far along her way, and how fast she goes.
+    with: bool
+    along: f32
+    speed: f32
+    phase: f32
+    at: (f32, f32)
+    yaw: f32
+    hold: f32
+    since: f32
+    last: f32
+    after: f32
+}
+fn Edge.new() -> Edge { Edge { step: WAITING, times: 0, met: false, greeted: false, with: false, along: 0.0, speed: 0.0, phase: 0.0, at: PATH[0], yaw: 0.5 * PI, hold: 0.0, since: 0.0, last: 0.0, after: 0.0 } }
+fn Edge.progress(e: Edge) -> str { match e.step { WAITING => "", COMING | DARED | READING => "One step at a time", TO_POINT => "She's read it. Now the point", _ => "She goes up on Sundays now" } }
+fn Edge.keep(e: Edge, mut s: quests.Stage) needs { engine.Host } { s.keep("skydeck", [1, e.step, e.times, if s.active == quests.SKYDECK { 1 } else { 0 }]) }
+fn Edge.load(mut e: Edge, mut s: quests.Stage, n: [u32]) {
+    if n.len() < 4 || n[0] != 1 { return }
+    e.met = true
+    e.times = n[2]
+    // (She starts from the elevator again; what she's read she has read.)
+    e.step = if n[1] == DARED || n[1] == READING { COMING } else { std.num.min(n[1], DONE) }
+    e.greeted = e.step != WAITING
+    if e.step == COMING || e.step == TO_POINT { on_again(mut s, n, quests.SKYDECK) }
+}
+fn Edge.leave(mut e: Edge, mut s: quests.Stage) needs { engine.Host } {
+    if e.step == DARED || e.step == READING { e.step = COMING }
+    e.keep(mut s)
+}
+/// Whether she's by the street door, and whether she's up on the deck.
+fn Edge.waits(e: Edge) -> bool { e.step != DONE && !e.with }
+fn Edge.up_here(e: Edge) -> bool { e.with || e.step == DONE }
+/// The elevator's doors shut behind one.
+fn Edge.enters(mut e: Edge, here: bool, up: bool) {
+    if !here || !up { e.with = e.with && here; return }
+    e.with = e.step == COMING || e.step == TO_POINT
+    e.along = 0.0
+    e.speed = 0.0
+    if e.step == DONE { e.along = TO_END }
+    let p = way(e.along)
+    e.at = (p.0, p.1)
+    e.yaw = 0.5 * PI
+    e.since = 0.0
+    e.last = 0.0
+}
+/// A place so far along her path, and the way it goes there (tiles' yaw).
+fn way(s: f32) -> (f32, f32, f32) {
+    let left = s
+    for k in 0..PATH.len() - 1 {
+        let (a, b) = (PATH[k], PATH[k + 1])
+        let (dx, dz) = (b.0 - a.0, b.1 - a.1)
+        let long = std.f32.hypot(dx, dz)
+        if left <= long || k + 2 == PATH.len() {
+            let f = std.f32.clamp(left / long, 0.0, 1.0)
+            return (a.0 + dx * f, a.1 + dz * f, std.f32.atan2(dx, dz))
+        }
+        left -= long
+    }
+    (PATH[0].0, PATH[0].1, 0.0)
+}
+/// On the pane.
+fn on_glass(x: f32, z: f32, margin: f32) -> bool { inside3(x, z, PANE[0], PANE[1], PANE[2], margin) }
+
+fn Decks.edge_rules(mut d: Decks, mut s: quests.Stage, me: player.Player) needs { engine.Host } {
+    let on = s.active == quests.SKYDECK
+    let e = std.mem.replace(mut d.edge, Edge.new())
+    if !e.met && d.near[EDGE] < 14.0 && d.place == STREET {
+        e.met = true
+        e.keep(mut s)
+    }
+    if d.near[EDGE] > 200.0 && !on && e.step == WAITING { e.greeted = false }
+    if d.place == STREET && d.going == 0 { e.with = false }
+    if d.meets(EDGE, me) && e.waits() && s.quiet() {
+        if e.step == WAITING {
+            if !e.greeted {
+                if s.prompt("Is this the line?") {
+                    e.greeted = true
+                    s.say("June", "What? No. No, there's no line. There's only me, not going in. Forty minutes now.")
+                    s.say("June", "My father was an ironworker. He hung the last piece of that deck, and he chalked my name on a beam of it, right under the glass floor.")
+                    s.say("June", "Everybody's seen it but me. I don't do heights. I don't do stepladders.")
+                }
+            } else if s.prompt("Go up with her") {
+                s.begin(quests.SKYDECK)
+                e.step = COMING
+                e.keep(mut s)
+                s.say("June", "Up there you go slowly. If I stop, you stop. And if I hold on to your sleeve, we don't talk about it.")
+                d.edge = move e
+                d.enter(mut s, EDGE, true)
+                return
+            }
+        } else if s.prompt("Go up with June again") {
+            if !on { s.begin(quests.SKYDECK) }
+            e.keep(mut s)
+            d.edge = move e
+            d.enter(mut s, EDGE, true)
+            return
+        }
+    }
+    if on && d.place == STREET && d.going == 0 { s.goal("Go up with June, by the door") }
+    if on && d.place == CAB {
+        s.goal("To the hundredth floor")
+        let was = d.ride
+        if was > 5.0 && was - s.dt <= 5.0 && s.quiet() { s.say("June", "Is it moving? Don't tell me if it's moving") }
+    }
+    if d.place == TOP && d.at == EDGE && d.going == 0 { e.up_top(mut s, me, d.stay, d.sounds) }
+    d.edge = move e
+}
+fn Edge.up_top(mut e: Edge, mut s: quests.Stage, me: player.Player, stay: f32, sounds: Sounds) needs { engine.Host } {
+    let p = top(EDGE)
+    let (px, pz) = p.local(me.x, me.z)
+    let apart = std.f32.hypot(px - e.at.0, pz - e.at.1)
+    let on = s.active == quests.SKYDECK
+    e.after += s.dt
+    if e.step == DONE {
+        // One of the regulars.
+        if !on && e.times > 0 && e.after > 20.0 && apart < 2.3 && s.quiet() && quests.at(me, p.at(e.at.0, 0.0, e.at.1).x.to_f64(), p.at(e.at.0, 0.0, e.at.1).z.to_f64(), 2.4) && s.prompt("Hello, June") {
+            e.after = 0.0
+            s.say("June", "There you are! Look, that's our roof, with the crooked chimney. I come up on Sundays now. I still don't do stepladders.")
+        }
+        return
+    }
+    if !on || !e.with { return }
+    e.since += s.dt
+    e.last += s.dt
+    // Walking: she comes along while one stays by her and doesn't hurry.
+    let limit = match e.step { COMING | DARED => TO_GLASS, READING => TO_NAME, _ => TO_END }
+    let gone = std.f32.hypot(me.vx, me.vz)
+    let near = apart < (if e.step == TO_POINT { 14.0f32 } else { 4.6 })
+    let goes = near && (gone < 2.6 || e.step == TO_POINT) && e.along < limit && stay > 2.5 && (e.step != TO_POINT || e.since > 4.0)
+    let pace: f32 = match e.step { READING => 0.42, TO_POINT => 0.95, _ => 0.70 }
+    e.speed = near_to(e.speed, if goes { pace } else { 0.0 }, 4.0, s.dt)
+    e.along = std.f32.min(e.along + e.speed * s.dt, limit)
+    let w = way(e.along)
+    e.at = (w.0, w.1)
+    let to = if e.speed > 0.12 { w.2 } else if e.step == READING && e.along >= limit { std.f32.atan2(NAME.0 - w.0, NAME.2 - w.1) } else { std.f32.atan2(px - w.0, pz - w.1) }
+    e.yaw += market.round_to(e.yaw, to) * (1.0 - std.f32.exp(-s.dt * 3.0))
+    let talks = s.quiet() && e.last > 6.0
+    if !near && talks {
+        e.last = 0.0
+        s.say("June", if e.step == READING || e.step == DARED { "Where are you going? I'm standing here" } else { "Not so far. I can't do it if you're over there" })
+    } else if near && gone >= 2.6 && talks && e.step != TO_POINT {
+        e.last = 0.0
+        s.say("June", "Slowly! You said slowly")
+    }
+    match e.step {
+        COMING => {
+            s.goal(if near { "Go with June to the glass floor, slowly" } else { "Go back to June, and slowly" })
+            if e.along > 3.4 && e.along - e.speed * s.dt <= 3.4 { s.say("June", "I'm looking at your boots. They're nice boots. I'm going to know everything about your boots") }
+            if e.along >= limit {
+                e.step = DARED
+                e.hold = 0.0
+                s.hush()
+                s.say("June", "That's it. That's glass. That's glass with nothing under it. You first")
+            }
+        }
+        DARED => {
+            s.goal("Step out on the glass, and stand there")
+            e.hold = if on_glass(px, pz, 0.25) { e.hold + s.dt } else { 0.0 }
+            if e.hold > 1.8 {
+                e.step = READING
+                e.hold = 0.0
+                e.since = 0.0
+                s.hush()
+                s.say("June", "It holds. Of course it holds, he built it. ...Give me your sleeve")
+            }
+        }
+        READING => {
+            let at = p.at(NAME.0, NAME.1, NAME.2)
+            if e.along < limit { s.goal("Stay by her"); return }
+            s.goal("Look down through the glass: it's on a beam")
+            let sees = off(me.cam, at.x.to_f64(), at.y.to_f64(), at.z.to_f64()) < 0.30 && std.f32.hypot(px - NAME.0, pz - NAME.2) < 4.5
+            e.hold = if sees { e.hold + s.dt } else { 0.0 }
+            if e.hold > 1.1 {
+                e.step = TO_POINT
+                e.since = 0.0
+                let _ = s.play_here(sounds.ding, 0.3, 1.5)
+                s.hush()
+                s.say("June", "There. Yellow, he always used yellow. That's his J, look, like a hook. ...He's made it bigger than the bolts")
+                s.say("June", "I was nine. He said: now you're holding up New York, so stand straight")
+                s.say("June", "Is that the point, over there? Come on. Before I think about it")
+                e.keep(mut s)
+            }
+        }
+        TO_POINT => {
+            s.goal("Out to the point, with June")
+            if e.along >= limit && apart < 4.0 {
+                e.step = DONE
+                e.times += 1
+                e.after = 0.0
+                s.hush()
+                s.say("June", "Oh. ...Oh, it's all just there, isn't it? All of it. With the snow on")
+                s.say("June", "Wait, I have to call him. Dad? It's me. Guess where I'm standing. No. No, higher. ...No, ON it!")
+                s.say("June", "He's crying. He says it's the onions. He says to tell you: thank you for the boots.")
+                s.end()
+                e.keep(mut s)
+            }
+        }
+        _ => {}
+    }
+}
+
+fn june_look() -> people.Outfit { people.Outfit { coat: 0xb8902c, skin: 0x935e43, cut: 0, hat: 1, scarf: true, seed: 0.46, scale: 0.95, width: 0.96 } }
+fn Decks.edge_draw(mut d: Decks, s: quests.Stage, r: engine.Renderer, mut crowd: people.People, me: player.Player) {
+    if d.near[EDGE] < 110.0 && d.ground[EDGE] != 0.0 && d.place == STREET && me.cam.y < 160.0 && d.edge.waits() { d.stands(EDGE, june_look(), s, r, mut crowd, me, 0.0) }
+    if d.at != EDGE || !d.edge.up_here() || d.place == STREET { return }
+    let t = d.time
+    if d.place == CAB {
+        if !d.edge.with { return }
+        let at = cab(EDGE).at(-0.62, 0.0, 0.55)
+        let pose: Option<figure.Pose> = if crowd.rig.ready() { .Some(errands.standing(crowd.rig, t, 0.25 * std.f32.sin(t * 0.7), 0.35, 0.0, 0.0)) } else { .None }
+        crowd.act(r, me.cam, at, GRID + PI - 0.5, june_look(), move pose)
+        return
+    }
+    let e = std.mem.replace(mut d.edge, Edge.new())
+    let p = top(EDGE)
+    let at = p.at(e.at.0, 0.0, e.at.1)
+    let calling = e.step == DONE && s.time > 0.0 && e.times > 0 && e.after < 26.0
+    if e.step == DONE && !calling { e.yaw += market.round_to(e.yaw, 0.95) * (1.0 - std.f32.exp(-s.dt * 2.0)) }
+    let yaw = p.yaw + e.yaw
+    let pose: Option<figure.Pose> = .None
+    if crowd.rig.ready() {
+        let rig = crowd.rig
+        if e.speed > 0.12 {
+            e.phase += s.dt * rig.stride_rate(e.speed)
+            let q = rig.stride(e.speed, e.phase)
+            // Eyes on the boots, arms close.
+            market.hand(rig, mut q, true, v3(0.12, 1.16, 0.26), 0.5)
+            market.hand(rig, mut q, false, v3(-0.12, 1.14, 0.27), 0.5)
+            market.head(rig, mut q, 0.0, if e.step == TO_POINT { 0.05 } else { 0.45 })
+            pose = .Some(q)
+        } else {
+            let (look, pitch) = errands.regard(at, yaw, 1.5, me)
+            if e.step == READING && e.along >= TO_NAME || e.step == DARED { pitch = 0.55; look *= 0.3 }
+            if e.step == DONE && !calling { look = 0.3 * std.f32.sin(t * 0.3); pitch = 0.08 }
+            let q = errands.standing(rig, t, look, pitch, if s.quiet() { 0.0 } else { 0.6 }, 0.0)
+            // The phone at her ear.
+            if calling && e.after > 5.0 { market.hand(rig, mut q, false, v3(-0.13, 1.58, 0.10), 1.6) }
+            pose = .Some(q)
+        }
+    }
+    crowd.act(r, me.cam, at, yaw, june_look(), move pose)
+    d.edge = move e
+}
+test "June's way is as long as we say, and ends at the point" {
+    let (x, z, _) = way(TO_GLASS)
+    assert !on_glass(x, z, 0.0) && on_glass(x + 0.9, z + 0.5, 0.0)
+    let (x, z, _) = way(TO_NAME)
+    assert on_glass(x, z, 0.0)
+    let total: f32 = 0.0
+    for k in 0..PATH.len() - 1 { total += std.f32.hypot(PATH[k + 1].0 - PATH[k].0, PATH[k + 1].1 - PATH[k].1) }
+    assert std.f32.abs(total - TO_END) < 0.2
+}

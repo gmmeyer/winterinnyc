@@ -1,0 +1,473 @@
+/// Up top: the Empire State Building's terrace, the observatory of One World Trade Center and the sky deck at Hudson Yards. Each has a
+/// door on the street, an elevator, the deck itself, and one small quest. Going up is always possible, with or without it.
+///
+///     decks.blood          what they share: doors, the elevator, the coin viewers, looking closer, what one is looking at
+///     decks_build.blood    models and walls
+///     decks_empire.blood   Augie's three things (id "empire")
+///     decks_trade.blood    Marisol's flashlight (id "harbor")
+///     decks_edge.blood     June and the beam with her name (id "skydeck")
+///
+/// One is really up there: the player stands at the deck's height at the tower's own place, so the city below is the one one
+/// walked through. The elevator is a room far under it (`Stage.room`). What the city looks like from there: `Renderer.aloft`.
+namespace decks
+
+const TAU: f32 = 6.2831853
+const PI: f32 = 3.1415927
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+fn ease(a: f32, b: f32, x: f32) -> f32 { std.f32.smoothstep(a, b, x) }
+fn near_to(x: f32, to: f32, rate: f32, dt: f32) -> f32 { x + (to - x) * (1.0 - std.f32.exp(-dt * rate)) }
+
+const EMPIRE: u64 = 0
+const TRADE: u64 = 1
+const EDGE: u64 = 2
+/// Manhattan's streets lie this far from the compass (tiles' yaw): a deck's own x runs toward Fifth Avenue, its z downtown.
+const GRID: f32 = -0.50510
+
+/// Where a tower's top is: its middle, on its floor.
+fn top(k: u64) -> errands.Spot {
+    match k {
+        EMPIRE => errands.Spot { x: -13.13, y: 330.38, z: 1062.28, yaw: GRID }
+        // (This one's top is turned against its foot.)
+        TRADE => errands.Spot { x: -2338.2, y: 388.0, z: 4995.9, yaw: 0.28030 }
+        _ => errands.Spot { x: -1300.0, y: 338.5, z: 436.0, yaw: GRID }
+    }
+}
+/// Out of the elevator up there: x, z and the way one looks (as Player.yaw, on top of the deck's own).
+fn landing(k: u64) -> (f32, f32, f32) {
+    match k { EMPIRE => (0.0, -12.35, 0.0), TRADE => (0.0, 11.4, PI), _ => (23.3, 13.0, -0.5 * PI) }
+}
+/// The street door, looking out; its height comes from the ground.
+fn street(k: u64) -> errands.Spot {
+    match k {
+        EMPIRE => errands.Spot { x: 18.45, y: 0.0, z: 1046.49, yaw: GRID + PI }
+        TRADE => errands.Spot { x: -2368.0, y: 0.0, z: 4985.1, yaw: GRID - 0.5 * PI }
+        _ => errands.Spot { x: -1282.13, y: 0.0, z: 416.08, yaw: GRID + PI + 0.0306 }
+    }
+}
+/// The elevator: a room under the tower, out of the city's sight. One goes in and out by its -z.
+/// (No deeper than -60: a walker there is taken for lost.)
+const CAB_Y: f64 = -50.0
+fn cab(k: u64) -> errands.Spot { errands.Spot { y: CAB_Y, ..top(k) } }
+/// Names for signs and prompts: no operator's.
+fn called(k: u64) -> str { match k { EMPIRE => "the terrace", TRADE => "the observatory", _ => "the sky deck" } }
+
+const STREET: u32 = 0
+const CAB: u32 = 1
+const TOP: u32 = 2
+const NONE: u64 = 99
+
+@derive(Copy)
+struct Sounds { on: bool = false, hum: u32 = 0, ding: u32 = 0, door: u32 = 0, coins: u32 = 0, click: u32 = 0, horn: u32 = 0 }
+
+pub struct Decks {
+    /// STREET, CAB or TOP, and of which tower.
+    pub place: u32
+    at: u64
+    up: bool
+    /// Where a closing of the eyes leads (0: nowhere), and how far they're shut.
+    going: u32
+    dark: f32
+    /// Seconds in the elevator, how long the ride takes, and how many there have been.
+    ride: f32
+    length: f32
+    rides: u32
+    /// Seconds up top.
+    stay: f32
+    /// How far each street door is, and the ground there (0: not known yet).
+    near: [f32; 3]
+    ground: [f32; 3]
+    /// A coin viewer one looks through (NONE), how far one has bent to it, and the picture's height (radians) in it.
+    viewer: u64
+    bent: f32
+    fov: f32
+    /// Held down to look closer, 0..1. The way one looked last frame: a long lens turns slower.
+    closer: f32
+    seen: (f32, f32)
+    /// What's in the middle of the picture, for how long, and what was last named.
+    sight: u64
+    sight_for: f32
+    named: u64
+    hum: quests.Heard
+    sounds: Sounds
+    models: Option<Models>
+    time: f32
+    empire: Empire
+    trade: Trade
+    edge: Edge
+}
+pub fn Decks.new() -> Decks {
+    Decks { place: STREET, at: 0, up: true, going: 0, dark: 0.0, ride: 0.0, length: 14.0, rides: 0, stay: 0.0, near: [9999.0; 3], ground: [0.0; 3], viewer: NONE, bent: 0.0, fov: 0.34, closer: 0.0, seen: (0.0, 0.0)
+        sight: NONE, sight_for: 0.0, named: NONE, hum: quests.Heard {}, sounds: Sounds {}, models: .None, time: 0.0, empire: Empire.new(), trade: Trade.new(), edge: Edge.new() }
+}
+pub fn Decks.card(which: u64) -> quests.Card {
+    match which {
+        quests.EMPIRE => quests.Card { id: "empire", name: "Eighty-six, everybody out", place: "Empire State Building, W 34th Street", about: "He ran the elevator for thirty-one years and hardly saw the view", x: 20.6, z: 1039.3, yaw: 151.0 }
+        quests.HARBOR => quests.Card { id: "harbor", name: "Three blinks", place: "One World Trade Center, West Street", about: "The last boat home, and somebody on it who looks up", x: -2374.6, z: 4983.2, yaw: -119.0 }
+        _ => quests.Card { id: "skydeck", name: "The beam with her name", place: "Hudson Yards, W 33rd Street", about: "It's under the glass floor, a hundred stories up, and she's afraid of stepladders", x: -1277.6, z: 409.5, yaw: 151.0 }
+    }
+}
+pub fn Decks.progress(d: Decks, which: u64) -> str { match which { quests.EMPIRE => d.empire.progress(), quests.HARBOR => d.trade.progress(), _ => d.edge.progress() } }
+pub fn Decks.load(mut d: Decks, mut s: quests.Stage, which: u64, n: [u32]) {
+    match which { quests.EMPIRE => { d.empire.load(mut s, n) }, quests.HARBOR => { d.trade.load(mut s, n) }, _ => { d.edge.load(mut s, n) } }
+}
+pub fn Decks.leave(mut d: Decks, which: u64, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    match which { quests.EMPIRE => { d.empire.leave(mut s) }, quests.HARBOR => { d.trade.leave(mut s, mut me) }, _ => { d.edge.leave(mut s) } }
+}
+/// Not on the street: no bike, and the page needn't look for the city's sounds.
+pub fn Decks.away(d: Decks) -> bool { d.place != STREET }
+/// How high over the streets one hears them from (0: from the street).
+pub fn Decks.height(d: Decks) -> f32 { if d.place == TOP { 320.0 } else { 0.0 } }
+fn Decks.on_top(d: Decks, k: u64) -> bool { d.place == TOP && d.at == k && d.going == 0 }
+
+/// Puts the player down somewhere, looking a way.
+fn put(mut me: player.Player, p: errands.Spot, x: f32, z: f32, yaw: f32, pitch: f32) {
+    let at = p.at(x, 0.0, z)
+    me.x = at.x.to_f64()
+    me.y = p.y
+    me.z = at.z.to_f64()
+    me.yaw = p.yaw + yaw
+    me.body_yaw = me.yaw
+    me.pitch = pitch
+    me.vx = 0.0
+    me.vz = 0.0
+    me.vy = 0.0
+    me.rise = 0.0
+    me.grounded = true
+    me.before = player.Spot { x: me.x, y: me.y, z: me.z }
+    me.safe = me.before
+    me.safer = me.before
+}
+
+pub fn Decks.update(mut d: Decks, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    d.time = s.time.to_f32()
+    for k in 0..3u64 {
+        let p = street(k)
+        d.near[k] = quests.away(me, p.x, p.z)
+        if d.near[k] < 90.0 && d.ground[k] == 0.0 {
+            let at = p.at(0.0, 0.0, 0.9)
+            if world.terrain_under(at.x.to_f64(), 70.0, at.z.to_f64(), 90.0) is .Some(f) { d.ground[k] = f.y }
+        }
+    }
+    if me.fly { return }
+    // Taken somewhere else by the page, or (it can't happen) over the edge.
+    if d.place != STREET && d.going == 0 {
+        let p = top(d.at)
+        let floor = if d.place == CAB { CAB_Y } else { p.y }
+        if quests.away(me, p.x, p.z) > 75.0 || me.y > floor + 12.0 || me.y < floor - 60.0 { d.down(mut s, mut me) }
+        else if me.y < floor - 1.5 { let (x, z, yaw) = landing(d.at); put(mut me, p, x, z, yaw, 0.0) }
+    }
+    if !d.sounds.on && (d.near[0] < 60.0 || d.near[1] < 60.0 || d.near[2] < 60.0 || d.place != STREET) {
+        d.sounds = Sounds { on: true, hum: engine.Host.sound_load("audio/deck_lift.m4a#loop=6"), ding: s.sound("deck_ding"), door: s.sound("deck_doors"), coins: s.sound("market_coins"), click: s.sound("home_click"), horn: s.sound("deck_horn") }
+    }
+    // To rehearse: 860 and up is a tower, then 0 its top, 1 the elevator up, 2 down, 10 and more a place up there (decimeters).
+    if s.cue is .Some(c) && c.0 >= 860.0 && c.0 < 863.0 {
+        s.cue = .None
+        d.at = (c.0 - 860.0).to_u64()
+        if c.1 >= 10.0 {
+            let n = (c.1 - 10.0).to_u32()
+            d.place = TOP
+            d.stay = 9.0
+            put(mut me, top(d.at), (n / 1000).to_f32() * 0.1 - 50.0, (n % 1000).to_f32() * 0.1 - 50.0, 0.0, 0.0)
+            return
+        }
+        d.up = c.1 < 1.5
+        d.going = if c.1 < 0.5 { 2 } else { 1 }
+        d.dark = 1.0
+    }
+    d.dim(mut s, mut me)
+    d.empire_rules(mut s, me)
+    d.trade_rules(mut s, mut me)
+    d.edge_rules(mut s, me)
+    if d.place == CAB { d.riding(mut s) } else { d.hum.stop(0.6) }
+    if d.place == TOP {
+        d.stay += s.dt
+        d.look(mut s, me)
+        let (x, z, _) = landing(d.at)
+        let (px, pz) = top(d.at).local(me.x, me.z)
+        if d.going == 0 && d.viewer == NONE && std.f32.hypot(px - x, pz - z) < 2.1 && d.stay > 2.0 && s.prompt("Take the elevator down") { d.enter(mut s, d.at, false) }
+    }
+    if d.place == STREET && d.going == 0 {
+        for k in 0..3u64 {
+            if d.near[k] > 6.0 || d.ground[k] == 0.0 || std.f64.abs(me.y - d.ground[k].to_f64()) > 2.5 { continue }
+            let (x, z) = street(k).local(me.x, me.z)
+            if std.f32.abs(x) < 1.7 && z < 2.6 && z > -0.5 && s.prompt("Go up to ${called(k)}") { d.enter(mut s, k, true) }
+        }
+    }
+}
+/// Into the elevator, up or down.
+fn Decks.enter(mut d: Decks, mut s: quests.Stage, k: u64, up: bool) needs { engine.Host } {
+    d.at = k
+    d.up = up
+    d.going = 1
+    d.viewer = NONE
+    if up { let _ = s.play_here(d.sounds.coins, 0.4, 1.0) }
+    let _ = s.play_here(d.sounds.door, 0.4, 1.0)
+}
+/// Back on the street, as far as we know.
+fn Decks.down(mut d: Decks, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    if d.place == CAB { s.room = .None }
+    d.place = STREET
+    d.viewer = NONE
+    d.bent = 0.0
+    d.closer = 0.0
+    d.stay = 0.0
+    d.hum.stop(0.4)
+    d.trade.pocket(mut me)
+}
+/// The eyes close going through a door, and open on the other side.
+fn Decks.dim(mut d: Decks, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    let was = d.dark
+    d.dark = std.f32.clamp(d.dark + (if d.going != 0 { s.dt } else { -s.dt }) / 0.45, 0.0, 1.0)
+    if d.dark > 0.0 || was > 0.0 { s.dark = std.f32.max(ease(0.0, 1.0, d.dark), if d.dark == 0.0 { 0.0 } else { 0.01 }) }
+    if d.going == 0 || d.dark < 1.0 { return }
+    let to = d.going
+    d.going = 0
+    match to {
+        1 => {
+            d.place = CAB
+            d.ride = 0.0
+            d.bent = 0.0
+            d.closer = 0.0
+            // (Known by heart, it's quicker.)
+            d.length = if !d.up { 7.5 } else if d.rides == 0 { 14.0 } else { 10.0 }
+            if d.up { d.rides += 1 }
+            put(mut me, cab(d.at), 0.12, 0.42, 0.0, 0.03)
+            d.entered(mut s)
+        }
+        2 => {
+            s.room = .None
+            d.place = TOP
+            d.stay = 0.0
+            d.named = NONE
+            let (x, z, yaw) = landing(d.at)
+            put(mut me, top(d.at), x, z, yaw, -0.05)
+        }
+        _ => {
+            let k = d.at
+            d.down(mut s, mut me)
+            put(mut me, errands.Spot { y: d.ground[k].to_f64() + 0.02, ..street(k) }, 0.0, 1.7, PI, 0.0)
+        }
+    }
+}
+/// How far the elevator's doors are open.
+fn Decks.doors(d: Decks) -> f32 { if d.up { 1.0 - ease(2.2, 3.4, d.ride) } else { ease(d.length - 2.4, d.length - 1.2, d.ride) } }
+/// How far up the shaft it is, 0..1.
+fn Decks.climb(d: Decks) -> f32 {
+    let k = if d.up { ease(3.4, d.length - 0.6, d.ride) } else { 1.0 - ease(0.2, d.length - 2.6, d.ride) }
+    k
+}
+fn Decks.riding(mut d: Decks, mut s: quests.Stage) needs { engine.Host } {
+    let was = d.ride
+    if d.going != 0 { return }
+    d.ride += s.dt
+    let shut = if d.up { 2.2f32 } else { d.length - 2.4 }
+    if was < shut && d.ride >= shut { let _ = s.play_here(d.sounds.door, 0.5, 1.0) }
+    d.hum.keep(s, d.sounds.hum, 0.5 * ease(2.6, 4.2, d.ride + (if d.up { 0.0 } else { 3.0 })) * (1.0 - ease(d.length - 1.6, d.length - 0.4, d.ride)), s.ear.x, s.ear.z, 9.0, true)
+    let ding = d.length - (if d.up { 1.0f32 } else { 2.8 })
+    if was < ding && d.ride >= ding { let _ = s.play_here(d.sounds.ding, 0.55, 1.0) }
+    if d.up && d.rides == 1 && was < 8.5 && d.ride >= 8.5 && s.quiet() { s.say("", "Somewhere past the sixtieth floor your ears pop") }
+    if d.ride >= d.length { d.going = if d.up { 2 } else { 3 } }
+}
+
+// ---- Looking ----
+
+/// What there is to see from up there, and how high (m) its middle is.
+const SIGHTS: [(str, f64, f32, f64); 16] = [
+    ("The Statue of Liberty", -4975.0, 62.0, 7635.0), ("The Brooklyn Bridge", -757.0, 50.0, 5975.0), ("The Chrysler Building", 850.0, 250.0, 718.0), ("The Empire State Building", -13.0, 300.0, 1062.0)
+    ("One World Trade Center", -2338.0, 330.0, 4996.0), ("Central Park", 900.0, 20.0, -1900.0), ("Ellis Island", -4560.0, 12.0, 6540.0), ("Governors Island", -2250.0, 12.0, 7480.0)
+    ("The Flatiron Building", -340.0, 60.0, 1860.0), ("Washington Square and its arch", -1010.0, 15.0, 2990.0), ("Times Square", 0.0, 60.0, -30.0), ("Hudson Yards", -1300.0, 300.0, 436.0)
+    ("The Manhattan Bridge", -500.0, 60.0, 5600.0), ("The Williamsburg Bridge", 1120.0, 60.0, 4940.0), ("The Queensboro Bridge", 2550.0, 70.0, 130.0), ("The George Washington Bridge", 2790.0, 90.0, -10350.0)
+]
+/// How far (radians) a place is from the middle of the picture.
+fn off(c: engine.Camera, x: f64, y: f64, z: f64) -> f32 {
+    let to = v3((x - c.x).to_f32(), (y - c.y).to_f32(), (z - c.z).to_f32()).normalize_or_zero()
+    std.f32.acos(std.f32.clamp(to.dot(c.forward()), -1.0, 1.0))
+}
+/// The coin viewers on the terrace: x, z and the way they look out (Player.yaw, on top of the deck's).
+const VIEWERS: [(f32, f32, f32); 7] = [(-13.0, -12.95, 0.0), (11.0, -12.95, -0.55), (21.15, 1.5, -1.571), (12.0, 12.95, 3.45), (-3.5, 12.95, 2.62), (-15.0, 12.95, 2.75), (-21.15, -2.0, 1.571)]
+/// Looking closer, by a viewer or only by narrowing one's eyes.
+fn Decks.look(mut d: Decks, mut s: quests.Stage, me: player.Player) needs { engine.Host } {
+    if d.viewer != NONE {
+        if d.bent >= 1.0 && (s.prompt("Step back") || s.moving) {
+            d.viewer = NONE
+            let _ = s.play_here(d.sounds.click, 0.5, 0.9)
+        }
+    } else if d.at == EMPIRE && d.going == 0 {
+        let (px, pz) = top(EMPIRE).local(me.x, me.z)
+        for k in 0..VIEWERS.len() {
+            let v = VIEWERS[k]
+            if std.f32.hypot(px - v.0, pz - v.1) > 1.45 { continue }
+            if s.prompt("A quarter in the viewer") {
+                d.viewer = k
+                d.bent = 0.0
+                d.fov = 0.36
+                let _ = s.play_here(d.sounds.coins, 0.5, 1.15)
+                let _ = s.play_here(d.sounds.click, 0.6, 1.0)
+            }
+            break
+        }
+    }
+    d.bent = std.f32.clamp(d.bent + (if d.viewer != NONE { s.dt } else { -s.dt * 2.0 }) / 0.7, 0.0, 1.0)
+    // (Once, for whoever only came for the view: nobody has to know the key.)
+    let hold = d.stay > 3.0 && !(d.at == TRADE && d.trade.holding) && s.can_use("Look closer")
+    let holds = d.stay > 3.0 && !(d.at == TRADE && d.trade.holding) && s.using
+    let _ = hold
+    d.closer = std.f32.clamp(d.closer + (if holds || d.at == TRADE && d.place == TOP && d.trade.spied(me) { s.dt } else { -s.dt }) / 0.5, 0.0, 1.0)
+    // What it is one looks at so closely.
+    let best = NONE
+    let least: f32 = 0.055
+    if d.closer > 0.8 && !(d.at == TRADE && d.trade.holding) || d.viewer != NONE && d.bent >= 1.0 {
+        for k in 0..SIGHTS.len() {
+            let v = SIGHTS[k]
+            let far = quests.away(me, v.1, v.3)
+            if far < 250.0 { continue }
+            let a = off(me.cam, v.1, v.2.to_f64(), v.3)
+            if a < least { least = a; best = k }
+        }
+    }
+    d.sight_for = if best == d.sight && best != NONE { d.sight_for + s.dt } else { 0.0 }
+    d.sight = best
+    if best != NONE && d.sight_for > 0.8 && d.named != best && s.quiet() {
+        d.named = best
+        s.say("", SIGHTS[best].0)
+    }
+}
+/// The camera, after the player has moved.
+pub fn Decks.film(mut d: Decks, mut me: player.Player, dt: f32) {
+    if d.place != TOP || me.fly { d.seen = (me.yaw, me.pitch); return }
+    let c = me.cam
+    let (k, near) = (ease(0.0, 1.0, d.bent), ease(0.0, 1.0, d.closer))
+    // A long lens turns as much slower as it shows less.
+    let now = std.f32.lerp(std.f32.lerp(c.fov, 0.34, near), d.fov, k)
+    let share = std.f32.lerp(1.0, now / c.fov, std.f32.max(k, near))
+    let turned = std.f32.rem_euclid(me.yaw - d.seen.0 + PI, TAU) - PI
+    if std.f32.abs(turned) < 0.8 && share < 0.98 {
+        let (dy, dp) = (turned * (1.0 - share), (me.pitch - d.seen.1) * (1.0 - share))
+        me.yaw -= dy
+        me.pitch -= dp
+        c = engine.Camera { yaw: c.yaw - dy, pitch: c.pitch - dp, ..c }
+    }
+    if d.viewer != NONE {
+        // It turns only so far on its post.
+        let base = top(EMPIRE).yaw + VIEWERS[d.viewer].2
+        let a = std.f32.clamp(std.f32.rem_euclid(me.yaw - base + PI, TAU) - PI, -1.25, 1.25)
+        me.yaw = base + a
+        c = engine.Camera { yaw: me.yaw, ..c }
+        // It draws what one is after closer by itself, or whatever one likes while the key's held.
+        let to = std.f32.lerp(0.34, 0.095, std.f32.max(d.drawn(c), near))
+        d.fov = near_to(d.fov, to, 2.5, dt)
+    }
+    if k > 0.0 {
+        let p = top(EMPIRE)
+        let v = if d.viewer != NONE { VIEWERS[d.viewer] } else { (0.0f32, 0.0f32, 0.0f32) }
+        if d.viewer != NONE {
+            // (Out past the bars.)
+            let (sin, cos) = std.f32.sin_cos(v.2)
+            let at = p.at(v.0 - sin * 1.35, 1.52, v.1 - cos * 1.35)
+            let e = k.to_f64()
+            c = engine.Camera { x: std.f64.lerp(c.x, at.x.to_f64(), e), y: std.f64.lerp(c.y, at.y.to_f64(), e), z: std.f64.lerp(c.z, at.z.to_f64(), e), roll: 0.0, ..c }
+        }
+    }
+    me.cam = engine.Camera { fov: now, ..c }
+    d.seen = (me.yaw, me.pitch)
+}
+/// How near the picture's middle is to something worth it, 0..1.
+/// How far one looks through a long lens.
+pub fn Decks.lens(d: Decks) -> f32 { if d.place == TOP { ease(0.0, 1.0, std.f32.max(d.bent, d.closer * 0.6)) } else { 0.0 } }
+fn Decks.drawn(d: Decks, c: engine.Camera) -> f32 {
+    let least: f32 = 1.0
+    for (at, _) in d.empire.left() { least = std.f32.min(least, off(c, at.0, at.1, at.2)) }
+    if !d.empire.asking() { for v in SIGHTS { least = std.f32.min(least, off(c, v.1, v.2.to_f64(), v.3)) } }
+    1.0 - ease(0.07, 0.15, least)
+}
+
+// ---- Drawing ----
+
+pub fn Decks.draw(mut d: Decks, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32) needs { engine.Host } {
+    if d.models is .None {
+        let any = d.place != STREET
+        for k in 0..3u64 { if d.near[k] < 300.0 { any = true } }
+        let slab = std.f64.abs(me.cam.x + 1290.0) < 1900.0 && std.f64.abs(me.cam.z - 464.0) < 1900.0
+        if !any && !slab { return }
+        d.models = .Some(Models.new(mut r))
+    }
+    let .Some(a) = std.mem.take(mut d.models) else { return }
+    let cam = me.cam
+    a.slab(cam)
+    for k in 0..3u64 {
+        let p = street(k)
+        let far = std.f32.hypot((cam.x - p.x).to_f32(), (cam.z - p.z).to_f32())
+        if far < 260.0 && d.ground[k] != 0.0 && cam.y < 160.0 && d.place != CAB { a.portal(mut r, k, d.ground[k], night, far) }
+    }
+    if d.place == CAB { d.draw_cab(mut a, mut s, mut r, me) }
+    let high = if me.fly { d.beside(cam) } else if d.place == TOP { d.at } else { NONE }
+    if high != NONE { d.draw_top(mut a, mut s, mut r, mut crowd, me, high, night) }
+    d.empire_draw(mut a, s, mut r, mut crowd, me, night)
+    d.trade_draw(mut a, s, mut r, mut crowd, me, night)
+    d.edge_draw(s, r, mut crowd, me)
+    a.send(mut r)
+    d.models = .Some(move a)
+}
+/// Which deck a flying camera is by.
+fn Decks.beside(d: Decks, c: engine.Camera) -> u64 {
+    for k in 0..3u64 {
+        let p = top(k)
+        if std.f64.abs(c.x - p.x) < 90.0 && std.f64.abs(c.z - p.z) < 90.0 && std.f64.abs(c.y - p.y) < 60.0 { return k }
+    }
+    NONE
+}
+pub fn Decks.near(d: Decks, x: f64, z: f64, mut things: Vec<player.Obstacle>) {
+    if d.place == STREET {
+        for k in 0..3u64 {
+            if d.near[k] > 12.0 || d.ground[k] == 0.0 { continue }
+            let p = errands.Spot { y: d.ground[k].to_f64(), ..street(k) }
+            for (ax, az, hx, hz) in [(-2.55f32, 0.35f32, 0.32f32, 0.40f32), (2.55, 0.35, 0.32, 0.40), (0.0, 0.05, 2.6, 0.12)] {
+                let at = p.at(ax, 0.0, az)
+                things.push(player.Obstacle { x: at.x.to_f64(), z: at.z.to_f64(), half_x: hx, half_z: hz, yaw: p.yaw, low: d.ground[k] - 1.0, high: d.ground[k] + 3.2 })
+            }
+            let at = p.at(HOST.0, 0.0, HOST.1)
+            if d.host(k) { things.push(player.Obstacle { x: at.x.to_f64(), z: at.z.to_f64(), half_x: 0.24, half_z: 0.24, low: d.ground[k] - 1.0, high: d.ground[k] + 1.8 }) }
+        }
+        return
+    }
+    if d.place != TOP { return }
+    let p = top(d.at)
+    let low = p.y.to_f32() - 1.0
+    if d.at == EMPIRE {
+        for v in VIEWERS {
+            let at = p.at(v.0, 0.0, v.1)
+            things.push(player.Obstacle { x: at.x.to_f64(), z: at.z.to_f64(), half_x: 0.17, half_z: 0.17, low, high: low + 2.4 })
+        }
+    }
+    for k in 0..VISITORS {
+        let g = visitor(d.at, k)
+        let at = p.at(g.x, 0.0, g.z)
+        things.push(player.Obstacle { x: at.x.to_f64(), z: at.z.to_f64(), half_x: 0.20, half_z: 0.20, low, high: low + 2.6 })
+    }
+    if d.at == EDGE && d.edge.up_here() {
+        let at = p.at(d.edge.at.0, 0.0, d.edge.at.1)
+        things.push(player.Obstacle { x: at.x.to_f64(), z: at.z.to_f64(), half_x: 0.18, half_z: 0.18, low, high: low + 2.6 })
+    }
+}
+/// Where whoever has the quest stands by the street door.
+const HOST: (f32, f32) = (2.35, 1.75)
+/// Whether somebody stands there now.
+fn Decks.host(d: Decks, k: u64) -> bool { if k == EDGE { d.edge.waits() } else { true } }
+/// Someone by the street door, with something to say: whether the player is there and looks at them.
+fn Decks.meets(d: Decks, k: u64, me: player.Player) -> bool {
+    if d.place != STREET || d.going != 0 || d.near[k] > 9.0 || d.ground[k] == 0.0 { return false }
+    let at = street(k).at(HOST.0, 0.0, HOST.1)
+    quests.at(me, at.x.to_f64(), at.z.to_f64(), 2.7)
+}
+fn on_again(mut s: quests.Stage, n: [u32], which: u64) { if n.len() > 3 && n[0] == 1 && n[3] == 1 { s.active = which } }
+
+test "every deck's elevator leaves one on the deck" {
+    for k in 0..3u64 {
+        let (x, z, _) = landing(k)
+        assert walkable(k, x, z)
+        for j in 0..VISITORS { let g = visitor(k, j); assert walkable(k, g.x, g.z) }
+    }
+    for v in VIEWERS { assert walkable(EMPIRE, v.0, v.1) }
+    for p in PATH { assert walkable(EDGE, p.0, p.1) }
+    assert !walkable(EMPIRE, 0.0, 0.0) && !walkable(EMPIRE, 0.0, 15.0) && !walkable(EDGE, 47.0, 33.0) && !walkable(EDGE, 20.0, 20.0) && !walkable(TRADE, 0.0, 0.0)
+}

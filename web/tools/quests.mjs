@@ -29,6 +29,7 @@ import { small } from './quests_small.mjs'
 import { windows } from './quests_windows.mjs'
 import { photo } from './quests_photo.mjs'
 import { album } from './quests_album.mjs'
+import { decks } from './quests_decks.mjs'
 const [out = '/tmp/winter-quests', ...asked] = process.argv.slice(2)
 const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'show_keys', 'show_touch', 'show_leave', 'tree', 'tree_touch', 'tree_back', 'tree_leave', 'eve', 'lights-keys', 'lights-touch', 'lights-leave', 'carols-keys', 'carols-touch', 'carols-leave', 'snow-keys', 'snow-touch', 'snow-leave', 'snow-throws', 'mitten-keys', 'mitten-touch', 'mitten-leave', 'parcels-keys', 'push-keys', 'push-touch', 'stoop-keys', 'stoop-touch', 'stoop-leave', 'snowman-keys', 'snowman-touch', 'snowman-leave', 'snowman-dress', 'snowman-dress_touch', 'sled-keys', 'sled-touch', 'sled-leave', 'windows-keys', 'windows-touch', 'windows-leave', 'photo-keys', 'photo-touch', 'photo-leave', 'album-keys', 'album-touch', 'album-old']
 mkdirSync(out, { recursive: true })
@@ -486,6 +487,7 @@ await Promise.all(Array.from({ length: Number(process.env.JOBS ?? 4) }, async ()
     else if (part.startsWith('carols-')) await carols(await visit(SCREENS[part.slice(7)], part), part, check)
     else if (part.startsWith('windows-')) await windows(await visit(SCREENS[part.slice(8)], part), part, check)
     else if (part.startsWith('photo-')) await photo(await visit(SCREENS[part.slice(6)], part), part, check)
+    else if (part.startsWith('decks-')) await decks(await visit(SCREENS[part.slice(6)] ?? SCREENS.keys, part), part, check)
     else if (part.startsWith('album-')) await album(await visit(SCREENS[part.slice(6)] ?? SCREENS.leave, part), part, check)
     else await (/^tree|^eve/.test(part) ? (me, name) => home(me, name, { check, sleep }) : part.startsWith('show') ? show : part.startsWith('skate') ? skating : market)(await visit(SCREENS[part] ?? SCREENS[{ show_touch: 'touch', show_leave: 'leave', tree_touch: 'touch', tree_leave: 'leave' }[part] ?? 'keys'], part), part)
   } catch (e) { failed++; console.log(`FAIL ${part}: stopped at ${e.message}`) }
