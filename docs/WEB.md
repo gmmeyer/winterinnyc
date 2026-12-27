@@ -40,6 +40,30 @@ The browser tile packer puts hand-modeled building materials in kind 14. Repack 
 `landmark_parts.wgsl`. Set `NYC_DATA_DIR` to the source data directory and `OUT` to the test pack's output directory
 when running `tools/winter/pack_web.py` in a worktree, then point `WINTER_CITY` to that output.
 
+### Bike docks, racks and snowbanks
+
+The built tiles have each bike share station as one straight line of sections, across corners and curbs. Three steps, in this
+order, put them right and pack the city (`NYC_DATA_DIR` is the data, `DOCKS` and `BANKS` the first two's folders, by
+default `data/tiles/docks` and `data/tiles/banks`, `OUT` the pack; `pack_web.py` refuses to run without the docks):
+
+    uv run --with numpy --with shapely --with zstandard python tools/winter/make_docks.py    # a minute
+    uv run --with numpy --with zstandard python tools/winter/make_banks.py                   # no snow at docks, little at racks
+    uv run --with numpy --with zstandard python tools/winter/pack_web.py
+    REPORT=/tmp/found.json uv run --with numpy --with shapely python tools/winter/check_docks.py $OUT    # exits 1 if any stands wrong
+    cd web && node tools/docks.mjs OUTDIR $DOCKS/docks.json /tmp/found.json                  # every station and 240 racks on sheets
+
+- `make_docks.py` finds the stations in the tiles and lays each on one straight stretch of real curb near where it was: in the
+  parking lane, tails to the street, or on a wide sidewalk with 2.2 m left to walk; on two stretches, or shorter, only where
+  nothing else fits. `RULES` says how far it keeps from everything: elevated railways' columns and walls (and 2 m behind the
+  tails to back a bike out), stop lines, conifers' lowest boughs as well as their trunks. It takes out the parked cars in the way, leads people's
+  lines round rows on sidewalks and sets every rack along the curb. `KEEP` and `CARTS` list the places the game itself puts
+  things: **add yours there** when a quest or a scene uses a new street spot, and lay the docks again. A test compares
+  it with `where.ts`, the carolers' corners and the decks' doors.
+- `check_docks.py` measures the packed result with shapes of its own; `test_docks.py` tests both on a made-up block
+  (`python -m unittest discover -s tools/winter -p 'test_*.py'`).
+- A dock section's (type 20) and a rack's (type 12) numbers: `normal.x` is how the ground slopes to its right, `uv.y` to its
+  front (m per m), and the point is on the ground at the posts' line. A section's front is where the bikes' tails point.
+
 Handy views: Fifth Ave/29th `-127,14.2,1445,3.8,4`; Times Square `13,16.1,-67,159.5,10`; Flatiron
 `-291,13.8,1711,167.1,8`; Broadway/72nd `350,27,-2333,118,0`; Central Park from the air `600,120,-1200,-30,-15`.
 
@@ -306,7 +330,8 @@ The fountain, the terrace, the arcade and the stairs to the Mall, at 1236.75, -1
   building material in `render.blood`): lights, garland, wreaths, snowflakes, painted snow, a menorah, and displays by what the
   shop sells. Which shop and what it gets follow from its number, so it stays put. `SELLS` 10 (flowers) and 11 (books) exist
   for it alone.
-- `props_docks.blood` keeps which dock slots have a bike; `Player.docking` says when one is taken or brought back.
+- `props_docks.blood` keeps which dock slots have a bike; `Player.docking` says when one is taken or brought back. What one bumps
+  into is the posts' line (`posts` in `player.blood`) and the bikes that are really there (`Props.near`).
 - `Rink.plan` keeps furniture and trees off the ice (`off_the_ice` in `places_rinks.blood`, before anything sees the tile's points).
 - `NO_DECKS` in `unpack.blood` lists bridge decks the city builder got wrong; `unpack_new` therefore takes the tile's i and j.
 - Decorated firs have a third level for standing beside them (`fir_core`, `fir_boughs` in `places_trees.blood`, needles cut out by

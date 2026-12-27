@@ -213,7 +213,8 @@ priv fn icy(x: f32, z: f32, wet: f32) -> Tread {
 
 // What stands in the tiles' streets, to walk around (cars and people come from their own modules).
 struct TilePosts { id: u32, x: f64, z: f64, things: Vec<Obstacle>, docks: Vec<Obstacle> }
-priv fn posts(world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) -> TilePosts {
+/// `phone`: without what phones don't draw (props.blood's light_enough).
+priv fn posts(phone: bool, id: u32, t: engine.TileInfo, data: [f32]) -> TilePosts {
     let out = TilePosts { id, x: t.x, z: t.z, things: [], docks: [] }
     for k in 0..data.len() / 10 {
         let p = data[k * 10..k * 10 + 10]
@@ -230,10 +231,12 @@ priv fn posts(world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) -> 
             9 => if variant == 2 { (1.1, 0.8, 2.8, 0.0) } else { (1.75, p[4] * 0.5, 1.1, 0.0) }
             10 => if variant == 0 { (0.13, 0.13, 4.0, 0.0) } else { continue }
             11 => (0.28, 0.28, 0.95, 0.0)
-            12 => (p[4] * 0.42, 0.05, 0.9, 0.0)
+            12 | 13 | 21 | 22 if phone => { continue }
+            12 => if variant == 0 { (0.42, 0.05, 0.87, 0.0) } else { (0.52, 0.05, 0.85, 0.0) }
             13 => (0.17, 0.14, 1.6, 0.0)
             14 => (1.5, 0.8, 2.5, 0.0)
-            20 => if variant == 0 { (1.6, 0.92, 1.1, 0.72) } else { (0.28, 0.16, 2.2, 0.0) }
+            // (The docks; their bikes come and go: Props.near.)
+            20 => if variant == 0 { (1.55, 0.22, 0.95, 0.0) } else { (0.34, 0.16, 2.2, 0.0) }
             21 => (0.40, 0.40, 0.8, 0.0)
             22 => if variant == 0 { (0.9, 0.4, 0.7, 0.0) } else { (0.55, 0.55, 0.7, 0.0) }
             23 => (1.3, 1.1, 2.9, 0.0)
@@ -243,8 +246,8 @@ priv fn posts(world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) -> 
         let (s, c) = std.f32.sin_cos(p[5])
         let o = Obstacle { x: t.x + (p[0] + s * on).to_f64(), z: t.z + (p[2] + c * on).to_f64(), half_x: hx, half_z: hz, yaw: p[5], low: p[1] - 0.5, high: p[1] + high }
         if (p[8] + 0.5).to_u32() == 20 && variant == 0 {
-            if !at_curb(world, t.x + p[0].to_f64(), p[1], t.z + p[2].to_f64(), p[5]) { continue }
-            out.docks.push(o)
+            // All it takes with its bikes, for who's put down there and for who wants one.
+            out.docks.push(Obstacle { x: t.x + (p[0] + s * 0.54).to_f64(), z: t.z + (p[2] + c * 0.54).to_f64(), half_x: 1.6, half_z: 0.97, high: p[1] + 1.1, ..o })
         }
         out.things.push(o)
     }
@@ -363,12 +366,12 @@ pub fn Player.new(mut r: engine.Renderer, x: f64, y: f64, z: f64, yaw: f32, pitc
         bob: 0.0, effort: 0.0, shown: here, shown_ride: bike.Ride {}, time: 0.0, last_track: here, near: [], tiles: [], rate: 0.9
         bikes: bike_model.Bikes.new(mut r), marks: marks.Marks.new(r), led: Led {}, hands: Hands {}, stoop: 0.0, lumps: 0, filmed: false }
 }
-pub fn Player.tile(mut p: Player, world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) {
+pub fn Player.tile(mut p: Player, phone: bool, id: u32, t: engine.TileInfo, data: [f32]) {
     if t.lod != 0 { return }
     // In the tiles' order, whichever came first.
     let at: u64 = 0
     while at < p.tiles.len() && p.tiles[at].id < id { at += 1 }
-    try { p.tiles.insert(at, posts(world, id, t, data))? } catch { std.NotFound { .. } => {} }
+    try { p.tiles.insert(at, posts(phone, id, t, data))? } catch { std.NotFound { .. } => {} }
 }
 pub fn Player.gone(mut p: Player, id: u32) { p.tiles.retain { t => t.id != id } }
 
@@ -546,8 +549,9 @@ priv fn Player.place(mut p: Player, world: engine.World) {
     }
 }
 /// Steps aside to the nearest free spot of the same ground, if it's in a bike dock or a bench.
-priv fn Player.clear_of_things(mut p: Player, world: engine.World) {
+pub fn Player.clear_of_things(mut p: Player, world: engine.World) {
     p.gather([])
+    for t in p.tiles { for d in t.docks { if std.f64.abs(d.x - p.x) < 8.0 && std.f64.abs(d.z - p.z) < 8.0 { p.near.push(d) } } }
     let y = p.y.to_f32()
     let (px, pz, _) = shove(world, p.near.view_of(), p.x, p.z, y + STEP, y + TALL, WIDE, 1)
     if std.f32.abs(px) + std.f32.abs(pz) < 0.001 { return }
@@ -576,17 +580,6 @@ priv fn Player.gather(mut p: Player, things: [Obstacle]) {
         if t.x > p.x + 10.0 || t.x + 500.0 < p.x - 10.0 || t.z > p.z + 10.0 || t.z + 500.0 < p.z - 10.0 { continue }
         for o in t.things { if std.f64.abs(o.x - p.x) < 5.0 && std.f64.abs(o.z - p.z) < 5.0 { p.near.push(o) } }
     }
-}
-/// Whether bike docks at (x, y, z) with their front to `yaw` stand by a sidewalk. Some of the data's rows run on across an
-/// avenue or a park drive: those sections are neither drawn (props.blood) nor in the way.
-pub fn at_curb(world: engine.World, x: f64, y: f32, z: f64, yaw: f32) -> bool {
-    let (s, c) = std.f32.sin_cos(yaw)
-    for along in [-2.3f32, 3.7] {
-        let there = world.floor_under(x + (s * along).to_f64(), y + 1.5, z + (c * along).to_f64(), 3.5)
-        if there is .Some(f) && f.kind == engine.KIND_GROUND && f.ground == 1 { continue }
-        return true
-    }
-    false
 }
 
 /// One step on foot.

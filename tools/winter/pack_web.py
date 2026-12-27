@@ -2,9 +2,11 @@
 
     uv run --with numpy python tools/winter/pack_web.py [--only lod0:-1,2]
 
-Reads data/tiles/nyc/<lod>/I_J.nyct and data/tiles/banks/I_J.bank, writes
-data/web/<lod>/I_J.bin and data/web/index.json. NYC_DATA_DIR overrides the
-data root, and OUT overrides the output directory. A .bin is a gzip of:
+Reads data/tiles/nyc/<lod>/I_J.nyct, data/tiles/docks/I_J.npz (make_docks.py:
+the docks and racks laid again, in place of the tile's own props and walking
+lines) and data/tiles/banks/I_J.bank (make_banks.py, after make_docks.py),
+writes data/web/<lod>/I_J.bin and data/web/index.json. NYC_DATA_DIR overrides
+the data root, DOCKS, BANKS and OUT those folders. A .bin is a gzip of:
 
     u32 length of the JSON header (padded with spaces to 4 bytes), the header,
     then the sections it lists, back to back.
@@ -24,7 +26,8 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 
 ROOT = os.environ.get("NYC_DATA_DIR", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data"))
-SRC, BANKS = (os.path.join(ROOT, p) for p in ("tiles/nyc", "tiles/banks"))
+SRC = os.path.join(ROOT, "tiles/nyc")
+BANKS, DOCKS = (os.environ.get(name, os.path.join(ROOT, "tiles", name.lower())) for name in ("BANKS", "DOCKS"))
 OUT = os.environ.get("OUT", os.path.join(ROOT, "web"))
 SIZE = {"lod0": 500, "lod1": 1000, "lod2": 4000}
 CELL = {"lod0": 125, "lod1": 250, "lod2": 1000}
@@ -32,6 +35,7 @@ POINTS = {2, 5, 7, 9}
 KIND_BUILDINGS = 0
 KIND_LANDMARK_PARTS = 14
 KIND_BANK = 20
+KIND_PATHS, KIND_PROPS = 2, 5
 
 
 def unzstd(path):
@@ -71,6 +75,23 @@ def bank(path):
         out.append(np.frombuffer(raw, "<f4", nv * width, at).reshape(-1, width))
         at += nv * width * 4
     return KIND_BANK, *out, np.zeros((nv, 2), "f4"), np.frombuffer(raw, "<u4", ni, at)
+
+
+def laid_again(name, sources):
+    """The tile's surfaces with make_docks.py's props and walking lines in place of its own."""
+    path = f"{DOCKS}/{name}.npz"
+    if not os.path.exists(path):
+        return sources
+    with np.load(path) as z:
+        new = {}
+        if "props" in z:
+            p = z["props"].astype("<f4")
+            new[KIND_PROPS] = (KIND_PROPS, p[:, :3], p[:, 3:6], p[:, 6:8], p[:, 8:], np.zeros(0, "<u4"))
+        if "paths" in z:
+            p, none = z["paths"].astype("<f4"), np.zeros((len(z["paths"]), 7), "<f4")
+            new[KIND_PATHS] = (KIND_PATHS, p, none[:, :3], none[:, 3:5], none[:, 5:], z["index"].astype("<u4"))
+    out = [new.pop(s[0], s) for s in sources]
+    return out + list(new.values())
 
 
 def cut(kind, pos, nor, uv, uv2, index, cell):
@@ -117,6 +138,8 @@ def pack(job):
     data = unzstd(f"{SRC}/{lod}/{name}.nyct")
     chunks, points, blobs = [], [], []
     sources = list(surfaces(data))
+    if lod == "lod0":
+        sources = laid_again(name, sources)
     if lod == "lod0" and os.path.exists(f"{BANKS}/{name}.bank"):
         sources.append(bank(f"{BANKS}/{name}.bank"))
     for kind, pos, nor, uv, uv2, index in sources:
@@ -154,6 +177,8 @@ def main():
     args = argparse.ArgumentParser()
     args.add_argument("--only", nargs="*")
     only = args.parse_args().only
+    if not os.path.isdir(DOCKS):
+        raise SystemExit(f"{DOCKS} isn't there: run make_docks.py, then make_banks.py, first")
     jobs = []
     for lod in SIZE:
         for f in sorted(os.listdir(f"{SRC}/{lod}")):

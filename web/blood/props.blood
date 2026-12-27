@@ -246,7 +246,8 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
             11 => if variant == 1 {
                 stand(mut out[COMPACTOR], tinted(it, choose(pick, [[0.12, 0.26, 0.17], [0.13, 0.14, 0.15], [0.16, 0.30, 0.42]]), 0.0))
             } else { stand(mut out[BASKET], it) }
-            12 => if variant == 1 { stand(mut out[RACK], engine.Inst { size: v3(std.f32.clamp(width, 0.6, 1.6), 1.0, 1.0), ..it }) } else { stand(mut out[HOOP], it) }
+            // (A rack's height is how the ground slopes along it: both its feet stand on it; a hoop has one, and stands straight.)
+            12 => if variant == 1 { stand(mut out[RACK], engine.Inst { seed, ..on_slope(pos, yaw, height, 0.0) }) } else { stand(mut out[HOOP], it) }
             13 => stand(mut out[METER], it)
             14 => {
                 stand(mut out[NEWSSTAND], it)
@@ -279,13 +280,16 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
                 if salted(seed, 2.0) < 0.4 { stand(mut out[ICICLES], engine.Inst { pos: pos.add(front.scale(deep - 0.02)).add(v3(0.0, height * 0.9, 0.0)), size: v3(width / 3.0, 1.0, 1.0), ..it }) }
                 glow.push(small_lamp(t, p, front.scale(deep * 0.47).add(v3(0.0, height * 0.84, 0.0)), math.Vec3.new(2.6, 2.7, 2.6), 7.0))
             }
-            20 => if variant == 1 { stand(mut out[DOCK_KIOSK], it) } else if player.at_curb(world, t.x + p[0].to_f64(), p[1], t.z + p[2].to_f64(), yaw) {
-                stand(mut out[DOCKS], it)
-                for k in 0..4u32 {
-                    let own = salted(seed, 20.0 + k.to_f32())
-                    let paint: [f32; 3] = if own < 0.18 { [0.55, 0.57, 0.60] } else { [0.03, 0.16, 0.48] }
-                    let bike = tinted(engine.Inst { seed: own, ..engine.Inst.standing(pos.add(right.scale((k.to_f32() - 1.5) * 0.8)), yaw + (own - 0.5) * 0.05) }, paint, 0.0)
-                    slots.push(Slot { bike, there: g.bike_there(bike, salted(seed, 3.0 + k.to_f32()) <= 0.45 + 0.5 * salted(seed, 9.0)) })
+            20 => {
+                let section = engine.Inst { seed, ..on_slope(pos, yaw, height, extra) }
+                if variant == 1 { stand(mut out[DOCK_KIOSK], section) } else {
+                    stand(mut out[DOCKS], section)
+                    for k in 0..4u32 {
+                        let own = salted(seed, 20.0 + k.to_f32())
+                        let paint: [f32; 3] = if own < 0.18 { [0.55, 0.57, 0.60] } else { [0.03, 0.16, 0.48] }
+                        let bike = tinted(engine.Inst { seed: own, ..docked(section, (k.to_f32() - 1.5) * 0.8) }, paint, 0.0)
+                        slots.push(Slot { bike, yaw, there: g.bike_there(bike, salted(seed, 3.0 + k.to_f32()) <= 0.45 + 0.5 * salted(seed, 9.0)) })
+                    }
                 }
             }
             21 => {

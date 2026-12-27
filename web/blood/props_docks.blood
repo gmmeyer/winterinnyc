@@ -2,13 +2,46 @@
 namespace props
 
 /// One dock, its bike as drawn, and whether that's there now.
-struct Slot { bike: engine.Inst, there: bool }
+struct Slot { bike: engine.Inst, yaw: f32, there: bool }
 struct Docks { id: u32, slots: Vec<Slot> }
 /// A dock whose bike came or went since the start: its tile may leave and come back.
 @derive(Copy)
 struct Moved { x: f32, z: f32, there: bool }
 /// How far (m) from a dock one can be to take its bike or leave one in it.
 const DOCK_REACH: f32 = 4.5
+
+/// A section of docks, or a rack, standing on sloping ground: upright from it. The slopes are to its right and to its front (m per m).
+fn on_slope(pos: math.Vec3, yaw: f32, right: f32, front: f32) -> engine.Inst {
+    let q = math.Quat.from_rotation_y(yaw).mul(math.Quat.from_rotation_x(-std.f32.atan(front))).mul(math.Quat.from_rotation_z(std.f32.atan(right)))
+    engine.Inst { pos, turn: [q.x, q.y, q.z, q.w] }
+}
+/// Where a bike of a section stands (`along`: its dock from the section's middle): its front wheel through the dock's slot and up on
+/// the plate, its back wheel on the ground.
+fn docked(section: engine.Inst, along: f32) -> engine.Inst {
+    let q = math.Quat { x: section.turn[0], y: section.turn[1], z: section.turn[2], w: section.turn[3] }
+    let turn = q.mul(math.Quat.from_rotation_x(PLATE / WHEELS))
+    engine.Inst { pos: section.pos.add(q.mul_vec3(v3(along, PLATE * (WHEEL_AT + WHEELS) / WHEELS, IN_DOCK - WHEEL_AT))), turn: [turn.x, turn.y, turn.z, turn.w] }
+}
+/// The plate's height; in the bike's model its front axle and how far behind it the other one is; and that front axle from the docks' line.
+const PLATE: f32 = 0.045
+const WHEEL_AT: f32 = 0.32
+const WHEELS: f32 = 1.06
+const IN_DOCK: f32 = 0.10
+
+/// The bikes in the docks near (x, z), for whoever walks or rides there: only those that are there now, and drawn.
+pub fn Props.near(g: Props, x: f64, z: f64, mut out: Vec<player.Obstacle>) {
+    if g.sets[BIKE] == NO_SET { return }
+    for d in g.docks {
+        for s in d.slots {
+            let p = s.bike.pos
+            if !s.there || std.f64.abs(p.x.to_f64() - x) > 5.0 || std.f64.abs(p.z.to_f64() - z) > 5.0 { continue }
+            // From the front wheel to the back one; the bars are as wide as this all along, near enough.
+            let (sin, cos) = std.f32.sin_cos(s.yaw)
+            let on: f32 = 0.86
+            out.push(player.Obstacle { x: (p.x + sin * on).to_f64(), z: (p.z + cos * on).to_f64(), half_x: 0.27, half_z: 0.85, yaw: s.yaw, low: p.y - 0.5, high: p.y + 1.1 })
+        }
+    }
+}
 
 fn Props.bike_there(g: Props, bike: engine.Inst, usually: bool) -> bool {
     let there = usually
