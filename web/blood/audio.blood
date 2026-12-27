@@ -18,6 +18,14 @@ pub struct Facts {
     pub speed: f32
     /// Feet or wheels on the ground (coming down plays a landing).
     pub grounded: bool
+    /// A foot came down this frame: 0 no, 1 the left, 2 the right; and on what (player.blood's surfaces).
+    pub foot_fall: u32
+    pub surface: u32
+    /// How hard the player came down this frame, or was jarred by a curb or a wall (m/s; 0: wasn't).
+    pub landed: f32
+    pub jolt: f32
+    /// How much the wheels slide, 0..1.
+    pub skidding: f32
     /// Riding: no footsteps, the bike's sounds instead. Changing it clacks the kickstand.
     pub on_bike: bool
     /// Turning the pedals (the chain), else coasting (the freewheel).
@@ -72,12 +80,9 @@ pub struct Audio {
     loops: Vec<Loop>
     stairs: Vec<TileStairs>
     seed: u32
-    /// Meters since the last step.
-    walked: f32
-    foot: bool
-    was_grounded: bool
     was_bike: bool
     was_braking: bool
+    was_skidding: bool
     /// Seconds until the next of each.
     horn_in: f32
     siren_in: f32
@@ -112,7 +117,7 @@ pub fn Audio.new() -> Audio needs { engine.Host } {
         snow: set_of("step_snow", 6), slush: set_of("step_slush", 4), pavement: set_of("step_concrete", 5)
         horns: set_of("horn", 5), sirens: set_of("siren", 2), bells: set_of("bike_bell", 2), birds: set_of("bird", 4)
         rumble: load("train_rumble"), brake: load("bike_brake"), kickstand: load("bike_kickstand")
-        loops, stairs: [], seed: 0x5eed1234, walked: 0.0, foot: false, was_grounded: true, was_bike: false, was_braking: false
+        loops, stairs: [], seed: 0x5eed1234, was_bike: false, was_braking: false, was_skidding: false
         horn_in: 6.0, siren_in: 35.0, train_in: 4.0, bird_in: 5.0, plow_in: 25.0, plow_at: -1.0, mix_in: 0.0
     }
 }
@@ -136,16 +141,6 @@ priv fn Audio.roll(mut a: Audio) -> f32 {
 }
 priv fn Audio.between(mut a: Audio, lo: f32, hi: f32) -> f32 { lo + (hi - lo) * a.roll() }
 priv fn Audio.one_of(mut a: Audio, count: u64) -> u64 { std.num.min((a.roll() * count.to_f32()).to_u64(), count - 1) }
-/// The same patch of pavement always sounds the same: 0..1 by where it is.
-@overflow(wrap)
-priv fn patch(x: f64, z: f64) -> f32 {
-    let i = std.f64.floor(x / 2.5).to_i32()
-    let j = std.f64.floor(z / 2.5).to_i32()
-    let h = i * 374761393 + j * 668265263
-    let k = (h ^ (h >> 13)) * 1274126177
-    ((k >> 8) & 65535).to_f32() / 65536.0
-}
-
 /// Inside Central Park or one of the squares with trees (0 or 1).
 priv fn in_park(x: f64, z: f64) -> bool {
     // Central Park, along the grid: u up the avenues from 59th at Fifth, v west along 59th.
@@ -181,39 +176,27 @@ priv fn Audio.hold(mut a: Audio, k: u64, gain: f32, rate: f32, pan: f32) {
     a.loops[k].pan = pan
 }
 
-priv fn Audio.step(mut a: Audio, f: Facts, park: bool, gain: f32) needs { engine.Host } {
-    let snowy = if park { 0.93 } else { std.f32.clamp((f.snow_cover - 0.6) * 1.5 + f.falling * 0.8, 0.05, 1.0) }
-    let p = patch(f.x, f.z)
-    a.foot = !a.foot
-    let pan: f32 = if a.foot { 0.07 } else { -0.07 }
+priv fn Audio.step(mut a: Audio, f: Facts, pan: f32, gain: f32) needs { engine.Host } {
     let rate = a.between(0.92, 1.08)
     let level = gain * a.between(0.85, 1.1)
-    if p < snowy {
+    if f.surface == player.SNOW || f.surface == player.GRASS {
         let k = a.one_of(a.snow.len())
         play(a.snow[k], level, rate, pan)
-    } else if p < snowy + f.wet * 0.6 {
+    } else if f.surface == player.SLUSH {
         let k = a.one_of(a.slush.len())
         play(a.slush[k], level * 0.8, rate, pan)
     } else {
+        // Ice rings higher than pavement, and boards lower.
+        let tone: f32 = if f.surface == player.ICE { 1.25 } else if f.surface == player.WOOD { 0.8 } else { 1.0 }
         let k = a.one_of(a.pavement.len())
-        play(a.pavement[k], level * 0.7, rate, pan)
+        play(a.pavement[k], level * 0.7, rate * tone, pan)
     }
 }
 
-priv fn Audio.feet(mut a: Audio, f: Facts, park: bool, dt: f32) needs { engine.Host } {
-    let run = f.speed > 2.5
-    if f.grounded && !a.was_grounded { a.step(f, park, 0.6) }
-    if f.grounded && !f.on_bike && f.speed > 0.3 {
-        a.walked += f.speed * dt
-        let stride: f32 = if run { 1.55 } else { 0.74 }
-        if a.walked >= stride {
-            a.walked = 0.0
-            a.step(f, park, if run { 0.5 } else { 0.3 })
-        }
-    } else {
-        // The first step comes soon after setting off.
-        a.walked = 0.5
-    }
+priv fn Audio.feet(mut a: Audio, f: Facts) needs { engine.Host } {
+    if f.on_bike { return }
+    if f.landed > 0.5 { a.step(f, 0.0, std.f32.min(0.3 + f.landed * 0.08, 0.8)) }
+    else if f.foot_fall > 0 && f.speed > 0.2 { a.step(f, if f.foot_fall == 1 { -0.07 } else { 0.07 }, if f.speed > 2.5 { 0.5 } else { 0.3 }) }
 }
 
 priv fn Audio.bike(mut a: Audio, f: Facts) needs { engine.Host } {
@@ -223,6 +206,12 @@ priv fn Audio.bike(mut a: Audio, f: Facts) needs { engine.Host } {
         let k = a.one_of(a.bells.len())
         play(a.bells[k], 0.55, 1.0, 0.0)
     }
+    if f.on_bike && f.jolt > 0.4 { play(a.kickstand, std.f32.min(f.jolt * 0.12, 0.5), a.between(0.7, 0.85), 0.0) }
+    if f.on_bike && f.skidding > 0.3 && !a.was_skidding {
+        let k = a.one_of(a.slush.len())
+        play(a.slush[k], 0.45, 0.7, 0.0)
+    }
+    a.was_skidding = f.skidding > 0.3
     let rolling = f.on_bike && f.speed > 0.4
     let pace = std.f32.clamp(f.speed / 4.5, 0.55, 1.7)
     a.hold(CHAIN, if rolling && f.pedalling { 0.22 } else { 0.0 }, pace, 0.0)
@@ -341,10 +330,9 @@ priv fn Audio.mix(mut a: Audio) needs { engine.Host } {
 
 pub fn Audio.update(mut a: Audio, f: Facts, dt: f32) needs { engine.Host } {
     let park = in_park(f.x, f.z)
-    a.feet(f, park, dt)
+    a.feet(f)
     a.bike(f)
     a.events(f, park, dt)
-    a.was_grounded = f.grounded
     a.was_bike = f.on_bike
     a.was_braking = f.braking
     a.mix_in -= dt
