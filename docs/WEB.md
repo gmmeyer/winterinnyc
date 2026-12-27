@@ -45,6 +45,12 @@ Handy views: Fifth Ave/29th `-127,14.2,1445,3.8,4`; Times Square `13,16.1,-67,15
 `PERF=1` reports `frame`, the GPU's time for the whole frame: trust that one. Passes overlap on Apple GPUs, so theirs are
 only good for comparing with themselves.
 
+    node tools/perf.mjs before=http://localhost:5301/ after=http://localhost:5302/    # two builds, turn about, and their ratio
+
+A Mac's GPU clock wanders and other work slows it, so never compare two timings taken apart: `perf.mjs` alternates two running
+builds at the four budget views (`ONLY=mall`, `PHONE=1`, `TURNS=`; its header has the rest). `CENSUS=1 node tools/shot.mjs ...`
+counts the triangles of one frame by pipeline (with `&levels` in the view, by mesh too).
+
 ## The page, phones and sound
 
 - `web/host/`: `ui.ts` the opening sign, corner line, settings sheet, keys and mouse; `touch.ts` the walk stick, look
@@ -114,6 +120,16 @@ start to end by keys and by touch, and stops halfway, reloads and goes on; add a
   `time_to_change`; `props.wgsl` has the same numbers for the lamps, so change both.
 - See-through parts of a set: a part whose material is `renderer.glass_material(name, o)` (see `model_glass.wgsl`).
 - Sets and levels with no instance in reach are neither culled nor drawn (`Set.reaches`).
+- Shadows cost as much as the picture: `SetSpec.cast` is the finest level shadows ever get, `coarse` the view from which they
+  take one level cheaper still. `cull.wgsl` skips what a nearer cascade already covers whole (`covered`).
+- Every level of a set needs as many parts as the first; fill in with an empty mesh (`NO_MESH` in `places.blood`).
+- `props_shops.blood` is a table on the GPU of the shop signs around one: `signed_shop()` in `building.wgsl` gives a shopfront the
+  kind and width of the sign over it. A new sign name needs its line in `SELLS`.
+- `props_docks.blood` keeps which dock slots have a bike; `Player.docking` says when one is taken or brought back.
+- `Rink.plan` keeps furniture and trees off the ice (`off_the_ice` in `places_rinks.blood`, before anything sees the tile's points).
+- `NO_DECKS` in `unpack.blood` lists bridge decks the city builder got wrong; `unpack_new` therefore takes the tile's i and j.
+- Decorated firs have a third level for standing beside them (`fir_core`, `fir_boughs` in `places_trees.blood`, needles cut out by
+  `places_fir.wgsl`), not on phones.
 
 ## Rules
 
