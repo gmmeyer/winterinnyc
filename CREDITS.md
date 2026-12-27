@@ -127,6 +127,9 @@ is which sound.
   `tools/audio/soundscape_map.py`): where parks, water and built-up blocks
   are, for the ambience.
 
+The web game plays AAC copies of these (`web/public/audio`, made by
+`tools/winter/web_sounds.py`).
+
 ## Reference photos
 
 Not part of the game: free-licensed photos from Wikimedia Commons that

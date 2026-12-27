@@ -61,6 +61,13 @@ pub struct SetSpec {
     pub shadow_far: f32 = 250.0
     /// Its instances are replaced every frame, in the same order, and move.
     pub moving: bool = false
+    /// The last share of each level's distance over which the camera is given the next level too, for a material
+    /// whose `keep` crossfades them (tree.wgsl's `shown`).
+    pub fade: f32 = 0.0
+    /// How many views may see it: the camera, then the shadow cascades, nearest first.
+    pub views: u32 = 5
+    /// From this view on (1: the nearest cascade) shadows are cast by the next level.
+    pub coarse: u32 = 3
 }
 
 struct Block { key: u64, data: Vec<f32> }
@@ -127,7 +134,7 @@ pub fn Set.prepare(mut s: Set, l_cull: u32, l_inst: u32, views: u32, views_n: u3
         s.insts_before = if s.spec.moving { Host.buffer_new(s.cap * 64, STORAGE | COPY_DST) } else { 0 }
         s.seen = Host.buffer_new(s.cap * 4 * levels * 5, STORAGE)
         s.args = Host.buffer_new(20 * levels * 5 * s.parts, STORAGE | INDIRECT | COPY_DST)
-        s.params = Host.buffer_new(64, UNIFORM | COPY_DST)
+        s.params = Host.buffer_new(80, UNIFORM | COPY_DST)
         s.cull_bind = Host.bind_new(l_cull, [0, BUF, views, 0, 1, BUF, s.params, 0, 2, BUF, s.insts, 0, 3, BUF, s.seen, 0, 4, BUF, s.args, 0])
         s.draw_bind = Host.bind_new(l_inst, [0, BUF, s.insts, 0, 1, BUF, if s.spec.moving { s.insts_before } else { s.insts }, 0, 2, BUF, s.seen, s.cap * 4])
         s.stale = true
@@ -147,7 +154,7 @@ pub fn Set.prepare(mut s: Set, l_cull: u32, l_inst: u32, views: u32, views_n: u3
     for k in 0..levels.to_u64() { far[k] = s.spec.levels[k].far }
     Host.buffer_u32(s.params, 0, [s.count, s.cap, levels, s.parts, s.spec.center.x.to_bits(), s.spec.center.y.to_bits(),
         s.spec.center.z.to_bits(), s.spec.radius.to_bits(), far[0].to_bits(), far[1].to_bits(), far[2].to_bits(), far[3].to_bits(),
-        views_n, s.spec.shadow_far.to_bits(), detail.to_bits(), 0])
+        std.num.min(views_n, s.spec.views), s.spec.shadow_far.to_bits(), detail.to_bits(), s.spec.fade.to_bits(), s.spec.coarse, 0, 0, 0])
     let args: Vec<u32> = Vec.with_capacity<u32>(5 * 5 * 4)
     for _view in 0..5 {
         for level in s.spec.levels {
