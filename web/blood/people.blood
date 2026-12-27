@@ -63,6 +63,7 @@ pub struct People {
     last_fill: f32 = 0.0
     dirty: bool = true
     started: bool = false
+    arrival: f32 = 0.0
     breath: engine.Veil
     vapor: u32
     shared: bool = false
@@ -447,7 +448,14 @@ fn People.space(p: People, q: Point, rad: f32) -> bool {
 fn People.populate(mut p: People, world: engine.World, cam: engine.Camera, hour: f32, phone: bool) {
     let max = if phone { 84u64 } else { 354u64 }
     let reach = if phone { 84.0f32 } else { 163.0 }
-    let warm = p.time < 0.6 || !p.started
+    // Go To can replace the whole neighborhood between frames. Populate
+    // the new view just as at launch, including tiles that arrive later.
+    if std.f64.abs(cam.x - p.last_x) + std.f64.abs(cam.z - p.last_z) > 60.0 {
+        p.folk.clear()
+        p.started = false
+    }
+    if !p.started { p.arrival = p.time }
+    let warm = p.time - p.arrival < 0.6
     let (sx, sz) = std.f32.sin_cos(cam.yaw)
     // Retire distant walkers behind us first, leaving room along the route
     // ahead. Each sidewalk sample can have only one live occupant or pair.
