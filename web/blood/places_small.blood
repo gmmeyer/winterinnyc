@@ -49,7 +49,8 @@ const BRICK_BUFF: [f32; 3] = [0.58, 0.49, 0.38]
 
 pub const SMALLS: [Small; 114] = [
     // 42nd Street at Bryant Park, and Fifth Avenue by the library.
-    Small { kind: ELEVATOR, x: 148.85, z: 379.15, y: 19.60, half_x: 1.07, half_z: 2.17, yaw: -2.0250, high: 3.4 }
+    // (The first is in the data, but nothing stands there.)
+    Small { kind: GONE, x: 148.85, z: 379.15, y: 19.60, half_x: 1.07, half_z: 2.17, yaw: -2.0250, high: 1.0 }
     Small { kind: ELEVATOR, x: 346.46, z: 489.80, y: 21.58, half_x: 1.76, half_z: 3.22, yaw: -2.0829, high: 3.6 }
     Small { kind: BOOTH, x: 99.12, z: 463.96, y: 19.70, half_x: 2.18, half_z: 2.18, yaw: 2.6401, high: 5.0, tint: PARK_GREEN }
     Small { kind: BOOTH, x: 121.92, z: 383.69, y: 19.46, half_x: 2.99, half_z: 3.06, yaw: 2.6605, high: 5.5, tint: PARK_GREEN }
