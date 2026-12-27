@@ -151,7 +151,7 @@ loud the second is makes the choir small or full. `Outfit.sings` opens someone's
 The page's side is `host/quests.ts`, `quests.css` and `handwriting.ts` (the note's letters). The engine sends it `prompt=`, `use=`,
 `goal=`, `say=who|text`, `note=`, `keep=` and `quest=` lines; saved progress comes back as file 700 before the first frame.
 `winter.quests()` in the console says what's shown. `node tools/quests.mjs OUTDIR` plays every quest from start to end by keys and by touch, and stops
-halfway, reloads and goes on; name parts for less (`keys`, `skate-touch`, `lights-leave`, `carols-keys`, `tree`, `eve`, `windows-keys`, `photo-touch`, `album-old`, ...; `FULL=1` walks the tree all the way home); add a part for yours. `show_keys`, `show_touch` and
+halfway, reloads and goes on; name parts for less (`keys`, `skate-touch`, `lights-leave`, `carols-keys`, `tree`, `eve`, `windows-keys`, `photo-touch`, `album-old`, `decks-empire`, ...; `FULL=1` walks the tree all the way home); add a part for yours. `show_keys`, `show_touch` and
 `show_leave` do the same for the show, and `show_whole` sits through all of it.
 
 **The album** (`album.blood` what earns a stamp, `album_street.blood` the street's part of it, `people_wave.blood` waving back,
@@ -260,3 +260,15 @@ files; `web/wrangler.jsonc`); `--dry-run` uploads nothing. It's apart from nyche
 
 The list of places to go (`web/host/where.ts`): each puts one in sight of the thing itself. After changing it, `URL=... node tools/places.mjs OUTDIR` goes to every
 one by its button and takes a picture; look at them.
+
+**The observation decks** (`decks.blood` what they share: doors, elevator, viewers, looking closer; `decks_empire.blood`,
+`decks_trade.blood`, `decks_edge.blood` a story each; `decks_build.blood` every mesh, solid, lamp and visitor; `shaders/decks_*.wgsl`)
+stand on the city's own towers, drawn over them only when one is up there. `decks.top(k)`: a deck's middle and turn, +x toward Fifth, +z
+downtown; `walkable` says where one may stand. The elevator is a set of its own under the streets (y -50; below -60 the player counts as
+lost). Sounds: `tools/winter/deck_sounds.py`. For pictures, `winter.input(8, 20, 860 + k, n)` puts one on deck k (0 Empire State, 1
+World Trade, 2 sky deck): n 0 by the elevator, 1 riding up, 2 down, or 10 + 1000 (10 x + 500) + 10 z + 500; in `perf.mjs` add `&cue=860,n`
+to a view. Tests: `quests.mjs` `decks-empire`, `decks-trade`, `decks-edge` (keys), `decks-touch`, `decks-leave`, `decks-look` (only the view).
+
+**From high up** `Renderer.aloft` goes from 0 to 1 between 140 and 240 m: wider shadow cascades, thinner haze, lit windows and street
+light in the far tiles, and the far shores (`shore.blood`). On the street it is 0, and none of it is drawn. `Renderer.lens` thins the haze
+for a long lens.

@@ -7,12 +7,13 @@
 //     [push-keys] [push-touch] [stoop-keys] [stoop-touch] [stoop-leave] [snowman-keys] [snowman-touch] [snowman-leave] [snowman-dress] [snowman-dress_touch]
 //     [sled-keys] [sled-touch] [sled-leave]
 //     [windows-keys] [windows-touch] [windows-leave] [photo-keys] [photo-touch] [photo-leave] [album-keys] [album-touch] [album-old]
+//     [decks-empire] [decks-trade] [decks-edge] [decks-touch] [decks-leave] [decks-look]
 // (needs WINTER_CITY in a git worktree, as shot.mjs does). keys, touch, leave: Nora's list. skate*: the rink. show_*: the Merriwick; its show is
 // skipped through from the first scene to the last, but in show_whole (four minutes, by name only), which sits through it. tree*, eve: a tree home
 // and Christmas Eve (quests_home.mjs). snow-*: the snowball fight (quests_snow.mjs).
 // mitten-, parcels-, push-, stoop-, snowman-, sled-: the small ones met by chance (quests_small.mjs).
 // lights-: the big tree (quests_lighting.mjs). carols-: the choir (quests_carols.mjs).
-// windows-: the store windows (quests_windows.mjs). photo-: the family (quests_photo.mjs). album-: the stamps (quests_album.mjs); every part
+// windows-: the store windows (quests_windows.mjs). photo-: the family (quests_photo.mjs). album-: the stamps (quests_album.mjs). decks-: the three towers (quests_decks.mjs). Every part
 // ends with the ones it earned on the way.
 // Env: TIME=17 WEATHER=snow (what the pictures show), VIEW=third, UPRIGHT=1 (the phone held so).
 // The player walks by real keys or touches; only the turning (keys) is handed to the engine as so much mouse.
@@ -31,7 +32,7 @@ import { photo } from './quests_photo.mjs'
 import { album } from './quests_album.mjs'
 import { decks } from './quests_decks.mjs'
 const [out = '/tmp/winter-quests', ...asked] = process.argv.slice(2)
-const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'show_keys', 'show_touch', 'show_leave', 'tree', 'tree_touch', 'tree_back', 'tree_leave', 'eve', 'lights-keys', 'lights-touch', 'lights-leave', 'carols-keys', 'carols-touch', 'carols-leave', 'snow-keys', 'snow-touch', 'snow-leave', 'snow-throws', 'mitten-keys', 'mitten-touch', 'mitten-leave', 'parcels-keys', 'push-keys', 'push-touch', 'stoop-keys', 'stoop-touch', 'stoop-leave', 'snowman-keys', 'snowman-touch', 'snowman-leave', 'snowman-dress', 'snowman-dress_touch', 'sled-keys', 'sled-touch', 'sled-leave', 'windows-keys', 'windows-touch', 'windows-leave', 'photo-keys', 'photo-touch', 'photo-leave', 'album-keys', 'album-touch', 'album-old']
+const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'show_keys', 'show_touch', 'show_leave', 'tree', 'tree_touch', 'tree_back', 'tree_leave', 'eve', 'lights-keys', 'lights-touch', 'lights-leave', 'carols-keys', 'carols-touch', 'carols-leave', 'snow-keys', 'snow-touch', 'snow-leave', 'snow-throws', 'mitten-keys', 'mitten-touch', 'mitten-leave', 'parcels-keys', 'push-keys', 'push-touch', 'stoop-keys', 'stoop-touch', 'stoop-leave', 'snowman-keys', 'snowman-touch', 'snowman-leave', 'snowman-dress', 'snowman-dress_touch', 'sled-keys', 'sled-touch', 'sled-leave', 'windows-keys', 'windows-touch', 'windows-leave', 'photo-keys', 'photo-touch', 'photo-leave', 'album-keys', 'album-touch', 'album-old', 'decks-empire', 'decks-trade', 'decks-edge', 'decks-touch', 'decks-leave', 'decks-look']
 mkdirSync(out, { recursive: true })
 const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
 // URL= uses a server that's already running.
