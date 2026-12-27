@@ -203,6 +203,14 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
   })
   addEventListener('wheel', e => { if (playing()) send(5, 0, 0, Math.sign(e.deltaY)) }, { passive: true })
 
+  /** The key hints and buttons say what they do on foot, on the bike or on the ice. */
+  const words = [...document.querySelectorAll<HTMLElement>('#hints i')].map(el => ({ el, walk: el.textContent! }))
+  function show_mode() {
+    document.body.dataset.mode = state.mode
+    for (const { el, walk } of words) el.textContent = (state.mode === 'bike' ? el.dataset.ride : state.mode === 'skate' ? el.dataset.skate : undefined) ?? walk
+    $('#b-jump').textContent = state.mode === 'bike' ? 'Bell' : 'Hop'
+  }
+
   const debug = document.createElement('pre')
   debug.className = 'stats'
 
@@ -218,7 +226,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
         total = Math.max(total, state.awaiting)
         progress(0.15 + 0.83 * (total ? 1 - state.awaiting / total : 0))
       }
-      $('#b-jump').textContent = state.mode === 'bike' ? 'Bell' : 'Hop'
+      if (document.body.dataset.mode !== state.mode) show_mode()
       if (started && !bare) show_where()
     },
     // Everything's here: offer the walk.
