@@ -1,0 +1,315 @@
+/// Drawing the snowball fight: walls, snowmen and their hats, the sled with the cocoa, balls in hands and in the air, the players,
+/// and through shaders/snowballs.wgsl what a ball leaves: a burst of powder, a splat, a dent, prints, snow in one's eyes.
+namespace snowballs
+
+const PACKED: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+const NOTHING: [f32; 4] = [1.0, 1.0, 1.0, 1.0]
+const FELT: [f32; 4] = [4.0, 0.9, 0.0, 0.25]
+/// Words a mark takes: place, when; which way, what (8 x kind) + size.
+const WORDS: u64 = 8
+
+struct Models {
+    snow: quests.Thing, bits: quests.Thing, hats: Vec<quests.Thing>, ball: quests.Thing, cup: quests.Thing
+    held: Vec<math.Vec3>
+    pipeline: u32, bind: u32, buffer: u32, bursts: u32, flats: u32, next_burst: u32, next_flat: u32, last: f64
+    steam: u32, steam_bind: u32, steam_buffer: u32
+}
+
+// ---- Shapes ----
+
+/// A skin over (nu + 1) x (nv + 1) points, its normals from the points beside each.
+fn skin(mut m: engine.Mesh, points: [math.Vec3], nu: u32, nv: u32, color: [f32; 4], data: [f32; 4]) {
+    let first = m.count()
+    let row = nv + 1
+    for i in 0..=nu {
+        for j in 0..=nv {
+            let du = points[(std.num.min(i + 1, nu) * row + j).to_u64()].sub(points[((if i > 0 { i - 1 } else { 0 }) * row + j).to_u64()])
+            let dv = points[(i * row + std.num.min(j + 1, nv)).to_u64()].sub(points[(i * row + (if j > 0 { j - 1 } else { 0 })).to_u64()])
+            let n = du.cross(dv).normalize_or_zero()
+            let p = points[(i * row + j).to_u64()]
+            let _ = m.add(engine.Vertex { p, n: if n.length_sq() < 0.5 { v3(0.0, 1.0, 0.0) } else { n }, color, data })
+        }
+    }
+    for i in 0..nu {
+        for j in 0..nv {
+            let a = first + i * row + j
+            m.tri(a, a + row, a + row + 1)
+            m.tri(a, a + row + 1, a + 1)
+        }
+    }
+}
+fn lump(x: f32, y: f32, z: f32) -> f32 { std.f32.sin(x * 5.3 + z * 2.1) * std.f32.sin(y * 6.7 + x * 1.3) * 0.6 + std.f32.sin(z * 9.1 + y * 7.7 + x * 3.3) * 0.4 }
+/// A wall as `Wall.holds` has it, with rounded ends, patted uneven by hand. Round (MID_X, 0, MID_Z).
+fn wall_mesh(mut m: engine.Mesh, w: Wall) {
+    let points: Vec<math.Vec3> = []
+    let half = w.long * 0.5
+    let nu = (w.long * 9.0).to_u32()
+    let nv: u32 = 20
+    for i in 0..=nu {
+        let u = i.to_f32() / nu.to_f32() * 2.0 - 1.0
+        // The last bit of each end closes round.
+        let e = std.f32.max(std.f32.abs(u) * half - half + 0.20, 0.0) / 0.20
+        let shut = std.f32.sqrt(std.f32.max(1.0 - e * e, 0.0))
+        let slope = 2.0 * w.bend * u / half
+        let len = std.f32.sqrt(1.0 + slope * slope)
+        let top = w.top(u) * std.f32.lerp(0.55, 1.0, shut)
+        for j in 0..=nv {
+            // Up one side, over, and down the other.
+            let v = j.to_f32() / nv.to_f32() * 2.0 - 1.0
+            let a = std.f32.abs(v)
+            let h = if a > 0.36 { (1.0 - a) / 0.64 * 0.90 } else { 0.90 + 0.10 * std.f32.sqrt(1.0 - (a / 0.36) * (a / 0.36)) }
+            let wide = std.f32.lerp(FOOT, CREST, std.f32.min(h, 1.0)) * (if a > 0.36 { 1.0 } else { a / 0.36 }) * shut
+            let side: f32 = if v < 0.0 { 1.0 } else { -1.0 }
+            let off = wide * side * len
+            let (x, z) = w.world(u * half, w.line(u) + off)
+            let y = w.y + h * top
+            let by = (0.030 * lump(x, y, z) + 0.012 * lump(x * 2.7, y * 2.7, z * 2.7)) * std.f32.min(h * 4.0, 1.0)
+            let (nx, nz) = { let (s, c) = std.f32.sin_cos(w.yaw); (s * side, c * side) }
+            points.push(v3(x + nx * by - MID_X, (if h <= 0.0 { w.y - 0.15 } else { y + by * 0.5 }), z + nz * by - MID_Z))
+        }
+    }
+    skin(mut m, points.view_of(), nu, nv, NOTHING, PACKED)
+}
+fn ball_of_snow(mut m: engine.Mesh, at: math.Vec3, r: f32, flat: f32, seed: f32, sides: u32, bands: u32) {
+    let points: Vec<math.Vec3> = []
+    for i in 0..=sides {
+        let (s, c) = std.f32.sin_cos(-i.to_f32() / sides.to_f32() * 6.2831853)
+        for j in 0..=bands {
+            let (up, out) = std.f32.sin_cos((j.to_f32() / bands.to_f32() - 0.5) * 3.1415927)
+            let q = v3(out * c, up, out * s)
+            let k = r * (1.0 + 0.040 * lump(q.x * 0.6 + seed, q.y * 0.6, q.z * 0.6) + 0.018 * lump(q.x * 1.7, q.y * 1.7 + seed, q.z * 1.7))
+            points.push(at.add(v3(q.x * k, q.y * k * flat, q.z * k)))
+        }
+    }
+    skin(mut m, points.view_of(), sides, bands, NOTHING, PACKED)
+}
+fn turned(m: Snowman, x: f32, y: f32, z: f32) -> math.Vec3 {
+    let (s, c) = std.f32.sin_cos(m.yaw)
+    v3(m.x + c * x + s * z - MID_X, m.y + y, m.z - s * x + c * z - MID_Z)
+}
+/// Coal, a carrot, arms and a scarf.
+fn dressed(mut m: engine.Mesh, a: Snowman, k: u32) {
+    let coal: [f32; 4] = [0.09, 0.09, 0.10, 1.0]
+    let twig: [f32; 4] = [0.27, 0.19, 0.13, 1.0]
+    let carrot: [f32; 4] = [0.90, 0.42, 0.11, 1.0]
+    let wool: [f32; 4] = if k < 3 { [0.16, 0.38, 0.60, 1.0] } else { [0.70, 0.16, 0.14, 1.0] }
+    for s in [-1.0f32, 1.0] { places.orb(mut m, turned(a, s * 0.068, 1.345, 0.185), v3(0.019, 0.021, 0.017), 8, 5, coal, places.UNLIT) }
+    m.tube(turned(a, 0.0, 1.295, 0.17), turned(a, 0.012, 1.283, 0.385), 0.026, 0.004, 8, carrot, places.UNLIT)
+    for j in 0..5 {
+        let u = (j.to_f32() - 2.0) * 0.036
+        places.orb(mut m, turned(a, u, 1.205 + u * u * 5.0, 0.183), v3(0.011, 0.011, 0.010), 6, 4, coal, places.UNLIT)
+    }
+    for j in 0..3 { places.orb(mut m, turned(a, 0.0, 0.76 + 0.105 * j.to_f32(), 0.283 - 0.02 * std.f32.abs(j.to_f32() - 1.0)), v3(0.022, 0.022, 0.018), 8, 5, coal, places.UNLIT) }
+    for s in [-1.0f32, 1.0] {
+        let lift = 0.20 + 0.10 * std.f32.sin(k.to_f32() * 2.0 + s)
+        let elbow = turned(a, s * 0.50, 0.93 + lift, 0.04)
+        m.tube(turned(a, s * 0.22, 0.93, 0.0), elbow, 0.014, 0.010, 6, twig, places.WOOD)
+        for f in [-0.09f32, 0.02, 0.12] { m.tube(elbow, turned(a, s * 0.60, 0.95 + lift + f, 0.05 + f * 0.4), 0.008, 0.004, 5, twig, places.WOOD) }
+    }
+    // The scarf, one ring.
+    let points: Vec<math.Vec3> = []
+    for j in 0..=20u32 {
+        let (s0, c0) = std.f32.sin_cos(-j.to_f32() / 20.0 * 6.2831853)
+        for i in 0..=10u32 {
+            let (up, out) = std.f32.sin_cos(i.to_f32() / 10.0 * 6.2831853)
+            let far = 0.160 + 0.046 * -out
+            points.push(turned(a, s0 * far, 1.112 - 0.02 * c0 + 0.050 * up + 0.006 * std.f32.sin(j.to_f32() * 2.1), c0 * far))
+        }
+    }
+    skin(mut m, points.view_of(), 20, 10, wool, FELT)
+    m.tube(turned(a, 0.07, 1.10, 0.185), turned(a, 0.10, 0.82, 0.31), 0.040, 0.046, 8, wool, FELT)
+}
+/// Round the hat's middle: a top hat, a bowler, a knitted one.
+fn hat_mesh(k: u64) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let felt: [f32; 4] = if k == 0 { [0.12, 0.12, 0.14, 1.0] } else if k == 1 { [0.30, 0.20, 0.14, 1.0] } else { [0.84, 0.62, 0.20, 1.0] }
+    let band: [f32; 4] = if k == 0 { [0.62, 0.12, 0.14, 1.0] } else { [0.85, 0.80, 0.68, 1.0] }
+    if k < 2 {
+        let wide: f32 = if k == 0 { 0.215 } else { 0.200 }
+        places.disk(mut m, v3(0.0, -0.103, 0.0), wide, 22, felt, FELT)
+        m.tube(v3(0.0, -0.118, 0.0), v3(0.0, -0.103, 0.0), wide, wide, 22, felt, FELT)
+        m.tube(v3(0.0, -0.103, 0.0), v3(0.0, -0.060, 0.0), 0.145, 0.143, 22, band, FELT)
+        if k == 0 {
+            m.tube(v3(0.0, -0.060, 0.0), v3(0.0, 0.150, 0.0), 0.140, 0.152, 22, felt, FELT)
+            places.disk(mut m, v3(0.0, 0.150, 0.0), 0.152, 22, felt, FELT)
+        } else { places.orb(mut m, v3(0.0, -0.060, 0.0), v3(0.142, 0.150, 0.142), 22, 12, felt, FELT) }
+    } else {
+        m.tube(v3(0.0, -0.13, 0.0), v3(0.0, -0.060, 0.0), 0.176, 0.176, 22, band, FELT)
+        places.orb(mut m, v3(0.0, -0.075, 0.0), v3(0.168, 0.205, 0.168), 22, 12, felt, FELT)
+        places.orb(mut m, v3(0.0, 0.150, 0.0), v3(0.052, 0.050, 0.052), 12, 8, band, FELT)
+    }
+    m
+}
+fn on_sled(o: math.Vec3, x: f32, h: f32, z: f32) -> math.Vec3 { places.at_offset(o, x, h, z, 0.5) }
+/// A wooden sled with an urn of cocoa strapped on, and mugs. About (SLED_X, SLED_Z), along its own z.
+fn sled(mut m: engine.Mesh, y: f32) {
+    let o = v3(SLED_X - MID_X, y, SLED_Z - MID_Z)
+    let red: [f32; 4] = [0.66, 0.12, 0.10, 1.0]
+    for s in [-1.0f32, 1.0] {
+        // A runner, turned up in front.
+        m.tube(on_sled(o, s * 0.20, 0.03, -0.55), on_sled(o, s * 0.20, 0.03, 0.42), 0.016, 0.016, 8, red, places.PAINT)
+        m.tube(on_sled(o, s * 0.20, 0.03, 0.42), on_sled(o, s * 0.20, 0.12, 0.60), 0.016, 0.016, 8, red, places.PAINT)
+        m.tube(on_sled(o, s * 0.20, 0.12, 0.60), on_sled(o, s * 0.20, 0.25, 0.62), 0.016, 0.014, 8, red, places.PAINT)
+        for z in [-0.40f32, 0.0, 0.36] { m.tube(on_sled(o, s * 0.20, 0.03, z), on_sled(o, s * 0.18, 0.20, z), 0.014, 0.014, 6, red, places.PAINT) }
+    }
+    m.tube(on_sled(o, -0.20, 0.25, 0.62), on_sled(o, 0.20, 0.25, 0.62), 0.014, 0.014, 8, red, places.PAINT)
+    for j in 0..5 {
+        let x = -0.18 + 0.09 * j.to_f32()
+        for (h, up) in [(0.200f32, 1.0f32), (0.218, -1.0)] {
+            let _ = up
+            m.quad(on_sled(o, x - 0.038, h, 0.56), on_sled(o, x + 0.038, h, 0.56), on_sled(o, x + 0.038, h, -0.56), on_sled(o, x - 0.038, h, -0.56), places.TIMBER, places.WOOD)
+        }
+        m.quad(on_sled(o, x - 0.038, 0.200, 0.56), on_sled(o, x + 0.038, 0.200, 0.56), on_sled(o, x + 0.038, 0.218, 0.56), on_sled(o, x - 0.038, 0.218, 0.56), places.TIMBER, places.WOOD)
+        m.quad(on_sled(o, x + 0.038, 0.200, -0.56), on_sled(o, x - 0.038, 0.200, -0.56), on_sled(o, x - 0.038, 0.218, -0.56), on_sled(o, x + 0.038, 0.218, -0.56), places.TIMBER, places.WOOD)
+    }
+    // The urn.
+    m.tube(on_sled(o, 0.0, 0.218, -0.16), on_sled(o, 0.0, 0.60, -0.16), 0.145, 0.150, 24, places.SILVER, places.METAL)
+    places.orb(mut m, on_sled(o, 0.0, 0.60, -0.16), v3(0.155, 0.055, 0.155), 24, 8, red, places.PAINT)
+    places.orb(mut m, on_sled(o, 0.0, 0.665, -0.16), v3(0.026, 0.022, 0.026), 10, 6, places.DARK, places.PAINT)
+    m.tube(on_sled(o, 0.0, 0.29, -0.02), on_sled(o, 0.0, 0.285, 0.06), 0.016, 0.014, 8, places.BRASS, places.METAL)
+    // Mugs in a row, upside down on a cloth.
+    for j in 0..5 {
+        let at = on_sled(o, -0.13 + 0.13 * (j % 3).to_f32(), 0.220, 0.20 + 0.14 * (j / 3).to_f32())
+        m.tube(at, at.add(v3(0.0, 0.085, 0.0)), 0.044, 0.038, 14, red, places.PAINT)
+        places.disk(mut m, at.add(v3(0.0, 0.085, 0.0)), 0.038, 14, red, places.PAINT)
+    }
+}
+
+fn Snowballs.make(mut q: Snowballs, mut r: engine.Renderer) needs { engine.Host } {
+    let white = r.material("snow_things", engine.MaterialOptions { two_sided: true })
+    let material = r.material("places_material", engine.MaterialOptions { two_sided: true })
+    let snow = engine.Mesh.new()
+    let bits = engine.Mesh.new()
+    // About the sled's ground, so that what's in view is known by a sphere there.
+    let base = q.sled_y
+    for w in q.things.walls { wall_mesh(mut snow, Wall { y: w.y - base, ..w }) }
+    for k in 0..q.things.men.len() {
+        let a = Snowman { y: q.things.men[k].y - base, ..q.things.men[k] }
+        for j in 0..3u64 { ball_of_snow(mut snow, turned(a, 0.0, LUMPS[j][0], 0.0), LUMPS[j][1], if j == 2 { 1.0 } else { 0.93 }, k.to_f32() * 3.0 + j.to_f32(), 26, 16) }
+        dressed(mut bits, a, k.to_u32())
+    }
+    // Snow heaped where they've been digging.
+    for w in q.things.walls { for s in [-1.0f32, 1.0] {
+        let (x, z) = w.world(s * w.long * 0.36, w.line(0.72) + 0.95)
+        ball_of_snow(mut snow, v3(x - MID_X, w.y - base + 0.01, z - MID_Z), 0.26, 0.42, s + w.x, 16, 8)
+    } }
+    sled(mut bits, 0.0)
+    let ball = engine.Mesh.new()
+    ball_of_snow(mut ball, v3(0.0, 0.0, 0.0), BALL, 1.0, 1.7, 20, 13)
+    let hats: Vec<quests.Thing> = []
+    for k in 0..3u64 { hats.push(quests.Thing.new(mut r, material, hat_mesh(k), 0.3, 120.0)) }
+    let layout = engine.Host.layout_new("[{'at':'v','read':1}]")
+    let phone = r.tier.level == 0
+    let (bursts, flats) = if phone { (10u32, 140u32) } else { (24u32, 420u32) }
+    let size = (1 + bursts + flats) * WORDS.to_u32()
+    let buffer = engine.Host.buffer_new(size * 4, engine.STORAGE | engine.COPY_DST)
+    engine.Host.buffer_f32(buffer, 0, Vec.filled<f32>(size.to_u64(), -1000.0).view_of())
+    engine.Host.buffer_u32(buffer, 0, [bursts, 0, 0, 0])
+    let steam_buffer = engine.Host.buffer_new(10 * 32, engine.STORAGE | engine.COPY_DST)
+    q.models = .Some(Models { snow: quests.Thing.new(mut r, white, move snow, 17.0, 260.0), bits: quests.Thing.new(mut r, material, move bits, 17.0, 160.0), hats
+        ball: quests.Thing.new(mut r, white, move ball, 0.06, 60.0), cup: quests.Thing.new(mut r, material, market.cup_mesh(), 0.1, 30.0), held: Vec.filled<math.Vec3>(8, v3(0.0, 0.0, 0.0))
+        pipeline: r.veil_pipeline("snowballs", layout), bind: engine.Host.bind_new(layout, [0, engine.BUF, buffer, 0]), buffer, bursts, flats, next_burst: 0, next_flat: BALLS.to_u32(), last: -1000.0
+        steam: r.veil_pipeline("market_steam", layout), steam_bind: engine.Host.bind_new(layout, [0, engine.BUF, steam_buffer, 0]), steam_buffer })
+}
+
+/// Sends what's new to the shader, which moves and fades it by its age.
+fn Models.mark(mut a: Models, r: engine.Renderer, m: Mark) needs { engine.Host } {
+    let at: u32 = 0
+    if m.kind == BURST {
+        at = a.next_burst
+        a.next_burst = (a.next_burst + 1) % a.bursts
+    } else {
+        at = a.bursts + a.next_flat
+        // (The first few are the balls' own streaks.)
+        a.next_flat = if a.next_flat + 1 < a.flats { a.next_flat + 1 } else { BALLS.to_u32() }
+    }
+    engine.Host.buffer_f32(a.buffer, (1 + at) * 32, [m.p.x, m.p.y, m.p.z, r.time.to_f32(), m.d.x, m.d.y, m.d.z, m.kind.to_f32() * 8.0 + m.size])
+    a.last = r.time
+}
+
+pub fn Snowballs.draw(mut q: Snowballs, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player) needs { engine.Host } {
+    q.phone = r.tier.level == 0
+    let cam = me.cam
+    let far = std.f32.hypot((cam.x - MID_X.to_f64()).to_f32(), (cam.z - MID_Z.to_f64()).to_f32())
+    if q.models is .None {
+        // (Out in the city: only once a hand goes into the snow. The meadow must have its ground.)
+        if !(q.ready && far < 220.0 || q.hands != IDLE) { return }
+        q.make(mut r)
+        q.built = q.ready
+    }
+    if q.ready && !q.built {
+        q.models = .None
+        q.make(mut r)
+        q.built = true
+    }
+    let .Some(a) = std.mem.take(mut q.models) else { return }
+    let one = math.Quat.IDENTITY
+    let gone = v3(MID_X, -50.0, MID_Z)
+    let t = r.time.to_f32()
+    let wisps: Vec<f32> = []
+    if q.ready && far < 280.0 {
+        a.snow.put(v3(MID_X, q.sled_y, MID_Z), one, 1.0, places.WHITE)
+        a.bits.put(v3(MID_X, q.sled_y, MID_Z), one, 1.0, places.WHITE)
+        for k in 0..6u64 {
+            let m = q.things.men[k]
+            let h = q.hats[k]
+            if h.off { a.hats[k % 3].put(h.p, math.Quat.from_rotation_y(h.turn).mul(math.Quat.from_rotation_x(h.over)), 1.0, places.WHITE) }
+            else { a.hats[k % 3].put(v3(m.x, m.y + HAT_UP, m.z), math.Quat.from_rotation_y(m.yaw + 0.4).mul(math.Quat.from_rotation_z(if k % 2 == 0 { 0.10 } else { -0.13 })), 1.0, places.WHITE) }
+        }
+        for v in [SLED_X, q.sled_y + 0.68, SLED_Z, 0.05, 0.0, 0.0, 0.0, 0.28] { wisps.push(v) }
+    }
+    // The players.
+    let there = far < 150.0
+    for k in 0..q.team.len() {
+        let b = q.team[k]
+        let at = v3(b.x, b.y, b.z)
+        if there {
+            let pose: Option<figure.Pose> = .None
+            if crowd.rig.ready() && crowd.due(at, cam, r.frame) {
+                let (p, held) = b.pose(crowd.rig, k, t)
+                a.held[k] = held
+                pose = .Some(p)
+            }
+            crowd.act(r, cam, at, b.yaw, people.Outfit { snow: lumps(b.snow), ..b.look }, move pose)
+        }
+        let hand = at.add(math.Quat.from_rotation_y(b.yaw).mul_vec3(a.held[k].scale(b.look.scale)))
+        a.ball.put(if there && b.ball && b.cup <= 0.0 && b.cheer <= 0.0 { hand } else { gone }, one, 1.0, places.WHITE)
+        a.cup.put(if there && b.cup > 0.5 { hand } else { gone }, math.Quat.from_rotation_y(b.yaw + 1.2), 1.0, places.WHITE)
+        if there && b.cup > 0.5 { for v in [hand.x, hand.y + 0.05, hand.z, 0.030, 0.0, 0.0, 0.0, 0.18] { wisps.push(v) } }
+    }
+    // The visitor's own.
+    let (hand, turn) = me.hands.right.grip()
+    let much = q.in_hand()
+    let holds = me.hands.right.holds()
+    a.ball.put(if much > 0.0 && holds { hand } else { gone }, turn, std.f32.max(much, 0.05), places.WHITE)
+    a.cup.put(if q.cocoa > 0.0 && holds { hand } else { gone }, turn, 1.0, places.WHITE)
+    if q.cocoa > 0.0 && holds { for v in [hand.x, hand.y + 0.05, hand.z, 0.030, 0.0, 0.0, 0.0, 0.22] { wisps.push(v) } }
+    // In the air, with a streak behind each.
+    let flying = false
+    let streaks: Vec<f32> = []
+    for b in q.balls {
+        let p = b.shown()
+        a.ball.put(if b.on { p } else { gone }, math.Quat.from_rotation_x(b.age * 14.0), 1.0, places.WHITE)
+        flying = flying || b.on
+        for v in [p.x, p.y, p.z, if b.on { t } else { -1000.0f32 }, b.v.x, b.v.y, b.v.z, 40.0 + BALL] { streaks.push(v) }
+    }
+    if flying || q.flew { engine.Host.buffer_f32(a.buffer, (1 + a.bursts) * 32, streaks.view_of()) }
+    q.flew = flying
+    if flying { a.last = r.time }
+    for m in q.marks { a.mark(r, m) }
+    q.marks.clear()
+    a.snow.send(mut r)
+    a.bits.send(mut r)
+    for h in mut a.hats { h.send(mut r) }
+    a.ball.send(mut r)
+    a.cup.send(mut r)
+    if r.time - a.last < 90.0 { r.veils.push(engine.Veil { pipeline: a.pipeline, bind: a.bind, vertices: 4, instances: a.bursts * EACH + a.flats }) }
+    if wisps.len() > 0 && far < 60.0 {
+        engine.Host.buffer_f32(a.steam_buffer, 0, wisps.view_of())
+        r.veils.push(engine.Veil { pipeline: a.steam, bind: a.steam_bind, vertices: 4, instances: (wisps.len() / 8).to_u32() * 6 })
+    }
+    q.models = .Some(move a)
+    let _ = s
+}
+/// Bits a burst flies into (as in the shader).
+const EACH: u32 = 18

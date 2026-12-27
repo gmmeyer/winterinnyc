@@ -23,6 +23,8 @@ pub struct Outfit {
     pub seed: f32 = 0.32
     pub scale: f32 = 1.0
     pub width: f32 = 1.0
+    /// Snow a ball left on it: two bits (how much) for each of chest left and right, belly, back left and right, head.
+    pub snow: u32 = 0
     /// On skates, which someone else draws: no shoes.
     pub skates: bool = false
     /// Mouth open, singing.
@@ -144,9 +146,10 @@ pub fn People.dress(mut p: People, slot: u64, pos: math.Vec3, yaw: f32, outfit: 
 /// and leaves the head, hat and collar out of the eye camera.
 pub fn People.dress_turned(mut p: People, slot: u64, pos: math.Vec3, turn: math.Quat, outfit: Outfit, own: bool) {
     let i = engine.Inst { pos, turn: [turn.x, turn.y, turn.z, turn.w] }
-    let flags = outfit.cut | (outfit.hat << 2) | (outfit.bag << 5) | (outfit.hold << 7) |
-        (if outfit.scarf { 512 } else { 0 }) | (if outfit.beard { 1024 } else { 0 }) | (if own { 2048 } else { 0 }) | (if outfit.skates { 4096 } else { 0 }) | (if outfit.sings { 8192 } else { 0 })
-    i.data = [slot.to_f32(), flags.to_f32(), outfit.coat.to_f32(), outfit.skin.to_f32()]
+    // (All 24 bits a float has for whole numbers are taken: singing is the sign.)
+    let flags = outfit.cut | (outfit.hat << 2) | (outfit.bag << 5) | ((if outfit.skates { 3u32 } else { outfit.hold }) << 7) |
+        (if outfit.scarf { 512 } else { 0 }) | (if outfit.beard { 1024 } else { 0 }) | (if own { 2048 } else { 0 }) | (outfit.snow << 12)
+    i.data = [slot.to_f32(), if outfit.sings { -flags.to_f32() } else { flags.to_f32() }, outfit.coat.to_f32(), outfit.skin.to_f32()]
     i.seed = outfit.seed
     i.scale = outfit.scale
     i.size = math.Vec3.new(outfit.width, 1.0, 0.5 + 0.5 * outfit.width)
@@ -399,6 +402,8 @@ struct Citizen {
     speed: f32 = 0.0, pace: f32 = 0.0, phase: f32 = 0.0
     slot: u64 = 0, distance: f32 = 0.0, fresh: bool = true
     wait: bool = false, turns: u32 = 0
+    /// Since a snowball hit them, counting down (people_snow.blood).
+    hit: f32 = 0.0
 }
 /// Centers at shoe height, including seated people. Player collision can
 /// filter the result by elevation and use a soft radius around 0.5 m.
@@ -930,6 +935,7 @@ pub fn People.update(mut p: People, mut r: engine.Renderer, world: engine.World,
     for k in 0..p.folk.len() {
         let a = Citizen { ..p.folk[k] }
         p.move_one(mut a, world, cam, dt, r.frame)
+        a.shake_off(dt)
         p.folk[k] = a
     }
     if refresh || r.frame % 12 == 0 { p.assign(limit) }
@@ -943,6 +949,7 @@ pub fn People.update(mut p: People, mut r: engine.Renderer, world: engine.World,
             let period = if a.distance < 64.0 { 1u64 } else if a.distance < 256.0 { 2u64 } else if a.distance < 625.0 { 4u64 } else { 8u64 }
             if a.fresh || (r.frame + slot) % period == 0 {
                 let pose = posture(p.rig, a, p.time)
+                a.brushing(p.rig, mut pose, p.time)
                 let joints = p.rig.joints(pose)
                 p.skins.put(p.rig, slot, joints)
                 if a.distance < 64.0 && fog.len() < 512 {

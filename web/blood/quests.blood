@@ -18,7 +18,7 @@ pub const MARKET: u64 = 0
 pub const SKATING: u64 = 1
 pub const SHOW: u64 = 2
 pub const HOME: u64 = 3
-// (4: the snowball fight's, still to come.)
+pub const SNOWBALLS: u64 = 4
 pub const LIGHTING: u64 = 5
 pub const CAROLS: u64 = 6
 const COUNT: u64 = 7
@@ -51,6 +51,8 @@ pub struct Stage {
     pub moving: bool
     /// The use key is held down.
     pub using: bool
+    /// It was pressed this frame, offered or not.
+    pub use_key: bool
     /// Christmas Eve, 0..1: thick slow snow, few cars, a hush. And whether the camera is in a room of a house in the city (its windows look
     /// out on it, so unlike `room` the city is there, muffled).
     pub eve: f32
@@ -63,6 +65,14 @@ pub struct Stage {
     pub alone: bool
     pressed: bool
     used: bool
+    /// Ducking (`can_duck`): asked for this frame, down now, for how long the key's been held, and what the page shows.
+    duck_ask: bool
+    ducked: bool
+    duck_for: f32
+    duck_shown: bool
+    /// How far a throw is drawn back (`aim`), and as the page shows it.
+    aimed: f32
+    aim_shown: i32
     ask: str
     ask_use: str
     shown: str
@@ -95,7 +105,7 @@ pub struct Stage {
     snowing: f32
 }
 pub fn Stage.new() -> Stage {
-    Stage { active: NONE, time: 0.0, dt: 0.0, riding: false, using: false, ahead: 0.0, aside: 0.0, hurry: false, alone: false, eve: 0.0, indoors: false, pressed: false, used: false, ask: "", ask_use: "", shown: "", shown_use: "", goal: "", goal_shown: ""
+    Stage { active: NONE, time: 0.0, dt: 0.0, riding: false, using: false, ahead: 0.0, aside: 0.0, hurry: false, alone: false, eve: 0.0, indoors: false, use_key: false, duck_ask: false, ducked: false, duck_for: 0.0, duck_shown: false, aimed: -1.0, aim_shown: -1, pressed: false, used: false, ask: "", ask_use: "", shown: "", shown_use: "", goal: "", goal_shown: ""
         hide_goal: false, lines: [], left: 0.0, told: false, fresh: false, moving: false, shot: Shot { x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, shot_for: 0.0, shot_k: 0.0, saved: [], ear: engine.Camera {}, room: .None, dark: 0.0, hour: .None, cue: .None, clock: 12.0, listed: false, hour_to: -1.0, snowing: 0.0 }
 }
 
@@ -119,6 +129,14 @@ pub fn Stage.can_use(mut s: Stage, text: str) -> bool {
     s.ask_use = text.clone()
     s.used
 }
+/// Offers to duck (C, or a button on a phone); ask every frame it can be done. True while down: a tap stays down until the
+/// next one or a hop, held it's for as long as it's held.
+pub fn Stage.can_duck(mut s: Stage) -> bool {
+    s.duck_ask = true
+    s.ducked
+}
+/// Shows a small ring where one looks, closing as a throw is drawn back (0..1). Every frame it should be there.
+pub fn Stage.aim(mut s: Stage, k: f32) { s.aimed = k }
 /// The one quiet line that says what now. Set it every frame or once; it goes with the quest.
 pub fn Stage.goal(mut s: Stage, text: str) { if s.goal != text { s.goal = text.clone() } }
 /// Someone speaks (who "" for nobody in particular), after whoever is speaking now. E goes on to the next line.
@@ -236,23 +254,24 @@ pub struct Quests {
     skating: skating.Skating
     show: show.Show
     home: home.Home
+    snowballs: snowballs.Snowballs
     lighting: lighting.Lighting
     carols: carols.Carols
 }
-pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new(), show: show.Show.new(), home: home.Home.new(), lighting: lighting.Lighting.new(), carols: carols.Carols.new() } }
+pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new(), show: show.Show.new(), snowballs: snowballs.Snowballs.new(), home: home.Home.new(), lighting: lighting.Lighting.new(), carols: carols.Carols.new() } }
 
 fn Quests.card(k: u64) -> Card {
     // A line per quest.
-    match k { SKATING => skating.Skating.card(), SHOW => show.Show.card(), HOME => home.Home.card(), LIGHTING => lighting.Lighting.card(), CAROLS => carols.Carols.card(), _ => market.Market.card() }
+    match k { SKATING => skating.Skating.card(), SHOW => show.Show.card(), HOME => home.Home.card(), SNOWBALLS => snowballs.Snowballs.card(), LIGHTING => lighting.Lighting.card(), CAROLS => carols.Carols.card(), _ => market.Market.card() }
 }
 fn Quests.progress(q: Quests, k: u64) -> str {
     // A line per quest.
-    match k { SKATING => q.skating.progress(), SHOW => q.show.progress(), HOME => q.home.progress(), LIGHTING => q.lighting.progress(), CAROLS => q.carols.progress(), _ => q.market.progress() }
+    match k { SKATING => q.skating.progress(), SHOW => q.show.progress(), HOME => q.home.progress(), SNOWBALLS => q.snowballs.progress(), LIGHTING => q.lighting.progress(), CAROLS => q.carols.progress(), _ => q.market.progress() }
 }
 fn Quests.leave(mut q: Quests, k: u64, mut me: player.Player) needs { engine.Host } {
     if q.stage.active == k { q.stage.end() }
     // A line per quest.
-    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, SKATING => { q.skating.leave(mut q.stage, mut me) }, SHOW => { q.show.leave(mut q.stage, mut me) }, HOME => { q.home.leave(mut q.stage, mut me) }, LIGHTING => { q.lighting.leave(mut q.stage, mut me) }, CAROLS => { q.carols.leave(mut q.stage, mut me) }, _ => {} }
+    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, SKATING => { q.skating.leave(mut q.stage, mut me) }, SHOW => { q.show.leave(mut q.stage, mut me) }, HOME => { q.home.leave(mut q.stage, mut me) }, SNOWBALLS => { q.snowballs.leave(mut q.stage, mut me) }, LIGHTING => { q.lighting.leave(mut q.stage, mut me) }, CAROLS => { q.carols.leave(mut q.stage, mut me) }, _ => {} }
     q.stage.hush()
     q.stage.no_note()
     q.stage.shot_for = 0.0
@@ -285,12 +304,14 @@ pub fn Quests.kept(mut q: Quests, data: [u8]) {
     // A line per quest.
     let was = q.stage.kept("market")
     q.market.load(mut q.stage, was.view_of())
-    let was = q.stage.kept("skating")
+    was = q.stage.kept("skating")
     q.skating.load(mut q.stage, was.view_of())
     let was = q.stage.kept("show")
     q.show.load(mut q.stage, was.view_of())
     let was = q.stage.kept("home")
     q.home.load(mut q.stage, was.view_of())
+    was = q.stage.kept("snowballs")
+    q.snowballs.load(mut q.stage, was.view_of())
     let was = q.stage.kept("lighting")
     q.lighting.load(mut q.stage, was.view_of())
     let was = q.stage.kept("carols")
@@ -307,7 +328,9 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     let act = input.hit('E') || input.hit(13)
     q.stage.pressed = act && q.stage.shown != "" && !me.on_bike
     q.stage.used = input.hit('Q') && q.stage.shown_use != ""
+    q.stage.use_key = input.hit('Q') && !me.on_bike
     q.stage.using = input.held('Q')
+    q.stage.ducking(input)
     q.stage.ahead = std.f32.clamp(input.stick_y + (if input.held('W') { 1.0f32 } else { 0.0 }) - (if input.held('S') { 1.0f32 } else { 0.0 }), -1.0, 1.0)
     q.stage.aside = std.f32.clamp(input.stick_x + (if input.held('D') { 1.0f32 } else { 0.0 }) - (if input.held('A') { 1.0f32 } else { 0.0 }), -1.0, 1.0)
     q.stage.hurry = input.held(16)
@@ -332,6 +355,7 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     q.home.update(mut q.stage, mut me, world)
     // (No bike in the parlor.)
     if q.home.inside { for k in [69u8, 66, engine.BIKE] { input.take(k) } }
+    q.snowballs.update(mut q.stage, mut me, world)
     q.lighting.update(mut q.stage, mut me, world)
     q.carols.update(mut q.stage, mut me, world)
     if active != q.stage.active && active != NONE && q.stage.active != NONE {
@@ -343,7 +367,6 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     if !q.stage.listed {
         q.stage.listed = true
         for k in 0..COUNT {
-            if k == 4 { continue }
             let c = if k == HOME { q.home.card_now() } else { Quests.card(k) }
             engine.Host.page("quest=$k|${c.name}|${c.place}|${c.about}|${c.x}|${c.z}|${c.yaw}|${if q.stage.active == k { 1u32 } else { 0u32 }}|${q.progress(k)}")
         }
@@ -374,18 +397,32 @@ pub fn Quests.draw(mut q: Quests, mut r: engine.Renderer, world: engine.World, m
     q.skating.draw(mut q.stage, mut r, mut crowd, me, night)
     q.show.draw(mut q.stage, mut r, mut crowd, me, night, dt)
     q.home.draw(mut q.stage, mut r, world, mut crowd, me, night)
+    q.snowballs.draw(mut q.stage, mut r, mut crowd, me)
     q.lighting.draw(mut q.stage, mut r, world, mut crowd, me, mut places, night)
     q.carols.draw(mut q.stage, mut r, world, mut crowd, me, night)
 }
 /// A quest's own file has come (root.blood's file_ready; 800 and up).
 pub fn Quests.file(mut q: Quests, id: u32, data: [u8]) { q.show.file(id, data) }
-/// What quests put in a walker's way.
+/// What quests put in the way of a walker near (x, z).
 pub fn Quests.near(q: Quests, x: f64, z: f64, mut things: Vec<player.Obstacle>) {
     // A line per quest with anything solid.
     q.skating.near(mut things)
     q.show.near(x, z, mut things)
     q.home.near(x, z, mut things)
     q.lighting.near(mut things)
+    q.snowballs.near(x, z, mut things)
+}
+fn Stage.ducking(mut s: Stage, input: engine.Input) {
+    if !s.duck_ask || input.hit(32) { s.ducked = false }
+    else if input.hit('C') {
+        s.ducked = !s.ducked
+        s.duck_for = 0.0
+    }
+    if input.held('C') { s.duck_for += s.dt } else {
+        if s.duck_for > 0.4 { s.ducked = false }
+        s.duck_for = 0.0
+    }
+    s.duck_ask = false
 }
 /// What quests build: floors and walls of rooms (after update).
 pub fn Quests.build(q: Quests, mut world: engine.World) { q.home.build(mut world) }
@@ -400,6 +437,16 @@ fn Stage.tell(mut s: Stage) needs { engine.Host } {
         engine.Host.page("use=${s.ask_use}")
         s.shown_use = s.ask_use.clone()
     }
+    if s.duck_shown != s.duck_ask {
+        s.duck_shown = s.duck_ask
+        engine.Host.page(if s.duck_ask { "duck=Duck" } else { "duck=" })
+    }
+    let aim = if s.aimed < 0.0 { -1 } else { (s.aimed * 10.0).to_i32() }
+    if aim != s.aim_shown {
+        s.aim_shown = aim
+        engine.Host.page(if aim < 0 { "aim=" } else { "aim=$aim" })
+    }
+    s.aimed = -1.0
     let goal = if s.hide_goal { "" } else { s.goal.clone() }
     if s.goal_shown != goal {
         engine.Host.page("goal=$goal")

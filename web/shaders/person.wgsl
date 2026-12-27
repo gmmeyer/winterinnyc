@@ -1,8 +1,8 @@
 // tools/tailor.py supplies the pattern pieces in bind space. Outfit bits
-// select the cut, hair/hat, luggage, what is in each hand, scarf and beard.
+// select the cut, hair/hat, luggage, what is in each hand (3: nothing, and skates for shoes), scarf, beard, and from bit 12 the snow on it.
 fn deform(i: VIn, inst: Inst, time: f32, before: bool) -> Local {
   let tag = u32(i.data.w);
-  let flags = u32(inst.data.y);
+  let flags = u32(abs(inst.data.y));
   let cut = flags & 3u;
   let cap = (flags >> 2u) & 7u;
   let bag = (flags >> 5u) & 3u;
@@ -21,7 +21,7 @@ fn deform(i: VIn, inst: Inst, time: f32, before: bool) -> Local {
     case 21u: { chosen = hold == 1u; }
     case 22u, 23u: { chosen = hold == 2u; }
     case 24u, 25u: { chosen = cut == 1u; }
-    case 13u, 14u, 28u: { chosen = (flags & 4096u) == 0u; }
+    case 13u, 14u, 28u: { chosen = hold != 3u; }
     case 30u: { chosen = (flags & 1024u) != 0u; }
     default: {}
   }
@@ -113,16 +113,32 @@ fn complexion(p: vec3f, skin: vec3f, hair: vec3f, seed: f32, beard: bool, sings:
 }
 
 fn keep(v: V) -> bool {
-  if ((u32(v.inst.y) & 2048u) == 0u) { return true; }
+  if ((u32(abs(v.inst.y)) & 2048u) == 0u) { return true; }
   let tag = u32(v.data.w + .5);
   return tag > 8u && tag != 26u && tag != 29u && tag != 30u && tag != 31u && dot(v.rel,v.rel) > .036;
+}
+
+// Where snowballs hit (people.Outfit.snow): six ragged splats, each as big as is left of it (0..3).
+fn splats(p: vec3f, snow: u32, seed: f32) -> f32 {
+  var most = 0.0;
+  let rag = (noise(p.xy * 38.0 + p.z * 21.0 + seed * 60.0) - 0.5) * 0.062 + (noise(p.xy * 120.0 + p.z * 90.0) - 0.5) * 0.026;
+  for (var k = 0u; k < 6u; k++) {
+    let left = f32((snow >> (2u * k)) & 3u);
+    if (left == 0.0) { continue; }
+    var c = vec3f(select(-0.085, 0.09, k == 0u || k == 3u), select(1.12, 1.31, k < 2u || k == 3u), select(-0.13, 0.13, k < 3u));
+    if (k == 2u) { c.x = 0.02; }
+    if (k == 5u) { c = vec3f(0.035, 1.765, 0.07); }
+    let d = length((p - c) * vec3f(1, 1, 0.55)) + rag;
+    most = max(most, smoothstep(0.0, 0.016, (0.042 + 0.019 * left) - d));
+  }
+  return most;
 }
 
 fn surface(v: V) -> Surface {
   let tag = u32(v.data.w + 0.5);
   let p = v.data.xyz;
   let seed = v.seed;
-  let flags = u32(v.inst.y);
+  let flags = u32(abs(v.inst.y));
   let cut = flags & 3u;
   let coat = dye(u32(v.inst.z));
   let skin = dye(u32(v.inst.w));
@@ -141,7 +157,7 @@ fn surface(v: V) -> Surface {
   var grain = .09;
   var n = normalize(v.normal);
   switch tag {
-    case 0u: { c = complexion(p,skin,hair,seed,(flags & 1024u)!=0u,(flags & 8192u)!=0u); rough=.56; grain=.024; }
+    case 0u: { c = complexion(p,skin,hair,seed,(flags & 1024u)!=0u,v.inst.y<0.0); rough=.56; grain=.024; }
     case 31u: { c=skin*.85; }
     case 1u: { c=skin*vec3f(.99,.84,.84)*(1.0-.27*spot(p.yz-vec2f(1.66,.0),vec2f(.016,.009))); }
     case 2u,3u,30u: {
@@ -194,6 +210,11 @@ fn surface(v: V) -> Surface {
   if (F.weather.y>0.0 && !in_room(v.rel) && (tag==4u || tag==5u || tag==6u || tag==7u || tag==9u || tag==10u || tag==17u)) {
     let dust = snow_amount(n,v.world,1.0)*F.weather.y*smoothstep(1.27,1.48,p.y);
     s.color=mix(s.color,snow_color(v.world), dust*(.13+.37*smoothstep(.52,.79,noise(uv*167.0))));
+  }
+  let snow = flags >> 12u;
+  if (snow != 0u && tag != 0u && tag != 31u) {
+    let hit = splats(p, snow, seed);
+    s.color = mix(s.color, snow_color(v.world) * 0.97, hit); s.rough = mix(s.rough, .83, hit);
   }
   return s;
 }

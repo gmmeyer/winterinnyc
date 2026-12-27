@@ -92,6 +92,8 @@ What a quest calls, all of it on the `Stage` it's given (`s`) or the player (`me
 | Is the player there, looking at it | `quests.at(me, x, z, reach)`, `quests.away(me, x, z)` |
 | Offer something (E, Enter, a touch button) | `if s.prompt("Rent skates") { ... }`, every frame it can be done |
 | Use what's in the hand (Q, a click, a touch button) | `if s.can_use("Throw") { ... }`; `s.using` while it's held |
+| Hold to aim, let go to throw | `s.can_use("Throw")`, then `s.aim` 0..1 draws the ring; on touch, dragging the held button turns the view |
+| Let the player duck (C, a touch button) | `s.can_duck = true` every frame it's of use; `s.ducking` toggles, `me.stoop` 0..1 lowers body, camera and pace |
 | Start, finish, the goal line | `s.begin(quests.MARKET)`, `s.end()`, `s.goal("...")` |
 | Someone speaks, one line after another | `s.say("Nora", "...")` (who `""`: nobody), `s.quiet()`, `s.hush()` |
 | A handwritten note (L) | `s.note(lines, struck_bits, sign, seconds_open)`, `s.no_note()` |
@@ -159,6 +161,14 @@ audience, `show_hall.blood` the building, `show_front.blood` the street side. Th
 a dance, look: `node tools/show.mjs OUTDIR finale.60@0 ...` takes pictures at any beat from any view (setting 20, `winter.input(8,
 20, seconds, view + 100)`, does it in the page; without the 100 the show plays on from there). Made offline: `tools/show_dancer.py`
 (`public/show/dancers.bin`) and `tools/winter/show_music.py` (`public/audio/show_music.m4a`, whose beats and `show_steps.blood`'s are one table).
+
+**The snowball fight** (`snowballs*.blood`, Sheep Meadow) is also what lets anyone scoop a ball wherever there's snow underfoot and they
+look down at it. `snowballs.blood` has the rules and the player's hands, `_fly` the flight (steps of its own, so an arc is the same at any
+frame rate; `blood test` runs its tests) and what a ball meets, `_team` how the others play, `_pose` their bodies, `_stage` what's drawn. Powder, splats, dents and the snow
+at the view's edges are one buffer of marks in `shaders/snowballs.wgsl`. Snow on a coat is `Outfit.snow` (two bits a place; `person.wgsl`),
+for anybody in the crowd; `Citizen.hit` makes a passer-by brush it off (`people_snow.blood`). The export `game_snow` tells the tools the state
+of the game and every ball. `quests.mjs` parts: `snow-keys`, `snow-touch`, `snow-leave`, and `snow-throws` (the same arc at 30, 60 and 144
+frames a second; no ball through a wall, a tree or a person).
 
 ## A landmark of our own
 

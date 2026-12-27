@@ -36,6 +36,8 @@ pub struct Hand {
 pub struct Hands {
     pub left: Hand = Hand {}
     pub right: Hand = Hand {}
+    /// The chest turned, drawing back (-) or letting fly (+), seen from outside (radians).
+    pub wind: f32 = 0.0
     /// How heavy and awkward it all is, 0..1 (a tree): slower on foot, a little unsteady on the bike.
     pub load: f32 = 0.0
     /// In first person: the view the hands follow, a little late.
@@ -136,6 +138,11 @@ fn Player.hold(mut p: Player, rig: figure.Rig, mut pose: figure.Pose, at: Spot, 
     p.hands.yaw += turn_to(p.hands.yaw, p.yaw) * k
     p.hands.yaw = p.yaw - std.f32.clamp(turn_to(p.hands.yaw, p.yaw), -0.22, 0.22)
     p.hands.pitch += (p.pitch - p.hands.pitch) * k
+    if p.hands.wind != 0.0 && !own && !away {
+        if p.facts.speed < 0.3 { snowballs.stance(rig, mut pose, std.f32.min(std.f32.abs(p.hands.wind) * 1.7, 1.0), std.f32.smoothstep(-0.4, 0.3, p.hands.wind)) }
+        for b in [figure.SPINE_2, figure.CHEST] { rig.twist(mut pose, b, math.Quat.from_rotation_y(p.hands.wind * 0.5)) }
+        rig.twist(mut pose, figure.HEAD, math.Quat.from_rotation_y(-p.hands.wind * 0.85))
+    }
     for i in 0..2u64 {
         let h = if i == 0 { p.hands.left } else { p.hands.right }
         // What's shown changes with the hand down.
@@ -184,7 +191,7 @@ priv fn Player.grasp(p: Player, rig: figure.Rig, mut pose: figure.Pose, mut h: H
         wrist = there
         if h.was == .Shoulder { wrist = shoulder.add(facing.mul_vec3(math.Vec3.new(0.19 * side, 0.17, 0.42))) }
     }
-    let pole = facing.mul_vec3(math.Vec3.new(side * 0.55, -1.0, -0.45))
+    let pole = facing.mul_vec3(if h.to.z < 0.1 && !own { math.Vec3.new(side * 0.9, -0.55, -0.35) } else { math.Vec3.new(side * 0.55, -1.0, -0.45) })
     rig.reach(mut pose, arm, was.lerp(wrist, k), pole)
     // At rest the hand points out sideways, palm down. Ahead; then on its edge round a cup, palm up under a Palm.
     let ahead = math.Quat.from_rotation_y(side * (if h.was == .Bag { -1.45 } else { -1.15 }))

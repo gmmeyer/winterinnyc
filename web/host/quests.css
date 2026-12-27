@@ -1,6 +1,6 @@
 /* What quests show (quests.ts): quiet things, over the city. */
 #goal{position:absolute;top:var(--top);left:50%;translate:-50% 0;display:flex;align-items:center;gap:4px;max-width:min(470px,calc(100% - 520px))}
-#goal-text,#goal-leave,#prompt,#use{border:0;color:inherit;text-shadow:inherit;background:none}
+#goal-text,#goal-leave,#prompt,#use,#duck{border:0;color:inherit;text-shadow:inherit;background:none}
 #goal-text{padding:6px 4px;font-size:15px;line-height:1.3;text-align:center;text-wrap:balance}
 #goal-leave{display:none;flex:none;width:40px;height:40px;font-size:20px;border-radius:50%}
 #goal-keys{position:absolute;top:100%;left:50%;translate:-50% 0;white-space:nowrap;font-size:13px;opacity:.9;transition:opacity 1.4s}
@@ -12,9 +12,13 @@
 #say b{display:block;font:600 15px/1.3 var(--signface);color:var(--lamp)}
 #say.nobody{font-style:italic}
 #offers{display:flex;justify-content:center;gap:10px}
-#prompt,#use{display:flex;align-items:center;gap:7px;min-height:42px;padding:0 18px 0 12px;border-radius:21px;background:rgb(18 26 37 / .62);font-size:16px;font-weight:600;text-shadow:none}
-#use{font-weight:400}
-#prompt kbd,#use kbd{margin:0;font-size:14px}
+#prompt,#use,#duck{display:flex;align-items:center;gap:7px;min-height:42px;padding:0 18px 0 12px;border-radius:21px;background:rgb(18 26 37 / .62);font-size:16px;font-weight:600;text-shadow:none}
+#use,#duck{font-weight:400}
+#prompt kbd,#use kbd,#duck kbd{margin:0;font-size:14px}
+
+/* Where a throw goes: a soft ring that closes as the arm goes back. */
+#aim{position:absolute;left:50%;top:50%;width:calc(46px - 26px * var(--k,0));aspect-ratio:1;translate:-50% -50%;border:1.5px solid rgb(255 255 255 / calc(.35 + .5 * var(--k,0)));border-radius:50%;
+  box-shadow:0 0 3px rgb(20 30 45 / .7),inset 0 0 3px rgb(20 30 45 / .5);transition:width .1s linear;pointer-events:none}
 
 /* The note: held up at the lower left, away again by itself. */
 #hud #note{position:absolute;left:max(4vw,var(--left));bottom:-12px;width:min(330px,78vw,72vh);padding:0;border:0;background:none;
@@ -31,7 +35,7 @@
 @keyframes pen{from{stroke-dashoffset:1;opacity:0}1%{opacity:1}to{stroke-dashoffset:0;opacity:1}}
 
 /* Under two thumbs. */
-.touch #prompt kbd,.touch #use kbd,.touch #goal-keys{display:none}
+.touch #prompt kbd,.touch #use kbd,.touch #duck kbd,.touch #goal-keys{display:none}
 .touch #prompt{padding:0 22px;min-height:50px;border-radius:25px;background:var(--snow);color:var(--ink)}
 /* (Not moved by translate: the Sip button in it goes by the window.) */
 .touch #talk{translate:none;left:0;right:0;margin:auto;bottom:var(--bottom);width:min(620px,calc(100% - 400px));gap:10px}
@@ -44,6 +48,8 @@
 .touch.errand #hints-touch,.touch.errand #sideways{display:none}
 #hud .touch-use{display:none}
 .touch #use{position:fixed;right:calc(var(--right) + 6px);bottom:calc(var(--bottom) + 166px);width:62px;height:62px;min-height:0;padding:0;justify-content:center;border-radius:50%;
+  border:2px solid rgb(255 255 255 / .45);background:rgb(18 26 37 / .5);font-weight:600;font-size:14px}
+.touch #duck{position:fixed;right:calc(var(--right) + 80px);bottom:calc(var(--bottom) + 166px);width:62px;height:62px;min-height:0;padding:0;justify-content:center;border-radius:50%;
   border:2px solid rgb(255 255 255 / .45);background:rgb(18 26 37 / .5);font-weight:600;font-size:14px}
 @media (max-width:760px),(orientation:portrait){
   #goal{max-width:calc(100% - 300px)}

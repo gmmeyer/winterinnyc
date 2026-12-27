@@ -1,0 +1,839 @@
+/// A snowball fight on the Sheep Meadow: Josie and her people are one short. Two teams, low walls of snow, trees to hide behind,
+/// three snowmen in hats behind each wall. The first side to lose its hats has lost; then everybody shakes off the snow and Aunt Bea
+/// pours hot chocolate. Nobody keeps count of who was hit.
+///
+/// And anywhere there's snow one can scoop up a ball and throw it: Q, or a button that shows while one looks down at the snow.
+///
+/// snowballs_fly.blood is the flight and what stands in its way, snowballs_team.blood the others, snowballs_pose.blood how they
+/// move, snowballs_stage.blood the drawing.
+namespace snowballs
+
+// How far the afternoon is.
+const CALLING: u32 = 0
+const PLAYING: u32 = 1
+const TOGETHER: u32 = 2
+
+// What the visitor's hands are at.
+const IDLE: u32 = 0
+const DIG: u32 = 1
+const HAVE: u32 = 2
+const DRAW: u32 = 3
+const SWING: u32 = 4
+/// How long scooping and pressing takes, and drawing back as far as an arm goes (s).
+const DIG_FOR: f32 = 0.95
+const DRAW_FOR: f32 = 0.70
+
+/// Something for the shader (snowballs.wgsl) to show from now on.
+const BURST: u32 = 1
+const SPLAT_ON: u32 = 2
+const DENT: u32 = 3
+const PRINT: u32 = 4
+const EYE: u32 = 6
+@derive(Copy)
+struct Mark { kind: u32, p: math.Vec3, d: math.Vec3, size: f32 }
+
+/// A hat on its way down, or lying where it fell.
+@derive(Copy)
+struct Fallen { off: bool = false, p: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }, v: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }, turn: f32 = 0.0, spin: f32 = 0.0, rest: bool = false, over: f32 = 0.0 }
+
+@derive(Copy)
+struct Sounds { on: bool = false, scoop: u32 = 0, toss: u32 = 0, burst: u32 = 0, coat: u32 = 0, hat: u32 = 0, sip: u32 = 0, pour: u32 = 0 }
+
+pub struct Snowballs {
+    step: u32
+    /// The round is on: they throw in earnest, at the visitor too.
+    playing: bool
+    wins: u32
+    games: u32
+    clock: f32
+    /// A moment's peace at the start, and since the last ball thrown at the visitor (s).
+    grace: f32
+    since_me: f32
+    helped: bool
+    won: bool
+    phone: bool
+    ready: bool
+    /// The models have the meadow's walls in them; balls were in the air last frame; the ground under the sled.
+    built: bool
+    flew: bool
+    sled_y: f32
+    things: Things
+    team: Vec<Actor>
+    balls: Vec<Ball>
+    hats: [Fallen; 6]
+    marks: Vec<Mark>
+    seed: u32
+    /// What stands about where one is (trees, posts), and where that was; cars and passers-by while a ball is in the air.
+    posts: Vec<Post>
+    posts_x: f64
+    posts_z: f64
+    posts_in: f32
+    cars: Vec<Post>
+    folk: Vec<Body>
+    hit_folk: Vec<(u32, u64)>
+    // The visitor.
+    hands: u32
+    t: f32
+    power: f32
+    thrown: u32
+    holding: bool
+    eager: bool
+    tucked: bool
+    snow: [f32; 6]
+    looked: f32
+    age: f32
+    cocoa: f32
+    sip: f32
+    called: bool
+    chat: f32
+    mocked: f32
+    sounds: Sounds
+    models: Option<Models>
+}
+pub fn Snowballs.new() -> Snowballs {
+    let balls: Vec<Ball> = []
+    for _k in 0..BALLS { balls.push(Ball {}) }
+    Snowballs { step: CALLING, playing: false, wins: 0, games: 0, clock: 0.0, grace: 0.0, since_me: 0.0, helped: false, won: false, phone: false, ready: false, built: false, flew: false, sled_y: 0.0, things: Things.new(), team: [], balls
+        hats: [Fallen {}; 6], marks: [], seed: 41, posts: [], posts_x: 0.0, posts_z: 0.0, posts_in: 0.0, cars: [], folk: [], hit_folk: [], hands: IDLE, t: 0.0, power: 0.0, thrown: 0, holding: false, eager: false
+        tucked: false, snow: [0.0; 6], looked: 0.0, age: 0.0, cocoa: 0.0, sip: 0.0, called: false, chat: 0.0, mocked: 0.0, sounds: Sounds {}, models: .None }
+}
+/// At most this many in the air.
+const BALLS: u64 = 12
+
+pub fn Snowballs.card() -> quests.Card {
+    quests.Card { id: "snowballs", name: "A snowball fight", place: "Sheep Meadow, Central Park", about: "Josie's side is one short. Scoop, throw, duck, and mind the cocoa", x: 797.9, z: -1613.2, yaw: 236.0 }
+}
+
+// ---- Progress ----
+
+fn Snowballs.left(q: Snowballs, side: u32) -> u32 {
+    if !q.ready { return 3 }
+    let n: u32 = 0
+    for k in 0..3u64 { if q.things.men[(side * 3).to_u64() + k].hat { n += 1 } }
+    n
+}
+pub fn Snowballs.progress(q: Snowballs) -> str {
+    if q.playing { return "${3 - q.left(1)} of 3 hats" }
+    if q.games == 0 { "" } else if q.wins == 0 { "Good sport: they want a rematch" } else if q.wins == 1 { "Won a round, and they want another" } else { "Won ${q.wins} rounds, and they want another" }
+}
+fn Snowballs.keep(q: Snowballs, mut s: quests.Stage) needs { engine.Host } {
+    let off: u32 = 0
+    if q.ready && q.playing { for k in 0..6u64 { if !q.things.men[k].hat { off |= 1u32 << k.to_u32() } } }
+    s.keep("snowballs", [1, q.wins, q.games, off, if s.active == quests.SNOWBALLS && q.playing { 1 } else { 0 }])
+}
+pub fn Snowballs.load(mut q: Snowballs, mut s: quests.Stage, kept: [u32]) {
+    if kept.len() < 5 || kept[0] != 1 { return }
+    q.wins = kept[1]
+    q.games = kept[2]
+    q.called = true
+    if kept[4] == 1 {
+        s.active = quests.SNOWBALLS
+        q.step = PLAYING
+        q.playing = true
+        q.grace = 6.0
+        for k in 0..6u64 { q.hats[k].off = (kept[3] >> k.to_u32()) & 1 == 1 }
+    }
+}
+pub fn Snowballs.leave(mut q: Snowballs, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    q.playing = false
+    q.step = CALLING
+    q.called = true
+    q.empty(mut me)
+    q.cocoa = 0.0
+    q.tucked = false
+    me.stoop = 0.0
+    q.dress()
+    q.keep(mut s)
+}
+fn Snowballs.empty(mut q: Snowballs, mut me: player.Player) {
+    if q.holding {
+        me.hands.right = player.Hand { carry: .None, ..me.hands.right }
+        me.hands.left = player.Hand { carry: .None, ..me.hands.left }
+        me.hands.wind = 0.0
+    }
+    q.holding = false
+    q.hands = IDLE
+}
+
+/// Hats on, coats clean, everyone in their places.
+fn Snowballs.dress(mut q: Snowballs) {
+    for k in 0..6u64 { q.hats[k] = Fallen {} }
+    for m in mut q.things.men { m.hat = true }
+    for k in 0..q.team.len() {
+        q.team[k].cup = 0.0
+        q.team[k].brush = 0.0
+        q.team[k].cheer = 0.0
+        q.team[k].laugh = 0.0
+        q.team[k].throws = 0
+        q.team[k].spot = 99
+    }
+    for k in 0..q.team.len() {
+        let a = q.team[k]
+        let next = q.free_spot(k.to_u32(), a.team, a.kid)
+        q.team[k].spot = next
+        q.team[k].state = RUN
+        q.team[k].t = 0.0
+        let to = SPOTS[next.to_u64()]
+        q.send_to(k, to.x, to.z, 3.2)
+    }
+}
+
+// ---- The rules ----
+
+/// What passes by and could be hit, looked up only while a ball is in the air. And tells whoever was hit.
+pub fn Snowballs.about(mut q: Snowballs, traffic: traffic.Traffic, mut crowd: people.People, me: player.Player) {
+    for (key, place) in q.hit_folk { crowd.snowed(key, place) }
+    q.hit_folk.clear()
+    q.cars.clear()
+    q.folk.clear()
+    let flying = false
+    for b in q.balls { if b.on { flying = true } }
+    if !flying { return }
+    for c in traffic.near(me.x, me.z, 34.0) { q.cars.push(Post { x: c.x, z: c.z, half_x: c.half_width, half_z: c.half_length, yaw: c.yaw, low: c.y, high: c.y + c.height, round: false }) }
+    for a in crowd.folk {
+        if std.f64.abs(a.pos.x - me.x) + std.f64.abs(a.pos.z - me.z) > 45.0 { continue }
+        q.folk.push(Body { x: a.pos.x.to_f32(), y: a.pos.y, z: a.pos.z.to_f32(), tall: a.look.scale * (if a.action == people.SIT { 1.35 } else { 1.8 }), who: a.key | 0x80000000, yaw: a.yaw })
+    }
+    // Another quest's people (ours are known already).
+    for a in crowd.cast { if std.f32.hypot(a.x - MID_X, a.z - MID_Z) > 60.0 { q.folk.push(Body { x: a.x, y: a.y, z: a.z, tall: 1.6, who: NOBODY - 1 }) } }
+}
+/// What of theirs the visitor can bump into.
+pub fn Snowballs.near(q: Snowballs, x: f64, z: f64, mut out: Vec<player.Obstacle>) {
+    if !q.ready || std.f64.abs(x - MID_X.to_f64()) > 30.0 || std.f64.abs(z - MID_Z.to_f64()) > 30.0 { return }
+    for w in q.things.walls {
+        let n = std.f32.ceil(w.long / 0.7).to_u32()
+        for k in 0..n {
+            let u = ((k.to_f32() + 0.5) / n.to_f32()) * 2.0 - 1.0
+            let (ox, oz) = w.world(u * w.long * 0.5, w.line(u))
+            out.push(player.Obstacle { x: ox.to_f64(), z: oz.to_f64(), half_x: w.long / n.to_f32() * 0.5 + 0.02, half_z: 0.24, yaw: w.yaw - std.f32.atan(2.0 * w.bend * u / (w.long * 0.5)), low: w.y - 0.5, high: w.y + 0.95 })
+        }
+    }
+    for m in q.things.men { out.push(player.Obstacle { x: m.x.to_f64(), z: m.z.to_f64(), half_x: 0.24, half_z: 0.24, low: m.y - 0.5, high: m.y + 1.5 }) }
+    for a in q.team { out.push(player.Obstacle { x: a.x.to_f64(), z: a.z.to_f64(), half_x: 0.06, half_z: 0.06, low: a.y, high: a.y + 1.7 }) }
+    out.push(player.Obstacle { x: SLED_X.to_f64(), z: SLED_Z.to_f64(), half_x: 0.24, half_z: 0.5, yaw: 0.5, low: 0.0, high: 100.0 })
+}
+
+pub fn Snowballs.update(mut q: Snowballs, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    let dt = std.f32.min(s.dt, 0.1)
+    let on = s.active == quests.SNOWBALLS
+    let far = quests.away(me, MID_X.to_f64(), MID_Z.to_f64())
+    if on && far > 90.0 { s.hide_goal = true }
+    if q.sounds.on == false && (far < 80.0 || q.hands != IDLE) {
+        q.sounds = Sounds { on: true, scoop: s.sound("snow_scoop"), toss: s.sound("snow_toss"), burst: s.sound("snow_burst"), coat: s.sound("snow_coat"), hat: s.sound("snow_hat"), sip: s.sound("market_sip"), pour: s.sound("market_pour") }
+    }
+    q.look_round(me, dt)
+    if far < 220.0 && !q.ready { q.build(world) }
+    q.things.bodies.clear()
+    if q.ready && far < 150.0 {
+        if q.phone || q.team.len() > 0 || q.models is .Some(_) { q.gather(q.phone) }
+        for k in 0..q.team.len() { let a = q.team[k]; q.things.bodies.push(Body { x: a.x + a.lean * 0.34, y: a.y, z: a.z, tall: a.tall(), wide: 0.225 * a.look.scale, who: k.to_u32() }) }
+    }
+    if !me.fly { q.things.bodies.push(Body { x: me.x.to_f32(), y: me.y.to_f32(), z: me.z.to_f32(), tall: 1.74 - 0.72 * me.stoop, who: ME }) }
+    for b in q.folk { q.things.bodies.push(b) }
+    if q.ready && far < 150.0 && q.team.len() > 0 {
+        q.afternoon(mut s, mut me, on, far, dt)
+        for k in 0..q.team.len() {
+            q.think(k, me, dt)
+            q.walk(k, me, world, dt)
+        }
+        q.tumble(dt)
+    }
+    q.scoop(mut s, mut me, world, on, dt)
+    q.duck(mut s, mut me, on, far, dt)
+    q.flight(mut s, mut me, world, dt)
+    for k in 0..6u64 { q.snow[k] = std.f32.max(q.snow[k] - dt, 0.0) }
+    me.lumps = lumps(q.snow)
+}
+
+/// The trees and posts near enough to be hit, from the tiles' things.
+fn Snowballs.look_round(mut q: Snowballs, me: player.Player, dt: f32) {
+    q.posts_in -= dt
+    if q.posts_in <= 0.0 || std.f64.abs(me.x - q.posts_x) + std.f64.abs(me.z - q.posts_z) > 8.0 {
+        q.posts_in = 2.0
+        q.posts_x = me.x
+        q.posts_z = me.z
+        q.posts.clear()
+        for t in me.tiles {
+            if t.x > me.x + 45.0 || t.x + 500.0 < me.x - 45.0 || t.z > me.z + 45.0 || t.z + 500.0 < me.z - 45.0 { continue }
+            for o in t.things {
+                if std.f64.abs(o.x - me.x) > 45.0 || std.f64.abs(o.z - me.z) > 45.0 { continue }
+                // (Trees say 3 m: high enough to walk into. They go on.)
+                let tall = o.high - o.low > 3.4
+                let round = o.half_x == o.half_z
+                q.posts.push(Post { x: o.x.to_f32(), z: o.z.to_f32(), half_x: o.half_x * (if round && tall { 1.12 } else { 1.0 }), half_z: o.half_z, yaw: o.yaw, low: o.low, high: o.high + (if tall { 5.0 } else { 0.0 }), round })
+            }
+        }
+    }
+    q.things.posts.clear()
+    for o in q.posts { q.things.posts.push(o) }
+    for o in q.cars { q.things.posts.push(o) }
+}
+/// Puts the walls and snowmen on the ground, once it's there.
+fn Snowballs.build(mut q: Snowballs, world: engine.World) {
+    let walls: Vec<Wall> = []
+    let men: Vec<Snowman> = []
+    let .Some(low) = world.terrain_under(SLED_X.to_f64(), 60.0, SLED_Z.to_f64(), 75.0) else { return }
+    for w in WALLS {
+        let .Some(f) = world.terrain_under(w.x.to_f64(), 60.0, w.z.to_f64(), 75.0) else { return }
+        walls.push(Wall { y: f.y, ..w })
+    }
+    for k in 0..MEN.len() {
+        let m = MEN[k]
+        let .Some(f) = world.terrain_under(m.x.to_f64(), 60.0, m.z.to_f64(), 75.0) else { return }
+        // (One knocked off before the page was closed lies by its snowman.)
+        if q.hats[k].off { q.hats[k] = Fallen { off: true, p: v3(m.x + 0.8, f.y + 0.06, m.z + 0.3), rest: true, over: 1.45, turn: k.to_f32() } }
+        men.push(Snowman { y: f.y, hat: !q.hats[k].off, ..m })
+    }
+    q.sled_y = low.y
+    q.things.walls = walls
+    q.things.men = men
+    q.ready = true
+}
+
+fn speaks(k: u64) -> str { member(k).name }
+/// Something short from one of them, if nobody is speaking and nobody has for a while.
+fn Snowballs.quip(mut q: Snowballs, mut s: quests.Stage, who: str, text: str, every: f32) {
+    if !s.quiet() || q.chat < every { return }
+    q.chat = 0.0
+    s.say(who, text)
+}
+
+/// From the call across the snow to the last of the cocoa.
+fn Snowballs.afternoon(mut q: Snowballs, mut s: quests.Stage, mut me: player.Player, on: bool, far: f32, dt: f32) needs { engine.Host } {
+    q.clock += dt
+    q.chat += dt
+    q.since_me += dt
+    q.grace = std.f32.max(q.grace - dt, 0.0)
+    let (px, pz) = (me.x.to_f32(), me.z.to_f32())
+    if q.step == CALLING {
+        // Josie, at the end of the wall, looking for one more.
+        let post = v3(800.7, 0.0, -1611.6)
+        if q.team[0].state != STAND {
+            q.team[0].state = STAND
+            q.team[0].ball = true
+            q.team[0].spot = 99
+            q.send_to(0, post.x, post.z, 2.6)
+        }
+        let a = q.team[0]
+        let d = std.f32.hypot(px - a.x, pz - a.z)
+        if d < 34.0 { q.team[0].face = std.f32.atan2(px - a.x, pz - a.z) } else { q.team[0].face = 0.3 }
+        if s.active != quests.NONE { return }
+        if d < 24.0 && !q.called && !me.fly && !me.on_bike && s.quiet() {
+            q.called = true
+            q.team[0].wave = 4.0
+            s.say("Josie", "Hey! You there! We're one short. Want to be on our side?")
+        }
+        if d > 6.0 && d < 24.0 && part(q.clock / 11.0) < 0.02 { q.team[0].wave = 2.6 }
+        if quests.at(me, a.x.to_f64(), a.z.to_f64(), 4.2) && s.prompt("Join the snowball fight") { q.begin(mut s) }
+        return
+    }
+    if q.step == PLAYING {
+        let mine = q.left(0)
+        let theirs = q.left(1)
+        if on {
+            let ours = match mine { 3 => "", 2 => ". They've had one of ours", _ => ". We have one left too" }
+            s.goal(match theirs { 3 => "Knock the hats off their three snowmen$ours", 2 => "Two hats to go$ours", _ => "One hat to go$ours" })
+        }
+        if q.grace > 0.0 && q.grace < 7.0 && q.hands == IDLE && q.thrown == 0 { q.quip(mut s, "Dev", if q.phone { "Scoop first. Then hold the throw button, drag to aim, and let go." } else { "Scoop first. Then hold to draw back, look where you want it, and let go." }, 5.0) }
+        if q.clock > 16.0 && q.clock < 60.0 && !q.tucked && me.stoop < 0.1 && q.thrown > 1 { q.quip(mut s, "Josie", if q.phone { "When they stand up, duck!" } else { "When they stand up, duck! That's C." }, 40.0) }
+        if mine > 0 && theirs > 0 { return }
+        q.won = theirs == 0
+        q.playing = false
+        q.step = TOGETHER
+        q.clock = 0.0
+        q.games += 1
+        if q.won { q.wins += 1 }
+        q.empty(mut me)
+        q.tucked = false
+        s.hush()
+        if q.won {
+            s.say("Josie", "That's all three! We did it, we DID it!")
+            s.say("Aunt Bea", "Beaten fair and square. Shake yourselves off, everybody, there's cocoa on the sled.")
+        } else {
+            s.say("Pip", "Ha! All your hats! Every one!")
+            s.say("Aunt Bea", "Good game, good game. Shake yourselves off, everybody, there's cocoa on the sled.")
+        }
+        for k in 0..q.team.len() {
+            q.team[k].state = STAND
+            q.team[k].t = 0.0
+            q.team[k].ball = false
+            q.team[k].cheer = if (q.team[k].team == 0) == q.won { 2.6 + 0.6 * q.chance() } else { 0.0 }
+            q.team[k].laugh = if (q.team[k].team == 0) == q.won { 0.0 } else { 2.0 }
+            q.team[k].gx = q.team[k].x
+            q.team[k].gz = q.team[k].z
+            q.team[k].ways = 0
+        }
+        q.keep(mut s)
+        return
+    }
+    // Together, round the sled.
+    let n = q.team.len()
+    for k in 0..n {
+        let start = 2.4 + 0.25 * k.to_f32()
+        if q.clock - dt < start && q.clock >= start { q.team[k].brush = 2.3 }
+        if q.clock - dt < start + 2.4 && q.clock >= start + 2.4 {
+            // A ring with room for one more to the north.
+            let round = 0.75 + (6.2831853 - 1.5) * k.to_f32() / (n - 1).to_f32()
+            let (sn, cs) = std.f32.sin_cos(round)
+            q.send_to(k, SLED_X - sn * 1.75, SLED_Z - cs * 1.75, if q.team[k].kid { 3.0 } else { 1.6 })
+        }
+        if q.clock > start + 2.4 {
+            let a = q.team[k]
+            let d = std.f32.hypot(px - SLED_X, pz - SLED_Z)
+            q.team[k].face = if d < 5.0 && (k + (q.clock / 5.0).to_u64()) % 3 != 0 { std.f32.atan2(px - a.x, pz - a.z) } else { std.f32.atan2(SLED_X - a.x, SLED_Z - a.z) }
+            if a.speed < 0.2 && q.clock > 9.0 + 0.7 * k.to_f32() { q.team[k].cup = std.f32.min(a.cup + dt * 2.0, 1.0) }
+        }
+        // They wiped it off; so does the visitor, by now.
+    }
+    if q.clock > 3.0 { for k in 0..6u64 { q.snow[k] = std.f32.max(q.snow[k] - dt * 6.0, 0.0) } }
+    let there = std.f32.hypot(px - SLED_X, pz - SLED_Z)
+    if on {
+        s.goal(if q.cocoa > 0.0 { "" } else { "Shake off the snow, and have something warm by the sled" })
+        if q.clock > 6.5 && there < 3.4 && q.cocoa <= 0.0 && quests.at(me, SLED_X.to_f64(), SLED_Z.to_f64(), 3.4) && s.prompt("Take a hot chocolate") {
+            q.cocoa = 1.0
+            let _ = s.play_here(q.sounds.pour, 0.45, 1.1)
+            s.hush()
+            s.say("Aunt Bea", if q.games < 2 { "Here you are. Extra marshmallows for whoever turns up out of nowhere and joins in." } else { "You know the way by now. Both hands, it's hot." })
+            s.say(if q.won { "Pip" } else { "Josie" }, if q.won { "Rematch! We want a rematch! After this one." } else { "We nearly had them. Again? When my nose is warm." })
+            s.end()
+            q.keep(mut s)
+        }
+        // (Whoever just strolls off has had enough.)
+        if far > 70.0 && q.cocoa <= 0.0 {
+            s.end()
+            q.keep(mut s)
+        }
+    } else if s.active == quests.NONE {
+        if q.cocoa > 0.0 { q.drink(mut s) }
+        if far > 45.0 || q.clock > 400.0 {
+            q.step = CALLING
+            q.dress()
+            return
+        }
+        for k in [0u64, if q.team.len() > 3 { 3u64 } else { 0u64 }] {
+            let a = q.team[k]
+            if s.quiet() && q.clock > 8.0 && quests.at(me, a.x.to_f64(), a.z.to_f64(), 2.7) && s.prompt("Play another round") {
+                q.begin(mut s)
+                return
+            }
+        }
+    }
+}
+fn part(x: f32) -> f32 { x - std.f32.floor(x) }
+
+fn Snowballs.begin(mut q: Snowballs, mut s: quests.Stage) needs { engine.Host } {
+    let again = q.games > 0
+    s.hush()
+    q.step = PLAYING
+    q.playing = true
+    q.clock = 0.0
+    q.chat = 0.0
+    q.grace = if again { 6.0 } else { 14.0 }
+    q.helped = false
+    q.thrown = 0
+    q.eager = false
+    q.cocoa = 0.0
+    q.sip = 0.0
+    q.dress()
+    s.begin(quests.SNOWBALLS)
+    if again {
+        s.say("Josie", "Same again! Hats on, everybody. Go, go!")
+    } else {
+        s.say("Josie", "Yes! Get behind our wall, quick. See their snowmen? First side to lose all three hats has lost.")
+        s.say("Aunt Bea", "And mind the cocoa! It's on the sled!")
+    }
+    q.keep(mut s)
+}
+
+/// Sips: six to a cup.
+fn Snowballs.drink(mut q: Snowballs, mut s: quests.Stage) needs { engine.Host } {
+    if s.can_use("Sip") && q.sip <= 0.0 { q.sip = 0.001 }
+    if q.sip <= 0.0 { return }
+    let was = q.sip
+    q.sip += s.dt
+    if was < 0.62 && q.sip >= 0.62 { let _ = s.play_here(q.sounds.sip, 0.4, 1.0) }
+    if q.sip > 2.1 {
+        q.sip = 0.0
+        q.cocoa = std.f32.max(q.cocoa - 0.17, 0.0)
+        if q.cocoa < 0.05 { q.cocoa = 0.0 }
+    }
+}
+
+// ---- The visitor's hands ----
+
+/// Down out of sight: C, or a button. A tap stays down until the next one or a run; held, for as long as it's held.
+fn Snowballs.duck(mut q: Snowballs, mut s: quests.Stage, mut me: player.Player, on: bool, far: f32, dt: f32) {
+    let can = !me.on_bike && !me.led.on && !me.fly && (on && q.playing && far < 60.0 || q.hands != IDLE)
+    if can { q.tucked = s.can_duck() } else { q.tucked = false }
+    let want = if !can { 0.0f32 } else if q.hands == DIG && q.t < DIG_FOR * 0.8 { 0.9 } else if q.tucked { 1.0 } else { 0.0 }
+    if want == 0.0 && me.stoop <= 0.0 { return }
+    me.stoop += (want - me.stoop) * ease(dt, if want > me.stoop { 9.0 } else { 7.5 })
+    if want == 0.0 && me.stoop < 0.01 { me.stoop = 0.0 }
+}
+
+fn Snowballs.scoop(mut q: Snowballs, mut s: quests.Stage, mut me: player.Player, world: engine.World, on: bool, dt: f32) needs { engine.Host } {
+    let there = std.f64.abs(me.x - MID_X.to_f64()) < 45.0 && std.f64.abs(me.z - MID_Z.to_f64()) < 45.0
+    let fight = on && q.playing && there
+    let full = q.cocoa > 0.0 || me.hands.right.carry != .None && !q.holding || me.hands.left.carry != .None && !q.holding
+    let can = !me.on_bike && !me.led.on && !me.fly && me.grounded && !full && (fight || s.active == quests.NONE)
+    if q.cocoa > 0.0 {
+        // The cup, in both persons.
+        q.holding = true
+        me.hands.right.carry = .Cup
+        me.hands.right.lift = if q.sip > 0.0 { std.f32.smoothstep(0.0, 0.55, q.sip) * (1.0 - std.f32.smoothstep(1.35, 2.0, q.sip)) } else { 0.0 }
+        me.hands.left.carry = .None
+        q.hands = IDLE
+        return
+    }
+    if q.hands == IDLE && q.holding && me.hands.right.carry == .Cup { q.empty(mut me) }
+    if q.hands != IDLE && !can && !(q.hands != DIG && !me.grounded && !me.on_bike) {
+        q.empty(mut me)
+        return
+    }
+    q.t += dt
+    match q.hands {
+        IDLE => {
+            if !can { return }
+            let snowy = fight || me.facts.surface == player.SNOW
+            // Out in the city it's only offered to whoever stops and looks at the snow; the key always works.
+            q.looked = if me.pitch < -0.62 && me.facts.speed < 0.4 && snowy { q.looked + dt } else { 0.0 }
+            let asked = if fight || q.looked > 0.45 { s.can_use(if fight { "Scoop" } else { "Scoop snow" }) || fight && q.eager } else { s.use_key && s.quiet() }
+            if asked && snowy {
+                q.hands = DIG
+                q.eager = false
+                q.t = 0.0
+                q.holding = true
+                let _ = s.play_here(q.sounds.scoop, 0.5, 0.95 + 0.1 * q.chance())
+            }
+        }
+        DIG => {
+            let _ = s.can_use("Scoop")
+            if q.t >= DIG_FOR {
+                q.hands = HAVE
+                q.t = 0.0
+                q.age = 0.0
+            }
+        }
+        HAVE => {
+            q.age += dt
+            let pressed = s.can_use("Throw")
+            // (Held since the scoop: straight on to drawing back.)
+            if pressed || s.using && q.t < 0.05 {
+                q.hands = DRAW
+                q.t = 0.0
+            } else if !fight && q.age > 90.0 { q.empty(mut me) }
+        }
+        DRAW => {
+            let _ = s.can_use("Throw")
+            q.power = std.f32.smoothstep(0.0, 1.0, std.f32.clamp(q.t / DRAW_FOR, 0.0, 1.0))
+            s.aim(q.power)
+            if !s.using {
+                q.toss(mut s, me, world)
+                q.hands = SWING
+                q.t = 0.0
+            }
+        }
+        _ => {
+            // (Asked for the next one already.)
+            if fight && s.can_use("Scoop") { q.eager = true }
+            if q.t > 0.34 { q.empty(mut me) }
+        }
+    }
+    // One turns to throw (seen from outside, the feet stay otherwise).
+    if me.third && (q.hands == DRAW || q.hands == SWING) { me.body_yaw += turn_by(me.body_yaw, me.yaw) * ease(dt, 12.0) }
+    q.arms(mut me)
+}
+/// Where both hands are: out of the snow with a double handful, pressing it round, by the side, drawn back, let fly.
+fn Snowballs.arms(q: Snowballs, mut me: player.Player) {
+    if !q.holding || me.hands.right.carry == .Cup { return }
+    // Places from the shoulder (seen from outside), or as grasp() puts them before the eyes.
+    let own = !me.third
+    let l = me.hands.left
+    let r = me.hands.right
+    r.carry = .Palm
+    l.carry = .None
+    me.hands.wind = 0.0
+    match q.hands {
+        DIG => {
+            let up = std.f32.smoothstep(0.30, 0.55, q.t)
+            let squeeze = 0.012 * std.f32.sin(q.t * 26.0) * up
+            l.carry = .Palm
+            l.lift = 1.0
+            r.lift = 1.0
+            if own {
+                let low = v3(-0.10, -0.32, 0.46)
+                r.to = low.lerp(v3(-0.150, 0.045 + squeeze, 0.40), up)
+                l.to = low.lerp(v3(-0.150, 0.060 - squeeze, 0.41), up)
+            } else {
+                let low = v3(-0.06, -0.52, 0.36)
+                r.to = low.lerp(v3(-0.13, -0.22 + squeeze, 0.36), up)
+                l.to = low.lerp(v3(-0.13, -0.20 - squeeze, 0.37), up)
+            }
+        }
+        DRAW => {
+            let k = q.power
+            r.lift = std.f32.min(q.t / 0.16, 1.0)
+            r.to = if own { v3(0.03, 0.05, 0.44).lerp(v3(0.165, 0.270, 0.57), k) } else { v3(0.0, -0.10, 0.30).lerp(v3(0.27, 0.16, -0.24), k) }
+            me.hands.wind = -0.60 * k
+            if !own {
+                l.carry = .Palm
+                l.lift = 1.0
+                l.to = v3(-0.02, 0.02 * k - 0.06, 0.30 + 0.16 * k)
+            }
+        }
+        SWING => {
+            let a = std.f32.smoothstep(0.0, 0.11, q.t)
+            let b = std.f32.smoothstep(0.11, 0.32, q.t)
+            r.lift = 1.0
+            r.to = if own { v3(0.165, 0.270, 0.57).lerp(v3(-0.10, 0.17, 0.64), a).lerp(v3(-0.24, -0.26, 0.48), b) } else { v3(0.27, 0.16, -0.24).lerp(v3(-0.02, 0.12, 0.56), a).lerp(v3(-0.24, -0.42, 0.34), b) }
+            me.hands.wind = std.f32.lerp(std.f32.lerp(-0.60, 0.50, a), 0.0, b)
+        }
+        _ => { r.lift = 0.0 }
+    }
+    me.hands.left = l
+    me.hands.right = r
+}
+/// Whether the hand has a ball in it to draw, and how big it is by now.
+fn Snowballs.in_hand(q: Snowballs) -> f32 {
+    match q.hands { DIG => std.f32.smoothstep(0.32, 0.80, q.t), HAVE | DRAW => 1.0, _ => 0.0 }
+}
+
+/// Throws where one looks: an arm knows how high to throw to get there. A target nearly looked at is looked at.
+fn Snowballs.toss(mut q: Snowballs, mut s: quests.Stage, me: player.Player, world: engine.World) needs { engine.Host } {
+    let c = me.cam
+    let eye = v3(c.x.to_f32(), c.y.to_f32(), c.z.to_f32())
+    let look = c.forward()
+    let from = if me.third { v3(me.x.to_f32(), me.y.to_f32() + 1.52 - 0.72 * me.stoop, me.z.to_f32()).add(c.right().scale(0.24)).add(look.scale(0.30)) } else { eye.add(c.right().scale(0.22)).add(look.scale(0.36)) }
+    let speed = std.f32.lerp(SOFT, HARD, q.power)
+    let best: f32 = 1.0
+    let goal = eye.add(look.scale(30.0))
+    let found = false
+    let move_x: f32 = 0.0
+    let move_z: f32 = 0.0
+    if q.playing {
+        for k in 0..q.team.len() + 6 {
+            let hat = k >= q.team.len()
+            let j = if hat { k - q.team.len() } else { k }
+            if hat && (j < 3 || !q.things.men[j].hat) || !hat && q.team[j].team == 0 { continue }
+            let at = q.whereabouts(if hat { HATS + j.to_u32() } else { j.to_u32() }, me)
+            let to = at.sub(eye)
+            let along = to.dot(look)
+            if along < 2.0 || along > 27.0 { continue }
+            let off = to.sub(look.scale(along)).length() / (if hat { 0.34 } else { 0.45 } * (if q.phone { 1.8 } else { 1.0 }))
+            if off >= best { continue }
+            let (what, which, _) = q.things.between(eye.add(look.scale(if me.third { me.back } else { 0.3 })), at, 0.02, ME)
+            if what != .None && !(hat && what == .Hat && which.to_u64() == j) && !(!hat && what == .Person && q.things.bodies[which.to_u64()].who.to_u64() == j) { continue }
+            best = off
+            goal = at
+            found = true
+            move_x = if hat { 0.0 } else { q.team[j].vx }
+            move_z = if hat { 0.0 } else { q.team[j].vz }
+        }
+    }
+    if !found {
+        let start: f32 = if me.third { me.back + 0.4 } else { 0.4 }
+        let far = start + world.ray(eye.x.to_f64() + (look.x * start).to_f64(), eye.y + look.y * start, eye.z.to_f64() + (look.z * start).to_f64(), look, 30.0 - start)
+        let (what, _, f) = q.things.between(eye.add(look.scale(start)), eye.add(look.scale(far)), 0.02, ME)
+        if what != .None { far = start + (far - start) * f }
+        goal = eye.add(look.scale(far))
+    }
+    let (up, time) = aim(from, goal, speed, false)
+    if found { up = { let (u, _) = aim(from, goal.add(v3(move_x * time * 0.8, 0.0, move_z * time * 0.8)), speed, false); u } }
+    // At nothing in particular: a little up from where one looks, as one does.
+    if !found { up = std.f32.min(up, std.f32.min(me.pitch + 0.24, 1.45)) }
+    // As steady as a cold hand in a mitten.
+    let v = launch(from, goal.add(v3(move_x * time * 0.8, 0.0, move_z * time * 0.8)), up + q.wobble() * 0.026, q.wobble() * 0.030, speed)
+    q.throw(Ball { on: true, p: from, before: from, v, by: ME })
+    q.thrown += 1
+    let _ = s.play_here(q.sounds.toss, 0.25 + 0.3 * q.power, 0.85 + 0.3 * q.power)
+}
+
+// ---- Balls in the air ----
+
+fn Snowballs.throw(mut q: Snowballs, b: Ball) {
+    let into: u64 = 0
+    for k in 0..q.balls.len() {
+        if !q.balls[k].on { into = k; break }
+        if q.balls[k].age > q.balls[into].age { into = k }
+    }
+    q.balls[into] = b
+}
+/// Whether there's snow to sink into there, rather than a street.
+fn soft(f: engine.Floor, bank: f32) -> bool { bank > 0.05 || f.kind == engine.KIND_WATER || f.kind == engine.KIND_GROUND && (f.ground == 2 || f.ground == 4 || f.ground == 5 || f.ground == 9 || f.ground == 20) }
+
+fn Snowballs.flight(mut q: Snowballs, mut s: quests.Stage, mut me: player.Player, world: engine.World, dt: f32) needs { engine.Host } {
+    for k in 0..q.balls.len() {
+        if !q.balls[k].on { continue }
+        let b = q.balls[k]
+        b.rest = std.f32.min(b.rest + dt, 0.25)
+        while b.on && b.rest >= STEP {
+            b.rest -= STEP
+            b.age += STEP
+            let (p, v) = fly(b.p, b.v, STEP)
+            // What the meadow has, then what the city has: whichever comes first.
+            let (what, which, f) = q.things.between(b.p, p, BALL, b.by)
+            let end = if what == .None { p } else { b.p.lerp(p, f) }
+            let way = end.sub(b.p)
+            let len = way.length()
+            let dir = way.normalize_or_zero()
+            let hit = len
+            if len > 0.0001 { hit = world.ray(b.p.x.to_f64(), b.p.y, b.p.z.to_f64(), dir, len + BALL * 0.7) }
+            let floor = world.floor_under(end.x.to_f64(), std.f32.max(b.p.y, end.y) + 0.08, end.z.to_f64(), 1.4)
+            if floor is .Some(g) {
+                let bank = world.bank_over(end.x.to_f64(), g.y, end.z.to_f64())
+                if end.y - BALL * 0.6 < g.y + bank {
+                    let at = v3(end.x, g.y + bank, end.z)
+                    q.marks.push(Mark { kind: BURST, p: at, d: g.normal.scale(0.8).add(dir.scale(0.25)), size: 0.8 })
+                    let snowy = soft(g, bank)
+                    q.marks.push(Mark { kind: if snowy { DENT } else { SPLAT_ON }, p: at, d: g.normal, size: if snowy { 0.10 } else { 0.13 } })
+                    let _ = s.play(q.sounds.burst, 0.22, at.x.to_f64(), at.z.to_f64())
+                    b.on = false
+                    break
+                }
+            }
+            if hit < len + BALL * 0.69 && len > 0.0001 {
+                // A wall of the city: which way it faces, from two more looks beside the first.
+                let side = dir.cross(v3(0.0, 1.0, 0.0)).normalize_or_zero()
+                let up = side.cross(dir)
+                let at = b.p.add(dir.scale(hit))
+                let a1 = b.p.add(side.scale(0.05)).sub(dir.scale(0.1))
+                let a2 = b.p.add(up.scale(0.05)).sub(dir.scale(0.1))
+                let p1 = a1.add(dir.scale(world.ray(a1.x.to_f64(), a1.y, a1.z.to_f64(), dir, hit + 0.5)))
+                let p2 = a2.add(dir.scale(world.ray(a2.x.to_f64(), a2.y, a2.z.to_f64(), dir, hit + 0.5)))
+                let n = p1.sub(at).cross(p2.sub(at)).normalize_or_zero()
+                if n.dot(dir) > 0.0 { n = n.neg() }
+                if n.length_sq() < 0.5 { n = dir.neg() }
+                q.splash(mut s, at, n, dir)
+                b.on = false
+                break
+            }
+            if what != .None {
+                b.on = false
+                q.struck(mut s, mut me, what, which, end, v, b)
+                break
+            }
+            b.before = b.p
+            b.p = p
+            b.v = v
+            if b.age > 8.0 || p.y < -20.0 { b.on = false }
+        }
+        q.balls[k] = b
+    }
+}
+/// Bursts against something hard, and some of it stays there.
+fn Snowballs.splash(mut q: Snowballs, mut s: quests.Stage, p: math.Vec3, n: math.Vec3, dir: math.Vec3) needs { engine.Host } {
+    q.marks.push(Mark { kind: BURST, p, d: n.scale(1.0).add(dir.scale(0.15)), size: 1.0 })
+    q.marks.push(Mark { kind: SPLAT_ON, p, d: n, size: 0.12 })
+    let _ = s.play(q.sounds.burst, 0.35, p.x.to_f64(), p.z.to_f64())
+}
+fn Snowballs.struck(mut q: Snowballs, mut s: quests.Stage, mut me: player.Player, what: Struck, which: u32, p: math.Vec3, v: math.Vec3, b: Ball) needs { engine.Host } {
+    let dir = v.normalize_or_zero()
+    let j = which.to_u64()
+    match what {
+        .Wall => {
+            let w = q.things.walls[j]
+            let (_, side) = w.local(p.x, p.z)
+            let (a, _) = w.local(p.x, p.z)
+            let u = std.f32.clamp(a / (w.long * 0.5), -1.0, 1.0)
+            let (sn, cs) = std.f32.sin_cos(w.yaw)
+            let slope = 2.0 * w.bend * u / (w.long * 0.5)
+            let f: f32 = if side > w.line(u) { 1.0 } else { -1.0 }
+            let n = if p.y - w.y > w.top(u) - 0.02 { v3(0.0, 1.0, 0.0) } else { v3((-slope * cs + sn) * f, 0.18, (slope * sn + cs) * f).normalize_or_zero() }
+            q.splash(mut s, p.sub(n.scale(BALL)), n, dir)
+        }
+        .Post => {
+            let o = q.things.posts[j]
+            let n = if o.round { v3(p.x - o.x, 0.0, p.z - o.z).normalize_or_zero() } else { dir.neg() }
+            q.splash(mut s, p.sub(n.scale(BALL)), n, dir)
+        }
+        .Snow => {
+            let m = q.things.men[j]
+            let h = p.y - m.y
+            let c = if h < 0.62 { LUMPS[0] } else if h < 1.12 { LUMPS[1] } else { LUMPS[2] }
+            let n = v3(p.x - m.x, h - c[0], p.z - m.z).normalize_or_zero()
+            q.splash(mut s, p.sub(n.scale(BALL)), n, dir)
+            if b.by == ME && j >= 3 { q.quip(mut s, "Sol", "Right in the buttons! He never felt a thing.", 9.0) }
+        }
+        .Hat => {
+            q.things.men[j].hat = false
+            q.hats[j] = Fallen { off: true, p: v3(q.things.men[j].x, q.things.men[j].y + HAT_UP, q.things.men[j].z), v: v.scale(0.22).add(v3(0.0, 2.6, 0.0)), spin: 7.0 + 3.0 * q.chance(), turn: q.chance() * 6.0 }
+            q.marks.push(Mark { kind: BURST, p, d: v3(0.0, 0.7, 0.0).add(dir.scale(0.3)), size: 1.0 })
+            let _ = s.play(q.sounds.hat, 0.8, p.x.to_f64(), p.z.to_f64())
+            if j >= 3 && b.by != ME && b.by < 40 { q.helped = true }
+            let left = q.left(if j >= 3 { 1 } else { 0 })
+            if left > 0 {
+                s.hush()
+                q.chat = 0.0
+                if j >= 3 { s.say(if b.by == ME { "Josie" } else { speaks(b.by.to_u64()) }, if b.by != ME { "Got one! Did everyone see that?" } else if left == 2 { "HAT! You got a hat! Two more!" } else { "Another one! One more and we've won!" }) }
+                else { s.say("Dev", if left == 2 { "Oh, not his good hat. That's one of ours down." } else { "They've got another! One hat left, throw like you mean it!" }) }
+                for k in 0..q.team.len() { if (q.team[k].team == 1) == (j < 3) { q.team[k].cheer = 1.3 } }
+            }
+            if q.playing { q.keep(mut s) }
+        }
+        _ => {
+            let body = q.things.bodies[j]
+            q.marks.push(Mark { kind: BURST, p, d: dir.scale(-0.6).add(v3(0.0, 0.35, 0.0)), size: 1.15 })
+            if body.who == ME {
+                q.snow[place_of(me.yaw + 3.1415927, body.x, body.z, (p.y - body.y) / body.tall, p, v)] = SPLAT
+                me.dip_speed -= 0.55
+                let _ = s.play_here(q.sounds.coat, 0.6, 1.0)
+                // Some of it gets in one's eyes, if it came from in front.
+                let look = me.cam.forward()
+                let high = (p.y - body.y) / body.tall
+                if look.dot(dir) < -0.2 && !me.third {
+                    let side = me.cam.right().dot(dir.neg())
+                    q.marks.push(Mark { kind: EYE, p: v3(std.f32.clamp(side * 1.5 + 0.3 * q.wobble(), -0.9, 0.9), if high > 0.75 { 0.5 } else { -0.6 }, q.chance() * 40.0), d: v3(0.0, 0.0, 0.0), size: 1.0 })
+                }
+                q.mocked += 1.0
+                if b.by < 40 { q.quip(mut s, speaks(b.by.to_u64()), match mix(q.seed) % 4 { 0 => "Gotcha! Sorry! Not sorry!", 1 => "Ha! You make a lovely snowman.", 2 => "Right down the collar!", _ => "That one had your name on it!" }, 12.0) }
+                return
+            }
+            let _ = s.play(q.sounds.coat, 0.6, p.x.to_f64(), p.z.to_f64())
+            if body.who >= 0x80000000 {
+                q.hit_folk.push((body.who & 0x7fffffff, place_of(body.yaw, body.x, body.z, (p.y - body.y) / body.tall, p, v)))
+                if b.by == ME && s.quiet() { s.say("", match mix(q.seed) % 4 { 0 => "They look round, find only you, and grin.", 1 => "They laugh, and brush it off.", 2 => "\"All right, all right,\" they say, and brush it off.", _ => "A shake of the shoulders, and half a smile." }) }
+                return
+            }
+            if body.who >= 40 { return }
+            let k = body.who.to_u64()
+            let friend = b.by == ME && q.team[k].team == 0 || b.by < 40 && q.team[b.by.to_u64()].team == q.team[k].team
+            q.snowed(k, p, v)
+            if b.by == ME {
+                if friend { q.quip(mut s, speaks(k), "Hey! Same side! Same SIDE!", 5.0) }
+                else { q.quip(mut s, speaks(k), match k { 2 => "Well! At my age!", 3 => "Brrr! It went in my ear!", 4 => "Ha! Good arm. Terrible manners.", _ => "Okay, that was a good one!" }, 11.0) }
+            }
+        }
+    }
+}
+/// Hats on their way to the ground.
+fn Snowballs.tumble(mut q: Snowballs, dt: f32) {
+    for k in 0..6u64 {
+        if !q.hats[k].off || q.hats[k].rest { continue }
+        let h = q.hats[k]
+        let left = dt
+        while left > 0.0 {
+            let by = std.f32.min(left, 0.01)
+            left -= by
+            // Light and broad: the air holds it back.
+            h.v = h.v.add(v3(-h.v.x * 1.1 * by, (-GRAVITY - h.v.y * 0.7) * by, -h.v.z * 1.1 * by))
+            h.p = h.p.add(h.v.scale(by))
+            h.over += h.spin * by
+        }
+        let ground = q.things.men[k].y + 0.07
+        if h.p.y < ground {
+            h.p.y = ground
+            h.rest = true
+            // On its side, or its brim.
+            h.over = if k % 2 == 0 { 1.45 } else { 3.02 }
+            q.marks.push(Mark { kind: DENT, p: v3(h.p.x, ground - 0.07, h.p.z), d: v3(0.0, 1.0, 0.0), size: 0.2 })
+        }
+        q.hats[k] = h
+    }
+}
+
+/// For tools/quests.mjs: what the round is at, then every ball in the air (place, speed, whose).
+pub fn Snowballs.facts(q: Snowballs, me: player.Player, mut out: Vec<f32>) {
+    for v in [q.step.to_f32(), q.hands.to_f32(), q.left(0).to_f32(), q.left(1).to_f32(), me.stoop, q.team.len().to_f32(), q.wins.to_f32(), lumps(q.snow).to_f32()] { out.push(v) }
+    for b in q.balls { let p = b.shown(); for v in [if b.on { 1.0f32 } else { 0.0 }, p.x, p.y, p.z, b.v.x, b.v.y, b.v.z, b.by.to_f32()] { out.push(v) } }
+    for a in q.team { for v in [a.x, a.y, a.z, a.stoop, a.state.to_f32(), lumps(a.snow).to_f32(), a.yaw, a.team.to_f32()] { out.push(v) } }
+}

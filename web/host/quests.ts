@@ -9,7 +9,9 @@ type Setup = {
   hud: HTMLElement; send: (kind: number, code: number, x: number, y: number) => void
   playing: () => boolean; go: (spot: Spot) => void; leave: (quest: number) => void
 }
-const ACT = 13, USE = 81, LEAVE = 88
+const ACT = 13, USE = 81, LEAVE = 88, DUCK = 67
+// A finger's pixel on the held throw button turns this many of a mouse's: finer than looking (touch.ts), it's an aim.
+const AIM = 1.7
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, id: string, parent: Element, html = '') => {
   const el = document.createElement(tag)
   if (id) el.id = id
@@ -26,22 +28,29 @@ export function makeQuests({ hud, send, playing, go, leave }: Setup) {
   const talk = make('div', 'talk', hud)
   const say = make('p', 'say', talk, '<b></b><span></span>'), offers = make('div', 'offers', talk)
   const prompt = make('button', 'prompt', offers, '<kbd>E</kbd><span></span>'), use = make('button', 'use', offers, '<kbd>Q</kbd><span></span>')
+  const duck = make('button', 'duck', offers, '<kbd>C</kbd><span></span>'), aim = make('div', 'aim', hud)
   const note = make('button', 'note', hud)
   say.setAttribute('aria-live', 'polite'); prompt.setAttribute('aria-live', 'polite')
-  goalBox.hidden = say.hidden = prompt.hidden = use.hidden = note.hidden = true
+  aim.hidden = duck.hidden = goalBox.hidden = say.hidden = prompt.hidden = use.hidden = note.hidden = true
   const list = document.querySelector<HTMLElement>('#quests')!
   const all: Quest[] = []
 
   // A button is its key, for as long as it's held.
-  const hold = (button: HTMLButtonElement, code: number) => {
-    let down = false
+  const hold = (button: HTMLButtonElement, code: number, drag = 0) => {
+    let down = false, x = 0, y = 0
     const press = () => { if (!down && playing()) { down = true; send(1, code, 0, 0) } }
     const release = () => { if (down) { down = false; send(2, code, 0, 0) } }
-    button.addEventListener('pointerdown', e => { e.preventDefault(); try { button.setPointerCapture(e.pointerId) } catch { /* gone */ } press() })
+    button.addEventListener('pointerdown', e => { e.preventDefault(); try { button.setPointerCapture(e.pointerId) } catch { /* gone */ } x = e.clientX; y = e.clientY; press() })
+    // Held, it can be dragged to look: one thumb draws back and aims.
+    if (drag) button.addEventListener('pointermove', e => {
+      if (!down || e.pointerType === 'mouse' && document.pointerLockElement) return
+      send(3, 0, (e.clientX - x) * drag, (e.clientY - y) * drag)
+      x = e.clientX; y = e.clientY
+    })
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) button.addEventListener(type, release)
     button.addEventListener('click', e => { if (e.detail === 0) { press(); release() } })
   }
-  hold(prompt, ACT); hold(use, USE); hold(quit, LEAVE)
+  hold(prompt, ACT); hold(use, USE, AIM); hold(duck, DUCK); hold(quit, LEAVE)
   // With the mouse caught by the city, a click uses what's in the hand.
   let clicking = false
   addEventListener('mousedown', e => { if (document.pointerLockElement && e.button === 0 && !use.hidden && playing()) { clicking = true; send(1, USE, 0, 0) } })
@@ -111,7 +120,7 @@ export function makeQuests({ hud, send, playing, go, leave }: Setup) {
 
   const words = (el: HTMLElement, text: string) => { el.hidden = !text; if (text) el.querySelector('span')!.textContent = text }
   let quiet = 0
-  const shown = { prompt: '', use: '', goal: '', say: '', note: '' }
+  const shown = { prompt: '', use: '', duck: '', aim: '', goal: '', say: '', note: '' }
   return {
     // A line from the engine that isn't ours to know: no.
     show(key: string, value: string) {
@@ -120,6 +129,11 @@ export function makeQuests({ hud, send, playing, go, leave }: Setup) {
       switch (key) {
         case 'prompt': words(prompt, value); break
         case 'use': words(use, value); break
+        case 'duck': words(duck, value); break
+        case 'aim':
+          aim.hidden = !value
+          aim.style.setProperty('--k', String(Number(value) / 10))
+          break
         case 'goal':
           goalBox.hidden = !value
           goal.textContent = value
