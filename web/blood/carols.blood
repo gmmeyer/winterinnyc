@@ -1,4 +1,4 @@
-/// Carols: Bea's choir is scattered over the city, each few singing on a corner of their own. One finds them by ear and by what
+/// Carols: Bea's choir is scattered over the Village, each few singing on a corner of their own. One finds them by ear and by what
 /// others heard; whoever is found comes to Washington Square Arch, and there they sing in the evening, the fuller the more
 /// there are. The player has a place in the front row, and may sing (hold Q).
 ///
@@ -7,6 +7,7 @@
 namespace carols
 
 const GROUPS: u64 = 6
+/// How far off a corner is heard (m). The corners are all within a few minutes' walk of the arch, and further than twice this apart.
 const FAR: f32 = 110.0
 /// Before the first note, the song, and what comes after (s).
 const INTRO: f32 = 5.2
@@ -19,30 +20,30 @@ const MINE: (f32, f32) = (-0.5, -2.7)
 /// Some of the choir on a corner. x, z: their middle; yaw: which way they face, as the tiles say it. long: their carol (s).
 struct Group { x: f64, z: f64, yaw: f32, y: f32, many: u32, sound: str, long: f32, who: str, note: str, heard: str, hello: str, more: str, comes: str }
 const CORNERS: [Group; 6] = [
-    Group { x: 3368.2, z: -5548.0, yaw: 0.612, y: 9.5, many: 3, sound: "choir_deck", long: 21.2, who: "Opal", note: "Harlem, Lenox Ave and 125th St"
-        heard: "Somebody is decking the halls up in Harlem, on Lenox Avenue at 125th Street."
-        hello: "You stopped! Most people only slow down.", more: "Bea wants us downtown? We've been here since Tuesday. We thought she'd come to us."
-        comes: "Let us finish this one, baby. Then we'll take the train." }
-    Group { x: 559.2, z: -2172.0, yaw: 0.529, y: 27.0, many: 3, sound: "choir_torch", long: 34.8, who: "Theo", note: "Upper West Side, Columbus and 72nd St"
-        heard: "There's a father with two small ones on Columbus Avenue, at 72nd Street. The small ones are better."
+    Group { x: -802.5, z: 2677.3, yaw: -2.36, y: 17.0, many: 3, sound: "choir_deck", long: 21.2, who: "Opal", note: "Fifth Ave and W 11th St"
+        heard: "Somebody is decking the halls up Fifth Avenue, at 11th Street. Walk straight away from the arch and you can't miss her."
+        hello: "You stopped! Most people only slow down.", more: "Bea's been at the arch? We can SEE the arch. We thought she'd come to us."
+        comes: "Let us finish this one, baby. Then it's a straight line." }
+    Group { x: -1292.4, z: 2736.3, yaw: -0.5, y: 17.0, many: 3, sound: "choir_torch", long: 34.8, who: "Theo", note: "Waverly Place, where Gay St begins"
+        heard: "There's a father with two small ones on Waverly Place, where the little crooked street begins. Gay Street. The small ones are better."
         hello: "Dad says he's a bass. He's a dad.", more: "Is it the real choir? With the lanterns? Dad. DAD. We have to go."
         comes: "We'll bring our own cocoa. I'm not allowed to carry it." }
-    Group { x: 367.1, z: 509.2, yaw: 2.389, y: 23.0, many: 2, sound: "choir_rejoice", long: 29.6, who: "Marguerite", note: "The library, Fifth Ave and 42nd St"
-        heard: "Go by the big library, Fifth Avenue and 42nd Street. You'll have to listen round the taxis."
-        hello: "We only have our lunch hour. We've been having it since noon.", more: "The arch! I knew it was something with a curve. We've been standing by a library."
+    Group { x: -670.0, z: 3158.8, yaw: 2.36, y: 17.0, many: 2, sound: "choir_rejoice", long: 29.6, who: "Marguerite", note: "Broadway and Waverly Place"
+        heard: "Try Broadway, at Waverly Place. You'll have to listen round the taxis."
+        hello: "We only have our lunch hour. We've been having it since noon.", more: "The arch! I knew it was something with a curve. We've been standing by a bank."
         comes: "I'll tell the office it's a meeting. It is a meeting." }
-    Group { x: -1619.6, z: 2659.8, yaw: 1.405, y: 9.5, many: 3, sound: "choir_bells", long: 22.9, who: "Felix", note: "The Village, Bleecker and W 10th St"
-        heard: "You can nearly hear them from the arch: Bleecker Street, at West 10th. All ding, those three, and no dong."
-        hello: "Careful, it's the one with the very long Gloria. Nobody has got out of it yet.", more: "Bea's been ten minutes away this whole time? Don't tell her which way we went."
+    Group { x: -1446.5, z: 3069.2, yaw: 1.3, y: 12.0, many: 3, sound: "choir_bells", long: 22.9, who: "Felix", note: "Bleecker and Carmine St"
+        heard: "On a quiet night you can nearly hear them from here: Bleecker Street, at Carmine. All ding, those three, and no dong."
+        hello: "Careful, it's the one with the very long Gloria. Nobody has got out of it yet.", more: "Bea's been five minutes away this whole time? Don't tell her which way we went."
         comes: "We'll walk over. We'll be out of breath, but that's the song." }
-    Group { x: -308.4, z: 4177.5, yaw: 0.405, y: 12.5, many: 2, sound: "choir_sheep", long: 27.0, who: "Mr. Adler", note: "Lower East Side, Orchard and Rivington"
-        heard: "I heard a tailor and his grandson on Orchard Street, where it meets Rivington. They do the echoes themselves."
+    Group { x: -1203.7, z: 3272.2, yaw: -0.66, y: 17.0, many: 2, sound: "choir_sheep", long: 27.0, who: "Mr. Adler", note: "Bleecker and Thompson St"
+        heard: "I heard a tailor and his grandson on Bleecker Street, where it meets Thompson. They do the echoes themselves."
         hello: "He sings it loud, I sing it soft. That's the whole arrangement.", more: "With sixteen, somebody else could be the echo. I could sit down in the echo."
         comes: "Tell Bea we're coming. Tell her I hemmed the robes." }
-    Group { x: -2144.8, z: 5664.4, yaw: 2.603, y: 9.0, many: 3, sound: "choir_midwinter", long: 27.8, who: "Ruth", note: "Downtown, Broad St at Wall St"
-        heard: "Way downtown, on Broad Street by Wall Street, there are three who sing very quietly. It's a good street to be quiet in."
-        hello: "Everyone here is in such a hurry. So we picked the slowest one.", more: "I thought they'd gone on without us. It's a long way down here, you know."
-        comes: "Go ahead. We'll be the ones coming up Broadway with a lantern." }
+    Group { x: -825.4, z: 2964.0, yaw: -0.51, y: 17.0, many: 3, sound: "choir_midwinter", long: 27.8, who: "Ruth", note: "Washington Mews, by University Place"
+        heard: "Behind the big houses, in Washington Mews, there are three who sing very quietly. It's a good street to be quiet in."
+        hello: "Everyone here is in such a hurry. So we picked the smallest street.", more: "Just round the corner? I thought they'd gone on without us."
+        comes: "Go ahead. We'll be the ones with the lantern." }
 ]
 const COUNTED: [str; 7] = ["None", "One", "Two", "Three", "Four", "Five", "Six"]
 
@@ -191,7 +192,7 @@ pub fn Carols.update(mut c: Carols, mut s: quests.Stage, mut me: player.Player, 
     if c.unwritten { c.unwritten = false; c.write(s, 0.0) }
     if on && c.singing < 0.0 && !c.waiting {
         let n = count(c.found)
-        s.goal(if n == 0 { "Bea's choir is all over town. Listen for singing" } else if n < 6 { "Listen for singing: ${COUNTED[n.to_u64()].clone()} of six found" } else { "Everyone's at Washington Square Arch. Go and sing" })
+        s.goal(if n == 0 { "Bea's choir is all over the Village. Listen for singing" } else if n < 6 { "Listen for singing: ${COUNTED[n.to_u64()].clone()} of six found" } else { "Everyone's at Washington Square Arch. Go and sing" })
     } else if on { s.hide_goal = true }
 }
 
@@ -282,7 +283,7 @@ fn Carols.by_arch(mut c: Carols, mut s: quests.Stage, mut me: player.Player, wor
             c.asked = true
             if n == 0 {
                 s.say("Bea", if on { "Any luck? Follow your ears. They can't help themselves, they'll be singing." } else { "Did you see a choir go by? Sixteen of them. I told them to meet me at the arch." })
-                if !on { s.say("Bea", "I never said which evening. Now they're out on corners all over town, singing without me.") }
+                if !on { s.say("Bea", "I never said which evening. Now they're on corners all over the Village, singing without me.") }
             } else if n < 6 {
                 s.say("Bea", if n == 1 { "You found some! ${COUNTED[1]} corner down. Listen to them, warming up like kettles." } else { "Look at them all! ${voices(c.found)} already. We could sing tonight, or wait for the rest." })
                 // (Left it and came back: one looks for the rest again.)
