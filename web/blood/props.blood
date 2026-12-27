@@ -97,6 +97,9 @@ pub struct Props {
     shops_changed: bool
     shops_x: f64
     shops_z: f64
+    /// The bike share's docks in the near tiles, and those whose bike the player took or brought (props_docks.blood).
+    docks: Vec<Docks>
+    moved: Vec<Moved>
 }
 
 pub fn Props.new(mut r: engine.Renderer) -> Props needs { engine.Host } {
@@ -162,7 +165,7 @@ pub fn Props.new(mut r: engine.Renderer) -> Props needs { engine.Host } {
         }
         sets[kind] = r.set_new(engine.SetSpec { levels, center, radius, shadow_far: far[3] })
     }
-    Props { sets, quarters: [], glows: [], shops: [], shops_changed: false, shops_x: 0.0, shops_z: 0.0 }
+    Props { sets, quarters: [], glows: [], shops: [], shops_changed: false, shops_x: 0.0, shops_z: 0.0, docks: [], moved: [] }
 }
 /// The ball round a model.
 fn Kit.ball_round(k: Kit) -> (math.Vec3, f32) {
@@ -187,6 +190,7 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
     let glow: Vec<engine.Lamp> = []
     let signs: Vec<Shop> = []
     let awnings: Vec<Shop> = []
+    let slots: Vec<Slot> = []
     let ox = t.x.to_f32()
     let oz = t.z.to_f32()
     let phone = r.tier.level == 0
@@ -276,10 +280,10 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
             20 => if variant == 1 { stand(mut out[DOCK_KIOSK], it) } else if player.at_curb(world, t.x + p[0].to_f64(), p[1], t.z + p[2].to_f64(), yaw) {
                 stand(mut out[DOCKS], it)
                 for k in 0..4u32 {
-                    if salted(seed, 3.0 + k.to_f32()) > 0.45 + 0.5 * salted(seed, 9.0) { continue }
                     let own = salted(seed, 20.0 + k.to_f32())
                     let paint: [f32; 3] = if own < 0.18 { [0.55, 0.57, 0.60] } else { [0.03, 0.16, 0.48] }
-                    stand(mut out[BIKE], tinted(engine.Inst { seed: own, ..engine.Inst.standing(pos.add(right.scale((k.to_f32() - 1.5) * 0.8)), yaw + (own - 0.5) * 0.05) }, paint, 0.0))
+                    let bike = tinted(engine.Inst { seed: own, ..engine.Inst.standing(pos.add(right.scale((k.to_f32() - 1.5) * 0.8)), yaw + (own - 0.5) * 0.05) }, paint, 0.0)
+                    slots.push(Slot { bike, there: g.bike_there(bike, salted(seed, 3.0 + k.to_f32()) <= 0.45 + 0.5 * salted(seed, 9.0)) })
                 }
             }
             21 => {
@@ -304,6 +308,10 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
             }
             _ => {}
         }
+    }
+    if slots.len() > 0 {
+        out[BIKE] = bikes_in(slots)
+        g.docks.push(Docks { id, slots })
     }
     let kind: u64 = 0
     for list in move out {
@@ -349,6 +357,7 @@ pub fn Props.gone(mut g: Props, mut r: engine.Renderer, id: u32) {
     g.quarters.retain { q => q.id != id }
     g.glows.retain { q => q.id != id }
     g.shops.retain { q => q.id != id }
+    g.docks.retain { q => q.id != id }
 }
 
 /// Every frame, before drawing: shows far towers where the near ones aren't, and lights the small lamps at night.

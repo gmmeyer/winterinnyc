@@ -9,7 +9,7 @@ pub struct Marks { pipeline: u32, bind: u32, buffer: u32, tracks: u32, drops: u3
 
 pub fn Marks.new(r: engine.Renderer) -> Marks needs { engine.Host } {
     let layout = engine.Host.layout_new("[{'at':'v','read':1}]")
-    let (tracks, drops) = if r.tier.level == 0 { (160u32, 64u32) } else { (700u32, 220u32) }
+    let (tracks, drops) = if r.tier.level == 0 { (160u32, 72u32) } else { (700u32, 360u32) }
     let n = (tracks + drops) * WORDS.to_u32()
     let buffer = engine.Host.buffer_new(n * 4, engine.STORAGE | engine.COPY_DST)
     engine.Host.buffer_f32(buffer, 0, Vec.filled<f32>(n.to_u64(), -1000.0).view_of())

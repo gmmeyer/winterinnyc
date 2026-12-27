@@ -55,10 +55,10 @@ fn surface(v: V) -> Surface {
   // Spray from the wheels grays the street side, most of all low down, in the creases and in some lumps thrown up whole.
   let blotch = noise(p.xz * 0.27 + 9.0) * 0.6 + solid_noise(p * 3.1) * 0.4;
   let street = 1.0 - smoothstep(0.18, 0.66, v.uv.x + (coarse - 0.5) * 0.2);
-  var dirt = street * mix(0.25, 0.92, smoothstep(0.25, 0.75, blotch)) + 0.10 + 0.25 * (tone - 0.5) * rough_here;
+  var dirt = street * mix(0.25, 0.92, smoothstep(0.25, 0.75, blotch)) + 0.13 + 0.25 * (tone - 0.5) * rough_here;
   dirt = sat(dirt + crack * (0.25 + 0.35 * street) - 0.25 * relief * street) * (1.0 - 0.8 * fresh);
   var c = snow_color(p) * mix(0.88, 1.03, tone);
-  c = mix(c, vec3f(0.235, 0.215, 0.195), dirt * 0.78);
+  c = mix(c, vec3f(0.235, 0.215, 0.195), dirt * 0.86);
   // Sand and soot, in specks up close and as their average farther off.
   let speck = smoothstep(0.60, 0.85, solid_noise(p * 117.0)); let soot = 0.05 + 0.45 * dirt;
   c *= 1.0 - soot * mix(0.12, speck, near_grain) * (1.0 - fresh);
