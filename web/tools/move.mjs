@@ -100,7 +100,14 @@ function inPage(names) {
           back -= dt
           if (back > 0) { winter.input(4, 0, off > 0 ? 1 : -1, -1) }
           else winter.input(4, 0, Math.max(-1, Math.min(1, -off * 2.2)), Math.abs(off) > 0.9 ? 0.5 : 1)
-        } else { winter.input(3, 0, -turnTo(s.yaw, want) / 0.0022 * Math.min(1, dt * 8), 0); winter.input(4, 0, 0, 1) }
+        } else {
+          // Up against a waiting car: a few steps back and to the side, as anyone would.
+          jammed = o.among && s.speed < 0.3 ? jammed + dt : 0
+          if (jammed > 1) { back = 1.2; jammed = 0 }
+          back -= dt
+          winter.input(3, 0, -turnTo(s.yaw, want) / 0.0022 * Math.min(1, dt * 8), 0)
+          if (back > 0) winter.input(4, 0, 1, -0.6); else winter.input(4, 0, 0, 1)
+        }
       } else if (o.chase !== undefined) {   // at the nearest car (0) or person (1)
         const c = near(o.chase, 25).map(c => ({ ...c, d: Math.hypot(c.x - s.x, c.z - s.z) })).sort((a, b) => a.d - b.d)[0]
         if (c) {
@@ -180,7 +187,9 @@ async function open(query, among = false) {
   return {
     /// Set down afresh, facing yaw (degrees), rested: from here on the same keys do the same every time.
     to: async (x, z, yaw, fps) => { const o = { fps, seconds: 3 / fps, settle: true }; await page.evaluate(o => window.run(o), o); await page.evaluate(([x, z, yaw]) => { winter.input(8, 3, x, z); winter.input(8, 4, yaw, 0) }, [x, z, yaw]); await page.evaluate(o => window.run(o), o) },
-    run: o => page.evaluate(o => window.run(o), o), shot: path => page.screenshot({ path }), close: async () => { await page.close(); const next = line.shift(); if (next) next(); else free++ } }
+    run: o => page.evaluate(o => window.run(o), o), shot: path => page.screenshot({ path }),
+    /// The cars and people within 3 m of (x, z), in words.
+    near: (x, z) => page.evaluate((x, z) => [0, 1].flatMap(what => window.near(what, 6).map(c => ({ what, d: Math.hypot(c.x - x, c.z - z), ...c }))).filter(c => c.d < (c.what ? 2 : 5)).map(c => `${['car', 'person'][c.what]} ${(c.x - x).toFixed(1)}, ${(c.z - z).toFixed(1)} at ${c.speed.toFixed(1)} m/s`).join('; ') || 'nothing that moves', x, z), close: async () => { await page.close(); const next = line.shift(); if (next) next(); else free++ } }
 }
 
 // Places.
@@ -431,7 +440,15 @@ async function amid(ok, fps) {
   await each(['', '&bike'], async bike => {
     const p = await open(`at=${x},25,${z},${north + 180},0&walk${bike}`, true)
     const r = await p.run({ fps, seconds: 200, path: bike ? path : path.slice(0, 15), near: 7, rate: 6, among: true, keys: bike ? [] : [KEY.shift] }), v = r.far / r.time
-    ok(`${bike ? 'riding' : 'running'} down Fifth Avenue among the cars at ${fps} fps`, r.done && v > 2.5 && r.car > 0.1 && r.aloft < 0.6 && r.maxJump < 0.3 && !r.errors.length, `${n(r.far, 0)} m in ${n(r.time, 0)} s = ${n(v)} m/s, nearest car ${n(r.car)} m, slow ${n(r.slow)} s, moved ${n(r.maxJump, 3)} m at once${r.done ? '' : `, stopped at ${n(r.to.x, 1)}, ${n(r.to.z, 1)}`} ${r.errors}`)
+    // Stopped: what's there, and whether one just walks away from it.
+    let about = ''
+    if (!r.done) {
+      about = await p.run({ fps, seconds: 0.1 }) && await p.near(r.to.x, r.to.z)
+      const ways = []
+      for (const look of [0, 90, 180, 270]) ways.push(n((await p.run({ fps, seconds: 1.5, look, keys: ['W'] })).far, 1))
+      about = `, by ${about}; then walks ${ways.join(', ')} m to N, W, S, E`
+    }
+    ok(`${bike ? 'riding' : 'running'} down Fifth Avenue among the cars at ${fps} fps`, r.done && v > 2.5 && r.car > 0.1 && r.aloft < 0.6 && r.maxJump < 0.3 && !r.errors.length, `${n(r.far, 0)} m in ${n(r.time, 0)} s = ${n(v)} m/s, nearest car ${n(r.car)} m, slow ${n(r.slow)} s, moved ${n(r.maxJump, 3)} m at once${r.done ? '' : `, stopped at ${n(r.to.x, 1)}, ${n(r.to.z, 1)}${about}`} ${r.errors}`)
     await p.close()
   })
 }
