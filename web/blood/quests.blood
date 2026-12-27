@@ -15,7 +15,8 @@ namespace quests
 pub const NONE: u64 = 99
 // A line per quest: its number, which is also its place in the list.
 pub const MARKET: u64 = 0
-const COUNT: u64 = 1
+pub const LIGHTING: u64 = 1
+const COUNT: u64 = 2
 
 /// What the page's list says of a quest. id: a short word, never changed (progress is saved under it). x, z, yaw (degrees, as
 /// Player.yaw): where one arrives, facing what there is to do. No `|` or `=` in any text that goes to the page.
@@ -61,10 +62,13 @@ pub struct Stage {
     saved: Vec<Kept>
     ear: engine.Camera
     listed: bool
+    /// What they make of the sky (quests_more.blood): the hour to run on to (-1: none), and snow.
+    hour_to: f32
+    snowing: f32
 }
 pub fn Stage.new() -> Stage {
     Stage { active: NONE, time: 0.0, dt: 0.0, riding: false, using: false, pressed: false, used: false, ask: "", ask_use: "", shown: "", shown_use: "", goal: "", goal_shown: ""
-        hide_goal: false, lines: [], left: 0.0, told: false, fresh: false, moving: false, shot: Shot { x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, shot_for: 0.0, shot_k: 0.0, saved: [], ear: engine.Camera {}, listed: false }
+        hide_goal: false, lines: [], left: 0.0, told: false, fresh: false, moving: false, shot: Shot { x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, shot_for: 0.0, shot_k: 0.0, saved: [], ear: engine.Camera {}, listed: false, hour_to: -1.0, snowing: 0.0 }
 }
 
 // ---- What a quest calls ----
@@ -199,21 +203,22 @@ pub struct Quests {
     pub stage: Stage
     // A line per quest.
     market: market.Market
+    lighting: lighting.Lighting
 }
-pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new() } }
+pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), lighting: lighting.Lighting.new() } }
 
 fn Quests.card(k: u64) -> Card {
     // A line per quest.
-    match k { _ => market.Market.card() }
+    match k { LIGHTING => lighting.Lighting.card(), _ => market.Market.card() }
 }
 fn Quests.progress(q: Quests, k: u64) -> str {
     // A line per quest.
-    match k { _ => q.market.progress() }
+    match k { LIGHTING => q.lighting.progress(), _ => q.market.progress() }
 }
 fn Quests.leave(mut q: Quests, k: u64, mut me: player.Player) needs { engine.Host } {
     if q.stage.active == k { q.stage.end() }
     // A line per quest.
-    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, _ => {} }
+    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, LIGHTING => { q.lighting.leave(mut q.stage, mut me) }, _ => {} }
     q.stage.hush()
     q.stage.no_note()
     q.stage.shot_for = 0.0
@@ -246,6 +251,8 @@ pub fn Quests.kept(mut q: Quests, data: [u8]) {
     // A line per quest.
     let was = q.stage.kept("market")
     q.market.load(mut q.stage, was.view_of())
+    let was = q.stage.kept("lighting")
+    q.lighting.load(mut q.stage, was.view_of())
 }
 
 /// Before the player moves: E and Q go to whoever has asked for them.
@@ -271,6 +278,7 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     if input.hit('X') && active != NONE { q.leave(active, mut me) }
     // A line per quest.
     q.market.update(mut q.stage, mut me, world, places)
+    q.lighting.update(mut q.stage, mut me, world)
     if active != q.stage.active && active != NONE && q.stage.active != NONE {
         let now = q.stage.active
         q.leave(active, mut me)
@@ -301,10 +309,16 @@ pub fn Quests.film(mut q: Quests, mut me: player.Player, dt: f32) {
         pitch: std.f32.lerp(c.pitch, s.pitch, k), roll: c.roll * (1.0 - k), fov: std.f32.lerp(c.fov, s.fov, k) }
 }
 /// Everyone and everything of theirs, after Player.draw and before People.update.
-pub fn Quests.draw(mut q: Quests, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, me: player.Player, places: places.Places, night: f32, dt: f32) needs { engine.Host } {
+pub fn Quests.draw(mut q: Quests, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, me: player.Player, mut places: places.Places, night: f32, dt: f32) needs { engine.Host } {
     crowd.begin_cast()
     // A line per quest.
     q.market.draw(mut q.stage, mut r, world, mut crowd, me, places, night)
+    q.lighting.draw(mut q.stage, mut r, world, mut crowd, me, mut places, night)
+}
+/// What quests put in a walker's way.
+pub fn Quests.near(q: Quests, mut things: Vec<player.Obstacle>) {
+    // A line per quest with anything solid.
+    q.lighting.near(mut things)
 }
 
 /// Tells the page what changed.

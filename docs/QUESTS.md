@@ -1,6 +1,6 @@
 # Christmas quests
 
-How to build one: "Quests" in [WEB.md](WEB.md). Done: the Christmas market.
+How to build one: "Quests" in [WEB.md](WEB.md). Done: the Christmas market, the tree lighting.
 
 Asked for by the user: traditional Christmas things to do in the city, as an ordinary person (no superpowers).
 They named ice skating, the Christmas market at Bryant Park, a trademark-safe version of the Rockettes, a snowball
@@ -12,11 +12,13 @@ fight, "etc". The rest below are proposals.
 | Christmas market (asked; done, `market*.blood`) | Bryant Park | Nora, by the tree, has a list of four presents: buy them at the stalls, have a hot chocolate, hang a star on the tree |
 | The holiday kickline show (asked) | A music hall of our own near Sixth Avenue and 50th | Get a ticket, take a seat, watch a precision dance line |
 | Snowball fight (asked) | Central Park | Scoop, throw and duck, with real throwing arcs; friendly, nobody gets hurt |
-| Light the big tree (agreed) | Rockefeller Center | Be there at dusk for the switch-on |
+| Light the big tree (agreed; done, `lighting*.blood`) | Rockefeller Center | Dot, the electrician, needs her last cable run to the switch; the lever takes two, so find June behind the coats; count down with the crowd and light it |
 | Bring home a tree (agreed) | A sidewalk tree seller | Pick a fir and carry it home |
 | Window displays (proposed) | Fifth Avenue | Walk the holiday windows |
 | Carols (agreed) | All over, ending at Washington Square Arch | Find singers around the city; each one found joins the choir |
 | Build a snowman (proposed) | Central Park | Roll three balls, find a hat, scarf and carrot |
+
+How "done" reads in the saved numbers (`stage.keep`): `lighting:1,step,times,on`, done when the third number is 1 or more.
 
 Rules
 - No real brands: the troupe and its hall get invented names, costumes and choreography, and no "Rockettes" or "Radio City" in

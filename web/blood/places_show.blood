@@ -1,0 +1,41 @@
+/// The big tree's lights when a quest has them (lighting.blood): dark, climbing, all on. The rest of the time they're the city's.
+namespace places
+
+@derive(Copy)
+pub struct Show {
+    /// How far the lights are the quest's, 0..1; at 0 the tree is as ever.
+    pub ours: f32 = 0.0
+    /// How high up they're lit, 0 none to 1 all, and how bright the ones just coming on flare.
+    pub front: f32 = 0.0
+    pub edge: f32 = 0.0
+    /// The star, 1 as ever, and a swell through all of them.
+    pub star: f32 = 0.0
+    pub pulse: f32 = 0.0
+}
+/// How bright the lights that are on are, with the swell.
+pub fn Show.pulse_up(k: Show) -> f32 { 1.0 + k.pulse }
+/// Where the big tree stands, once it's here.
+pub fn Places.big_tree(p: Places) -> Option<math.Vec3> {
+    let w = p.batches[ROCKEFELLER_SITE].words[SPRUCE]
+    if !p.active[ROCKEFELLER_SITE] || w.len() < 16 { return .None }
+    .Some(v3(w[0], w[1], w[2]))
+}
+/// Every frame, before Places.update. places_material.wgsl reads the numbers from the instances' data.
+pub fn Places.show(mut p: Places, mut r: engine.Renderer, k: Show) {
+    if p.big_tree() is .None { return }
+    p.put_show(mut r, SPRUCE, [k.ours, k.front, 1.0 + k.pulse, k.edge])
+    p.put_show(mut r, STAR, [k.ours, 2.0, k.star, 0.0])
+    // The lamp under its boughs is the lights' own light (places_landmarks.blood, the first of the site's).
+    if p.batches[ROCKEFELLER_SITE].lamps.len() > 0 {
+        let on = std.f32.lerp(1.0, std.f32.smoothstep(0.02, 0.16, k.front) * (1.0 + k.pulse), k.ours)
+        p.batches[ROCKEFELLER_SITE].lamps[0].color = v3(11.1, 6.2, 3.4).scale(on)
+    }
+}
+fn Places.put_show(mut p: Places, mut r: engine.Renderer, set: u64, data: [f32; 4]) {
+    if p.batches[ROCKEFELLER_SITE].words[set].len() < 16 { return }
+    let same = true
+    for j in 0..4u64 { if p.batches[ROCKEFELLER_SITE].words[set][12 + j] != data[j] { same = false } }
+    if same || (data[0] == 0.0 && p.batches[ROCKEFELLER_SITE].words[set][12] == 0.0) { return }
+    for j in 0..4u64 { p.batches[ROCKEFELLER_SITE].words[set][12 + j] = data[j] }
+    r.set_block(p.sets[set], ROCKEFELLER_SITE, p.batches[ROCKEFELLER_SITE].words[set].clone())
+}

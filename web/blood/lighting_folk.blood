@@ -1,0 +1,286 @@
+/// The crowd at the tree: where they stand, how they come, and what they do with themselves while it's dark, while they count,
+/// while the lights go up, and after.
+namespace lighting
+
+@derive(Copy)
+struct Watcher {
+    key: u32
+    look: people.Outfit
+    /// Their place, in the plaza, and which side of the pools they come and go by.
+    x: f32
+    z: f32
+    lane: f32
+    y: f32 = 0.0
+    /// When they set out, and when they've had enough (s).
+    sets_out: f32
+    leaves: f32
+    /// On whose shoulders (0: their own feet; else the place of whoever it is before them, plus one).
+    upon: u32 = 0
+    carries: bool = false
+    /// Where the cable has to go first: they come when it lies.
+    late: bool = false
+}
+const PACE: f32 = 1.35
+
+/// Keeps a way clear for the player: from Dot along the ice to the switch, and to June.
+fn clear_way(x: f32, z: f32) -> bool {
+    if std.f32.hypot(x - SWITCH.0, z - SWITCH.1) < 2.3 || std.f32.hypot(x - DRUM.0, z - DRUM.1) < 2.6 { return false }
+    if std.f32.hypot(x - 20.5, z + 7.6) < 1.9 { return false }
+    if std.f32.hypot(x - JUNE.0, z - JUNE.1) < 0.85 { return false }
+    // From the switch to June, and what the camera at the lever looks past.
+    let t = std.f32.clamp(((x - 16.0) * (JUNE.0 - 16.0) + (z - 7.2) * (JUNE.1 - 7.2)) / 26.9, 0.0, 1.0)
+    if std.f32.hypot(x - 16.0 - (JUNE.0 - 16.0) * t, z - 7.2 - (JUNE.1 - 7.2) * t) < 0.95 { return false }
+    let u = (x - SWITCH.0) * 0.973 + (z - SWITCH.1) * 0.228
+    let side = (z - SWITCH.1) * 0.973 - (x - SWITCH.0) * 0.228
+    !(u > -5.0 && u < 6.4 && side > -2.35 && side < 0.55)
+}
+
+fn Lighting.invite(mut l: Lighting, world: engine.World, phone: bool, room: u32) {
+    let spots: Vec<[f32; 2]> = []
+    // Along the rail of the ice, then in loose rows behind.
+    for z in [10.4f32, 11.5, 12.6, 13.8, 15.0, -5.0, -7.9, -9.2, -12.6, -13.9] { spots.push([10.95 + 0.25 * std.f32.sin(z * 7.0), z]) }
+    for row in 0..9u32 {
+        for j in 0..19u32 {
+            let k = row * 19 + j + 7
+            let x = 17.7 + 1.32 * row.to_f32() + (places.rand(k) - 0.5) * 0.62
+            let z = -11.6 + 1.28 * j.to_f32() + (places.rand(k + 400) - 0.5) * 0.60
+            if x > 19.5 && std.f32.abs(z) > 10.2 || x > 23.4 && std.f32.abs(z) < 3.5 { continue }
+            spots.push([x, z])
+        }
+    }
+    // Where the cable was in the way.
+    for row in 0..2u32 { for j in 0..9u32 { spots.push([14.1 + 1.45 * row.to_f32() + 0.4 * places.rand(j * 2 + row + 900), 4.6 - 1.32 * j.to_f32() - 0.5 * places.rand(j + 930)]) } }
+    for z in [12.2f32, 13.5, 14.9, -13.2] { spots.push([13.2, z]); spots.push([14.7, z + 0.5]); spots.push([16.2, z - 0.1]) }
+    // (The coats June can't see round.)
+    spots.push([19.35, 3.25])
+    spots.push([20.05, 2.75])
+    // Nearest the switch first: they're who one sees, and who get poses of their own.
+    spots.sort_by { (a: [f32; 2], b: [f32; 2]) -> Ordering => weigh(a).to_bits().cmp(weigh(b).to_bits()) }
+    let tried: u32 = 0
+    for p in spots {
+        if l.folk.len() >= room.to_u64() { break }
+        if !clear_way(p[0], p[1]) { continue }
+        let n = l.folk.len().to_u32()
+        tried += 1
+        let key = 5003 + tried * 37
+        let look = people.Outfit.of(key)
+        let (wx, wz) = spot(p[0], p[1])
+        let y = l.ground
+        if world.floor_under(wx, l.ground + 0.9, wz, 3.0) is .Some(f) { y = f.y }
+        let w = Watcher { key, look, x: p[0], z: p[1], y, lane: if p[1] > 0.0 { 5.3 } else { -5.3 }, sets_out: if n < 5 || p[1] > -3.0 && p[0] > 17.4 && places.rand(key + 3) < 0.45 { -900.0 } else { 0.5 + 13.0 * places.rand(key) + 0.10 * n.to_f32() }, leaves: 4.0 + 20.0 * places.rand(key + 5), late: p[0] > 13.4 && p[0] < 16.95 && p[1] < 9.0 }
+        if p[0] == 19.35 || p[0] == 20.05 { w.look = people.Outfit { scale: 1.02, width: 1.12, bag: 0, hold: 0, hat: 2, cut: 1, ..look }; w.sets_out = -900.0 }
+        w.look.bag = if look.bag == 2 { 0 } else { look.bag }
+        // A good many hold up a phone or warm their hands on a paper cup.
+        w.look.hold = match key % 9 { 1 | 5 => 1, 2 => 2, _ => 0 }
+        let small = w.look.scale < 0.8
+        // Every so often a child has the best seat there is.
+        let up = !small && n % 6 == 3 && std.f32.hypot(p[0] - JUNE.0, p[1] - JUNE.1) > 2.0
+        if up { w.look = people.Outfit { scale: 0.98 + 0.06 * places.rand(key + 9), width: 1.05, bag: 0, hold: 0, hat: 2, cut: 0, ..w.look }; w.carries = true }
+        l.folk.push(w)
+        if up {
+            let kid = people.Outfit.of(key + 11)
+            l.folk.push(Watcher { key: key + 11, upon: n + 1, carries: false, look: people.Outfit { scale: 0.60, width: 1.0, cut: 0, hat: 3, bag: 0, hold: 0, beard: false, scarf: true
+                coat: [0xb8322eu32, 0x2f6fa8, 0xd48a29, 0x5a8a4a][(key % 4).to_u64()], ..kid }, ..w })
+        }
+    }
+}
+fn weigh(p: [f32; 2]) -> f32 { std.f32.hypot(p[0] - 17.5, p[1] - 5.5) + (if p[0] < 13.0 { 1.0 } else { 0.0 }) }
+
+fn Lighting.gather(mut l: Lighting, s: quests.Stage) {
+    if l.gathered >= 0.0 { l.gathered += s.dt }
+    if l.gathered < 0.0 || l.step <= CABLE { l.closed = -1.0 } else { l.closed = if l.gathered > 500.0 { 1000.0 } else if l.closed < 0.0 { 0.0 } else { l.closed + s.dt } }
+    if s.active == quests.LIGHTING && l.gathered < 0.0 { l.gathered = 0.0 }
+}
+
+/// Where someone is now: their place on the way (m still to go; under 0.02 they're there), and which way they face.
+@derive(Copy)
+struct Stand { x: f32, z: f32, yaw: f32, to_go: f32, here: bool }
+fn Watcher.stand(w: Watcher, came: f32, closed: f32, glowing: f32) -> Stand {
+    let gathered = if w.late { closed } else { came }
+    let facing_tree = facing((w.x, w.z), (TREE.0, TREE.1))
+    let a = (38.0 + 14.0 * places.rand(w.key + 2), w.lane)
+    let b = (std.f32.max(w.x, 24.6), w.lane)
+    let l1 = a.0 - b.0
+    let l2 = std.f32.hypot(b.0 - w.x, b.1 - w.z)
+    let long = l1 + l2
+    let went = if glowing > HOME + w.leaves { long - (glowing - HOME - w.leaves) * PACE } else { (gathered - w.sets_out) * PACE }
+    let back = glowing > HOME + w.leaves
+    if went <= 0.0 { return Stand { x: a.0, z: a.1, yaw: 0.0, to_go: long, here: false } }
+    if went >= long { return Stand { x: w.x, z: w.z, yaw: facing_tree, to_go: 0.0, here: true } }
+    let (x, z, from, to) = if went < l1 { (a.0 - went, a.1, a, b) } else { (std.f32.lerp(b.0, w.x, (went - l1) / std.f32.max(l2, 0.01)), std.f32.lerp(b.1, w.z, (went - l1) / std.f32.max(l2, 0.01)), b, (w.x, w.z)) }
+    let yaw = if back { facing(to, from) } else { facing(from, to) }
+    // The last step turns them to the tree.
+    let k = if back { 0.0 } else { std.f32.smoothstep(0.7, 0.0, long - went) }
+    Stand { x, z, yaw: yaw + turn(yaw, facing_tree) * k, to_go: long - went, here: true }
+}
+
+// ---- What they do ----
+
+fn part(x: f32) -> f32 { x - std.f32.floor(x) }
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+
+/// What the crowd is at: how excited, 0..1 counting, the height it looks at (pitch), cheering.
+@derive(Copy)
+struct Mood { t: f32, gaze: f32, count: f32, beat: f32, awe: f32, cheer: f32, sway: f32 }
+fn Lighting.mood(l: Lighting) -> Mood {
+    let g = l.glowing
+    let counting = l.counting >= COUNT_IN
+    let awe = if g < 0.0 || g > 200.0 { 0.0 } else { std.f32.smoothstep(CLIMB + 0.3, CLIMB + 2.5, g) * (1.0 - std.f32.smoothstep(STAR, STAR + 0.7, g)) }
+    let cheer = if g < STAR { 0.0 } else { std.f32.smoothstep(STAR + 0.05, STAR + 0.55, g) * (1.0 - std.f32.smoothstep(CHEER_OVER - 6.0, CHEER_OVER, g)) }
+    let height = if g < 0.0 { 0.42 } else { std.f32.lerp(0.16, 0.86, std.f32.min(climbed(g), 1.0)) - 0.42 * std.f32.smoothstep(STAR + 2.0, STAR + 3.4, g) }
+    Mood { t: l.time, gaze: height, count: if counting { 1.0 } else { 0.0 }, beat: part(l.counting - COUNT_IN), awe, cheer, sway: if g > STAR + 3.0 { std.f32.smoothstep(CHEER_OVER - 5.0, CHEER_OVER + 3.0, g) * (1.0 - std.f32.smoothstep(80.0, 88.0, g)) } else { 0.0 } }
+}
+
+/// Up to the tree from (x, z), in the head's pitch (looking up is negative).
+fn gaze(x: f32, z: f32, high: f32, tall: f32) -> f32 { -0.86 * std.f32.atan2(high * TREE_TALL + 1.9 - tall, std.f32.hypot(x - TREE.0, z - TREE.1)) }
+
+fn watching(r: figure.Rig, w: Watcher, at: Stand, m: Mood) -> figure.Pose {
+    let seed = places.rand(w.key + 77)
+    let t = m.t + seed * 40.0
+    let size = w.look.scale
+    let up = gaze(at.x, at.z, m.gaze, 1.6 * size)
+    if at.to_go > 0.02 {
+        let pose = r.pose_at(figure.WALK, std.f32.rem_euclid(-at.to_go / (1.402 * size), 1.0))
+        market.head(r, mut pose, 0.0, std.f32.lerp(0.05, up, std.f32.smoothstep(6.0, 1.0, at.to_go)))
+        return pose
+    }
+    let pose = people.standing(r, t)
+    let sway = std.f32.sin(t * 0.62) * 0.022 + m.sway * std.f32.sin(m.t * 2.05 + at.x * 0.10) * 0.055
+    r.twist(mut pose, figure.SPINE, math.Quat.from_rotation_z(sway))
+    let eager = 0.45 + 0.55 * places.rand(w.key + 31)
+    // Waiting: hands in pockets, rubbed together, or a phone.
+    let way = w.key % 5
+    let l0 = r.joint(pose, figure.HAND_L).p
+    let r0 = r.joint(pose, figure.HAND_R).p
+    let left = l0
+    let right = r0
+    let roll: f32 = 0.0
+    if w.look.hold == 1 {
+        // Held up over the heads in front to film it.
+        let high = std.f32.max(std.f32.max(m.awe, m.count * 0.8), m.cheer * 0.9)
+        left = v3(0.13, 1.27 + 0.50 * high, 0.28 + 0.10 * high)
+        roll = 0.0
+    } else if w.look.hold == 2 { left = v3(0.20, 1.14, 0.28) }
+    else if way < 2 {
+        let rub = std.f32.sin(t * 9.0) * 0.014 * std.f32.smoothstep(0.55, 0.6, part(t * 0.09))
+        left = v3(0.040, 1.13, 0.255 + rub)
+        right = v3(-0.040, 1.13, 0.255 - rub)
+    } else if way < 4 {
+        left = v3(0.182, 1.069, 0.126)
+        right = v3(-0.182, 1.069, 0.126)
+    }
+    let both = w.look.hold == 0
+    // Counting: a fist beats the numbers.
+    if m.count > 0.0 && way % 2 == 0 {
+        let hit = std.f32.exp(-m.beat * 5.0)
+        right = right.lerp(v3(-0.27, 1.66 - 0.16 * hit, 0.24), 0.9)
+        roll = 0.4
+    }
+    // The lights go up: hands come to the mouth, or stay where they were.
+    if m.awe > 0.0 && w.key % 3 == 0 {
+        if both { left = left.lerp(v3(0.055, 1.50, 0.155), m.awe) }
+        right = right.lerp(v3(-0.055, 1.50, 0.155), m.awe)
+        roll = std.f32.max(roll, 0.9 * m.awe)
+    }
+    let hop: f32 = 0.0
+    if m.cheer > 0.0 {
+        // Arms up, clapping, or both in turn; the eager ones bounce.
+        let phase = m.t * (4.6 + seed) + seed * 9.0
+        let arms = std.f32.smoothstep(-0.1, 0.5, std.f32.sin(m.t * 0.55 + seed * 6.3) + (if way == 2 || way == 4 { 0.7 } else { -0.3 }))
+        let clap = 0.045 + 0.11 * std.f32.abs(std.f32.sin(phase))
+        let wave = 0.07 * std.f32.sin(m.t * 6.0 + seed * 8.0)
+        let hands_l = v3(clap, 1.34 + 0.16 * seed, 0.30).lerp(v3(0.33 + wave, 1.98, 0.10), arms)
+        let hands_r = v3(-clap, 1.36 + 0.16 * seed, 0.30).lerp(v3(-0.33 + wave, 2.00, 0.12), arms)
+        if both { left = left.lerp(hands_l, m.cheer) }
+        right = right.lerp(if both { hands_r } else { v3(-0.33 + wave, 1.98, 0.12) }, m.cheer * eager)
+        roll = std.f32.max(roll * (1.0 - m.cheer), 1.25 * m.cheer)
+        hop = std.f32.max(0.0, std.f32.sin(m.t * 8.2 + seed * 7.0)) * 0.055 * m.cheer * (if eager > 0.75 { 1.0 } else { 0.0 })
+    }
+    if w.carries {
+        // Both hands round a pair of small boots.
+        left = v3(0.125, 1.30, 0.235)
+        right = v3(-0.125, 1.30, 0.235)
+        roll = 0.9
+        hop = 0.0
+    }
+    if hop > 0.0 { pose.hips.y += hop }
+    if w.look.hold != 0 && !w.carries {
+        r.reach(mut pose, figure.ARM_L, left, v3(0.6, -1.0, -0.6))
+        r.set_turn(mut pose, figure.HAND_L, math.Quat.from_rotation_y(-1.57).mul(r.rest_turn(figure.HAND_L)))
+    } else { market.hand(r, mut pose, true, left, roll) }
+    market.hand(r, mut pose, false, right, roll)
+    // Mostly the tree; now and then whoever is beside them.
+    let aside = std.f32.smoothstep(0.80, 0.84, part(t * 0.071)) * (1.0 - std.f32.smoothstep(0.95, 0.99, part(t * 0.071))) * (1.0 - m.awe) * (1.0 - m.count)
+    market.head(r, mut pose, (if seed > 0.5 { 0.9 } else { -0.9 }) * aside + 0.10 * std.f32.sin(t * 0.43), std.f32.lerp(up + 0.03 * std.f32.sin(t * 0.7), 0.05, aside))
+    pose
+}
+/// A child on someone's shoulders.
+fn riding(r: figure.Rig, w: Watcher, at: Stand, m: Mood) -> figure.Pose {
+    let t = m.t + places.rand(w.key) * 30.0
+    let pose = r.pose(figure.SIT, t)
+    let hips = r.joint(pose, figure.HIPS).p
+    let excited = std.f32.max(m.cheer, m.count * 0.7)
+    let wave = std.f32.sin(m.t * 7.0 + t) * 0.09
+    // Holding on by the hat; both arms up when it's lit; pointing at the star after.
+    let point = (1.0 - excited) * std.f32.smoothstep(0.60, 0.68, part(t * 0.083)) * (1.0 - std.f32.smoothstep(0.90, 0.98, part(t * 0.083)))
+    let low = hips.y + 0.10
+    market.hand(r, mut pose, true, v3(0.11, low, hips.z + 0.20).lerp(v3(0.34 + wave, hips.y + 1.02, hips.z + 0.12), excited), 0.6)
+    market.hand(r, mut pose, false, v3(-0.11, low, hips.z + 0.20).lerp(v3(-0.34 + wave, hips.y + 1.02, hips.z + 0.12), excited).lerp(v3(-0.10, hips.y + 0.88, hips.z + 0.52), point), 0.6)
+    market.head(r, mut pose, 0.12 * std.f32.sin(t * 0.5), gaze(at.x, at.z, m.gaze, 2.2))
+    pose
+}
+fn seat_up(r: figure.Rig, below: Watcher, kid: Watcher) -> f32 { 1.545 * below.look.scale - r.joint(r.pose(figure.SIT, 0.0), figure.HIPS).p.y * kid.look.scale + 0.07 }
+
+// ---- The three with names ----
+
+fn dot_look() -> people.Outfit { people.Outfit { coat: 0xc4611c, skin: 0xb97754, cut: 2, hat: 2, scarf: true, seed: 0.71, scale: 0.92, width: 1.12 } }
+fn june_look() -> people.Outfit { people.Outfit { coat: 0xd7a02c, skin: 0x935e43, cut: 0, hat: 3, scarf: true, seed: 0.22, scale: 0.70, width: 1.02 } }
+fn grandpa_look() -> people.Outfit { people.Outfit { coat: 0x2f4438, skin: 0x935e43, cut: 1, hat: 2, scarf: true, beard: true, seed: 0.55, scale: 0.97, width: 1.02 } }
+
+/// June: on tiptoe behind the coats, trotting along, both hands on the lever.
+fn Lighting.june_pose(l: Lighting, r: figure.Rig, m: Mood, look: f32, near: f32) -> figure.Pose {
+    let t = l.time
+    if l.june_speed > 0.15 {
+        let pose = if l.june_speed > 2.0 { r.pose_at(figure.JOG, l.june_phase) } else { r.pose_at(figure.WALK, l.june_phase) }
+        market.head(r, mut pose, 0.0, -0.12)
+        return pose
+    }
+    let pose = people.standing(r, t)
+    let up = gaze(l.june[0], l.june[1], m.gaze, 1.15)
+    if l.counting >= 0.0 || l.glowing >= 0.0 && l.glowing < 2.4 {
+        // Hers are the lower hands.
+        let hold = l.handle(l.june, l.june_yaw, 0.70, -0.16)
+        let hit = if l.counting >= COUNT_IN { std.f32.exp(-m.beat * 5.0) * 0.03 } else { 0.0 }
+        pose.hips.y -= hit
+        market.hand(r, mut pose, true, hold.add(v3(0.045, 0.02, 0.0)), 0.8)
+        market.hand(r, mut pose, false, hold.add(v3(-0.045, -0.02, 0.0)), 0.8)
+        market.head(r, mut pose, 0.0, if l.counting >= 0.0 { -0.22 } else { up })
+        return pose
+    }
+    if m.cheer > 0.0 || m.awe > 0.0 {
+        let hop = std.f32.max(0.0, std.f32.sin(t * 9.0)) * 0.10 * m.cheer
+        pose.hips.y += hop
+        let w = std.f32.sin(t * 7.5) * 0.08
+        market.hand(r, mut pose, true, v3(0.05, 1.46, 0.17).lerp(v3(0.42 + w, 1.86, 0.0), m.cheer), 1.0)
+        market.hand(r, mut pose, false, v3(-0.05, 1.46, 0.17).lerp(v3(-0.42 + w, 1.86, 0.0), m.cheer), 1.0)
+        market.head(r, mut pose, 0.0, up)
+        return pose
+    }
+    // Trying one side of a coat and then the other, up on her toes.
+    let peer = std.f32.sin(t * 0.9)
+    let tip = std.f32.smoothstep(0.2, 0.8, std.f32.abs(peer)) * (if l.step == FINDING || l.step == CABLE { 1.0 } else { 0.0 })
+    r.twist(mut pose, figure.SPINE, math.Quat.from_rotation_z(-peer * 0.15 * tip * (1.0 - near)))
+    market.hand(r, mut pose, true, v3(0.15, 1.05, 0.16), 0.2)
+    market.hand(r, mut pose, false, v3(-0.15, 1.05, 0.16), 0.2)
+    market.head(r, mut pose, std.f32.lerp(peer * 0.4 * tip, look, near), std.f32.lerp(up, -0.30, near))
+    pose
+}
+/// Someone who talks to the player: turns to them, moves a hand while speaking. busy: what the right hand is at else.
+fn standing_by(r: figure.Rig, t: f32, look: f32, near: f32, talking: f32, up: f32, left: math.Vec3, right: math.Vec3, tall: f32) -> figure.Pose {
+    let pose = people.standing(r, t)
+    let talk = talking * (0.55 + 0.45 * std.f32.sin(t * 2.4))
+    market.hand(r, mut pose, true, left, 0.3)
+    market.hand(r, mut pose, false, right.lerp(v3(-0.26, 1.24, 0.34), talk), 0.3 + 0.6 * talk)
+    market.head(r, mut pose, std.f32.lerp(0.12 * std.f32.sin(t * 0.31), look, near), std.f32.lerp(up, tall, near) + 0.05 * talking * std.f32.sin(t * 3.0))
+    pose
+}

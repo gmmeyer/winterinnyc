@@ -1,4 +1,7 @@
 // Vertex paint is sRGB. data is finish, roughness, metalness, and exposure (emission for lamps).
+// The big tree while a quest has its lights (places_show.blood): inst.x how far they're the quest's, y how high they're lit
+// (0..1 up the tree), z how bright, w how much the ones just coming on flare.
+fn lit_at(v: V, soft: f32) -> f32 { return v.inst.y - v.local.y / 23.2 - (hash(floor(v.local.xz * 5.0) + floor(v.local.y * 5.0)) - 0.5) * 0.045 * soft; }
 fn surface(v: V) -> Surface {
   let p = v.local;
   let world = v.world;
@@ -45,6 +48,11 @@ fn surface(v: V) -> Surface {
       let needles = noise(vec2f(v.uv.x * 64.0, v.uv.y * 11.0) + vec2f(p.y, p.z) * 9.0);
       c *= mix(0.46, 1.42, field) * mix(0.85, 1.1, needles);
       open = 0.70 + 0.30 * sat(v.uv.y);
+      if (tag == 5u && v.inst.x > 0.0) {
+        // Boughs in the light of their own bulbs.
+        let d = lit_at(v, 0.3); let near = 0.35 + 0.9 * noise(vec2f(atan2(p.z, p.x) * 9.0, p.y * 1.9)) * fine;
+        glow += c * vec3f(1.0, 0.66, 0.36) * near * near * smoothstep(-0.01, 0.05, d) * (v.inst.z + 2.5 * v.inst.w * exp(-max(d, 0.0) * 16.0)) * v.inst.x * F.sun_color.w;
+      }
       if (tag == 9u) {
         let angle = atan2(p.z, p.x) * 2.54648;
         let net = min(abs(fract(p.y * 7.5 + angle) - 0.5), abs(fract(p.y * 7.5 - angle) - 0.5));
@@ -56,6 +64,10 @@ fn surface(v: V) -> Surface {
       let night = F.sun_color.w;
       let glitter = mix(0.86, 1.14, hash(floor(p.xz * 319.0 + p.y * 170.0)));
       glow = pow(max(c, vec3f(0)), vec3f(0.67)) * v.data.w * mix(0.30, 2.6, night) * glitter;
+      if (v.inst.x > 0.0) {
+        let d = lit_at(v, 1.0); let on = smoothstep(0.0, 0.008, d);
+        glow *= mix(1.0, on * (1.5 * v.inst.z + 7.0 * v.inst.w * exp(-max(d, 0.0) * 26.0)), v.inst.x);
+      }
       cover = 0.0;
     }
     case 7u: {

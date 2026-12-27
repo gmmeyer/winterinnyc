@@ -94,16 +94,20 @@ What a quest calls, all of it on the `Stage` it's given (`s`) or the player (`me
 | Take the camera | `s.film(quests.Shot { x, y, z, yaw, pitch, fov })` every frame; it eases there and back. `s.moving`: they want to walk |
 | Sound | `let id = s.sound("market_coins")` once when near, `s.play(id, gain, x, z)`, `s.play_here(id, gain, rate)` |
 | A model here and there | `quests.Thing.new(...)`, `.put(at, turn, scale, color)`, `.send(r)` once a frame |
+| A sound that stays in a place, louder as one nears | a `quests.Heard` per source: `.keep(s, id, gain, x, z, reach, true)` every frame, or `.once(...)`, and `.stop(fade)` |
+| Dusk, and snow | `s.clock(17.0)` once runs the day on to that hour; `s.snow(0.5)` every frame it should fall at least so hard |
+| The big tree's lights | `lighting.blood` only: `places.Show` (dark, how high they're lit, the star) goes to `places.show` each frame |
+| More people than have poses of their own | `crowd.act_as(r, at, yaw, look, k, walk)`: in the pose of the k-th who acted, or walking |
 | People of its own | `crowd.act(r, cam, at, yaw, outfit, pose)` in the same order every frame, a pose only when `crowd.due(...)` (`people_cast.blood`; at most `cast_room`) |
 
 E means the prompt while one is up, and the bike otherwise; riding, prompts only say to get off. The touch Bike button is always the
 bike. The body being led, the player still looks round (`look` limits how far), and E, B and Space do nothing: read the
 keys you want from `s` or add a field to `Stage` where `Quests.update` reads the input. Quests' people share `people.CAST` (56; phone 20)
-places a frame: draw yours only when near. New sounds: `tools/winter/quest_sounds.py`.
+places a frame: draw yours only when near. New sounds: `tools/winter/quest_sounds.py`; the tree's: `lighting_sounds.py`; recorded carols: `carol_sounds.py` (licenses: CREDITS.md).
 
 The page's side is `host/quests.ts`, `quests.css` and `handwriting.ts` (the note's letters). The engine sends it `prompt=`, `use=`,
 `goal=`, `say=who|text`, `note=`, `keep=` and `quest=` lines; saved progress comes back as file 700 before the first frame.
-`winter.quests()` in the console says what's shown. `node tools/quests.mjs OUTDIR [keys] [touch] [leave]` plays the market from
+`winter.quests()` in the console says what's shown. `node tools/quests.mjs OUTDIR` plays every quest (or name parts: `keys`, `lights-touch`, ...) from
 start to end by keys and by touch, and stops halfway, reloads and goes on; add a part for yours.
 
 ## Street furniture

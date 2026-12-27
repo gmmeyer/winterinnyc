@@ -49,3 +49,13 @@ pub fn People.act(mut p: People, r: engine.Renderer, cam: engine.Camera, at: mat
     }
     p.dress(slot, at, yaw, look)
 }
+/// Someone in the pose of the k-th who acted this frame (no work at all), or walking, `walk` of a stride along.
+pub fn People.act_as(mut p: People, r: engine.Renderer, at: math.Vec3, yaw: f32, look: Outfit, k: u64, walk: Option<f32>) {
+    p.cast.push(at)
+    if !p.rig.ready() { return }
+    let limit: u64 = if r.tier.level == 0 { 24 } else { 120 }
+    let slot = if k < p.cast_room(r) { limit + 16 + k } else { limit + 13 }
+    if walk is .Some(share) { slot = limit + 1 + (std.f32.rem_euclid(share, 1.0) * 12.0).to_u64() % 12 }
+    p.dress(slot, at, yaw, look)
+}
+pub fn People.cast_so_far(p: People) -> u64 { p.cast_at }

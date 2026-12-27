@@ -1,0 +1,511 @@
+/// The big tree at Rockefeller Center is lit at dusk, and the player is at the switch.
+///
+/// Dot, the electrician, has one cable left to run and needs a hand with it; the tree goes dark and a crowd gathers. The old
+/// lever takes two: June, who can see nothing but coats, is the other. Everyone counts down, the lights climb from the lowest
+/// boughs to the top, and then the star.
+///
+/// Places are in the plaza's own space (`spot`): x from the middle of the ice toward the Channel Gardens, z along the rink's
+/// east side. lighting_folk.blood is the crowd, lighting_stage.blood draws it all, places_show.blood is the tree's lights.
+namespace lighting
+
+const MID_X: f64 = 597.94
+const MID_Z: f64 = -71.36
+/// (cos, sin) of the plaza's turn, -29 degrees.
+const COS: f32 = 0.8746197
+const SIN: f32 = -0.4848096
+/// The tree, the cable drum Dot stands by, the switch, and June behind the coats.
+const TREE: (f32, f32) = (-21.0, 0.17)
+const DRUM: (f32, f32) = (16.2, -10.4)
+const DOT: (f32, f32) = (17.5, -9.6)
+const SWITCH: (f32, f32) = (14.8, 8.6)
+const JUNE: (f32, f32) = (20.3, 4.3)
+const TREE_TALL: f32 = 23.2
+const FAR: f32 = 170.0
+
+// How far the story is.
+const ASKING: u32 = 0
+const CABLE: u32 = 1
+const FINDING: u32 = 2
+const LEADING: u32 = 3
+const DONE: u32 = 4
+
+// The ceremony (s). Counting: from hands on the lever to "one"; then, from the lever thrown:
+const COUNT_IN: f32 = 1.9
+const COUNTED: f32 = 11.9
+const PATIENCE: f32 = 15.0
+const CLIMB: f32 = 0.75
+const TOP: f32 = 6.15
+const STAR: f32 = 6.70
+const CHEER_OVER: f32 = 19.0
+const LOOKED: f32 = 21.5
+const HOME: f32 = 90.0
+const OVER: f32 = 120.0
+
+@derive(Copy)
+struct Sounds { on: bool = false, crowd: u32 = 0, count: u32 = 0, lever: u32 = 0, rise: u32 = 0, cheer: u32 = 0, plug: u32 = 0, song: u32 = 0 }
+
+pub struct Lighting {
+    step: u32
+    /// How many times it's been lit by the player.
+    lit: u32
+    asked: bool
+    met: bool
+    /// Seconds into the counting, and since the lever was thrown (-1: not now).
+    counting: f32
+    glowing: f32
+    /// How far the plaza's tree is out of the city's hands and in ours, 0..1.
+    ours: f32
+    /// The camera is on it; where the player was looking then.
+    film: bool
+    yaw: f32
+    pitch: f32
+    /// Holding the lever.
+    held: bool
+    carrying: bool
+    /// The way the cable lies, from the drum on.
+    cable: Vec<[f32; 2]>
+    june: [f32; 2]
+    june_yaw: f32
+    june_speed: f32
+    june_phase: f32
+    /// Seconds since the crowd began to gather.
+    gathered: f32
+    /// And since the cable's lane has been theirs too.
+    closed: f32
+    folk: Vec<Watcher>
+    ground: f32
+    base: f32
+    models: Option<Models>
+    sounds: Sounds
+    murmur: quests.Heard
+    singing: quests.Heard
+    grip: Option<figure.Pose>
+    time: f32
+}
+pub fn Lighting.new() -> Lighting {
+    Lighting { step: ASKING, lit: 0, asked: false, met: false, counting: -1.0, glowing: -1.0, ours: 0.0, film: false, yaw: 0.0, pitch: 0.0, held: false, carrying: false, cable: []
+        june: [JUNE.0, JUNE.1], june_yaw: 0.0, june_speed: 0.0, june_phase: 0.0, gathered: -1.0, closed: -1.0, folk: [], ground: 0.0, base: 0.0, models: .None, sounds: Sounds {}
+        murmur: quests.Heard {}, singing: quests.Heard {}, grip: .None, time: 0.0 }
+}
+pub fn Lighting.card() -> quests.Card {
+    quests.Card { id: "lighting", name: "Light the big tree", place: "Rockefeller Center", about: "Dusk, a crowd, and a switch that takes two", x: 618.52, z: -69.10, yaw: 16.0 }
+}
+
+/// From the plaza's space to the world.
+fn spot(x: f32, z: f32) -> (f64, f64) { (MID_X + (COS * x + SIN * z).to_f64(), MID_Z + (COS * z - SIN * x).to_f64()) }
+fn local(x: f64, z: f64) -> [f32; 2] {
+    let (dx, dz) = ((x - MID_X).to_f32(), (z - MID_Z).to_f32())
+    [COS * dx - SIN * dz, SIN * dx + COS * dz]
+}
+/// Which way something at a looks to see b, as the tiles say it (plus pi: as Player.yaw does).
+fn facing(a: (f32, f32), b: (f32, f32)) -> f32 {
+    let (dx, dz) = (b.0 - a.0, b.1 - a.1)
+    std.f32.atan2(COS * dx + SIN * dz, COS * dz - SIN * dx)
+}
+fn far(a: [f32; 2], b: (f32, f32)) -> f32 { std.f32.hypot(b.0 - a[0], b.1 - a[1]) }
+
+// ---- Progress ----
+
+pub fn Lighting.progress(l: Lighting) -> str {
+    match l.step { CABLE => "A cable to run", FINDING => "The switch takes two", LEADING => "June is coming along", DONE => "Lit, and it can be again", _ => "" }
+}
+/// The third number is how many times it's been lit: 1 or more, it's been done.
+fn Lighting.keep(l: Lighting, mut s: quests.Stage) needs { engine.Host } {
+    s.keep("lighting", [1, l.step, l.lit, if s.active == quests.LIGHTING { 1 } else { 0 }])
+}
+pub fn Lighting.load(mut l: Lighting, mut s: quests.Stage, kept: [u32]) {
+    if kept.len() < 4 || kept[0] != 1 || kept[1] > DONE { return }
+    l.step = kept[1]
+    l.lit = kept[2]
+    l.met = true
+    if kept[3] == 1 && l.step != ASKING && l.step != DONE {
+        s.active = quests.LIGHTING
+        l.gathered = 1000.0
+        if l.step != CABLE { l.lay() }
+    }
+}
+pub fn Lighting.leave(mut l: Lighting, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    l.film = false
+    l.counting = -1.0
+    l.held = false
+    l.asked = false
+    if l.carrying { me.hands.right.carry = .None }
+    l.carrying = false
+    // Whoever came goes home, and Dot sees to the lights.
+    if l.glowing < 0.0 && l.gathered >= 0.0 {
+        l.glowing = HOME
+        if l.sounds.song != 0 { l.singing.stop(1.0) }
+    }
+    if l.step == CABLE { l.cable.clear() }
+    if l.step == LEADING { l.step = FINDING }
+    l.keep(mut s)
+}
+/// The cable as it lies when somebody has run it before.
+fn Lighting.lay(mut l: Lighting) {
+    l.cable.clear()
+    for k in 0..46u32 {
+        let t = k.to_f32() / 45.0
+        l.cable.push([std.f32.lerp(DRUM.0 - 0.3, SWITCH.0 + 0.25, t) - 0.8 * std.f32.sin(t * 3.1415927) + 0.14 * std.f32.sin(t * 23.0), std.f32.lerp(DRUM.1 + 0.5, SWITCH.1 - 0.1, t)])
+    }
+}
+
+// ---- The rules ----
+
+pub fn Lighting.update(mut l: Lighting, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    l.time = s.time.to_f32()
+    let away = quests.away(me, MID_X, MID_Z)
+    let on = s.active == quests.LIGHTING
+    if on && away > 230.0 { s.hide_goal = true }
+    if away > FAR {
+        if l.held { me.let_go() }
+        l.held = false
+        l.film = false
+        l.counting = -1.0
+        if l.glowing >= 0.0 { l.glowing = -1.0; l.gathered = -1.0 }
+        l.murmur.stop(1.0)
+        l.singing.stop(1.0)
+        return
+    }
+    if l.ground == 0.0 {
+        let (x, z) = spot(SWITCH.0, SWITCH.1)
+        let (tx, tz) = spot(12.0, 2.5)
+        if world.floor_under(x, 23.4, z, 6.0) is .Some(f) { if world.floor_under(tx, 23.4, tz, 6.0) is .Some(_) { l.ground = f.y } }
+        return
+    }
+    if !l.sounds.on && away < 130.0 {
+        l.sounds = Sounds { on: true, crowd: engine.Host.sound_load("audio/lighting_crowd.m4a#loop=8"), count: s.sound("lighting_count"), lever: s.sound("lighting_lever"), rise: s.sound("lighting_rise"), cheer: s.sound("lighting_cheer")
+            plug: s.sound("lighting_plug"), song: s.sound("lighting_song") }
+    }
+    l.gather(s)
+    l.follow(s, me)
+    let here = local(me.x, me.z)
+    if l.glowing >= 0.0 {
+        l.shine(mut s, mut me)
+        // Once it's quieter, Dot would do it all again.
+        if l.glowing > 34.0 && l.glowing < HOME && s.active == quests.NONE && l.step == DONE {
+            l.by_dot(mut s, me, here, false)
+            if s.active == quests.LIGHTING { l.glowing = -1.0; l.singing.stop(1.5) }
+        }
+    }
+    else if l.counting >= 0.0 { l.count(mut s, mut me) }
+    else {
+        l.by_dot(mut s, me, here, on)
+        if on && l.step == CABLE { l.run_cable(mut s, mut me, here) }
+        if on && l.step >= FINDING && l.step <= LEADING { l.by_june(mut s, me) }
+        if on && l.step == LEADING { l.by_switch(mut s, mut me) }
+    }
+    if on && l.counting < 0.0 && l.glowing < 0.0 {
+        match l.step {
+            CABLE => { s.goal("Run Dot's cable along the ice to the switch") }
+            FINDING => { s.goal("The switch takes two. Find somebody small, behind the coats") }
+            LEADING => { s.goal("Take June to the switch by the ice") }
+            _ => {}
+        }
+    } else if on { s.hide_goal = true }
+    // What the crowd sounds like: a murmur that hushes for the counting.
+    let many = std.f32.smoothstep(4.0, 45.0, l.gathered) * (1.0 - std.f32.smoothstep(HOME, OVER - 10.0, l.glowing))
+    let hush = if l.counting >= 0.0 { 0.35 } else if l.glowing >= 0.0 && l.glowing < STAR { 0.12 } else if l.glowing >= 0.0 && l.glowing < 48.0 { 0.5 } else { 1.0 }
+    let (cx, cz) = spot(19.0, 1.0)
+    l.murmur.keep(s, l.sounds.crowd, if l.gathered >= 0.0 { 0.42 * many * hush } else { 0.0 }, cx, cz, 16.0, true)
+}
+
+fn Lighting.by_dot(mut l: Lighting, mut s: quests.Stage, me: player.Player, here: [f32; 2], on: bool) needs { engine.Host } {
+    let (x, z) = spot(DOT.0, DOT.1)
+    if on || s.active != quests.NONE {
+        if on && l.step != CABLE && quests.at(me, x, z, 2.6) && s.quiet() && s.prompt("Ask Dot what's next") {
+            s.say("Dot", if l.step == FINDING { "That lever takes two. Look behind the tall people, that's where the small ones are." } else { "The switch is over by the ice, at the far end of my cable. She'll follow you." })
+        }
+        return
+    }
+    if !quests.at(me, x, z, 3.0) {
+        if far(here, DOT) > 9.0 { l.asked = false }
+        return
+    }
+    if !l.asked {
+        if s.quiet() && s.prompt(if l.met { "Talk to Dot" } else { "Talk to the electrician" }) {
+            l.asked = true
+            match l.step {
+                ASKING => {
+                    s.say("Dot", "Evening! Well, nearly. We light her at dusk, if I ever get this last cable across.")
+                    s.say("Dot", "These knees did the first forty trees. Would you run it over to the switch for me?")
+                }
+                DONE => { s.say("Dot", "You again! I'll tell you a secret: I can take her down to dark and do it all over.") }
+                _ => { s.say("Dot", "There you are. I haven't touched a thing.") }
+            }
+            l.met = true
+        }
+    } else if s.prompt(match l.step { ASKING | CABLE => "Take the cable", DONE => "Light her again", _ => "Give her a hand again" }) {
+        s.hush()
+        s.begin(quests.LIGHTING)
+        let _ = s.play(l.sounds.plug, 0.6, x, z)
+        l.asked = false
+        if l.step == ASKING { l.step = CABLE }
+        l.june = [JUNE.0, JUNE.1]
+        if l.step == DONE {
+            // The cable is where it was, and June never left.
+            l.step = LEADING
+            l.lay()
+            l.june = [SWITCH.0 + 1.3, SWITCH.1 - 1.4]
+            s.say("Dot", "Going dark! June's by the switch. I don't think she's let go of it since.")
+        } else {
+            if l.step != CABLE { l.lay() } else { l.cable.clear() }
+            s.say("Dot", "Going dark! Everybody loves this part, they just don't know it yet.")
+        }
+        s.clock(16.95)
+        l.gathered = if l.step == LEADING { std.f32.max(l.gathered, 20.0) } else { std.f32.max(l.gathered, 0.0) }
+        l.keep(mut s)
+    }
+}
+
+/// The cable's end goes along in the hand and lies where one has walked.
+fn Lighting.run_cable(mut l: Lighting, mut s: quests.Stage, mut me: player.Player, here: [f32; 2]) needs { engine.Host } {
+    me.hands.right.carry = .Bag
+    me.hands.right.lift = 0.0
+    l.carrying = true
+    if l.cable.len() == 0 { l.cable.push([DRUM.0 - 0.3, DRUM.1 + 0.5]) }
+    let last = l.cable[l.cable.len() - 1]
+    let d = std.f32.hypot(here[0] - last[0], here[1] - last[1])
+    if d > 1.2 {
+        // A little of it at a time, trailing behind.
+        let k = 0.45 / d
+        l.cable.push([last[0] + (here[0] - last[0]) * k, last[1] + (here[1] - last[1]) * k])
+    }
+    if d > 3.0 || l.cable.len() > 90 {
+        // Gone round the houses: Dot has pulled it straight.
+        l.cable.clear()
+        let n = std.num.clamp((far(here, DRUM) / 0.45).to_u32(), 2, 88)
+        for k in 0..n { l.cable.push([std.f32.lerp(DRUM.0 - 0.3, here[0], k.to_f32() / n.to_f32()), std.f32.lerp(DRUM.1 + 0.5, here[1], k.to_f32() / n.to_f32())]) }
+    }
+    let (x, z) = spot(SWITCH.0, SWITCH.1)
+    if quests.at(me, x, z, 2.5) && s.prompt("Plug in the cable") {
+        me.hands.right.carry = .None
+        l.carrying = false
+        l.asked = false
+        l.step = FINDING
+        let _ = s.play(l.sounds.plug, 0.8, x, z)
+        let end = l.cable[l.cable.len() - 1]
+        for k in 1..8 { l.cable.push([std.f32.lerp(end[0], SWITCH.0 + 0.25, k.to_f32() / 7.0), std.f32.lerp(end[1], SWITCH.1, k.to_f32() / 7.0)]) }
+        s.hush()
+        s.say("Dot", "That's got it! Now, that lever is older than I am, and it takes two.")
+        s.say("Dot", "Find yourself somebody small. They've the best hands for it, and the worst view.")
+        l.keep(mut s)
+    }
+}
+
+fn Lighting.by_june(mut l: Lighting, mut s: quests.Stage, me: player.Player) needs { engine.Host } {
+    if l.step != FINDING { return }
+    let (x, z) = spot(l.june[0], l.june[1])
+    if !quests.at(me, x, z, 2.7) {
+        if quests.away(me, x, z) > 8.0 { l.asked = false }
+        return
+    }
+    if !l.asked {
+        if s.quiet() && s.prompt("Talk to the little girl on tiptoe") {
+            l.asked = true
+            s.say("June", "All I can see is coats. They're nice coats. But they're coats.")
+            s.say("Her grandfather", "I'd put her up on my shoulders, if they hadn't retired before I did.")
+        }
+    } else if s.prompt("Ask her to help with the switch") {
+        s.hush()
+        s.say("June", "The SWITCH switch? Grandpa! They need me!")
+        s.say("Her grandfather", "Go on, then, before they ask somebody else. I'll wave.")
+        l.step = LEADING
+        l.asked = false
+        l.keep(mut s)
+    }
+}
+
+fn Lighting.by_switch(mut l: Lighting, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    let (x, z) = spot(SWITCH.0, SWITCH.1)
+    if !quests.at(me, x, z, 2.5) || far(l.june, SWITCH) > 3.4 { return }
+    if s.prompt("Take hold of the lever") {
+        s.hush()
+        s.say("June", "Together, all right? Not on one. After one.")
+        l.counting = 0.0
+        l.held = true
+        l.film = true
+        l.yaw = me.yaw
+        l.pitch = me.pitch
+        if l.gathered < 60.0 { l.gathered = 60.0 }
+    }
+}
+
+const NUMBERS: [str; 10] = ["Ten!", "Nine!", "Eight!", "Seven!", "Six!", "Five!", "Four!", "Three!", "Two!", "One!"]
+fn passed(was: f32, now: f32, at: f32) -> bool { was < at && now >= at }
+
+fn Lighting.count(mut l: Lighting, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    let was = l.counting
+    l.counting += s.dt
+    let (x, z) = spot(SWITCH.0, SWITCH.1)
+    if passed(was, l.counting, COUNT_IN) { let _ = s.play_here(l.sounds.count, 0.85, 1.0) }
+    for k in 0..10u64 {
+        if passed(was, l.counting, COUNT_IN + k.to_f32()) {
+            s.hush()
+            s.say("Everyone", NUMBERS[k])
+        }
+    }
+    if passed(was, l.counting, COUNTED) { s.hush() }
+    l.stand(mut s, mut me)
+    // After "one": the player's hand, or June's when it can't wait any longer.
+    let ready = l.counting > COUNTED - 0.35
+    if ready && s.prompt("Now!") || l.counting > PATIENCE {
+        s.hush()
+        l.counting = -1.0
+        l.glowing = 0.0
+        l.step = DONE
+        l.lit += 1
+        let _ = s.play(l.sounds.lever, 0.9, x, z)
+        let _ = s.play_here(l.sounds.rise, 0.80, 1.0)
+        l.keep(mut s)
+    }
+    l.watch(mut s, mut me, 0.0)
+}
+/// At the lever, for as long as the player doesn't walk off.
+fn Lighting.stand(mut l: Lighting, mut s: quests.Stage, mut me: player.Player) {
+    if !l.held { return }
+    if s.moving && (l.counting > 1.0 || l.glowing > 0.5) || l.glowing > LOOKED {
+        l.held = false
+        me.let_go()
+        return
+    }
+    let (at, yaw) = l.lever_place()
+    let k = 1.0 - std.f32.exp(-s.dt * 5.0)
+    me.lead(player.Lead { x: me.x + (at.0 - me.x) * k.to_f64(), y: me.y, z: me.z + (at.1 - me.z) * k.to_f64(), yaw: me.body_yaw + turn(me.body_yaw, yaw) * k, surface: player.PAVEMENT }, l.grip.clone())
+}
+fn turn(from: f32, to: f32) -> f32 { std.f32.rem_euclid(to - from + 3.1415927, 6.2831853) - 3.1415927 }
+/// Where the player stands at it, and which way (as Player.yaw).
+fn Lighting.lever_place(l: Lighting) -> ((f64, f64), f32) { (spot(SWITCH.0 + 0.697, SWITCH.1 - 0.082), facing(SWITCH, TREE) + 3.1415927) }
+
+/// The lights go up.
+fn Lighting.shine(mut l: Lighting, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    let was = l.glowing
+    l.glowing += s.dt
+    let now = l.glowing
+    l.stand(mut s, mut me)
+    let mine = s.active == quests.LIGHTING
+    if passed(was, now, CLIMB + 2.0) && mine { s.say("June", "It's going up. It's going UP!") }
+    if passed(was, now, STAR) { let _ = s.play_here(l.sounds.cheer, 0.75, 1.0) }
+    let (tx, tz) = spot(-12.0, 0.0)
+    if now > STAR + 3.4 && now < HOME { l.singing.once(s, l.sounds.song, 0.95 * (1.0 - std.f32.smoothstep(HOME - 4.0, HOME, now)), tx, tz, 46.0) }
+    s.snow(0.5 * std.f32.smoothstep(STAR - 0.5, STAR + 5.0, now) * (1.0 - std.f32.smoothstep(40.0, 60.0, now)))
+    if mine {
+        // (One's own business is over; the evening goes on.)
+        if passed(was, now, STAR + 4.2) { s.say("June", "Now I can see everything.") }
+        if passed(was, now, LOOKED + 2.0) {
+            s.say("Dot", "Forty-one trees, and it still gets in my eye. Must be the snow.")
+            s.end()
+            l.keep(mut s)
+        }
+        l.watch(mut s, mut me, now)
+    }
+    if now > OVER {
+        l.glowing = -1.0
+        l.gathered = -1.0
+        l.cable.clear()
+        l.june = [JUNE.0, JUNE.1]
+    }
+}
+
+/// A place for the camera, looking at a point: both in the plaza's space, heights above its pavement.
+fn Lighting.seen(l: Lighting, at: math.Vec3, to: math.Vec3, fov: f32) -> quests.Shot {
+    let (x, z) = spot(at.x, at.z)
+    let (dx, dy, dz) = (to.x - at.x, to.y - at.y, to.z - at.z)
+    quests.Shot { x, y: (l.ground + at.y).to_f64(), z, yaw: facing((at.x, at.z), (to.x, to.z)) + 3.1415927, pitch: std.f32.atan2(dy, std.f32.hypot(dx, dz)), fov }
+}
+fn ease(a: f32, b: f32, t: f32) -> f32 { std.f32.smoothstep(a, b, t) }
+
+/// The camera, until the player walks or looks elsewhere.
+fn Lighting.watch(mut l: Lighting, mut s: quests.Stage, mut me: player.Player, now: f32) {
+    if !l.film { return }
+    if s.filming() > 0.95 && l.counting >= 0.0 && l.counting < 2.6 {
+        // When it's given back the player is looking at the tree.
+        me.yaw = facing(SWITCH, TREE) + 3.1415927
+        me.pitch = 0.27
+        l.yaw = me.yaw
+        l.pitch = me.pitch
+    }
+    let looked = std.f32.abs(turn(l.yaw, me.yaw)) + std.f32.abs(me.pitch - l.pitch) > 0.14
+    if now > LOOKED || (l.counting > 2.6 || now > 0.0) && looked || s.moving && (l.counting > 1.0 || now > 0.5) {
+        l.film = false
+        return
+    }
+    // Behind the two at the lever, a little low, closing in while the crowd counts; then up with the lights.
+    let t = if l.counting >= 0.0 { l.counting } else { COUNTED + now }
+    let near = ease(0.0, COUNTED + 2.0, t)
+    let up = ease(CLIMB, TOP, now)
+    let star = ease(STAR - 0.5, STAR + 1.4, now)
+    let back = std.f32.lerp(5.2, 3.9, near) + 1.3 * up
+    let from = math.Vec3.new(SWITCH.0 + 0.973 * back + 0.27, std.f32.lerp(1.28, 1.44, near) + 0.30 * up, SWITCH.1 + 0.228 * back - 1.15)
+    let to = math.Vec3.new(TREE.0, std.f32.lerp(7.6, 8.0, near) + 0.6 * up + 0.7 * star, TREE.1 + 0.4)
+    let shot = l.seen(from, to, std.f32.lerp(1.02, 0.98, near))
+    if now > STAR + 3.1 && now <= STAR + 6.9 {
+        // Their faces, in its light.
+        let k = ease(STAR + 3.1, STAR + 7.6, now)
+shot = l.seen(math.Vec3.new(SWITCH.0 - 2.05 + 0.30 * k, 1.52, SWITCH.1 + 1.35 - 0.45 * k), math.Vec3.new(SWITCH.0 + 0.72, 1.26, SWITCH.1 + 0.10), 0.68)
+    } else if now > STAR + 6.9 {
+        // Up and back over everybody.
+        let k = ease(STAR + 5.4, LOOKED + 2.4, now)
+        shot = l.seen(math.Vec3.new(std.f32.lerp(22.6, 24.6, k), std.f32.lerp(2.0, 4.6, k), std.f32.lerp(3.8, 0.8, k)), math.Vec3.new(TREE.0, std.f32.lerp(9.0, 8.2, k), TREE.1), std.f32.lerp(0.95, 1.02, k))
+    }
+    s.film(shot)
+}
+
+/// June goes along with whoever asked her.
+fn Lighting.follow(mut l: Lighting, s: quests.Stage, me: player.Player) {
+    let to: [f32; 2] = [JUNE.0, JUNE.1]
+    let look = facing((l.june[0], l.june[1]), TREE)
+    let stop: f32 = 0.05
+    if l.counting >= 0.0 || l.glowing >= 0.0 && l.glowing < HOME && l.step == DONE {
+        to = [SWITCH.0 + 0.427, SWITCH.1 + 0.367]
+        look = facing(SWITCH, TREE)
+    } else if s.active == quests.LIGHTING && l.step == LEADING {
+        let here = local(me.x, me.z)
+        let d = std.f32.hypot(here[0] - l.june[0], here[1] - l.june[1])
+        to = here
+        stop = 1.25
+        // Close by it, she can't wait.
+        if far(here, SWITCH) < 5.0 && d < 9.0 { to = [SWITCH.0 + 0.9, SWITCH.1 + 0.9]; stop = 0.05 }
+        look = facing((l.june[0], l.june[1]), if d < 3.0 { (here[0], here[1]) } else { TREE })
+    }
+    let (dx, dz) = (to[0] - l.june[0], to[1] - l.june[1])
+    let d = std.f32.hypot(dx, dz)
+    let want = if d > stop + 0.1 { std.f32.clamp((d - stop) * 1.6, 0.35, 3.0) } else { 0.0 }
+    l.june_speed += (want - l.june_speed) * (1.0 - std.f32.exp(-s.dt * 6.0))
+    if want == 0.0 && l.june_speed < 0.12 { l.june_speed = 0.0 }
+    if l.june_speed > 0.0 && d > 0.001 {
+        let step = std.f32.min(l.june_speed * s.dt, d)
+        l.june = [l.june[0] + dx / d * step, l.june[1] + dz / d * step]
+        l.june_phase = std.f32.rem_euclid(l.june_phase + step / (1.402 * 0.70), 1.0)
+        if d > 0.25 { look = facing((0.0, 0.0), (dx, dz)) }
+    }
+    l.june_yaw += turn(l.june_yaw, look) * (1.0 - std.f32.exp(-s.dt * 7.0))
+}
+
+/// How high the lights are, 0 at the lowest bough and 1 at the top: slow off the ground, then away.
+fn climbed(t: f32) -> f32 {
+    let k = std.f32.clamp((t - CLIMB) / (TOP - CLIMB), 0.0, 1.0)
+    std.f32.lerp(k, k * k * (3.0 - 2.0 * k), 0.55) * 1.06
+}
+/// The tree as the ceremony has it now.
+fn Lighting.show(l: Lighting) -> places.Show {
+    if l.glowing < 0.0 { return places.Show { ours: l.ours } }
+    let t = l.glowing
+    let flash = 2.2 * std.f32.exp(-std.f32.max(t - STAR, 0.0) * 1.5)
+    places.Show { ours: l.ours, front: climbed(t), edge: 1.0 - std.f32.smoothstep(TOP, TOP + 0.8, t)
+        star: if t < STAR { 0.0 } else { std.f32.min((t - STAR) / 0.10, 1.0) * (1.0 + flash) }, pulse: if t < STAR { 0.0 } else { 0.55 * std.f32.exp(-(t - STAR) * 1.1) } }
+}
+
+test "the lights start at the bottom, never go back, and reach the top before the star" {
+    let before: f32 = -0.01
+    for k in 0..700u32 {
+        let h = climbed(k.to_f32() * 0.01)
+        assert h >= before
+        before = h
+    }
+    assert climbed(CLIMB) == 0.0 && climbed(TOP) > 1.0 && TOP < STAR
+}
+test "a spot in the plaza comes back to itself" {
+    let (x, z) = spot(14.0, -9.0)
+    let p = local(x, z)
+    assert std.f32.abs(p[0] - 14.0) < 0.001 && std.f32.abs(p[1] + 9.0) < 0.001
+}

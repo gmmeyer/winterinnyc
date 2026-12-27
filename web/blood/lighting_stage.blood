@@ -1,0 +1,289 @@
+/// Drawing the ceremony: everyone in their places, the cable, the switch, and what the lights throw on it all.
+namespace lighting
+
+const FLARES: u32 = 8
+
+fn Lighting.make(mut l: Lighting, mut r: engine.Renderer) needs { engine.Host } {
+    let material = r.material("places_material", engine.MaterialOptions { two_sided: true })
+    let layout = engine.Host.layout_new("[{'at':'v','read':1}]")
+    let buffer = engine.Host.buffer_new(FLARES * 32, engine.STORAGE | engine.COPY_DST)
+    l.models = .Some(Models { cable: quests.Thing.new(mut r, material, cable_mesh(), 0.4, 60.0), plug: quests.Thing.new(mut r, material, plug_mesh(), 0.3, 40.0), drum: quests.Thing.new(mut r, material, drum_mesh(), 1.3, 120.0)
+        stand: quests.Thing.new(mut r, material, stand_mesh(), 0.9, 120.0), lever: quests.Thing.new(mut r, material, lever_mesh(), 0.6, 90.0), lamp: quests.Thing.new(mut r, material, lamp_mesh(), 0.05, 90.0)
+        flare: r.veil_pipeline("lighting_flare", layout), flare_bind: engine.Host.bind_new(layout, [0, engine.BUF, buffer, 0]), flare_buffer: buffer })
+}
+
+/// The switch faces the player (its +z is away from the tree).
+fn switch_yaw() -> f32 { facing(TREE, SWITCH) }
+/// The lever's lean: away from the player and up, or pulled down to them.
+fn Lighting.lean(l: Lighting) -> f32 {
+    if l.glowing >= 0.0 && l.glowing < HOME {
+        let k = std.f32.clamp(l.glowing / 0.24, 0.0, 1.0)
+        return std.f32.lerp(-0.42, 1.30, k * k) - 0.05 * std.f32.exp(-std.f32.max(l.glowing - 0.24, 0.0) * 14.0) * std.f32.sin(l.glowing * 60.0)
+    }
+    if l.counting >= COUNT_IN { -0.42 + 0.018 * std.f32.sin(l.time * 31.0) * std.f32.smoothstep(COUNTED - 4.0, COUNTED, l.counting) } else { -0.42 }
+}
+/// A point on the lever (along it from the axle, and across), in the world.
+fn Lighting.on_lever(l: Lighting, along: f32, across: f32) -> math.Vec3 {
+    let (x, z) = spot(SWITCH.0, SWITCH.1)
+    let (s, c) = std.f32.sin_cos(l.lean())
+    v3(x.to_f32(), l.ground, z.to_f32()).add(math.Quat.from_rotation_y(switch_yaw()).mul_vec3(v3(across, AXLE + along * c, along * s)))
+}
+/// The lever's handle as somebody standing at `at` and facing `yaw` has it before them.
+fn Lighting.handle(l: Lighting, at: [f32; 2], yaw: f32, size: f32, lower: f32) -> math.Vec3 {
+    let (x, z) = spot(at[0], at[1])
+    let p = l.on_lever(LEVER + 0.02 + lower, 0.0).sub(v3(x.to_f32(), l.ground, z.to_f32()))
+    math.Quat.from_rotation_y(-yaw).mul_vec3(p).scale(1.0 / size)
+}
+
+/// Goes round the stage once a frame.
+fn Lighting.draw(mut l: Lighting, mut s: quests.Stage, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, me: player.Player, mut places: places.Places, night: f32) needs { engine.Host } {
+    let cam = me.cam
+    let away = std.f64.sqrt((cam.x - MID_X) * (cam.x - MID_X) + (cam.z - MID_Z) * (cam.z - MID_Z)).to_f32()
+    let want: f32 = if (s.active == quests.LIGHTING || l.glowing >= 0.0) && l.glowing < HOME { 1.0 } else { 0.0 }
+    // It goes dark at once, and comes back slowly.
+    l.ours = std.f32.clamp(l.ours + s.dt * (if want > l.ours { 0.7 } else { -0.4 }), 0.0, 1.0)
+    if s.active != quests.LIGHTING && l.glowing < 0.0 && away > FAR { l.ours = 0.0 }
+    places.show(mut r, l.show())
+    if l.models is .None {
+        if away > 150.0 || l.ground == 0.0 { return }
+        l.make(mut r)
+    }
+    let .Some(a) = std.mem.take(mut l.models) else { return }
+    if away < FAR && l.ground != 0.0 {
+        let phone = r.tier.level == 0
+        if l.gathered >= 0.0 && l.folk.len() == 0 { l.invite(world, phone, if phone { 24 } else if r.tier.level == 1 { 66 } else { 104 }) }
+        l.things(mut a, me)
+        l.people(mut s, mut r, mut crowd, me, phone)
+        l.light(mut a, mut r, places, night, phone)
+    }
+    a.cable.send(mut r)
+    a.plug.send(mut r)
+    a.drum.send(mut r)
+    a.stand.send(mut r)
+    a.lever.send(mut r)
+    a.lamp.send(mut r)
+    l.models = .Some(move a)
+}
+
+fn Lighting.at(l: Lighting, x: f32, z: f32) -> math.Vec3 {
+    let (wx, wz) = spot(x, z)
+    v3(wx.to_f32(), l.ground, wz.to_f32())
+}
+fn Lighting.things(l: Lighting, mut a: Models, me: player.Player) {
+    let white = places.WHITE
+    a.drum.put(l.at(DRUM.0, DRUM.1), math.Quat.from_rotation_y(facing(DRUM, SWITCH)), 1.0, white)
+    let foot = l.at(SWITCH.0, SWITCH.1)
+    let turn = math.Quat.from_rotation_y(switch_yaw())
+    a.stand.put(foot, turn, 1.0, white)
+    a.lever.put(foot.add(v3(0.0, AXLE, 0.0)), turn.mul(math.Quat.from_rotation_x(l.lean())), 1.0, white)
+    // Red until there's power, then green.
+    let on = l.step >= FINDING
+    let beat = if l.counting >= COUNT_IN { std.f32.exp(-part(l.counting - COUNT_IN) * 4.0) } else { 0.4 }
+    a.lamp.put(foot.add(turn.mul_vec3(v3(0.20, 0.965, 0.16))), turn, 1.0, if on { [0.10, 0.35 + 0.55 * beat, 0.12, 1.0] } else { [0.75, 0.05, 0.03, 1.0] })
+    // The cable, from point to point; the last of it rises to the hand.
+    let n = l.cable.len()
+    if n > 0 {
+        let points: Vec<math.Vec3> = []
+        for p in l.cable { points.push(l.at(p[0], p[1]).add(v3(0.0, 0.022, 0.0))) }
+        points[0] = l.at(DRUM.0, DRUM.1).add(v3(0.0, 0.29, 0.0))
+        if l.carrying && me.hands.right.holds() {
+            let (hand, hand_turn) = me.hands.right.grip()
+            a.plug.put(hand, hand_turn, 1.0, white)
+            let end = hand.add(hand_turn.mul_vec3(v3(0.0, -0.05, -0.16)))
+            let last = points[n - 1]
+            for k in 1..8 {
+                let u = k.to_f32() / 7.0
+                let p = last.lerp(end, u)
+                p.y = std.f32.lerp(last.y, end.y, u * u * (1.6 - 0.6 * u))
+                points.push(p)
+            }
+        } else if l.step >= FINDING {
+            let socket = foot.add(turn.mul_vec3(v3(0.50, 0.38, 0.0)))
+            let last = points[n - 1]
+            for k in 1..6 {
+                let u = k.to_f32() / 5.0
+                let p = last.lerp(socket, u)
+                p.y = std.f32.lerp(last.y, socket.y, u * u)
+                points.push(p)
+            }
+            a.plug.put(foot.add(turn.mul_vec3(v3(0.52, 0.42, 0.0))), turn.mul(math.Quat.from_rotation_y(-1.5708)), 1.0, white)
+        }
+        for k in 1..points.len() {
+            let d = points[k].sub(points[k - 1])
+            let long = d.length()
+            if long < 0.01 { continue }
+            // Half a meter each; a longer gap takes several.
+            let many = std.num.max((long / 0.5 + 0.98).to_u32(), 1)
+            let way = math.Quat.from_rotation_y(std.f32.atan2(d.x, d.z)).mul(math.Quat.from_rotation_x(-std.f32.atan2(d.y, std.f32.hypot(d.x, d.z))))
+            for j in 0..std.num.min(many, 30) { a.cable.put(points[k - 1].lerp(points[k], (j.to_f32() + 0.5) / many.to_f32()), way, 1.0, white) }
+        }
+    }
+}
+
+fn Lighting.people(mut l: Lighting, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, phone: bool) {
+    let cam = me.cam
+    let ready = crowd.rig.ready()
+    let m = l.mood()
+    let t = l.time
+    let here = local(me.x, me.z)
+    // The player at the lever, both hands on it; it's let go of when the light comes.
+    l.grip = .None
+    if l.held && ready {
+        let (at, yaw) = l.lever_place()
+        let p = local(at.0, at.1)
+        let face = yaw - 3.1415927
+        let pose = people.standing(crowd.rig, t)
+        let hold = l.handle(p, face, 0.96, 0.03)
+        let k = std.f32.smoothstep(0.2, 1.1, l.counting) + (if l.glowing >= 0.0 { 1.0 - std.f32.smoothstep(1.3, 2.4, l.glowing) } else { 0.0 })
+        let pull = if l.glowing >= 0.0 { std.f32.min(l.glowing / 0.24, 1.0) * k } else { 0.0 }
+        crowd.rig.twist(mut pose, figure.SPINE, math.Quat.from_rotation_x(0.10 * k + 0.12 * pull))
+        let l0 = crowd.rig.joint(pose, figure.HAND_L).p
+        let r0 = crowd.rig.joint(pose, figure.HAND_R).p
+        // Then both arms up with everybody, and at last a hand on June's shoulder.
+        let up = if l.glowing < 0.0 { 0.0 } else { std.f32.smoothstep(STAR + 0.15, STAR + 0.65, l.glowing) * (1.0 - std.f32.smoothstep(STAR + 2.5, STAR + 3.1, l.glowing)) }
+        let arm = if l.glowing < 0.0 { 0.0 } else { std.f32.smoothstep(STAR + 3.0, STAR + 3.9, l.glowing) }
+        let wave = 0.05 * std.f32.sin(t * 7.0)
+        let shoulder = math.Quat.from_rotation_y(-face).mul_vec3(l.at(l.june[0], l.june[1]).sub(l.at(p[0], p[1]))).scale(1.0 / 0.96).add(v3(-0.10, 1.08, -0.06))
+        let left = l0.lerp(hold.add(v3(0.05, 0.0, -0.02)), k).lerp(v3(0.33 + wave, 1.98, 0.12), up).lerp(shoulder, arm)
+        market.hand(crowd.rig, mut pose, true, left, std.f32.max(0.7 * k, 1.2 * up))
+        market.hand(crowd.rig, mut pose, false, r0.lerp(hold.add(v3(-0.05, 0.03, -0.02)), k).lerp(v3(-0.33 + wave, 2.00, 0.12), up), std.f32.max(0.7 * k, 1.2 * up))
+        market.head(crowd.rig, mut pose, 0.0, std.f32.lerp(-0.06, gaze(p[0], p[1], m.gaze, 1.7), if l.glowing >= 0.0 { 1.0 } else { std.f32.smoothstep(COUNT_IN, COUNT_IN + 4.0, l.counting) }))
+        l.grip = .Some(pose)
+    }
+    // Dot, by the drum.
+    let talk: f32 = if s.quiet() { 0.0 } else { 1.0 }
+    let near = 1.0 - std.f32.smoothstep(4.5, 7.0, far(here, DOT))
+    let base = facing(DOT, (13.5, -4.0))
+    let dy = base + std.f32.clamp(turn(base, facing(DOT, (here[0], here[1]))), -1.2, 1.2) * near
+    if l.glowing >= 0.0 || l.counting >= 0.0 { dy = facing(DOT, TREE) }
+    let at = l.at(DOT.0, DOT.1)
+    let pose: Option<figure.Pose> = .None
+    if ready && crowd.due(at, cam, r.frame) {
+        let up = gaze(DOT.0, DOT.1, m.gaze, 1.5)
+        let hip = v3(0.06, 1.04, 0.255)
+        let p = standing_by(crowd.rig, t, turn(dy, facing(DOT, (here[0], here[1]))) * near, near * (1.0 - m.awe) * (if l.glowing >= 0.0 { 0.0 } else { 1.0 }), talk * near, if l.glowing >= 0.0 || l.counting >= 0.0 { up } else { 0.12 }
+            hip.lerp(v3(0.05, 1.47, 0.17), m.awe).lerp(v3(0.06, 1.32, 0.30), m.cheer), v3(-0.06, 1.07, 0.265).lerp(v3(-0.05, 1.47, 0.17), m.awe).lerp(v3(-0.06 - 0.06 * std.f32.abs(std.f32.sin(t * 5.0)), 1.32, 0.30), m.cheer), -0.05)
+        pose = .Some(p)
+    }
+    crowd.act(r, cam, at, dy, dot_look(), move pose)
+    if l.gathered < 0.0 { return }
+    // June and her grandfather.
+    let at = l.at(l.june[0], l.june[1])
+    let near = 1.0 - std.f32.smoothstep(3.0, 5.0, std.f32.hypot(here[0] - l.june[0], here[1] - l.june[1]))
+    let pose: Option<figure.Pose> = if ready && crowd.due(at, cam, r.frame) { .Some(l.june_pose(crowd.rig, m, std.f32.clamp(turn(l.june_yaw, facing((l.june[0], l.june[1]), (here[0], here[1]))), -1.2, 1.2), near)) } else { .None }
+    crowd.act(r, cam, at, l.june_yaw, june_look(), move pose)
+    let gp = (JUNE.0 + 0.72, JUNE.1 + 0.42)
+    let at = l.at(gp.0, gp.1)
+    let near = (1.0 - std.f32.smoothstep(3.0, 5.0, far(here, gp))) * (if l.counting >= 0.0 || l.glowing >= 0.0 { 0.0 } else { 1.0 })
+    let base = facing(gp, TREE)
+    let gy = base + std.f32.clamp(turn(base, facing(gp, (here[0], here[1]))), -1.0, 1.0) * near
+    let pose: Option<figure.Pose> = .None
+    if ready && crowd.due(at, cam, r.frame) {
+        // He waves when she's at the switch, as he said.
+        let wave = if l.step == LEADING && far(l.june, SWITCH) < 2.5 && l.counting < 4.0 { 1.0f32 } else { 0.0 }
+        let up = v3(-0.32 - 0.07 * std.f32.sin(t * 6.0), 1.86, 0.16)
+        pose = .Some(standing_by(crowd.rig, t, turn(gy, facing(gp, (here[0], here[1]))), near, talk * near, gaze(gp.0, gp.1, m.gaze, 1.7)
+            v3(0.182, 1.069, 0.126).lerp(v3(0.09, 1.36, 0.30), m.cheer), v3(-0.182, 1.069, 0.126).lerp(up, std.f32.max(wave, m.cheer)), 0.02))
+    }
+    crowd.act(r, cam, at, gy, grandpa_look(), move pose)
+    // Everybody else.
+    let room = crowd.cast_room(r)
+    let kinds: Vec<(u32, u64)> = []
+    let hidden = !l.film
+    for k in 0..l.folk.len() {
+        let w = l.folk[k]
+        let on = if w.upon > 0 { l.folk[(w.upon - 1).to_u64()] } else { w }
+        let p = on.stand(l.gathered, l.closed, l.glowing)
+        // (Whoever would stand in the player's face, or the camera's, steps out of it.)
+        if !p.here { if crowd.cast_so_far() < room { crowd.act(r, cam, v3(0.0, -90.0, 0.0), 0.0, w.look, .None) }; continue }
+        let at = l.at(p.x, p.z)
+        if p.to_go <= 0.0 { at.y = w.y }
+        let (cx, cz) = ((at.x.to_f64() - cam.x).to_f32(), (at.z.to_f64() - cam.z).to_f32())
+        let blocks = !hidden && cx * cx + cz * cz < (if s.filming() < 1.0 { 2.6 } else { 1.0 })
+        if w.upon > 0 { at.y += seat_up(crowd.rig, on, w); at = at.add(math.Quat.from_rotation_y(p.yaw).mul_vec3(v3(0.0, 0.0, -0.03))) }
+        if blocks { at.y = -90.0 }
+        let kind = if w.upon > 0 { 8u32 } else if w.carries { 9u32 } else { w.look.hold }
+        if crowd.cast_so_far() < room {
+            kinds.push((kind, crowd.cast_so_far()))
+            let pose: Option<figure.Pose> = if ready && crowd.due(at, cam, r.frame) { .Some(if w.upon > 0 { riding(crowd.rig, w, p, m) } else { watching(crowd.rig, w, p, m) }) } else { .None }
+            crowd.act(r, cam, at, p.yaw, w.look, move pose)
+        } else if p.to_go > 0.0 && w.upon == 0 { crowd.act_as(r, at, p.yaw, w.look, room, .Some(-p.to_go / (1.402 * w.look.scale))) }
+        else {
+            // Like somebody near the front who holds the same.
+            let as_: u64 = room
+            let of = w.key.to_u64() % std.num.max(kinds.len(), 1)
+            for j in 0..kinds.len() {
+                let q = kinds[(of + j) % kinds.len()]
+                if q.0 == kind { as_ = q.1; break }
+            }
+            crowd.act_as(r, at, p.yaw, w.look, as_, .None)
+        }
+    }
+    let _ = phone
+}
+
+/// What the lit tree throws on the snow, the crowd and the walls. Each lamp stands by the trunk at its height and comes on
+/// when the lights have climbed past it; one more goes up with them, and the star's is cooler.
+fn Lighting.light(l: Lighting, mut a: Models, mut r: engine.Renderer, places: places.Places, night: f32, phone: bool) needs { engine.Host } {
+    let .Some(tree) = places.big_tree() else { return }
+    let dark = std.f32.max(night, 0.0)
+    if l.counting >= 0.0 || l.step == LEADING {
+        // The switch's little lamp, on the two who hold it.
+        let at = l.at(SWITCH.0, SWITCH.1).add(math.Quat.from_rotation_y(switch_yaw()).mul_vec3(v3(0.16, 1.20, 0.34)))
+        r.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach: 3.6, color: v3(0.42, 0.34, 0.16).scale(dark * (0.6 + 0.4 * std.f32.exp(-part(l.counting - COUNT_IN) * 4.0))) })
+    }
+    if l.glowing < 0.0 || l.ours <= 0.0 { return }
+    let k = l.show()
+    let ours = l.ours * dark
+    let n: u32 = if phone { 2 } else { 4 }
+    let tints: [math.Vec3; 4] = [v3(1.0, 0.56, 0.24), v3(1.0, 0.66, 0.36), v3(1.0, 0.54, 0.30), v3(1.0, 0.74, 0.48)]
+    // Out before the boughs, shining toward the people: the needles have their own bulbs to be lit by.
+    let (cx, cz) = (COS, -SIN)
+    for j in 0..n {
+        let u = (j.to_f32() + 0.45) / n.to_f32() * 0.86
+        let on = std.f32.smoothstep(u - 0.10, u + 0.12, k.front) * k.pulse_up()
+        if on <= 0.0 { continue }
+        let out = 6.6 * (1.0 - u) + 1.4
+        r.lamps.push(engine.Lamp { x: (tree.x + cx * out).to_f64(), y: (tree.y + 1.2 + u * TREE_TALL).to_f64(), z: (tree.z + cz * out).to_f64(), reach: 74.0, color: tints[j.to_u64()].scale(ours * on * 340.0 / n.to_f32())
+            dir: v3(cx * 0.94, -0.34, cz * 0.94), cone: -0.05, soft: 0.75 })
+    }
+    if !phone {
+        // And back, on the tall front behind it.
+        let on = std.f32.smoothstep(0.10, 0.9, k.front) * k.pulse_up()
+        r.lamps.push(engine.Lamp { x: (tree.x - cx * 5.5).to_f64(), y: (tree.y + 9.0).to_f64(), z: (tree.z - cz * 5.5).to_f64(), reach: 80.0, color: v3(1.0, 0.62, 0.32).scale(ours * on * 42.0), dir: v3(-cx * 0.96, 0.28, -cz * 0.96), cone: 0.0, soft: 0.9 })
+    }
+    if k.edge > 0.0 && k.front > 0.0 {
+        let u = std.f32.min(k.front, 1.0)
+        let out = 7.0 * (1.0 - u) + 1.6
+        r.lamps.push(engine.Lamp { x: (tree.x + cx * out).to_f64(), y: (tree.y + 0.8 + u * TREE_TALL).to_f64(), z: (tree.z + cz * out).to_f64(), reach: 60.0, color: v3(1.0, 0.76, 0.48).scale(ours * k.edge * 110.0), dir: v3(cx * 0.94, -0.34, cz * 0.94), cone: -0.05, soft: 0.75 })
+    }
+    if k.star > 0.0 && l.film {
+        // A little more of it on the two at the lever, for the picture's sake.
+        let at = l.at(SWITCH.0 - 2.9, SWITCH.1 + 0.9)
+        r.lamps.push(engine.Lamp { x: at.x.to_f64(), y: (at.y + 2.9).to_f64(), z: at.z.to_f64(), reach: 9.0, color: v3(1.0, 0.62, 0.32).scale(ours * 2.4 * std.f32.smoothstep(STAR, STAR + 2.0, l.glowing)) })
+    }
+    let data: Vec<f32> = []
+    let top = v3(tree.x, tree.y + TREE_TALL + 0.45, tree.z)
+    if k.star > 0.0 {
+        r.lamps.push(engine.Lamp { x: (top.x + cx * 1.5).to_f64(), y: (top.y + 0.6).to_f64(), z: (top.z + cz * 1.5).to_f64(), reach: 80.0, color: v3(0.86, 0.94, 1.0).scale(ours * 60.0 * k.star), dir: v3(cx * 0.9, -0.43, cz * 0.9), cone: -0.1, soft: 0.8 })
+        for v in [top.x, top.y, top.z, 3.4 + 3.2 * std.f32.min(k.star - 1.0, 2.2), 0.95 * k.star * ours, 0.90 * k.star * ours, 0.80 * k.star * ours, 1.0] { data.push(v) }
+    }
+    if k.edge > 0.0 && k.front > 0.0 && k.front < 1.05 {
+        // The glow that goes up with the wave.
+        let g = 0.16 * k.edge * ours * std.f32.smoothstep(0.0, 0.08, k.front)
+        for v in [tree.x, tree.y + 1.4 + k.front * TREE_TALL * 0.95, tree.z, 7.5 * (1.0 - 0.7 * std.f32.min(k.front, 1.0)) + 1.0, g, g * 0.72, g * 0.40, 0.0] { data.push(v) }
+    }
+    if data.len() == 0 { return }
+    engine.Host.buffer_f32(a.flare_buffer, 0, data.view_of())
+    r.veils.push(engine.Veil { pipeline: a.flare, bind: a.flare_bind, vertices: 4, instances: (data.len() / 8).to_u32() })
+}
+
+/// Nobody walks through the drum, the switch or Dot. (The crowd are people: they're met as such.)
+fn Lighting.near(l: Lighting, mut things: Vec<player.Obstacle>) {
+    if l.ground == 0.0 { return }
+    let solid: [(f32, f32, f32, f32, f32, f32); 3] = [(DRUM.0, DRUM.1, 0.52, 0.48, 1.1, 1.0), (SWITCH.0, SWITCH.1, 0.32, 0.28, 1.4, 0.0), (DOT.0, DOT.1, 0.2, 0.2, 1.7, 0.0)]
+    for b in solid {
+        let (x, z) = spot(b.0, b.1)
+        things.push(player.Obstacle { x, z, half_x: b.2, half_z: b.3, yaw: if b.5 > 0.0 { facing(DRUM, SWITCH) } else { switch_yaw() }, low: l.ground - 0.2, high: l.ground + b.4 })
+    }
+}

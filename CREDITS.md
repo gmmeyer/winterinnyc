@@ -137,6 +137,55 @@ The web game plays AAC copies of these (`web/public/audio`, made by
 `tools/winter/web_sounds.py`). Its quests' sounds (`market_*.m4a`) are made
 with numpy by `tools/winter/quest_sounds.py`; the music box plays "Silent
 Night" (Franz Xaver Gruber, 1818, public domain) in our own arrangement.
+The crowd, bells and switch of the tree lighting (`lighting_*.m4a`, except the
+carol) are made with numpy by `tools/winter/lighting_sounds.py`.
+
+### Carols (recordings)
+
+Sung by the **Singing Sergeants of the United States Air Force Band**. They
+are works of the U.S. government, so performance, recording and the band's
+own arrangements are in the
+[public domain](https://commons.wikimedia.org/wiki/Template:PD-USGov-Military-Air_Force)
+in the United States (17 U.S.C. § 105); the Air Force offered them on its
+[Public Domain Music](https://www.music.af.mil/Multimedia/AF-Recordings/Public-Domain-Music/)
+page, and each file's own copyright tag says "Free". The carols themselves
+are traditional or long out of copyright. Downloaded from Wikimedia Commons
+on December 27, 2026; no endorsement by the Air Force is implied.
+
+What we changed (`tools/winter/carol_sounds.py`, which checks the SHA-256 of
+each original): cut to a verse, faded at the cuts, set to one loudness, mixed
+to mono (the street singers and the carol at the tree), and re-encoded as AAC;
+for the arch the recording is split into its middle and its sides, the latter
+with some added echo.
+
+- [Here We Come A'Wassailing](https://commons.wikimedia.org/wiki/File:Here_We_Come_A%27Wassailing_-_Singing_Sergeants_-_United_States_Air_Force_Band.mp3),
+  a medley arranged by Michael Davis (CMSgt, USAF), from "Wintertime" (1999).
+  Used: "Good Christian Men, Rejoice" (`choir_rejoice`; German, 14th century),
+  "Bring a Torch, Jeanette, Isabella" (`choir_torch`; French, 1553), "In the
+  Bleak Midwinter" (`choir_midwinter`; Christina Rossetti, 1872, and Gustav
+  Holst, 1906), "How Great Our Joy" (`choir_sheep`; German, 1623), "Ding Dong
+  Merrily on High" (`choir_bells`; Thoinot Arbeau, 1589, words by George
+  Ratcliffe Woodward, 1924).
+  [Original file](https://upload.wikimedia.org/wikipedia/commons/1/1e/Here_We_Come_A%27Wassailing_-_Singing_Sergeants_-_United_States_Air_Force_Band.mp3),
+  SHA-256 `44713a68e283be4630b5470fde633f24c10713d095fe412280d309bfac955852`.
+- [Deck the Halls](https://commons.wikimedia.org/wiki/File:Deck_the_Halls_-_Singing_Sergeants_-_United_States_Air_Force_Band.mp3)
+  (`choir_deck`; Welsh, 16th century, words by Thomas Oliphant, 1862),
+  arranged by Robert Thurston (USAF Band), from "Light One Candle" (2004).
+  [Original file](https://upload.wikimedia.org/wikipedia/commons/8/8a/Deck_the_Halls_-_Singing_Sergeants_-_United_States_Air_Force_Band.mp3),
+  SHA-256 `bfac337a85ba78268bd1a6f74035dc25c61a11fe70c3dac2cc96e6b0724a4680`.
+- [Silent Night](https://commons.wikimedia.org/wiki/File:Silent_Night_%281990%29_-_Singing_Sergeants_-_United_States_Air_Force_Band.mp3)
+  (`choir_few`, `choir_room`; Franz Xaver Gruber, 1818, words by Joseph Mohr,
+  in English by John Freeman Young, 1859), from "Christmas in Washington"
+  (1990).
+  [Original file](https://upload.wikimedia.org/wikipedia/commons/b/b8/Silent_Night_%281990%29_-_Singing_Sergeants_-_United_States_Air_Force_Band.mp3),
+  SHA-256 `0ee704a92f2c179923f7e68d29effe82c5f13a0ece4e5c42309d60b55e946c7b`.
+- [Carols of the Season](https://commons.wikimedia.org/wiki/File:Carols_of_the_Season_-_Singing_Sergeants_-_United_States_Air_Force_Band.mp3),
+  with the Concert Band, arranged by Keith Laurent and Robert Thurston, from
+  "Christmas on Stage and Screen" (1996). Used: its end, "O Come, All Ye
+  Faithful" (`lighting_song`; John Francis Wade, 1751, in English by Frederick
+  Oakeley, 1841).
+  [Original file](https://upload.wikimedia.org/wikipedia/commons/4/4a/Carols_of_the_Season_-_Singing_Sergeants_-_United_States_Air_Force_Band.mp3),
+  SHA-256 `66d984e73bcf899e2410c733fa7ddbead791ad324b9ea40dde487bbb56af3470`.
 
 ## Reference photos
 

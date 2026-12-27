@@ -1,0 +1,70 @@
+/// More a quest can ask of the stage: a sound that stays somewhere in the world, the clock, and a little snow.
+namespace quests
+
+/// A sound that comes from a place, louder as one nears it. One per source, kept by the quest:
+///
+///     q.murmur.keep(s, id, gain, x, z, reach, true)      // every frame, as long as it should be heard (gain 0: not now)
+///     q.song.once(s, id, gain, x, z, reach)              // plays it once through; `stop` readies it to play again
+@derive(Copy)
+pub struct Heard {
+    voice: u32 = 0
+    /// Seconds since it began (-1: hasn't).
+    pub at: f32 = -1.0
+    told: f32 = 0.0
+}
+/// How loud (at the ear) and how far to the right something at (x, z) is. reach: where it has fallen to a quarter (m).
+pub fn Stage.sounding(s: Stage, x: f64, z: f64, reach: f32) -> (f32, f32) {
+    let dx = (x - s.ear.x).to_f32()
+    let dz = (z - s.ear.z).to_f32()
+    let d = std.f32.sqrt(dx * dx + dz * dz)
+    let (sin, cos) = std.f32.sin_cos(s.ear.yaw)
+    let k = d / reach
+    ((1.0 - std.f32.smoothstep(reach * 2.4, reach * 3.6, d)) / (1.0 + 3.0 * k * k), (dx * cos - dz * sin) / std.f32.max(d, 2.5) * 0.75)
+}
+/// Again and again (a sound loaded as "name#loop=SECONDS"), or with looped false once.
+pub fn Heard.keep(mut h: Heard, s: Stage, sound: u32, gain: f32, x: f64, z: f64, reach: f32, looped: bool) needs { engine.Host } {
+    let (near, pan) = s.sounding(x, z, reach)
+    let loud = gain * near
+    if h.at >= 0.0 { h.at += s.dt }
+    if h.voice == 0 {
+        // (0 again while the browser isn't letting sound play yet.)
+        if sound != 0 && loud > 0.006 && (looped || h.at < 0.0) {
+            h.voice = engine.Host.sound_play(sound, loud, 1.0, pan, if looped { 1 } else { 0 })
+            if h.voice != 0 { h.at = 0.0 }
+        }
+        return
+    }
+    if looped && loud < 0.003 {
+        engine.Host.sound_stop(h.voice, 0.8)
+        h.voice = 0
+        return
+    }
+    h.told -= s.dt
+    if h.told <= 0.0 {
+        h.told = 0.08
+        engine.Host.sound_set(h.voice, loud, 1.0, pan)
+    }
+}
+pub fn Heard.once(mut h: Heard, s: Stage, sound: u32, gain: f32, x: f64, z: f64, reach: f32) needs { engine.Host } { h.keep(s, sound, gain, x, z, reach, false) }
+pub fn Heard.stop(mut h: Heard, fade: f32) needs { engine.Host } {
+    if h.voice != 0 { engine.Host.sound_stop(h.voice, fade) }
+    h.voice = 0
+    h.at = -1.0
+}
+
+/// Lets the day run on to an evening hour, a few seconds of it, if it's still day. Once is enough.
+pub fn Stage.clock(mut s: Stage, hour: f32) { s.hour_to = hour }
+/// Snow comes down at least this hard (0..1) this frame, whatever the weather.
+pub fn Stage.snow(mut s: Stage, amount: f32) { s.snowing = std.f32.max(s.snowing, amount) }
+
+/// What the quests make of the hour and the weather, once a frame (root.blood).
+pub fn Quests.sky(mut q: Quests, mut hour: f32, mut weather: engine.Weather, dt: f32) {
+    let to = q.stage.hour_to
+    if to >= 0.0 {
+        // (From the small hours to dawn, and after the hour asked for, it's dark already.)
+        if hour < 6.0 || hour >= to { q.stage.hour_to = -1.0 }
+        else { hour = std.f32.min(hour + dt * std.f32.clamp((to - hour) * 1.1, 0.12, 2.2), to) }
+    }
+    if q.stage.snowing > 0.0 { weather = engine.Weather { falling: std.f32.max(weather.falling, q.stage.snowing), ..weather } }
+    q.stage.snowing = 0.0
+}

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Plays the quests in real Chrome as a visitor would, once by keys and once by thumbs, and (leave) stops halfway, reloads and
 // goes on. Checks every step and takes pictures. The parts run side by side, a browser each; about a minute.
-//   node tools/quests.mjs OUTDIR [keys] [touch] [leave]        (needs WINTER_CITY in a git worktree, as shot.mjs does)
+//   node tools/quests.mjs OUTDIR [keys] [touch] [leave] [lights-keys] [lights-touch] [lights-leave]
+// (needs WINTER_CITY in a git worktree, as shot.mjs does). keys, touch, leave: the market; lights-: the big tree (quests_lighting.mjs).
 // Env: TIME=17 WEATHER=snow (what the pictures show), VIEW=third, UPRIGHT=1 (the phone held so).
 // The player walks by real keys or touches; only the turning (keys) is handed to the engine as so much mouse.
 import puppeteer from 'puppeteer-core'
@@ -9,8 +10,9 @@ import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { lighting } from './quests_lighting.mjs'
 const [out = '/tmp/winter-quests', ...asked] = process.argv.slice(2)
-const parts = asked.length ? asked : ['keys', 'touch', 'leave']
+const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'lights-keys', 'lights-touch', 'lights-leave']
 mkdirSync(out, { recursive: true })
 const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
 // URL= uses a server that's already running.
@@ -109,9 +111,9 @@ async function visit({ touch, viewport }, name) {
       else { await page.evaluate(() => document.exitPointerLock()); await sleep(300); if (!(await page.evaluate(() => winter.page().open))) await page.keyboard.press('Escape') }
       await sleep(400)
     },
-    async there() {
+    async there(which = 0) {
       await me.sheet()
-      await page.evaluate(() => [...document.querySelectorAll('.quest button')].find(b => b.textContent === 'Take me there').click())
+      await page.evaluate(k => [...document.querySelectorAll('.quest button')].filter(b => b.textContent === 'Take me there')[k].click(), which)
       await page.waitForFunction(() => !winter.page().travelling, { timeout: 20000 })
       await sleep(600)
     },
@@ -244,7 +246,10 @@ async function market(me, name) {
 const upright = !!process.env.UPRIGHT
 const SCREENS = { keys: { viewport: { width: 1600, height: 900 } }, leave: { viewport: { width: 1200, height: 700 } }, touch: { touch: true, viewport: { width: upright ? 390 : 844, height: upright ? 844 : 390, deviceScaleFactor: 3, isMobile: true, hasTouch: true, isLandscape: !upright } } }
 await Promise.all(parts.map(async part => {
-  try { await market(await visit(SCREENS[part], part), part) } catch (e) { failed++; console.log(`FAIL ${part}: stopped at ${e.message}`) }
+  try {
+    if (part.startsWith('lights-')) await lighting(await visit(SCREENS[part.slice(7)], part), part, check)
+    else await market(await visit(SCREENS[part], part), part)
+  } catch (e) { failed++; console.log(`FAIL ${part}: stopped at ${e.message}`) }
 }))
 server?.kill()
 console.log(failed ? `${failed} failed` : 'all passed')
