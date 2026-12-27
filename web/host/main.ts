@@ -3,6 +3,7 @@
 import { openGpu, type Gpu } from './gpu'
 import TileWorker from './tile.worker?worker'
 import { autoTier, loadPrefs, phone, savedQuests, takePlace, TIERS } from './prefs'
+import { get } from './net'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
 const status = document.querySelector<HTMLElement>('#status')!
@@ -18,8 +19,8 @@ const tier = asked < 0 ? autoTier() : asked
 const scale = Number(params.get('scale') ?? [0.62, 0.8, 1, 1][tier])
 
 async function start() {
-  const index = fetch(`${base}city/index.json`).then(r => r.json())
-  const wasm = WebAssembly.compileStreaming(fetch(`${base}winter.wasm`))
+  const index = get(`${base}city/index.json`).then(r => r.json())
+  const wasm = WebAssembly.compileStreaming(get(`${base}winter.wasm`))
   const gpu: Gpu = await openGpu(canvas, fail)
   gpu.measure = params.has('perf')
   let e: any
@@ -90,7 +91,7 @@ async function start() {
     host_sound_at: (voice: number) => sound.at(voice),
     // Loads a file whole; the engine gets it later through file_ready(id).
     host_file_load: (id: number, p: number, n: number) => {
-      fetch(base + str(p, n)).then(r => { if (!r.ok) throw new Error(`${r.status} ${r.url}`); return r.arrayBuffer() })
+      get(base + str(p, n)).then(r => r.arrayBuffer())
         .then(b => files.push([id, new Uint8Array(b)])).catch(x => fail(String(x)))
     },
   }

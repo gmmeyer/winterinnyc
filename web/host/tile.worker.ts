@@ -1,7 +1,8 @@
 // Fetches city tiles and unpacks them with the engine's own code (blood/unpack.blood), off the main thread.
+import { get } from './net'
 let engine: any
 const ready = (async () => {
-  const module = await WebAssembly.compileStreaming(fetch(new URL('winter.wasm', self.location.origin + (self as any).BASE)))
+  const module = await WebAssembly.compileStreaming(get(new URL('winter.wasm', self.location.origin + (self as any).BASE)))
   // A worker only unpacks: everything else the engine imports does nothing here.
   const env = Object.fromEntries(WebAssembly.Module.imports(module).map(i => [i.name, () => 0]))
   engine = (await WebAssembly.instantiate(module, { env })).exports
@@ -14,8 +15,7 @@ self.onmessage = async (e: MessageEvent) => {
   ;(self as any).BASE = base
   try {
     await (started ??= ready())
-    const response = await fetch(url)
-    if (!response.ok) throw new Error(`${response.status}`)
+    const response = await get(url)
     // (a server may have undone the gzip already)
     let raw = new Uint8Array(await response.arrayBuffer())
     if (raw[0] === 0x1f && raw[1] === 0x8b) raw = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer())
