@@ -166,8 +166,9 @@ const GBUFFER: str = "'targets':['rgba8unorm-srgb','rgba8unorm','rgba16float','r
 const CITY_VERTEX: str = "'buffers':[{'stride':24,'attributes':[['uint16x4',0],['float32x2',8],['float32x2',16]]}]"
 
 /// A material for the city's own meshes: shaders/<name>.wgsl beside city.wgsl.
+/// The tiles wind their triangles clockwise (Godot's way); our own models wind them counter-clockwise.
 priv fn city_material(l: Layouts, name: str, cull: str, shadow: bool, holes: bool, bias: str) -> Material needs { Host } {
-    let surface = Host.pipeline_new("{'label':'$name','shaders':['common','city','gbuffer','$name','keep_default?keep'],'layouts':[${l.frame},${l.city}],$CITY_VERTEX,$GBUFFER,'cull':'$cull','depth':{'compare':'greater'$bias}}")
+    let surface = Host.pipeline_new("{'label':'$name','shaders':['common','city','gbuffer','$name','keep_default?keep'],'layouts':[${l.frame},${l.city}],$CITY_VERTEX,$GBUFFER,'cull':'$cull','front':'cw','depth':{'compare':'greater'$bias}}")
     let fragment = if holes { "'fs_shadow'" } else { "null" }
     let cast = if shadow {
         Host.pipeline_new("{'label':'$name shadow','shaders':['common','city','city_shadow','gbuffer','$name','keep_default?keep'],'layouts':[${l.frame},${l.city},0,${l.cascade}],$CITY_VERTEX,'vertex':'vs_shadow','fragment':$fragment,'depth':{'compare':'less','slope':1.5,'bias':1}}")
