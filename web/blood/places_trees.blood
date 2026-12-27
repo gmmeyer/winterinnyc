@@ -94,7 +94,12 @@ fn spruce(detail: u32, color_lights: bool, tall: bool) -> engine.Mesh {
         let r = tree_r(h, a) * (0.96 + 0.17 * rand(k + 712))
         let bulb = tree_p(h, a, r)
         let size = (if detail == 0 { 0.062 } else { 0.039 }) * (0.74 + 0.61 * rand(k + 539))
-        lightpoint(mut m, bulb, size, if color_lights { CHRISTMAS[(k % 7).to_u64()] } else { WARM }, BULB)
+        if tall {
+            lightpoint(mut m, bulb, size, if color_lights { CHRISTMAS[(k % 7).to_u64()] } else { WARM }, BULB)
+        } else {
+            // Keep the smaller tree's lights legible after the model is scaled down.
+            lightpoint(mut m, bulb, size * 1.72, WARM, [6.0, 0.24, 0.0, 1.04])
+        }
     }
     m
 }
