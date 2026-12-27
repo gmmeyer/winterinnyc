@@ -252,16 +252,17 @@ async function sled({ me, name, check, how, mine, face, listed, says }) {
     for (const k of keys) await me.page.keyboard.down(k)
     await sleep(ms); for (const k of keys) await me.page.keyboard.up(k)
   }
-  /** Rides to the foot, keeping to the middle. */
+  /** Rides to the foot, keeping to the middle (also while a picture is taken: on a busy machine that's long enough to hit a lamp). */
   const down = async shots => {
-    let top = 0
+    let top = 0, taking = null
     for (const end = Date.now() + 40000; Date.now() < end;) {
       const p = await where(), q = await me.quest()
       top = Math.max(top, p.speed)
       if (!/^(Lean|And out|Down)/.test(q.goal)) break
-      for (const [at, what] of shots) if (p.s > at) { shots.splice(shots.findIndex(k => k[0] === at), 1); await me.picture(what) }
+      for (const [at, what] of shots) if (p.s > at && !taking) { shots.splice(shots.findIndex(k => k[0] === at), 1); taking = me.picture(what).finally(() => { taking = null }); break }
       if (p.o > 1.2) await lean(-1, 0, 130); else if (p.o < -1.6) await lean(1, 0, 130); else await sleep(70)
     }
+    await taking
     return top
   }
   await me.load('&walk&at=1493.2,0,-1653.4,-10,-6')
