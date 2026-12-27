@@ -255,5 +255,5 @@ is a point beside it.
 
 ## On the web
 
-`web/deploy.sh` builds and uploads the page, the packed city and the credits to https://winterinnyc.com (Cloudflare, only
+`web/deploy.sh` builds and uploads the page, the packed city and the credits to https://www.winterinnyc.com (Cloudflare, only
 files; `web/wrangler.jsonc`); `--dry-run` uploads nothing. It's apart from nycheroes.party's own Worker. Only when asked.

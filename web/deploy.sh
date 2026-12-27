@@ -1,5 +1,5 @@
 #!/bin/sh
-# Puts the finished page and the packed city on https://winterinnyc.com. --dry-run uploads nothing.
+# Puts the finished page and the packed city on https://www.winterinnyc.com. --dry-run uploads nothing.
 # Needs `npx wrangler login` once. The city: ../data/web, or WINTER_CITY.
 set -e
 cd "$(dirname "$0")"
