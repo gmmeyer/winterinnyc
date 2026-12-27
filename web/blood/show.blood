@@ -154,6 +154,17 @@ pub fn Show.update(mut m: Show, mut s: quests.Stage, mut me: player.Player, worl
     }
     let y = DOWN_THERE
     let (ox, oz) = m.origin()
+    if (m.place == SEATED || m.t > 0.3) && me.y > y + 60.0 {
+        // They've gone somewhere else, from the settings. The ticket stays good.
+        m.hush()
+        me.let_go()
+        s.room = .None
+        s.dark = 0.0
+        m.go(STREET)
+        if s.active == quests.SHOW { s.end() }
+        m.keep(mut s)
+        return
+    }
     if m.place == AISLE_WALK {
         s.dark = 1.0 - ease(0.1, 1.2, m.t)
         s.goal("Follow the usher")

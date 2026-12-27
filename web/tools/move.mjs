@@ -6,6 +6,7 @@
 import puppeteer from 'puppeteer-core'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 
 const NAMES = ['x', 'y', 'z', 'yaw', 'pitch', 'speed', 'grounded', 'bike', 'surface', 'foot', 'lean', 'skid', 'grade', 'cx', 'cy', 'cz', 'energy', 'bank', 'jolt', 'landed', 'bx', 'by', 'bz', 'bell', 'byaw']
 /// Runs in the page: `run(options)` plays frames and returns what happened.
@@ -187,6 +188,31 @@ const FIFTH = (far, from = 0) => Array.from({ length: Math.ceil((far - from) / 2
 // (Around a slab the city's data leaves on the drive over the transverse road.)
 const PARK = [[473,-852],[484,-874],[496,-895],[506,-916],[518,-937],[529,-958],[538,-980],[548,-1001],[562,-1021],[575,-1041],[580,-1064],[569,-1084],[551,-1100],[533,-1116],[516,-1132],[500,-1150],[487,-1170],[476,-1192],[468,-1214],[468,-1238],[475,-1261],[484,-1283],[496,-1304],[510,-1324],[524,-1343],[539,-1362],[554,-1380],[572,-1396],[586,-1415],[603,-1432],[621,-1448],[639,-1464],[658,-1479],[670,-1499],[688,-1517],[704,-1533],[718,-1553],[728,-1574],[738,-1596],[741,-1620],[751,-1642],[758,-1664],[767,-1687]]
 const north = -29.15
+/// The rinks: the middle, the gate and the way out of it, the outline.
+const PLACES = JSON.parse(readFileSync(join(import.meta.dirname, '../../docs/winter_places.json'))).places
+const RINKS = [
+  { name: 'Rockefeller', gate: [605.80, -67.04], out: [0.874, 0.485], middle: [597.94, -71.36], turn: 61, long: 14, short: 5.6, across: 4.2, edge: PLACES[0].rink.boundaryXZ },
+  { name: 'Bryant', gate: [157.61, 484.83], out: [-0.485, 0.875], middle: [165, 471.5], turn: -29, long: 19, short: 9, across: 6.5 },
+  { name: 'Wollman', gate: [924.44, -1116.05], out: [0.05, -0.999], middle: [930.93, -1086.02], turn: 90, long: 21, short: 16, across: 8.5, edge: PLACES[2].rink.boundaryXZ },
+].map(r => {
+  const c = Math.cos(r.turn * Math.PI / 180), s = Math.sin(r.turn * Math.PI / 180)
+  /// Along the boards from the gate, and out of it.
+  r.spot = (along, out) => [r.gate[0] - r.out[1] * along + r.out[0] * out, r.gate[1] + r.out[0] * along + r.out[1] * out]
+  /// Counterclockwise, as everyone goes.
+  r.round = laps => { const [dx, dz] = [r.gate[0] - r.middle[0], r.gate[1] - r.middle[1]], from = Math.atan2((s * dx + c * dz) / r.short, (c * dx - s * dz) / r.long)
+    return Array.from({ length: laps * 16 }, (_, k) => { const a = from - (k + 1) * Math.PI / 8, u = Math.cos(a) * r.long, v = Math.sin(a) * r.short; return [r.middle[0] + c * u + s * v, r.middle[1] + c * v - s * u] }) }
+  /// How far in from the outline (negative: outside).
+  r.inside = (x, z) => {
+    if (!r.edge) { const u = Math.abs(c * (x - 165) - s * (z - 471.5)) - 25.91 + 3.1, v = Math.abs(s * (x - 165) + c * (z - 471.5)) - 15.24 + 3.1; return 3.1 - Math.hypot(Math.max(u, 0), Math.max(v, 0)) - Math.min(Math.max(u, v), 0) }
+    let least = 1e9, odd = false
+    r.edge.forEach(([ax, az], k) => { const [bx, bz] = r.edge[(k + 1) % r.edge.length], long = (bx - ax) ** 2 + (bz - az) ** 2; if (!long) return
+      const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / long)); least = Math.min(least, Math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az)))
+      if (az > z !== bz > z && x < ax + (z - az) / (bz - az) * (bx - ax)) odd = !odd })
+    return odd ? least : -least
+  }
+  return r
+})
+const took = {}
 const rates = (process.env.FPS ?? '30,144').split(',').map(Number)
 const each = (list, f) => Promise.all(list.map(f))
 const KEY = { shift: 16, space: 32 }
@@ -268,6 +294,43 @@ const parts = {
       ok(say('goes at cars and never into one'), met > 2 && least > 0.1 && !walls && jolt < 0.3, `met ${met} in ${runs} tries, the body's middle never nearer than ${n(least)} m, moved ${n(jolt, 3)} m at once`)
       await p.close()
     })
+  },
+  /// On skates at the three rinks: how fast, how far to a stop, the same at any frame rate, never through the boards or anyone.
+  async skating(ok) {
+    await each(RINKS.flatMap(rink => rates.map(f => [rink, f])), async ([rink, fps]) => {
+      const say = t => `${rink.name}, ${fps} fps: ${t}`, yaw = Math.atan2(rink.out[0], rink.out[1]) * 180 / Math.PI
+      const [sx, sz] = rink.spot(2.89, 4.35), press = [[0.2, 'E']]
+      const p = await open(`at=${sx},0,${sz},${yaw},0&walk`)
+      const on = async p => { await p.run({ fps, seconds: 3.2, steps: press }); await p.run({ fps, seconds: 8, path: [rink.spot(0.1, 4.0), rink.spot(0, 1.7)], near: 0.4 }); return p.run({ fps, seconds: 5.2, steps: press, look: yaw }) }
+      const start = await on(p)
+      const room = s => rink.inside(s.x, s.z)
+      ok(say('laced up and on the ice'), room(start.to) > 0.4 && start.to.surface !== 0, `${n(room(start.to))} m in from the boards`)
+      // Straight on, easy pushes, then a stop.
+      const go = await p.run({ fps, seconds: 3.2, keys: ['W'], look: yaw }), stop = await p.run({ fps, seconds: 2.4, keys: ['S'], stop: 'still' })
+      took[`${rink.name}`] ??= {}; took[rink.name][fps] = [go.to.x, go.to.z, go.to.speed, stop.to.x, stop.to.z]
+      ok(say('pushes off, and stops'), go.to.speed > 2.2 && go.to.speed < 4 && stop.to.speed < 0.15 && stop.far > 0.7 && stop.far < 3.6, `${n(go.to.speed)} m/s after 3.2 s, to a stop in ${n(stop.far)} m and ${n(stop.time)} s`)
+      // Round and round, as fast as can be.
+      const round = await p.run({ fps, seconds: 24, keys: [KEY.shift], path: rink.round(3), near: 2.5, keep: 1 })
+      const top = Math.max(...round.log.map(s => s.speed))
+      ok(say('laps at full tilt, never over 6.3 m/s'), top > (rink.name === 'Rockefeller' ? 4.3 : 5.0) && top < 6.3 && round.far > 70, `${n(round.far, 0)} m in ${n(round.time, 0)} s, ${n(top)} m/s at most`)
+      // At the boards, from everywhere to everywhere.
+      let least = 99, hits = 0, falls = 0, jump = 0
+      for (let k = 0; k < 14; k++) {
+        const r = await p.run({ fps, seconds: rink.across, keys: ['W', KEY.shift], look: yaw + k * 139, keep: 1 })
+        const d = Math.min(...r.log.map(room)); least = Math.min(least, d); hits += d < 0.45; jump = Math.max(jump, r.maxJump); falls += Math.min(...r.log.map(s => s.cy)) < start.to.cy - 0.5
+      }
+      ok(say('goes at the boards and never into them'), least > 0.35 && hits > 6 && jump < 0.12, `against them ${hits} times of 14, never nearer than ${n(least)} m, down ${falls} times`)
+      await p.close()
+      if (fps !== rates[0]) return
+      // Among the others.
+      const q = await open(`at=${sx},0,${sz},${yaw},0&walk`, true)
+      await on(q)
+      const with_ = await q.run({ fps, seconds: 30, path: rink.round(3), near: 2.5, keep: 1 }), into = await q.run({ fps, seconds: 20, keys: ['W', KEY.shift], chase: 1, keep: 1 })
+      const near = Math.min(with_.person, into.person)
+      ok(say('round among the others, then straight at them: nobody skated through'), near > 0.36 && with_.far > 45, `${n(with_.far, 0)} m in ${n(with_.time, 0)} s, slow for ${n(with_.slow, 1)} s, nobody nearer than ${n(near)} m`)
+      await q.close()
+    })
+    for (const [name, by] of Object.entries(took)) { const [a, b] = Object.values(by); if (b) { const off = Math.hypot(a[0] - b[0], a[1] - b[1]), then = Math.hypot(a[3] - b[3], a[4] - b[4]); ok(`${name}: the same at ${rates[0]} and ${rates[1]} fps`, off < 0.15 && then < 0.2, `${n(off, 3)} m apart after pushing off, ${n(then, 3)} m after the stop`) } }
   },
   /// Among people: going at them.
   async people(ok) {

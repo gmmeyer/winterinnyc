@@ -204,7 +204,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     g.report_in -= dt
     if g.report_in <= 0.0 {
         g.report_in = 0.25
-        let mode = if g.me.fly { "fly" } else if g.me.on_bike { "bike" } else { "walk" }
+        let mode = if g.me.fly { "fly" } else if g.me.on_bike { "bike" } else if g.me.led.on && g.me.led.by.skates { "skate" } else if inside { "seat" } else { "walk" }
         let line = "state=${g.hour},${g.me.x},${g.me.z},${g.me.yaw * 57.29578},${mode},${g.weather_kind},${g.world.awaiting(cam.x, cam.z)}"
         engine.Host.page(line)
     }
@@ -274,4 +274,5 @@ pub fn game_alone(handle: u64, on: u32) {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
     defer { std.hot.box_put<Game>(handle, move g) }
     g.alone = on != 0
+    g.quests.stage.alone = g.alone
 }
