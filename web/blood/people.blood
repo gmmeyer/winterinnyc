@@ -1,53 +1,732 @@
-/// The people of the city. (First cut: a few mannequins trying their paces; the crowd takes over from here.)
+/// The winter crowd. One skinned set for everyone (including the player).
 namespace people
 
-pub const FILE_FIGURE: u32 = 100
-pub const FILE_BODY: u32 = 101
+pub const PLAYER: u64 = 0
+const FILE_FIGURE: u32 = 100
+const FILE_CLOTHES: u32 = 101
+const COATS: [u32; 20] = [0x1b1b20,0x202533,0x242526,0x303741,0x1d2841,0x403e3e,0x262322,0x515762,
+    0x404b35,0x20453c,0x865538,0xb38c62,0x73333d,0x882f28,0x183a5d,0xb6aaa0,0xbe3231,0xd48a29,0x226879,0x804964]
+const SKIN: [u32; 10] = [0xf0c1a4,0xe8b797,0xdba381,0xcb8d69,0xb97754,0x935e43,0x6f422e,0xa56d4f,0xe7b28c,0xd69b7e]
+
+@derive(Copy)
+pub struct Outfit {
+    pub coat: u32 = 0x263951
+    pub skin: u32 = 0xdba381
+    /// Puffer, wool, parka. Hair: short, bob, beanie, pom, fur hood.
+    pub cut: u32 = 0
+    pub hat: u32 = 2
+    pub scarf: bool = true
+    pub beard: bool = false
+    /// Bag: none, pack, tote. In left hand: nothing, phone, coffee.
+    pub bag: u32 = 0
+    pub hold: u32 = 0
+    pub seed: f32 = 0.32
+    pub scale: f32 = 1.0
+    pub width: f32 = 1.0
+}
+
+@overflow(wrap)
+fn mix(k: u32) -> u32 {
+    let v = (k ^ (k >> 16)) * 0x7feb352d
+    v = (v ^ (v >> 15)) * 0x846ca68b
+    v ^ (v >> 16)
+}
+fn unit(k: u32) -> f32 { (mix(k) >> 8).to_f32() / 16777216.0 }
+
+pub fn Outfit.of(k: u32) -> Outfit {
+    let a = mix(k)
+    let b = mix(a)
+    let hat = match a % 10 { 0 | 1 | 2 => 0u32, 3 | 4 => 1u32, 5 => 3u32, 6 => 4u32, _ => 2u32 }
+    let cut = if hat == 4 { 2u32 } else { (b >> 16) % 3 }
+    let child = b % 17 == 3
+    let seed = unit(b)
+    Outfit { cut: if child { 0 } else { cut }, hat: if child { 3 } else { hat },
+        coat: COATS[((a >> 7) % (if cut == 0 || child { 20 } else { 16 })).to_u64()], skin: SKIN[((b >> 7) % 10).to_u64()],
+        bag: if child || a % 7 == 1 { 1 } else if a % 9 == 2 { 2 } else { 0 },
+        scarf: (a & 4096) != 0, beard: !child && hat != 1 && b % 6 == 1,
+        scale: if child { 0.65 + seed * 0.11 } else { 0.855 + unit(k ^ 249) * 0.21 },
+        width: if child { 1.02 } else { 0.83 + unit(k ^ 95) * 0.36 }, seed: if child { seed * 0.7 } else { seed } }
+}
 
 pub struct People {
     pub rig: figure.Rig
     pub skins: figure.Skins
     material: engine.Material
     set: Option<u64>
-    phase: [f32; 8]
+    out: Vec<f32>
     time: f32
+    folk: Vec<Citizen> = []
+    blocks: Vec<Block> = []
+    last_x: f64 = 0.0
+    last_z: f64 = 0.0
+    last_hour: f32 = 0.0
+    dirty: bool = true
+    started: bool = false
+    breath: engine.Veil
+    vapor: u32
+    shared: bool = false
 }
 pub fn People.new(r: engine.Renderer) -> People needs { engine.Host } {
-    let skins = figure.Skins.new(if r.tier.level == 0 { 32 } else { 128 })
-    let material = r.material("mannequin", engine.MaterialOptions { skinned: true, layout: skins.layout, bind: skins.bind })
+    let skins = figure.Skins.new(if r.tier.level == 0 { 40 } else { 136 })
+    let material = r.material("person", engine.MaterialOptions { skinned: true, layout: skins.layout, bind: skins.bind })
     engine.Host.file_load(FILE_FIGURE, "people/figure.bin")
-    engine.Host.file_load(FILE_BODY, "people/mannequin.bin")
-    People { rig: figure.Rig.none(), skins, material, set: .None, phase: [0.0; 8], time: 0.0 }
+    engine.Host.file_load(FILE_CLOTHES, "people/wardrobe.bin")
+    let layout = engine.Host.layout_new("[{'at':'v','read':1}]")
+    let vapor = engine.Host.buffer_new(64*32,engine.STORAGE | engine.COPY_DST)
+    let breath = engine.Veil { pipeline:r.veil_pipeline("person_breath",layout),
+        bind:engine.Host.bind_new(layout,[0,engine.BUF,vapor,0]),vertices:4,instances:0 }
+    People { vapor, breath, rig: figure.Rig.none(), skins, material, set: .None, out: [], time: 0.0 }
+}
+
+fn half(d: [u8], i: u64) -> u32 { d[i].to_u32() | (d[i+1].to_u32() << 8) }
+fn coord(d: [u8], i: u64) -> f32 { half(d,i).to_i16().to_f32() / 15000.0 }
+
+/// tailor.py's 14-byte corner: signed position, normal, part, shade, two bones, second weight.
+fn unpack_clothes(d: [u8], mut at: u64) -> engine.Mesh {
+    let count = engine.word(d,at).to_u64()
+    let n = engine.word(d,at+4).to_u64()
+    at += 8
+    let m = engine.Mesh { vertices: Vec.with_capacity<u32>(count*13), indices: Vec.with_capacity<u32>(n) }
+    for _i in 0..count {
+        let x = coord(d,at).to_bits()
+        let y = coord(d,at+2).to_bits()
+        let z = coord(d,at+4).to_bits()
+        let w = d[at+13].to_u32()
+        let normal = engine.word(d,at+6) & 0xffffff
+        for v in [x,y,z,normal,0,0,d[at+10].to_u32(),x,y,z,d[at+9].to_f32().to_bits(),half(d,at+11),(255-w) | (w << 8)] {
+            m.vertices.push(v)
+        }
+        at += 14
+    }
+    for _i in 0..n {
+        m.indices.push(half(d,at))
+        at += 2
+    }
+    m
 }
 pub fn People.file(mut p: People, mut r: engine.Renderer, id: u32, data: [u8]) needs { engine.Host } {
-    match id {
-        100 => { p.rig = figure.Rig.read(data) }
-        101 => {
-            let mesh = engine.upload(engine.Mesh.read(data))
-            p.set = .Some(r.set_new(engine.SetSpec { levels: [engine.Level { far: 120.0, parts: [engine.Part { mesh, material: p.material }] }],
-                center: math.Vec3.new(0.0, 0.95, 0.0), radius: 1.3, shadow_far: 60.0, moving: true }))
+    if id == FILE_FIGURE { p.rig = figure.Rig.read(data) }
+    if id == FILE_CLOTHES {
+        let levels: Vec<engine.Level> = []
+        let at: u64 = 0
+        for far in [6.5f32, 17.0, 44.0, 155.0] {
+            let mesh = engine.upload(unpack_clothes(data, mut at))
+            levels.push(engine.Level { far, parts: [engine.Part { mesh, material: p.material }] })
         }
-        _ => {}
+        p.set = .Some(r.set_new(engine.SetSpec { levels, center: math.Vec3.new(0.0,0.94,0.0), radius: 1.35, shadow_far: 54.0, moving: true }))
     }
 }
-const SPEEDS: [f32; 8] = [0.0, 0.7, 1.0, 1.45, 2.4, 3.4, 4.6, 6.0]
-pub fn People.update(mut p: People, mut r: engine.Renderer, world: engine.World, cam: engine.Camera, dt: f32) needs { engine.Host } {
-    if !p.rig.ready() { return }
-    let .Some(set) = p.set else { return }
-    p.time += dt
-    let out: Vec<f32> = []
-    for k in 0..8u64 {
-        let v = SPEEDS[k]
-        p.phase[k] = std.f32.rem_euclid(p.phase[k] + p.rig.stride_rate(v) * dt, 1.0)
-        let pose = if k == 0 { p.rig.pose(figure.IDLE, p.time) } else { p.rig.stride(v, p.phase[k]) }
-        p.skins.put(p.rig, k, p.rig.joints(pose))
-        let x = -131.0 + k.to_f64() * 1.1
-        let z: f64 = 1438.0
-        let y = if world.floor_under(x, cam.y.to_f32() + 1.0, z, 8.0) is .Some(f) { f.y } else { 0.0f32 }
-        let i = engine.Inst.standing(math.Vec3.new(x.to_f32(), y, z.to_f32()), -1.2)
-        i.data[0] = k.to_f32()
-        i.push_to(mut out)
+
+/// Queue the player's outfit before People.update. Put their joints in skins slot PLAYER first.
+pub fn People.dress(mut p: People, slot: u64, pos: math.Vec3, yaw: f32, outfit: Outfit) {
+    let i = engine.Inst.standing(pos,yaw)
+    let flags = outfit.cut | (outfit.hat << 2) | (outfit.bag << 5) | (outfit.hold << 7) |
+        (if outfit.scarf { 512 } else { 0 }) | (if outfit.beard { 1024 } else { 0 })
+    i.data = [slot.to_f32(), flags.to_f32(), outfit.coat.to_f32(), outfit.skin.to_f32()]
+    i.seed = outfit.seed
+    i.scale = outfit.scale
+    i.size = math.Vec3.new(outfit.width,1.0,0.5+0.5*outfit.width)
+    i.push_to(mut p.out)
+}
+
+/// A relaxed standing pose keeps the soles flat and the shoulders level.
+/// The recorded idle and talk clips are fighting stances below the waist.
+pub fn standing(r: figure.Rig, time: f32) -> figure.Pose {
+    let pose = r.rest()
+    pose.turns[figure.CHEST] = pose.turns[figure.CHEST].mul(math.Quat.from_rotation_x(0.017*std.f32.sin(time*2.3)))
+    for side in 0..2u64 {
+        let arm = if side == 0 { figure.ARM_L } else { figure.ARM_R }
+        let s = if side == 0 { 1.0f32 } else { -1.0 }
+        r.set_turn(mut pose,arm,math.Quat.from_rotation_z(-1.39*s).mul(r.rest_turn(arm)))
+        r.twist(mut pose,arm+1,math.Quat.from_rotation_x(-0.23))
+        r.set_turn(mut pose,arm+2,math.Quat.from_rotation_z(-1.56*s).mul(r.rest_turn(arm+2)))
+        r.twist(mut pose,if side == 0 { figure.FOOT_L } else { figure.FOOT_R },math.Quat.from_rotation_y(0.104*s))
     }
-    r.set_all(set, out)
+    pose
+}
+
+const WALK: u32 = 0
+const TALK: u32 = 1
+const WINDOW: u32 = 2
+const SIT: u32 = 3
+const RUN: u32 = 4
+const SKATE: u32 = 5
+const COUPLE: u32 = 6
+
+fn posture(r: figure.Rig, a: Citizen, now: f32) -> figure.Pose {
+    let t = now + a.look.seed * 46.0
+    let wave = std.f32.sin(t*0.87)
+    if a.action == SIT { return r.pose(figure.SIT_TALK,t) }
+    let moving = a.speed > 0.02
+    let pose = if moving { r.pose_at(if a.action==RUN { figure.JOG } else if a.look.seed < 0.55 { figure.WALK_FORMAL } else { figure.WALK },a.phase) }
+        else { standing(r,t) }
+    if a.action == SKATE {
+        let sw = std.f32.sin(a.phase*6.283185)
+        pose = standing(r,t)
+        pose.hips.y -= 0.076
+        r.twist(mut pose,figure.SPINE,math.Quat.from_rotation_x(0.26))
+        for side in 0..2u64 {
+            let s = if side==0 { 1.0f32 } else { -1.0 }
+            let k = std.f32.max(0.0,sw*s)
+            let leg = if side==0 { figure.LEG_L } else { figure.LEG_R }
+            r.reach(mut pose,leg,math.Vec3.new(s*(0.09+0.25*k),0.106+0.056*k,-0.02-0.32*k),math.Vec3.new(0.0,0.0,1.0))
+            r.set_turn(mut pose,leg+2,math.Quat.from_rotation_y(0.36*s*k).mul(r.rest_turn(leg+2)))
+            r.twist(mut pose,if side==0 { figure.ARM_L } else { figure.ARM_R },math.Quat.from_rotation_z(s*(0.41+0.19*k)))
+        }
+    } else if moving {
+        r.twist(mut pose,figure.CHEST,math.Quat.from_rotation_x(if a.action==RUN { -0.18 } else { -0.126 }))
+        let base = r.rest()
+        for b in [figure.SHOULDER_L,figure.SHOULDER_R] {
+            pose.turns[b] = pose.turns[b].nlerp(base.turns[b],0.33)
+        }
+    } else if a.action==TALK {
+        let talk = r.pose(figure.TALK,t)
+        for b in [figure.ARM_L,figure.FOREARM_L,figure.ARM_R,figure.FOREARM_R] {
+            pose.turns[b] = pose.turns[b].nlerp(talk.turns[b],0.68)
+        }
+    }
+    let pockets = a.action==WALK && a.look.seed<0.3 && a.look.bag!=2
+    for side in 0..2u64 {
+        let left = side==0
+        let arm = if left { figure.ARM_L } else { figure.ARM_R }
+        let s = if left { 1.0f32 } else { -1.0 }
+        let h = pose.hips.y-0.917
+        if left && a.look.hold!=0 {
+            let phone = a.look.hold==1
+            let target = math.Vec3.new(if phone { 0.133 } else { 0.22 },h+(if phone { 1.267 } else { 1.141 }),0.279)
+            r.reach(mut pose,arm,target,math.Vec3.new(0.6,-1.0,-0.6))
+            r.set_turn(mut pose,arm+2,math.Quat.from_rotation_y(-1.57).mul(r.rest_turn(arm+2)))
+        } else if !left && a.look.bag==2 {
+            r.reach(mut pose,arm,math.Vec3.new(-0.353,h+0.932,0.01),math.Vec3.new(-0.4,0.0,-1.0))
+            r.set_turn(mut pose,arm+2,math.Quat.from_rotation_y(1.57).mul(r.rest_turn(arm+2)))
+        } else if a.action==COUPLE && left==(a.pair<0.0) {
+            r.reach(mut pose,arm,math.Vec3.new(0.335*s/a.look.width,h+0.951,0.047),math.Vec3.new(s,0.0,-1.0))
+            r.set_turn(mut pose,arm+2,math.Quat.from_rotation_z(-0.41*s).mul(r.rest_turn(arm+2)))
+        } else if pockets {
+            r.reach(mut pose,arm,math.Vec3.new(0.182*s,h+1.069,0.126),math.Vec3.new(s,0.0,-0.6))
+            r.set_turn(mut pose,arm+2,math.Quat.from_rotation_z(-2.26*s).mul(r.rest_turn(arm+2)))
+        }
+    }
+    let nod = if a.look.hold==1 { 0.51f32 } else { 0.037*wave }
+    let glance = if a.look.hold==1 { 0.17f32 } else { 0.214*std.f32.sin(t*0.68) }
+    r.set_turn(mut pose,figure.HEAD,math.Quat.from_rotation_y(glance).mul(math.Quat.from_rotation_x(nod)).mul(r.rest_turn(figure.HEAD)))
+    pose
+}
+
+@derive(Copy)
+struct Point { x: f64, z: f64, y: f32 }
+fn Point.at(t: engine.TileInfo, data: [f32], k: u64) -> Point {
+    Point { x: t.x+data[k].to_f64(), y: data[k+1], z: t.z+data[k+2].to_f64() }
+}
+fn Point.away(p: Point, x: f64, z: f64) -> f32 {
+    let dx = (p.x-x).to_f32()
+    let dz = (p.z-z).to_f32()
+    dx*dx+dz*dz
+}
+fn Point.offset(p: Point, dx: f32, dz: f32) -> Point { Point { x: p.x+dx.to_f64(), z: p.z+dz.to_f64(), y: p.y } }
+fn Point.lerp(a: Point, b: Point, t: f32) -> Point {
+    Point { x: a.x+(b.x-a.x)*t.to_f64(), z: a.z+(b.z-a.z)*t.to_f64(), y: a.y+(b.y-a.y)*t }
+}
+fn Point.vec(a: Point) -> math.Vec3 { math.Vec3.new(a.x.to_f32(),a.y,a.z.to_f32()) }
+
+@derive(Copy)
+struct Segment {
+    start: Point, end: Point, len: f32, dx: f32, dz: f32
+    first: bool, last: bool = false
+    /// Optional turn off the sidewalk onto a crosswalk, at this many meters.
+    turn: f32 = -1.0, bridge: u64 = 0, reverse: bool = false
+    signal: f32 = -1.0, exit_a: u64 = 0, exit_b: u64 = 0
+}
+fn Segment.new(a: Point, b: Point, first: bool) -> Segment {
+    let len = std.f32.max(0.001,std.f32.sqrt(a.away(b.x,b.z)))
+    Segment { start: a, end: b, len, dx: (b.x-a.x).to_f32()/len, dz: (b.z-a.z).to_f32()/len, first }
+}
+@derive(Copy)
+struct Seat { pos: Point, yaw: f32 }
+struct Block { id: u32, x: f64, z: f64, lanes: Vec<Segment>, seats: Vec<Seat>, signals: Vec<Seat>, phases: Vec<f32>, linked: bool }
+
+/// Pole faces the approaching driver, 0.6 m upstream of a 3 m crosswalk.
+/// Intersect its perpendicular with both sidewalk paths. Missing a far
+/// sidewalk (e.g. a tile edge) is a reason to stay on this side.
+fn Block.crossings(mut b: Block) {
+    if b.linked || b.lanes.len()==0 || b.signals.len()==0 { return }
+    let count = b.lanes.len()
+    for j in 0..b.signals.len() {
+        let pole = b.signals[j]
+        let (sx,sz) = std.f32.sin_cos(pole.yaw)
+        let o = pole.pos.offset(-2.1*sx,-2.1*sz)
+        let left: u64 = 0
+        let right: u64 = 0
+        let near = -8.0f32
+        let far = 35.0f32
+        let a = o
+        let d = o
+        for k in 0..count {
+            let line = b.lanes[k]
+            let den = line.dx*sx+line.dz*sz
+            if std.f32.abs(den)<0.36 || line.start.away(o.x,o.z)>2025.0 { continue }
+            let along = ((o.x-line.start.x).to_f32()*sx+(o.z-line.start.z).to_f32()*sz)/den
+            if along<0.0 || along>line.len { continue }
+            let at = line.start.lerp(line.end,along/line.len)
+            let across = (at.z-o.z).to_f32()*sx-(at.x-o.x).to_f32()*sz
+            if std.f32.abs(at.y-o.y)>1.6 { continue }
+            if across<0.5 && across>near {
+                near = across
+                left = k
+                a = at
+            }
+            if across>7.0 && across<far {
+                far = across
+                right = k
+                d = at
+            }
+        }
+        if near<=-8.0 || far>=35.0 || left==right { continue }
+        let link = Segment.new(a,d,true)
+        link.signal = b.phases[j]
+        link.last = true
+        link.exit_a = left
+        link.exit_b = right
+        for k in [left,right] {
+            let pt = if k==left { a } else { d }
+            b.lanes[k].turn = std.f32.sqrt(pt.away(b.lanes[k].start.x,b.lanes[k].start.z))
+            b.lanes[k].bridge = b.lanes.len()
+            b.lanes[k].reverse = k==right
+        }
+        b.lanes.push(link)
+    }
+    b.linked = true
+}
+
+pub fn People.tile(mut p: People, id: u32, t: engine.TileInfo, kind: u32, data: [f32], index: [u32]) {
+    if t.lod!=0 || (kind!=engine.KIND_SIDEWALKS && kind!=engine.KIND_PROPS) { return }
+    let n = p.blocks.len()
+    let slot = n
+    for i in 0..n { if p.blocks[i].id==id { slot=i } }
+    if slot==n {
+        p.blocks.push(Block { id, x:t.x, z:t.z, lanes:[], seats:[], signals:[], phases:[], linked:false })
+    }
+    if kind==engine.KIND_PROPS {
+        for k in 0..data.len()/10 {
+            let i = k*10
+            if data[i+8]==8.0 || data[i+8]==10.0 {
+                let place = Seat { pos: Point.at(t,data,i), yaw: data[i+5] }
+                if data[i+8]==8.0 { p.blocks[slot].seats.push(place) }
+                else {
+                    p.blocks[slot].signals.push(place)
+                    p.blocks[slot].phases.push(data[i+7])
+                }
+            }
+        }
+    } else {
+        let prev = engine.NONE
+        let first = true
+        for i in index {
+            if i==engine.NONE {
+                if !first {
+                    let last = p.blocks[slot].lanes.len()-1
+                    p.blocks[slot].lanes[last].last = true
+                }
+                first = true
+            } else if prev!=engine.NONE {
+                let seg = Segment.new(Point.at(t,data,prev.to_u64()*10),Point.at(t,data,i.to_u64()*10),first)
+                if seg.len>0.05 {
+                    p.blocks[slot].lanes.push(seg)
+                    first = false
+                }
+            }
+            prev = i
+        }
+    }
+    p.blocks[slot].crossings()
+    p.dirty = true
+}
+pub fn People.gone(mut p: People, id: u32) {
+    for k in 0..p.blocks.len() {
+        if p.blocks[k].id!=id { continue }
+        p.folk.retain { a => a.action==SKATE || a.block!=k }
+        for a in mut p.folk { if a.block>k { a.block-=1 } }
+        p.blocks.retain { b => b.id != id }
+        return
+    }
+}
+
+/// Shared signal clock, seconds since game start. Keep the walk window
+/// in one place to match street furniture (TrafficSignals.walk).
+fn walk_light(phase: f32, time: f32) -> bool {
+    std.f32.rem_euclid(time/60.0+phase-0.5,1.0)<0.18
+}
+
+@derive(Copy)
+struct Citizen {
+    pos: Point, yaw: f32, look: Outfit, key: u32, block: u64, line: u64
+    action: u32 = 0, along: f32 = 0.0, dir: f32 = 1.0
+    side: f32 = 0.0, home: f32 = 0.0, pair: f32 = 0.0
+    speed: f32 = 0.0, pace: f32 = 0.0, phase: f32 = 0.0
+    slot: u64 = 0, distance: f32 = 0.0, fresh: bool = true
+    wait: bool = false, turns: u32 = 0
+}
+/// Centers at shoe height, including seated people. Player collision can
+/// filter the result by elevation and use a soft radius around 0.5 m.
+pub fn People.near(p: People, x: f64, z: f64, radius: f32) -> Vec<math.Vec3> {
+    let found: Vec<math.Vec3> = []
+    for a in p.folk { if a.pos.away(x,z)<radius*radius { found.push(a.pos.vec()) } }
+    found
+}
+
+fn park(at: Point) -> bool {
+    let across = 0.875*at.x+0.485*at.z
+    let north = 0.485*at.x-0.875*at.z
+    across > -156.0 && across < 656.0 && north > 1135.0 && north < 5200.0
+}
+/// Typical spacing on one sidewalk, meters. Manhattan's avenues run
+/// 29 degrees east of north. Fifth is about 584 m across from the origin.
+fn spacing(at: Point, hour: f32) -> f32 {
+    let across = 0.875*at.x+0.485*at.z
+    let north = 0.485*at.x-0.875*at.z
+    let square = std.f64.abs(across)<116.0 && std.f64.abs(north)<390.0
+    let fifth = std.f64.abs(across-585.0)<62.0 && north<1250.0 && north> -3000.0
+    let midtown = north> -1800.0 && north<1200.0 && std.f64.abs(across)<1200.0
+    let gap = if square { 2.75f32 } else if fifth { 3.0 } else if park(at) { 11.5 } else if midtown { 8.5 } else { 17.0 }
+    gap * (if hour<6.5 || hour>=22.0 { if square { 1.35 } else if midtown { 2.56 } else { 6.0 } }
+        else if hour>=18.0 && !midtown { 2.3 } else { 1.0 })
+}
+
+@derive(Copy)
+struct Start { block: u64, line: u64, key: u32, along: f32, d: f32, seat: bool = false }
+fn visible(at: Point, cam: engine.Camera, sx: f32, sz: f32) -> bool {
+    let ahead = (cam.x-at.x).to_f32()*sx+(cam.z-at.z).to_f32()*sz
+    ahead> -1.5 || cam.pitch< -0.6
+}
+fn People.space(p: People, q: Point, rad: f32) -> bool {
+    for a in p.folk { if q.away(a.pos.x,a.pos.z)<rad*rad { return false } }
+    true
+}
+fn People.populate(mut p: People, cam: engine.Camera, hour: f32, phone: bool) {
+    let max = if phone { 84u64 } else { 354u64 }
+    let reach = if phone { 84.0f32 } else { 163.0 }
+    let warm = p.time<1.0 || !p.started
+    let (sx,sz) = std.f32.sin_cos(cam.yaw)
+    p.folk.retain { a => a.distance<reach*reach*1.4 || visible(a.pos,cam,sx,sz) && a.distance<reach*reach*2.5 }
+    let starts: Vec<Start> = []
+    for b in 0..p.blocks.len() {
+        let block = p.blocks[b]
+        if std.f64.abs(block.x+250.0-cam.x)>420.0 || std.f64.abs(block.z+250.0-cam.z)>420.0 { continue }
+        let salt = mix(block.id)
+        for k in 0..block.lanes.len() {
+            let l = block.lanes[k]
+            if l.start.away(cam.x,cam.z)>(reach+10.0)*(reach+10.0) { continue }
+            let gap = spacing(l.start,hour)*(if phone { 1.65f32 } else { 1.0 })
+            let seed = mix(salt ^ k.to_u32())
+            let along = unit(seed)*gap
+            if l.signal>=0.0 { along = 0.49 }
+            while along<l.len {
+                let key = mix(seed ^ (along*1024.0).to_u32())
+                let q = l.start.lerp(l.end,along/l.len)
+                let d = q.away(cam.x,cam.z)
+                if d<reach*reach && d>1.8 && (warm || !visible(q,cam,sx,sz) || d>reach*reach*0.93) {
+                    starts.push(Start { block:b,line:k,key,along,d })
+                }
+                along+=if l.signal>=0.0 { l.len } else { gap*(0.66+unit(key)*0.68) }
+            }
+        }
+        for k in 0..block.seats.len() {
+            let at = block.seats[k].pos
+            let d = at.away(cam.x,cam.z)
+            let key = mix(salt ^ k.to_u32() ^ 98345)
+            if d<reach*reach && (warm || !visible(at,cam,sx,sz)) && unit(key)<2.6/spacing(at,hour) {
+                starts.push(Start { block:b,line:k,key,along:0.0,d,seat:true })
+            }
+        }
+    }
+    starts.sort_by_key { s => s.d.to_u32() }
+    for candidate in starts {
+        if p.folk.len()>=max { break }
+        let b = candidate.block
+        let k = candidate.line
+        let key = candidate.key
+        let look = Outfit.of(key)
+        let block = p.blocks[b]
+        if candidate.seat {
+            let bench = block.seats[k]
+            let (x,z) = std.f32.sin_cos(bench.yaw)
+            let pos = bench.pos.offset(x*0.32,z*0.32)
+            if !p.space(pos,0.8) { continue }
+            look.scale = 1.0
+            look.bag = 0
+            p.folk.push(Citizen { pos, yaw:bench.yaw,look,key,block:b,line:k,action:SIT,distance:candidate.d })
+            continue
+        }
+        let l = block.lanes[k]
+        let dir = if key%2==0 || l.signal>=0.0 { 1.0f32 } else { -1.0 }
+        let home = (unit(key^312)-0.5)*1.22 - dir*0.24
+        let along = candidate.along
+        let q = l.start.lerp(l.end,along/l.len)
+        let pos = q.offset(l.dz*home,-l.dx*home)
+        if !p.space(pos,1.05) { continue }
+        let action = if l.signal>=0.0 { WALK } else if park(pos) && key%4==1 { RUN } else {
+            match (key>>12)%24 { 1 | 2 => TALK, 3 | 4 => WINDOW, 5 => COUPLE, _ => WALK }
+        }
+        let pace = if action==RUN { 2.95f32 } else if action==WINDOW || action==TALK { 0.0 } else { 1.0+0.70*unit(key^177) }
+        let yaw = std.f32.atan2(l.dx*dir,l.dz*dir)
+        if action==WINDOW { yaw += 1.57 }
+        if action==WINDOW || (action==WALK && key%12==0) { look.hold=1 }
+        else if action==WALK && key%9==0 { look.hold=2 }
+        if action==RUN { look.bag=0 }
+        let a = Citizen { pos,yaw,look,key,block:b,line:k,action,along,dir,side:home,home,pace,speed:pace,
+            phase:unit(key^67),distance:candidate.d,wait:l.signal>=0.0 }
+        if action==TALK || action==COUPLE {
+            let chatting = action==TALK
+            let offset = if chatting { 1.03f32 } else { 0.79 }
+            let at = pos.offset(l.dz*dir*offset,-l.dx*dir*offset)
+            if !p.space(at,0.84) { continue }
+            if chatting { a.yaw+=1.47 }
+            a.look.bag=0
+            a.pair= -1.0
+            let friend = Citizen { pos:at, yaw:if chatting { a.yaw+3.05 } else { yaw },
+                look:Outfit.of(key^574),pair:1.0,side:home+offset*dir,home:home+offset*dir,..a }
+            friend.look.bag=0
+            if !chatting { friend.look.scale=a.look.scale }
+            p.folk.push(friend)
+        }
+        p.folk.push(a)
+    }
+    if p.folk.len()>0 { p.started=true }
+    p.last_x=cam.x
+    p.last_z=cam.z
+    p.last_hour=hour
+    p.dirty=false
+}
+
+/// Rink centers, axes and usable radii from docs/winter_places.json.
+@derive(Copy)
+struct Rink { x:f64, z:f64, dx:f32, dz:f32, long:f32, short:f32 }
+const RINKS: [Rink;3] = [
+    Rink { x:597.94, z: -71.36, dx:0.485, dz: -0.875, long:16.2, short:6.8 },
+    Rink { x:165.0, z:471.5, dx:0.875, dz:0.485, long:23.5, short:12.6 },
+    Rink { x:930.93, z: -1086.02, dx:0.0, dz: -1.0, long:24.0, short:19.0 }
+]
+fn People.rinks(mut p: People, world: engine.World, cam: engine.Camera, phone: bool) {
+    for j in 0..3u64 {
+        let rink = RINKS[j]
+        let center = Point { x:rink.x,z:rink.z,y:0.0 }
+        if center.away(cam.x,cam.z)> (if phone { 11200.0 } else { 36000.0 }) { continue }
+        let exists = false
+        for a in p.folk { if a.action==SKATE && a.line==j { exists=true } }
+        if exists { continue }
+        let .Some(f) = world.floor_under(rink.x,80.0,rink.z,120.0) else { continue }
+        let n = if phone { 9u32 } else { 20u32 }
+        for k in 0..n {
+            let key = mix(k+411)
+            let look = Outfit.of(key)
+            look.bag=0
+            p.folk.push(Citizen { pos:Point { y:f.y,..center }, yaw:0.0, look,key,block:0,line:j,action:SKATE,
+                home:0.52+unit(key)*0.48,along:k.to_f32()*6.283185/n.to_f32(),speed:2.8,phase:unit(key^17) })
+        }
+    }
+}
+fn Citizen.skate(mut a: Citizen, dt: f32) {
+    let rink = RINKS[a.line]
+    let (s,c) = std.f32.sin_cos(a.along)
+    let u = c*rink.long*a.home
+    let v = s*rink.short*a.home
+    a.pos.x=rink.x+(u*rink.dx-v*rink.dz).to_f64()
+    a.pos.z=rink.z+(u*rink.dz+v*rink.dx).to_f64()
+    let du = -s*rink.long
+    let dv = c*rink.short
+    a.yaw=std.f32.atan2(du*rink.dx-dv*rink.dz,du*rink.dz+dv*rink.dx)
+    a.along+=dt*a.speed/(a.home*std.f32.sqrt(du*du+dv*dv))
+    a.phase=std.f32.rem_euclid(a.phase+dt*0.48,1.0)
+}
+
+/// Advance by actual distance, preserving stride phase at bends and stops.
+fn Citizen.travel(mut a: Citizen, lanes: Vec<Segment>, dt: f32, time: f32) {
+    let l = lanes[a.line]
+    if a.wait && walk_light(l.signal,time) { a.wait=false }
+    if a.wait { a.speed=0.0 }
+    let step = a.speed*dt
+    let from = a.along
+    a.along+=a.dir*step
+    if l.turn>=0.0 && a.action==WALK && ((from-l.turn)*a.dir<0.0 && (a.along-l.turn)*a.dir>=0.0) {
+        a.turns+=1
+        if mix(a.key ^ a.turns)%3==0 {
+            a.line=l.bridge
+            a.dir=if l.reverse { -1.0 } else { 1.0 }
+            a.along=if l.reverse { lanes[a.line].len } else { 0.0 }
+            a.wait=true
+        }
+    }
+    if a.line!=l.bridge || l.turn<0.0 {
+        if a.along>l.len || a.along<0.0 {
+            let end = a.along>l.len
+            if l.signal>=0.0 {
+                a.line=if end { l.exit_b } else { l.exit_a }
+                let exit = lanes[a.line]
+                let point = if end { l.end } else { l.start }
+                a.along=std.f32.sqrt(point.away(exit.start.x,exit.start.z))
+                a.dir=if a.key%2==1 { -1.0 } else { 1.0 }
+            } else if end && !l.last && a.line+1<lanes.len() {
+                a.line+=1
+                a.along-=l.len
+            } else if !end && !l.first && a.line>0 {
+                a.line-=1
+                a.along+=lanes[a.line].len
+            } else {
+                a.dir= -a.dir
+                a.along=std.f32.clamp(a.along,0.0,l.len)
+            }
+        }
+    }
+    let next = lanes[a.line]
+    let target = std.f32.atan2(next.dx*a.dir,next.dz*a.dir)
+    let turn = std.f32.rem_euclid(target-a.yaw+3.141593,6.283185)-3.141593
+    a.yaw+=turn*std.f32.min(1.0,dt*9.0)
+    let at = next.start.lerp(next.end,std.f32.clamp(a.along/next.len,0.0,1.0))
+    let dest = at.offset(next.dz*a.side,-next.dx*a.side)
+    // Keep diagonal offsets from snapping across corners.
+    let d = std.f32.sqrt(a.pos.away(dest.x,dest.z))
+    let k = std.f32.min(1.0,(step+1.4*dt)/std.f32.max(0.0001,d))
+    let y = a.pos.y
+    a.pos=a.pos.lerp(dest,k)
+    a.pos.y=y+(dest.y-y)*dt*4.0
+    let stride = if a.action==RUN { 2.46f32 } else { 1.402 }
+    a.phase=std.f32.rem_euclid(a.phase+step/(stride*a.look.scale),1.0)
+}
+
+fn dodge(mut a: Citizen, line: Segment, other: Point, radius: f32, dt: f32) {
+    let x = (other.x-a.pos.x).to_f32()
+    let z = (other.z-a.pos.z).to_f32()
+    let along = a.dir*(x*line.dx+z*line.dz)
+    if along< -0.34 || along>1.75 { return }
+    let side = x*line.dz-z*line.dx
+    if std.f32.abs(side)>radius { return }
+    let sign = if std.f32.abs(side)<0.12 { -a.dir } else if side>0.0 { -1.0f32 } else { 1.0 }
+    a.side+=sign*dt*1.22
+    if along>0.0 && std.f32.abs(side)<radius*0.78 {
+        a.speed=std.f32.min(a.speed,a.pace*std.f32.clamp((along-0.42)*1.5,0.0,1.0))
+    }
+}
+fn People.move_one(p: People, mut a: Citizen, world: engine.World, cam: engine.Camera, dt: f32, frame:u64) {
+    if a.action==SKATE { a.skate(dt) }
+    else if a.pace>0.0 {
+        let lanes=p.blocks[a.block].lanes
+        let line=lanes[a.line]
+        a.speed=a.pace
+        a.side+=(a.home-a.side)*dt*0.86
+        if a.distance<1600.0 && a.action!=COUPLE {
+            let eye = Point { x:cam.x,z:cam.z,y:cam.y.to_f32()-1.66 }
+            if std.f32.abs(eye.y-a.pos.y)<1.3 { dodge(mut a,line,eye,1.02,dt) }
+            for other in p.folk {
+                if other.key!=a.key && other.pos.away(a.pos.x,a.pos.z)<4.0 && std.f32.abs(other.pos.y-a.pos.y)<1.25 {
+                    dodge(mut a,line,other.pos,0.72,dt)
+                }
+            }
+        }
+        a.side=std.f32.clamp(a.side,-1.42,1.42)
+        a.travel(lanes,dt,p.time)
+    }
+    a.distance=a.pos.away(cam.x,cam.z)
+    if a.action==SIT || a.action==SKATE { return }
+    let interval = if a.distance<144.0 { 2u64 } else if a.distance<900.0 { 6u64 } else { 28u64 }
+    if a.fresh || (frame+a.key.to_u64())%interval==0 {
+        let y=a.pos.y
+        let (x,z)=world.push_out(a.pos.x,a.pos.z,y+0.36,y+1.5,0.33)
+        a.pos=a.pos.offset(x,z)
+        if a.pace>0.0 {
+            let line=p.blocks[a.block].lanes[a.line]
+            a.side+=x*line.dz-z*line.dx
+        }
+        if world.floor_under(a.pos.x,y+0.34,a.pos.z,0.97) is .Some(f) { a.pos.y=f.y }
+    }
+}
+
+/// Keep assignments stable even as other walkers pass. Beyond the budget,
+/// share twelve phases of one walk, a standing pose and a bench pose.
+fn People.assign(mut p: People, limit:u64) {
+    let order: Vec<u64>=[]
+    for k in 0..p.folk.len() { order.push((p.folk[k].distance.to_u64()<<16) | k) }
+    order.sort_u64()
+    let occupied: [bool;121]=[false;121]
+    let n=std.num.min(limit,order.len())
+    for i in 0..order.len() {
+        let k=order[i] & 65535
+        if i>=n { p.folk[k].slot=0 }
+        else { occupied[p.folk[k].slot]=true }
+    }
+    let free: u64=1
+    for i in 0..n {
+        let k=order[i] & 65535
+        if p.folk[k].slot!=0 { continue }
+        while free<=limit && occupied[free] { free+=1 }
+        p.folk[k].slot=free
+        p.folk[k].fresh=true
+        free+=1
+    }
+}
+
+pub fn People.update(mut p: People, mut r: engine.Renderer, world: engine.World, cam: engine.Camera, hour:f32, dt: f32) needs { engine.Host } {
+    p.time=r.time.to_f32()
+    if !p.rig.ready() {
+        p.out.clear()
+        return
+    }
+    let .Some(set)=p.set else {
+        p.out.clear()
+        return
+    }
+    let phone=r.tier.level==0
+    let limit=if phone { 24u64 } else { 120u64 }
+    let refresh=p.dirty || std.f64.abs(p.last_x-cam.x)+std.f64.abs(p.last_z-cam.z)>8.0 || std.f32.abs(hour-p.last_hour)>0.5
+    if refresh {
+        p.populate(cam,hour,phone)
+        p.rinks(world,cam,phone)
+    }
+    if !p.shared {
+        for i in 0..12u64 {
+            let pose=p.rig.pose_at(figure.WALK_FORMAL,i.to_f32()/12.0)
+            p.skins.put(p.rig,limit+1+i,p.rig.joints(pose))
+        }
+        p.skins.put(p.rig,limit+13,p.rig.joints(standing(p.rig,0.0)))
+        p.skins.put(p.rig,limit+14,p.rig.joints(p.rig.pose(figure.SIT,0.0)))
+        p.shared=true
+    }
+    for k in 0..p.folk.len() {
+        let a=Citizen { ..p.folk[k] }
+        p.move_one(mut a,world,cam,dt,r.frame)
+        p.folk[k]=a
+    }
+    if refresh || r.frame%12==0 { p.assign(limit) }
+    let fog: Vec<f32>=[]
+    for k in 0..p.folk.len() {
+        let a=Citizen { ..p.folk[k] }
+        let slot=a.slot
+        if slot==0 {
+            slot=limit+(if a.action==SIT { 14 } else if a.speed==0.0 { 13 } else { 1+(a.phase*12.0).to_u64()%12 })
+        } else {
+            let period=if a.distance<64.0 { 1u64 } else if a.distance<256.0 { 2u64 } else if a.distance<625.0 { 4u64 } else { 8u64 }
+            if a.fresh || (r.frame+slot)%period==0 {
+                let pose=posture(p.rig,a,p.time)
+                let joints=p.rig.joints(pose)
+                p.skins.put(p.rig,slot,joints)
+                if a.distance<64.0 && fog.len()<512 {
+                    let head=joints[figure.HEAD]
+                    let forward=head.q.mul_vec3(math.Vec3.new(0.0,0.0,1.0))
+                    let mouth=head.p.add(forward.scale(0.11)).add(math.Vec3.new(0.0,0.04,0.0)).scale(a.look.scale)
+                    let q=math.Quat.from_rotation_y(a.yaw)
+                    let at=a.pos.vec().add(q.mul_vec3(mouth))
+                    let dir=q.mul_vec3(forward)
+                    for v in [at.x,at.y,at.z,a.look.seed,dir.x,dir.y,dir.z,a.speed] { fog.push(v) }
+                }
+            }
+        }
+        p.folk[k].fresh=false
+        p.dress(slot,a.pos.vec(),a.yaw,a.look)
+    }
+    if fog.len()>0 {
+        engine.Host.buffer_f32(p.vapor,0,fog.view_of())
+        r.veils.push(engine.Veil { pipeline:p.breath.pipeline,bind:p.breath.bind,vertices:4,instances:(fog.len()/8).to_u32()*4 })
+    }
+    r.set_all(set,p.out)
+    p.out.clear()
     p.skins.send()
 }
