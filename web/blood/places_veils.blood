@@ -1,0 +1,56 @@
+namespace places
+
+struct Layer {
+    pipe: u32 = 0
+    buffer: u32 = 0
+    bind: u32 = 0
+    count: u32 = 0
+    cap: u32 = 0
+    layout: u32 = 0
+}
+fn Layer.write(mut a: Layer, r: engine.Renderer, shader: str, words: Vec<f32>) needs { engine.Host } {
+    a.count = (words.len() / 8).to_u32()
+    if a.count == 0 { return }
+    if a.pipe == 0 {
+        a.layout = engine.Host.layout_new("[{'at':'v','read':1}]")
+        a.pipe = r.veil_pipeline(shader, a.layout)
+    }
+    if a.count > a.cap {
+        engine.Host.bind_free(a.bind)
+        engine.Host.buffer_free(a.buffer)
+        a.cap = (a.count + 15) / 16 * 16
+        a.buffer = engine.Host.buffer_new(a.cap * 32, engine.STORAGE | engine.COPY_DST)
+        a.bind = engine.Host.bind_new(a.layout, [0, engine.BUF, a.buffer, 0])
+    }
+    engine.Host.buffer_f32(a.buffer, 0, words.view_of())
+}
+fn Layer.draw(a: Layer, mut r: engine.Renderer, slices: u32) {
+    if a.count > 0 { r.veils.push(engine.Veil { pipeline: a.pipe, bind: a.bind, vertices: 4, instances: a.count * slices }) }
+}
+
+fn Places.update_layers(mut p: Places, r: engine.Renderer, cam: engine.Camera) needs { engine.Host } {
+    let jets: Vec<f32> = []
+    let panes: Vec<f32> = []
+    let phone = r.tier.level == 0
+    let far: f64 = if phone { 61.0 } else { 130.0 }
+    let glass_far: f64 = 83.0
+    let windows: Vec<Pane> = []
+    for b in p.batches {
+        for v in b.puffs {
+            if away(v.at.x.to_f64(), v.at.z.to_f64(), cam) < far * far {
+                for k in [v.at.x, v.at.y, v.at.z, v.height, v.spread, v.vapor, if phone { 7.0f32 } else { 14.0 }, 0.0] { jets.push(k) }
+            }
+        }
+        for w in b.panes {
+            if away(w.at.x.to_f64(), w.at.z.to_f64(), cam) < glass_far * glass_far { windows.push(w) }
+        }
+    }
+    windows.sort_by { (a: Pane, b: Pane) -> Ordering =>
+        away(b.at.x.to_f64(), b.at.z.to_f64(), cam).to_bits().cmp(away(a.at.x.to_f64(), a.at.z.to_f64(), cam).to_bits()) }
+    for w in windows {
+        let (s, c) = std.f32.sin_cos(w.yaw)
+        for k in [w.at.x, w.at.y, w.at.z, w.height, s, c, w.width, 0.0] { panes.push(k) }
+    }
+    p.glass.write(r, "places_glass", panes)
+    p.vapor.write(r, "places_steam", jets)
+}

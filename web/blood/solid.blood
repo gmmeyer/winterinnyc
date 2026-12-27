@@ -84,6 +84,33 @@ pub fn Solid.floor_under(s: Solid, wx: f64, y: f32, wz: f64, down: f32) -> Optio
     best
 }
 
+/// The same with what scenes put there (`decks`).
+pub fn World.floor_under(w: World, x: f64, y: f32, z: f64, down: f32) -> Option<Floor> {
+    let best = w.terrain_under(x, y, z, down)
+    let depth = if best is .Some(f) { y - f.y } else { down }
+    for d in w.decks.values_view() {
+        if d.floor_under(x, y, z, depth) is .Some(f) {
+            best = .Some(f)
+            depth = y - f.y
+        }
+    }
+    best
+}
+/// `floor_under`, over the hairline gaps the ground has along some curbs: with nothing at all below, what's right beside.
+pub fn World.footing(w: World, x: f64, y: f32, z: f64, down: f32) -> Option<Floor> {
+    if w.floor_under(x, y, z, down) is .Some(f) { return .Some(f) }
+    if down < 499.0 && w.floor_under(x, y, z, 500.0) is .Some(_) { return .None }
+    let best: Option<Floor> = .None
+    let left = down
+    let beside: [(f64, f64); 4] = [(0.12, 0.0), (-0.12, 0.0), (0.0, 0.12), (0.0, -0.12)]
+    for (ox, oz) in beside {
+        if w.floor_under(x + ox, y, z + oz, left) is .Some(f) {
+            left = y - f.y
+            best = .Some(f)
+        }
+    }
+    best
+}
 /// How far (x, z) to push a standing cylinder out of the walls it touches between heights lo and hi.
 pub fn Solid.push_out(s: Solid, wx: f64, wz: f64, lo: f32, hi: f32, radius: f32) -> (f32, f32) {
     let x0 = (wx - s.x).to_f32()
@@ -180,8 +207,8 @@ priv fn Solid.bank_at(s: Solid, x: i32, z: i32) -> f32 {
     (if cell % 2 == 1 { word >> 16 } else { word & 65535 }).to_f32() / 128.0
 }
 
-/// The highest floor at or under y within `down` meters, if any. (Snowbanks aren't floors: see `bank_over`.)
-pub fn World.floor_under(w: World, x: f64, y: f32, z: f64, down: f32) -> Option<Floor> {
+/// The city's highest floor at or under y within `down` meters, if any. (Snowbanks aren't floors: see `bank_over`.)
+pub fn World.terrain_under(w: World, x: f64, y: f32, z: f64, down: f32) -> Option<Floor> {
     let best: Option<Floor> = .None
     let left = down
     for s in w.solids {
@@ -230,10 +257,48 @@ pub fn World.bank_over(w: World, x: f64, y: f32, z: f64) -> f32 {
     }
     0.0
 }
+/// Whether a near tile's ground and walls are here.
+pub fn World.has_solid(w: World, id: u32) -> bool {
+    for s in w.solids { if s.id == id { return true } }
+    false
+}
 /// Whether the ground here is loaded: 0 it's coming, 1 it's here, 2 the city ends here.
 pub fn World.ground_at(w: World, x: f64, z: f64) -> u32 {
     let k = w.find(0, std.f64.floor(x / 500.0).to_i32(), std.f64.floor(z / 500.0).to_i32())
     if k == NONE { return 2 }
-    for s in w.solids { if s.id == k { return 1 } }
+    if w.has_solid(k) { return 1 }
     if w.tiles[k.to_u64()].load == .Ready { 2 } else { 0 }
+}
+
+/// Small walkable surfaces supplied by a scene, such as the top and entry ramp of a seasonal ice rink.
+pub struct Deck {
+    pub x: f64
+    pub z: f64
+    pub radius: f64
+    pub triangles: Vec<[math.Vec3; 3]>
+}
+
+pub fn Deck.floor_under(d: Deck, wx: f64, y: f32, wz: f64, down: f32) -> Option<Floor> {
+    if std.f64.abs(wx - d.x) > d.radius || std.f64.abs(wz - d.z) > d.radius { return .None }
+    let x = wx.to_f32()
+    let z = wz.to_f32()
+    let best: Option<Floor> = .None
+    let limit = y - down
+    for t in d.triangles {
+        let a = t[0]
+        let ab = t[1].sub(a)
+        let ac = t[2].sub(a)
+        let area = ab.x * ac.z - ac.x * ab.z
+        if std.f32.abs(area) < 0.000001 { continue }
+        let u = ((x - a.x) * ac.z - (z - a.z) * ac.x) / area
+        let v = (ab.x * (z - a.z) - ab.z * (x - a.x)) / area
+        if u < -0.0005 || v < -0.0005 || u + v > 1.001 { continue }
+        let h = a.y + ab.y * u + ac.y * v
+        if h <= y && h >= limit {
+            let normal = ab.cross(ac).normalize_or_zero()
+            limit = h
+            best = .Some(Floor { y: h, normal: if normal.y < 0.0 { normal.neg() } else { normal }, kind: KIND_WATER, ground: 0 })
+        }
+    }
+    best
 }

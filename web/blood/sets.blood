@@ -61,6 +61,13 @@ pub struct SetSpec {
     pub shadow_far: f32 = 250.0
     /// Its instances are replaced every frame, in the same order, and move.
     pub moving: bool = false
+    /// The last share of each level's distance over which the camera is given the next level too, for a material
+    /// whose `keep` crossfades them (tree.wgsl's `shown`).
+    pub fade: f32 = 0.0
+    /// How many views may see it: the camera, then the shadow cascades, nearest first.
+    pub views: u32 = 5
+    /// From this view on (1: the nearest cascade) shadows are cast by the next level.
+    pub coarse: u32 = 3
 }
 
 struct Block { key: u64, data: Vec<f32> }
@@ -77,16 +84,18 @@ pub struct Set {
     insts: u32
     insts_before: u32
     seen: u32
-    args: u32
+    /// Where its draws' arguments begin (words) in the one buffer all sets share: browsers check indirect draws
+    /// buffer by buffer before every pass, at a millisecond or more each time for a few dozen buffers.
+    args_at: u32
     params: u32
     cull_bind: u32
     draw_bind: u32
 }
 
-pub fn Set.new(move spec: SetSpec) -> Set {
+pub fn Set.new(move spec: SetSpec, args_at: u32) -> Set {
     let parts = spec.levels[0].parts.len().to_u32()
     Set { spec, blocks: [], all: [], before: [], stale: false, count: 0, cap: 0, parts, insts: 0, insts_before: 0, seen: 0,
-        args: 0, params: 0, cull_bind: 0, draw_bind: 0 }
+        args_at, params: 0, cull_bind: 0, draw_bind: 0 }
 }
 pub fn Set.block(mut s: Set, key: u64, move data: Vec<f32>) {
     s.drop_block(key)
@@ -107,7 +116,7 @@ pub fn Set.replace_all(mut s: Set, data: Vec<f32>) {
 }
 
 /// Uploads what changed. views: the uniform with every view's planes; views_n: how many are in use.
-pub fn Set.prepare(mut s: Set, l_cull: u32, l_inst: u32, views: u32, views_n: u32, detail: f32) needs { Host } {
+pub fn Set.prepare(mut s: Set, l_cull: u32, l_inst: u32, views: u32, views_n: u32, detail: f32, args: u32) needs { Host } {
     if !s.spec.moving && s.stale {
         s.all.clear()
         for b in s.blocks { for x in b.data { s.all.push(x) } }
@@ -120,15 +129,14 @@ pub fn Set.prepare(mut s: Set, l_cull: u32, l_inst: u32, views: u32, views_n: u3
     let levels = s.spec.levels.len().to_u32()
     if s.count > s.cap {
         s.cap = (s.count + s.count / 2 + 63) / 64 * 64
-        for b in [s.insts, s.insts_before, s.seen, s.args, s.params] { Host.buffer_free(b) }
+        for b in [s.insts, s.insts_before, s.seen, s.params] { Host.buffer_free(b) }
         Host.bind_free(s.cull_bind)
         Host.bind_free(s.draw_bind)
         s.insts = Host.buffer_new(s.cap * 64, STORAGE | COPY_DST)
         s.insts_before = if s.spec.moving { Host.buffer_new(s.cap * 64, STORAGE | COPY_DST) } else { 0 }
         s.seen = Host.buffer_new(s.cap * 4 * levels * 5, STORAGE)
-        s.args = Host.buffer_new(20 * levels * 5 * s.parts, STORAGE | INDIRECT | COPY_DST)
-        s.params = Host.buffer_new(64, UNIFORM | COPY_DST)
-        s.cull_bind = Host.bind_new(l_cull, [0, BUF, views, 0, 1, BUF, s.params, 0, 2, BUF, s.insts, 0, 3, BUF, s.seen, 0, 4, BUF, s.args, 0])
+        s.params = Host.buffer_new(80, UNIFORM | COPY_DST)
+        s.cull_bind = Host.bind_new(l_cull, [0, BUF, views, 0, 1, BUF, s.params, 0, 2, BUF, s.insts, 0, 3, BUF, s.seen, 0, 4, BUF, args, 0])
         s.draw_bind = Host.bind_new(l_inst, [0, BUF, s.insts, 0, 1, BUF, if s.spec.moving { s.insts_before } else { s.insts }, 0, 2, BUF, s.seen, s.cap * 4])
         s.stale = true
     }
@@ -147,8 +155,12 @@ pub fn Set.prepare(mut s: Set, l_cull: u32, l_inst: u32, views: u32, views_n: u3
     for k in 0..levels.to_u64() { far[k] = s.spec.levels[k].far }
     Host.buffer_u32(s.params, 0, [s.count, s.cap, levels, s.parts, s.spec.center.x.to_bits(), s.spec.center.y.to_bits(),
         s.spec.center.z.to_bits(), s.spec.radius.to_bits(), far[0].to_bits(), far[1].to_bits(), far[2].to_bits(), far[3].to_bits(),
-        views_n, s.spec.shadow_far.to_bits(), detail.to_bits(), 0])
-    let args: Vec<u32> = Vec.with_capacity<u32>(5 * 5 * 4)
+        std.num.min(views_n, s.spec.views), s.spec.shadow_far.to_bits(), detail.to_bits(), s.spec.fade.to_bits(), s.spec.coarse, s.args_at, 0, 0])
+}
+/// Words its draws' arguments take.
+pub fn Set.args_words(s: Set) -> u32 { s.spec.levels.len().to_u32() * s.parts * 25 }
+/// Its arguments with nothing seen yet, for the cull to fill in.
+pub fn Set.push_args(s: Set, mut args: Vec<u32>) {
     for _view in 0..5 {
         for level in s.spec.levels {
             for part in level.parts {
@@ -157,7 +169,6 @@ pub fn Set.prepare(mut s: Set, l_cull: u32, l_inst: u32, views: u32, views_n: u3
             }
         }
     }
-    Host.buffer_u32(s.args, 0, args.view_of())
 }
 pub fn Set.cull(s: Set, mut c: Cmd) {
     if s.count == 0 { return }
@@ -165,7 +176,7 @@ pub fn Set.cull(s: Set, mut c: Cmd) {
     c.dispatch((s.count + 63) / 64, 1, 1)
 }
 /// view: 0 the camera, 1.. the shadow cascades.
-pub fn Set.draw(s: Set, mut c: Cmd, view_n: u32) {
+pub fn Set.draw(s: Set, mut c: Cmd, view_n: u32, args: u32) {
     if s.count == 0 { return }
     let levels = s.spec.levels.len().to_u32()
     for l in 0..levels {
@@ -179,7 +190,7 @@ pub fn Set.draw(s: Set, mut c: Cmd, view_n: u32) {
             if part.material.bind != 0 { c.bind(2, part.material.bind) }
             c.vertices(part.mesh.vertices)
             c.indices(part.mesh.indices, true)
-            c.draw_indirect(s.args, (share * s.parts + p) * 20)
+            c.draw_indirect(args, (s.args_at + (share * s.parts + p) * 5) * 4)
         }
     }
 }

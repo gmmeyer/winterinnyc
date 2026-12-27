@@ -53,6 +53,8 @@ export class Gpu {
   triangles = 0
   // Pass timings (ms, smoothed) when the device can measure them.
   times = new Map<string, number>()
+  /** When each pass of the last measured frame began and ended (ms), for looking into. */
+  timeline: string[] = []
   private queries?: { set: GPUQuerySet; resolve: GPUBuffer; read: GPUBuffer; busy: boolean }
   measure = false
 
@@ -74,7 +76,7 @@ export class Gpu {
 
   bufferNew(size: number, usage: number) {
     this.bytes += size
-    return this.put(this.buffers, this.free.buffers, this.device.createBuffer({ size: (size + 3) & ~3, usage }))
+    return this.put(this.buffers, this.free.buffers, this.device.createBuffer({ size: (size + 3) & ~3, usage: usage & GPUBufferUsage.INDIRECT ? usage | GPUBufferUsage.COPY_SRC : usage }))
   }
   bufferFrom(data: ArrayBufferView<ArrayBuffer>, usage: number) {
     const id = this.bufferNew(data.byteLength, usage | GPUBufferUsage.COPY_DST)
@@ -288,6 +290,7 @@ export class Gpu {
         const starts = names.map((_, k) => t[k * 2]).filter(x => x > 0n), ends = names.map((_, k) => t[k * 2 + 1])
         const whole = Number(ends.reduce((a, b) => a > b ? a : b) - starts.reduce((a, b) => a < b ? a : b, ends[0])) / 1e6
         if (whole > 0 && whole < 500) now.set('frame', whole)
+        this.timeline = names.map((name, k) => `${name} ${(Number(t[k * 2] - starts.reduce((a, b) => a < b ? a : b)) / 1e6).toFixed(2)}-${(Number(t[k * 2 + 1] - starts.reduce((a, b) => a < b ? a : b)) / 1e6).toFixed(2)}`)
         names.forEach((name, k) => { const ms = Number(t[k * 2 + 1] - t[k * 2]) / 1e6; if (ms > 0 && ms < 200) now.set(name, (now.get(name) ?? 0) + ms) })
         for (const [name, ms] of now) this.times.set(name, (this.times.get(name) ?? ms) * 0.9 + ms * 0.1)
         q.read.unmap(); q.busy = false

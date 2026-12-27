@@ -61,6 +61,8 @@ pub struct World {
     index: Map<u64, u32>
     /// The near tiles' ground and walls (solid.blood asks them).
     pub solids: Vec<Solid>
+    /// What scenes add to stand on.
+    pub decks: Map<u64, Deck>
     /// How far each level reaches (m).
     pub reach: [f32; 3]
     /// Tiles that arrived or left since the last frame, for the modules (see game.blood).
@@ -80,7 +82,7 @@ pub fn World.new(list: [i32], reach: [f32; 3]) -> World {
         index.insert(tile_key(lod, i, j), t.to_u32())
         tiles.push(Tile { lod, i, j, x: i.to_f64() * size, z: j.to_f64() * size, load: .Away, shown: false, vertices: 0, indices: 0, chunks: [], slot: 0 })
     }
-    World { tiles, index, solids: [], reach, gone: [] }
+    World { tiles, index, solids: [], decks: Map.new<u64, Deck>(), reach, gone: [] }
 }
 
 pub fn World.find(w: World, lod: u32, i: i32, j: i32) -> u32 { w.index.lookup(tile_key(lod, i, j)) ?? NONE }
@@ -157,6 +159,13 @@ pub fn World.update(mut w: World, x: f64, z: f64) needs { Host } {
         asked += 1
         Host.tile_load(best, w.tiles[k].lod, w.tiles[k].i, w.tiles[k].j, if w.tiles[k].lod == 0 { 1 } else { 0 })
     }
+}
+
+/// How many tiles within reach of (x, z) aren't here yet (for the page's progress).
+pub fn World.awaiting(w: World, x: f64, z: f64) -> u32 {
+    let n: u32 = 0
+    for t in w.tiles { if t.load != .Ready && t.away(x, z) <= w.reach[t.lod.to_u64()] { n += 1 } }
+    n
 }
 
 /// What a module needs to know about a tile whose points it's given.
