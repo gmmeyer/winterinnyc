@@ -277,7 +277,7 @@ station with its own colors, names and columns. The station moves, not the train
 where the platform is, so nothing shakes them off their feet at any frame rate. Halfway through a ride (32 or 39 s) the player's
 place above is moved to the next stop, whose tiles then have the rest of the ride to load. `subway_ride.blood` has the timetable and
 the motion (numbers only, with tests), `_mesh` the shapes, `_solid` what one bumps
-into, `_stage` drawing, `_folk` the people, `_quest` Dolores, `_busker`
+into, `_stage` drawing, `_folk` the people, `_quest` Winnie, `_busker`
 the drummer (Times Square, 14th Street on both lines and 125th, 7:30 to 23:12), `_noise` the sounds. Materials: `shaders/subway.wgsl` and
 `subway_glass.wgsl`. Everything it needs (0.9 MB in `public/subway/`) is loaded when one goes down. Signs and posters:
 `tools/winter/subway_signs.py`; sounds: `tools/winter/subway_sounds.py`.
