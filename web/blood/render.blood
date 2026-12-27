@@ -120,6 +120,8 @@ pub struct Renderer {
     pub layouts: Layouts
     pub sets: Vec<Set>
     pub lamps: Vec<Lamp>
+    /// In a room, out of sight of the city (quests.Stage.room): only sets marked `indoors` are drawn.
+    pub indoors: bool
     /// Drawn blended after the light pass, this frame.
     pub veils: Vec<Veil>
     city: Map<u32, Material>
@@ -266,7 +268,7 @@ pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { 
     city.insert(KIND_BANKS, city_material(l, "bank", "none", true, true, ""))
     let snow_pipeline = Host.pipeline_new("{'label':'snowfall','shaders':['common','lit','snowfall'],'layouts':[${l.frame},0,0,${l.lit}],'topology':'triangle-strip','targets':[{'format':'rgba16float','blend':'premultiplied'}],'depth':{'write':false,'compare':'greater'}}")
     let r = Renderer {
-        tier, scale, width: 0, height: 0, out_width: 0, out_height: 0, frame: 0, time: 0.0, layouts, sets: [], lamps: [], veils: [], city
+        tier, scale, width: 0, height: 0, out_width: 0, out_height: 0, frame: 0, time: 0.0, layouts, sets: [], lamps: [], indoors: false, veils: [], city
         cascades: [Cascade {}, Cascade {}, Cascade {}, Cascade {}], before: Camera {}, before_jitter: math.Vec2.ZERO
         cmd: Cmd.new(), data: [], chunk_data: [], chunk_cap: 0, chunk_buffer: 0, chunk_bind: 0, frame_buffer, frame_bind
         cascade_bind: Host.bind_new(l.cascade, [0, BUF, which, 16])
@@ -551,7 +553,7 @@ pub fn Renderer.draw(mut r: Renderer, world: World, cam: Camera, hour: f32, ligh
     Host.buffer_f32(r.basis_buffer, 0, d.view_of())
     r.data = d
     let starts = r.write_chunks(world, cam)
-    for s in mut r.sets { s.prepare(r.layouts.cull, r.layouts.inst, r.views_buffer, count.to_u32() + 1, r.tier.detail, r.args, cam) }
+    for s in mut r.sets { if r.indoors && !s.spec.indoors { continue }; s.prepare(r.layouts.cull, r.layouts.inst, r.views_buffer, count.to_u32() + 1, r.tier.detail, r.args, cam) }
     r.args_data.clear()
     for s in r.sets { s.push_args(mut r.args_data) }
     Host.buffer_u32(r.args, 0, r.args_data.view_of())
@@ -581,7 +583,7 @@ pub fn Renderer.draw(mut r: Renderer, world: World, cam: Camera, hour: f32, ligh
     cmd.bind(1, r.cluster_bind)
     cmd.dispatch(1, 1, 24)
     cmd.pipeline(r.p_cull)
-    for s in r.sets { s.cull(mut cmd, cam, r.tier.detail) }
+    for s in r.sets { if !r.indoors || s.spec.indoors { s.cull(mut cmd, cam, r.tier.detail) } }
     cmd.end()
     // Shadows.
     for k in 0..count {
@@ -590,8 +592,8 @@ pub fn Renderer.draw(mut r: Renderer, world: World, cam: Camera, hour: f32, ligh
         cmd.bind(0, r.frame_bind)
         cmd.bind_at(3, r.cascade_bind, k.to_u32() * 256)
         cmd.bind(1, r.chunk_bind)
-        r.draw_city(mut cmd, world, cam, planes[k + 1], starts, true, if k == 3 { 1200.0 } else { 700.0 })
-        for s in r.sets { if k == 0 || SPLITS[k - 1] < s.spec.shadow_far * r.tier.detail { s.draw(mut cmd, k.to_u32() + 1, r.args, cam, r.tier.detail) } }
+        if !r.indoors { r.draw_city(mut cmd, world, cam, planes[k + 1], starts, true, if k == 3 { 1200.0 } else { 700.0 }) }
+        for s in r.sets { if (!r.indoors || s.spec.indoors) && (k == 0 || SPLITS[k - 1] < s.spec.shadow_far * r.tier.detail) { s.draw(mut cmd, k.to_u32() + 1, r.args, cam, r.tier.detail) } }
         cmd.end()
     }
     // Surfaces.
@@ -599,8 +601,8 @@ pub fn Renderer.draw(mut r: Renderer, world: World, cam: Camera, hour: f32, ligh
     cmd.render(PASS_SURFACES, t.depth, 0, 0.0, [t.color, t.normal, t.glow, t.motion], false)
     cmd.bind(0, r.frame_bind)
     cmd.bind(1, r.chunk_bind)
-    r.draw_city(mut cmd, world, cam, planes[0], starts, false, 30000.0)
-    for s in r.sets { s.draw(mut cmd, 0, r.args, cam, r.tier.detail) }
+    if !r.indoors { r.draw_city(mut cmd, world, cam, planes[0], starts, false, 30000.0) }
+    for s in r.sets { if !r.indoors || s.spec.indoors { s.draw(mut cmd, 0, r.args, cam, r.tier.detail) } }
     cmd.end()
     if r.tier.occlusion {
         screen_pass(mut cmd, r, PASS_OCCLUSION, t.near_a, r.p_occlusion, t.occlusion[which])
@@ -611,7 +613,7 @@ pub fn Renderer.draw(mut r: Renderer, world: World, cam: Camera, hour: f32, ligh
     cmd.render(PASS_GLASS, t.depth, 2, 0.0, [t.light], true)
     cmd.bind(0, r.frame_bind)
     cmd.bind(3, t.lit[0])
-    for s in r.sets { s.draw(mut cmd, 0, r.args, cam, r.tier.detail, true) }
+    for s in r.sets { if !r.indoors || s.spec.indoors { s.draw(mut cmd, 0, r.args, cam, r.tier.detail, true) } }
     if weather.falling > 0.01 {
         cmd.pipeline(r.snow.pipeline)
         cmd.draw(4, r.snow.instances)

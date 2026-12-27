@@ -69,6 +69,8 @@ pub struct SetSpec {
     pub views: u32 = 5
     /// From this view on (1: the nearest cascade) shadows are cast by the next level.
     pub coarse: u32 = 3
+    /// Drawn also, or only, while `Renderer.indoors` (the city isn't).
+    pub indoors: bool = false
 }
 
 struct Block { key: u64, data: Vec<f32> }

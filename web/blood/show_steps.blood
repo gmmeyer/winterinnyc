@@ -1,0 +1,315 @@
+/// The dance: who stands where on the stage at every beat, and which way the feet, arms and heads go.
+///
+/// Everything here is a plain function of the music's clock, so thirty-six people do the same thing at the same moment, a
+/// picture can be taken at any beat, and nothing drifts. The stage's space: x to the audience's right, z toward the
+/// audience (0 at the lip, the back wall near -13), yaw 0 facing them; meters and beats.
+///
+///     let c = clock(seconds)                       // which part of the music, and the beat in it
+///     let m = dance.mark(i, c.part, c.beat)        // where dancer i's hips are
+///     figures.. moves.. see show_pose.blood        // how the body gets there: feet planted beat by beat
+///
+/// The parts' lengths are the music's (tools/winter/show_music.py has the same table): change both.
+namespace show
+
+const OVERTURE: u64 = 0
+const SNOW: u64 = 1
+const CHANGE: u64 = 2
+const AVENUE: u64 = 3
+const CHANGE_2: u64 = 4
+const FINALE: u64 = 5
+const BOWS: u64 = 6
+const OUT: u64 = 7
+/// (beats a minute, beats)
+const PARTS: [(f32, f32); 8] = [(120.0, 20.0), (108.0, 64.0), (126.0, 16.0), (132.0, 64.0), (138.0, 16.0), (144.0, 128.0), (120.0, 32.0), (120.0, 16.0)]
+
+@derive(Copy)
+struct Clock { part: u64, beat: f32 }
+/// When a part begins (s).
+fn begins(part: u64) -> f32 {
+    let at: f32 = 0.0
+    for k in 0..part { at += PARTS[k].1 * 60.0 / PARTS[k].0 }
+    at
+}
+/// How long it all takes (s).
+fn whole() -> f32 { begins(8) }
+fn clock(t: f32) -> Clock {
+    let left = std.f32.max(t, 0.0)
+    for k in 0..8u64 {
+        let long = PARTS[k].1 * 60.0 / PARTS[k].0
+        if left < long || k == 7 { return Clock { part: k, beat: left * PARTS[k].0 / 60.0 } }
+        left -= long
+    }
+    Clock { part: OUT, beat: 0.0 }
+}
+
+/// Where someone's middle is, and which way they face.
+@derive(Copy)
+struct Mark { x: f32, z: f32, yaw: f32 = 0.0 }
+
+const TAU: f32 = 6.2831853
+fn ease(a: f32, b: f32, x: f32) -> f32 { std.f32.smoothstep(a, b, x) }
+fn unit(x: f32) -> f32 { std.f32.clamp(x, 0.0, 1.0) }
+/// Up between a and b, down again between c and d.
+fn during(a: f32, b: f32, c: f32, d: f32, x: f32) -> f32 { ease(a, b, x) * (1.0 - ease(c, d, x)) }
+/// From a standing start to an even pace and back to a stand: k 0..1, `soft` the share it takes to get going.
+fn cruise(k: f32, soft: f32) -> f32 {
+    let x = unit(k)
+    let top = 1.0 / (1.0 - soft)
+    if x < soft { top * x * x / (2.0 * soft) } else if x > 1.0 - soft { 1.0 - top * (1.0 - x) * (1.0 - x) / (2.0 * soft) } else { top * (x - soft * 0.5) }
+}
+
+// ---- The figures ----
+
+// Pictures the dancers make, in order: (part, from which beat they stand in it, and since when they were on the way to it).
+const ROWS: u64 = 0
+const FLAKES: u64 = 1
+const WEDGE: u64 = 2
+const BLOCK: u64 = 3
+const WHEELS: u64 = 4
+const STAR: u64 = 5
+const LINE: u64 = 6
+struct Figure { what: u64, part: u64, leave: f32, there: f32 }
+const FIGURES: [Figure; 7] = [
+    Figure { what: ROWS, part: SNOW, leave: 0.0, there: 0.0 }, Figure { what: FLAKES, part: SNOW, leave: 22.0, there: 28.0 }, Figure { what: WEDGE, part: SNOW, leave: 40.0, there: 48.0 }
+    Figure { what: BLOCK, part: AVENUE, leave: 0.0, there: 0.0 }, Figure { what: WHEELS, part: AVENUE, leave: 16.0, there: 25.0 }
+    Figure { what: STAR, part: FINALE, leave: 0.0, there: 0.0 }, Figure { what: LINE, part: FINALE, leave: 31.0, there: 47.0 }
+]
+/// In a line, from one to the next: near enough to reach behind both neighbors' backs.
+const APART: f32 = 0.62
+/// Where the long line stands.
+const FRONT: f32 = -2.7
+/// The star's middle, and how far its first dancers are from it.
+const HUB_Z: f32 = -5.6
+const HUB: f32 = 1.05
+/// The wheels turn while the beat is between these; the star between those.
+const WHEEL_FROM: f32 = 28.0
+const WHEEL_TO: f32 = 52.0
+const STAR_FROM: f32 = 1.0
+const STAR_TO: f32 = 31.0
+
+/// Place j of n in a picture, at a beat of its part.
+fn spot(what: u64, j: u64, n: u64, b: f32) -> Mark {
+    let m = n.to_f32()
+    match what {
+        ROWS => {
+            let wide = n / 3
+            let (r, c) = (j / wide, (j % wide).to_f32() - (wide - 1).to_f32() * 0.5)
+            let gap = if wide > 8 { 1.72f32 } else { 2.05 }
+            // The rows pass each other, two steps this way and two back.
+            let way: f32 = if r == 1 { -1.0 } else { 1.0 }
+            let sway = if b > 8.0 && b < 24.0 { let k = std.f32.rem_euclid(b - 8.0, 8.0); if k < 4.0 { ease(0.0, 3.4, k) } else { 1.0 - ease(4.0, 7.4, k) } } else { 0.0 }
+            Mark { x: (c + (if r == 1 { 0.25 } else { -0.25 })) * gap + way * 0.78 * sway, z: -2.6 - r.to_f32() * 2.35 }
+        }
+        FLAKES => {
+            // Six to a snowflake.
+            let many = n / 6
+            let k = j / 6
+            let (cx, cz): (f32, f32) = if many == 6 { ((k % 3).to_f32() * 7.0 - 7.0, -3.1 - (k / 3).to_f32() * 4.5) } else if many == 4 { ((k % 2).to_f32() * 8.0 - 4.0, -3.1 - (k / 2).to_f32() * 4.4) } else { (k.to_f32() * 5.6 - 5.6, -4.9) }
+            let turn = 2.2 * TAU / 6.0 * cruise((b - 28.0) / 12.0, 0.2) * (if k % 2 == 0 { 1.0 } else { -1.0 })
+            let a = (j % 6).to_f32() * TAU / 6.0 + turn
+            let r = 1.05 + 0.40 * during(30.0, 33.0, 35.0, 38.0, b)
+            let (s, c) = std.f32.sin_cos(a)
+            Mark { x: cx + s * r, z: cz + c * r, yaw: a + (if k % 2 == 0 { TAU * 0.25 } else { -TAU * 0.25 }) }
+        }
+        WEDGE => {
+            // An arrowhead, its point to the audience; near its end everyone turns once, the point first.
+            let out = (j / 2).to_f32() + 0.5
+            let side: f32 = if j % 2 == 0 { -1.0 } else { 1.0 }
+            let from = 49.0 + (out - 0.5) * 0.18
+            Mark { x: side * out * (if n > 24 { 0.66 } else { 0.86 }), z: -1.7 - out * (if n > 24 { 0.42 } else { 0.55 }), yaw: side * TAU * ease(from, from + 4.0, b) }
+        }
+        BLOCK => {
+            let wide = if n == 24 { 8u64 } else { 9u64 }
+            let (r, c) = (j / wide, (j % wide).to_f32() - (wide - 1).to_f32() * 0.5)
+            // Four steps down the avenue and four back, then across it both ways.
+            let up = if b < 4.0 { cruise(b / 4.0, 0.25) } else { 1.0 - cruise((b - 4.0) / 4.0, 0.25) }
+            let over = if b < 8.0 { 0.0 } else if b < 12.0 { cruise((b - 8.0) / 4.0, 0.25) } else { 1.0 - cruise((b - 12.0) / 4.0, 0.25) }
+            Mark { x: (c + (if r % 2 == 1 { 0.25 } else { -0.25 })) * 2.1 + over * 1.7 - 0.85 * ease(0.0, 1.0, over), z: -3.6 - r.to_f32() * 1.95 + up * 1.7 }
+        }
+        WHEELS => {
+            // Two linked lines side by side, each turning half round about its middle, like doors.
+            let half = n / 2
+            let left = j < half
+            let along = ((j % half).to_f32() - (half - 1).to_f32() * 0.5) * APART
+            let way: f32 = if left { 1.0 } else { -1.0 }
+            let a = way * TAU * 0.5 * cruise((b - WHEEL_FROM) / (WHEEL_TO - WHEEL_FROM), 0.12)
+            let (s, c) = std.f32.sin_cos(a)
+            let mid = way * -(half.to_f32() * APART * 0.5 + 0.30)
+            // They end up facing upstage, and come round.
+            Mark { x: mid + c * along, z: -6.1 - s * along, yaw: a + way * TAU * 0.5 * ease(53.0, 57.0, b) }
+        }
+        STAR => {
+            // Six arms about a hub, walking round it.
+            let arm = (j % 6).to_f32()
+            let out = HUB + (j / 6).to_f32() * 0.68
+            let a = arm * TAU / 6.0 + TAU * 0.72 * cruise((b - STAR_FROM) / (STAR_TO - STAR_FROM), 0.10)
+            let (s, c) = std.f32.sin_cos(a)
+            Mark { x: s * out, z: HUB_Z + c * out, yaw: a + TAU * 0.25 }
+        }
+        _ => Mark { x: (j.to_f32() - (m - 1.0) * 0.5) * APART, z: FRONT }
+    }
+}
+
+/// The company: how many, and who takes which place in every figure, so nobody crosses the stage for nothing.
+pub struct Dance { n: u64, places: Vec<Vec<u64>> }
+fn Dance.new(n: u64) -> Dance {
+    let places: Vec<Vec<u64>> = []
+    for f in 0..FIGURES.len() {
+        let mine: Vec<u64> = []
+        for j in 0..n { mine.push(j) }
+        if FIGURES[f].leave > 0.0 {
+            // Start from the order they're in, then trade places while that shortens the way.
+            let was = places[f - 1].clone()
+            for i in 0..n { mine[i] = was[i] }
+            let from: Vec<Mark> = []
+            let to: Vec<Mark> = []
+            for i in 0..n { from.push(spot(FIGURES[f - 1].what, was[i], n, FIGURES[f].leave)) }
+            for j in 0..n { to.push(spot(FIGURES[f].what, j, n, FIGURES[f].there)) }
+            let better = true
+            let rounds: u32 = 0
+            while better && rounds < 60 {
+                better = false
+                rounds += 1
+                for i in 0..n {
+                    for k in i + 1..n {
+                        let now = way(from[i], to[mine[i]]) + way(from[k], to[mine[k]])
+                        let then = way(from[i], to[mine[k]]) + way(from[k], to[mine[i]])
+                        if then < now - 0.001 {
+                            let t = mine[i]
+                            mine[i] = mine[k]
+                            mine[k] = t
+                            better = true
+                        }
+                    }
+                }
+            }
+        }
+        places.push(mine)
+    }
+    Dance { n, places }
+}
+fn way(a: Mark, b: Mark) -> f32 { (a.x - b.x) * (a.x - b.x) + (a.z - b.z) * (a.z - b.z) }
+
+/// The figure a beat belongs to (the one they're in, or on their way to).
+fn figure_at(part: u64, b: f32) -> u64 {
+    let p = if part < SNOW { SNOW } else if part == CHANGE { AVENUE } else if part == CHANGE_2 { FINALE } else if part > FINALE { FINALE } else { part }
+    let now: u64 = 0
+    for f in 0..FIGURES.len() { if FIGURES[f].part == p && (b >= FIGURES[f].leave || part > FINALE) { now = f } }
+    now
+}
+fn part_beat(part: u64, b: f32) -> f32 { if part == OVERTURE || part == CHANGE || part == CHANGE_2 { 0.0 } else if part > FINALE { PARTS[FINALE].1 } else { std.f32.max(b, 0.0) } }
+
+/// Where dancer i is at a beat. (The changes between parts are behind the curtain: they already stand ready for the next.)
+fn Dance.mark(d: Dance, i: u64, part: u64, beat: f32) -> Mark {
+    let b = part_beat(part, beat)
+    let f = figure_at(part, b)
+    let g = FIGURES[f]
+    let to = spot(g.what, d.places[f][i], d.n, b)
+    if b >= g.there { return to }
+    let from = spot(FIGURES[f - 1].what, d.places[f - 1][i], d.n, b)
+    let k = cruise((b - g.leave) / (g.there - g.leave), 0.22)
+    let m = Mark { x: std.f32.lerp(from.x, to.x, k), z: std.f32.lerp(from.z, to.z, k) }
+    // They look where they're going, if it's any distance; and the ones going back walk round rather than backward.
+    let (dx, dz) = (to.x - from.x, to.z - from.z)
+    let far = std.f32.sqrt(dx * dx + dz * dz)
+    let head = std.f32.atan2(dx, dz)
+    let share = (b - g.leave) / (g.there - g.leave)
+    let go = during(0.0, 0.26, 0.74, 1.0, share) * ease(0.8, 2.2, far)
+    let stay = from.yaw + short(from.yaw, to.yaw) * ease(0.15, 0.85, share)
+    m.yaw = stay + short(stay, head) * go
+    m
+}
+/// The short way round from one yaw to another.
+fn short(from: f32, to: f32) -> f32 { std.f32.rem_euclid(to - from + TAU * 0.5, TAU) - TAU * 0.5 }
+
+/// How far from the middle of the line someone is, 0..1.
+fn Dance.out(d: Dance, i: u64, f: u64) -> f32 { std.f32.abs(d.places[f][i].to_f32() - (d.n - 1).to_f32() * 0.5) / (d.n.to_f32() * 0.5) }
+
+// ---- Kicks ----
+
+/// A leg going up: which (1 left, -1 right), how far (radians from hanging straight), to which side, and how much it's folded
+/// at the knee instead of straight.
+@derive(Copy)
+struct Kick { side: f32, up: f32, across: f32 = 0.0, fold: f32 = 0.0 }
+
+/// How far along a kick is, from beats before (-) or after its peak: up quickly, a moment at the top, down under control.
+fn swing(x: f32) -> f32 { ease(-0.80, -0.06, x) * (1.0 - ease(0.10, 0.88, x)) }
+
+// The finale's line: from here on, a kick to every second beat.
+const KICKS_FROM: f32 = 58.0
+const HIGH: f32 = 2.30
+/// The ripple: kicks run along the line instead of all at once.
+const RIPPLE_FROM: f32 = 104.0
+const RIPPLE_TO: f32 = 111.0
+const LAST_KICK: f32 = 120.0
+
+fn Dance.kick(d: Dance, i: u64, part: u64, b: f32) -> Option<Kick> {
+    if part == AVENUE {
+        // Low flicks across, on the second half of each phrase of the block.
+        if b > 8.4 && b < 15.9 {
+            // The left leg, while the walk has the right foot down: from an odd beat to the next even one.
+            let peak = 9.5 + 2.0 * std.f32.round((b - 9.5) / 2.0)
+            return .Some(Kick { side: 1.0, up: 0.95 * swing((b - peak) * 1.7), across: -0.25 })
+        }
+        return .None
+    }
+    if part != FINALE || b < KICKS_FROM - 1.0 || b > LAST_KICK + 1.0 { return .None }
+    if b > RIPPLE_FROM - 1.0 && b < RIPPLE_TO {
+        // Down the line and back up it.
+        let j = d.places[LINE][i].to_f32() / (d.n - 1).to_f32()
+        let one = RIPPLE_FROM + 2.6 * j
+        let two = RIPPLE_FROM + 3.6 + 2.6 * (1.0 - j)
+        return .Some(if b < (one + two) * 0.5 { Kick { side: 1.0, up: HIGH * swing(b - one) } } else { Kick { side: -1.0, up: HIGH * swing(b - two) } })
+    }
+    let k = std.f32.round((b - KICKS_FROM) / 2.0)
+    let peak = KICKS_FROM + k * 2.0
+    let s = swing(b - peak)
+    let n = k.to_i32()
+    let side: f32 = if n % 2 == 0 { 1.0 } else { -1.0 }
+    if peak >= 88.0 && peak < RIPPLE_FROM - 1.0 {
+        // Knee, then the same leg out to the corner; twice to each side.
+        let j = n - 15
+        let which: f32 = if (j / 2) % 2 == 0 { 1.0 } else { -1.0 }
+        return .Some(if j % 2 == 0 { Kick { side: which, up: 1.62 * s, across: -0.22, fold: s } } else { Kick { side: which, up: 2.18 * s, across: 0.42 } })
+    }
+    // Waist high to begin with, then to the eyes.
+    .Some(Kick { side, up: (if peak < 71.0 { 1.62 } else { HIGH }) * s })
+}
+
+// ---- Tests ----
+
+test "the clock runs through every part and the show is under three minutes" {
+    assert clock(0.0).part == OVERTURE && clock(10.01).part == SNOW
+    assert std.f32.abs(clock(begins(FINALE) + 60.0 / 144.0 * 8.0).beat - 8.0) < 0.01
+    assert whole() > 150.0 && whole() < 180.0
+}
+/// The nearest two of them ever come, and the fastest anyone moves (m/s), with when and who.
+fn Dance.tightest(d: Dance, part: u64) -> (f32, f32, u64, u64, f32, f32, u64) {
+    let out: (f32, f32, u64, u64, f32, f32, u64) = (99.0, 0.0, 0, 0, 0.0, 0.0, 0)
+    for t in 0..(PARTS[part].1 * 4.0).to_u64() {
+        let b = t.to_f32() * 0.25
+        for i in 0..d.n {
+            let a = d.mark(i, part, b)
+            let fast = std.f32.sqrt(way(a, d.mark(i, part, b + 0.25))) * 4.0 * PARTS[part].0 / 60.0
+            if fast > out.4 {
+                out.4 = fast
+                out.5 = b
+                out.6 = i
+            }
+            for k in i + 1..d.n {
+                let gap = std.f32.sqrt(way(a, d.mark(k, part, b)))
+                if gap < out.0 { out = (gap, b, i, k, out.4, out.5, out.6) }
+            }
+        }
+    }
+    out
+}
+test "nobody bumps into anybody, or runs" {
+    for n in [18u64, 24, 36] {
+        let d = Dance.new(n)
+        for part in [SNOW, AVENUE, FINALE] {
+            let t = d.tightest(part)
+            assert t.0 > 0.46 && t.4 < 2.5
+        }
+    }
+}

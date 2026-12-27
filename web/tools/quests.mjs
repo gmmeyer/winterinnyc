@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Plays the quests in real Chrome as a visitor would, once by keys and once by thumbs, and (leave) stops halfway, reloads and
 // goes on. Checks every step and takes pictures. The parts run side by side, a browser each; about a minute.
-//   node tools/quests.mjs OUTDIR [keys] [touch] [leave]        (needs WINTER_CITY in a git worktree, as shot.mjs does)
+//   node tools/quests.mjs OUTDIR [keys] [touch] [leave] [show_keys] [show_touch] [show_leave] [show_whole]
+// (needs WINTER_CITY in a git worktree, as shot.mjs does). keys, touch, leave: Nora's list. show_*: the Merriwick; its show is
+// skipped through from the first scene to the last, but in show_whole (four minutes, by name only), which sits through it.
 // Env: TIME=17 WEATHER=snow (what the pictures show), VIEW=third, UPRIGHT=1 (the phone held so).
 // The player walks by real keys or touches; only the turning (keys) is handed to the engine as so much mouse.
 import puppeteer from 'puppeteer-core'
@@ -10,7 +12,7 @@ import { createServer } from 'node:net'
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 const [out = '/tmp/winter-quests', ...asked] = process.argv.slice(2)
-const parts = asked.length ? asked : ['keys', 'touch', 'leave']
+const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'show_keys', 'show_touch', 'show_leave']
 mkdirSync(out, { recursive: true })
 const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
 // URL= uses a server that's already running.
@@ -109,9 +111,9 @@ async function visit({ touch, viewport }, name) {
       else { await page.evaluate(() => document.exitPointerLock()); await sleep(300); if (!(await page.evaluate(() => winter.page().open))) await page.keyboard.press('Escape') }
       await sleep(400)
     },
-    async there() {
+    async there(which = 0) {
       await me.sheet()
-      await page.evaluate(() => [...document.querySelectorAll('.quest button')].find(b => b.textContent === 'Take me there').click())
+      await page.evaluate(k => [...document.querySelectorAll('.quest button')].filter(b => b.textContent === 'Take me there')[k].click(), which)
       await page.waitForFunction(() => !winter.page().travelling, { timeout: 20000 })
       await sleep(600)
     },
@@ -241,10 +243,97 @@ async function market(me, name) {
   await me.context.close()
 }
 
+/** An evening at the Merriwick: a ticket, the usher, the seat, the show from everywhere, and out into the evening. */
+const SHOW = 1, along = [0.4848, -0.8746], off = [0.8746, 0.4848]
+const front = (a, o) => [469.6 + along[0] * a + off[0] * o, -325.9 + along[1] * a + off[1] * o]
+async function show(me, name) {
+  const mine = q => q.quests[SHOW]
+  const playing = () => me.page.evaluate(() => winter.sound.report().playing.find(v => v.startsWith('show_music')) ?? '')
+  const buy = async () => {
+    await me.there(SHOW); await sleep(500); await me.picture('01_front')
+    const [x, z] = front(3.9, 7.0); await me.walk(x, z, 0.5)
+    const p = await me.at(), [bx, bz] = front(3.9, 4.6)
+    await me.turn(Math.atan2(p.x - bx, p.z - bz))
+    await me.offered('Buy a ticket'); await me.picture('02_booth'); await me.act()
+    await me.until('the box office speaks', q => q.say.startsWith('The box office|')); await sleep(1500); await me.picture('03_ticket')
+    const q = await me.until('a ticket', q => mine(q).active && mine(q).progress === 'You have a ticket' && q.goal)
+    check(true, `${name}: bought a ticket: "${q.goal}"`)
+  }
+  const enter = async () => {
+    await me.walk(...front(0.2, 7.0), 0.5); await me.walk(...front(-0.2, 4.0), 0.5)
+    const p = await me.at(), [ux, uz] = front(-0.95, 1.55)
+    await me.turn(Math.atan2(p.x - ux, p.z - uz))
+    await me.offered('Show your ticket'); await me.picture('04_usher'); await me.act()
+    await me.until('the usher leads the way', q => q.goal === 'Follow the usher', 25000); await sleep(3200); await me.picture('05_aisle')
+    const at = await me.at()
+    check(at.y < -150, `${name}: inside`)
+  }
+  await me.load()
+  let q = await me.quest()
+  check(mine(q)?.name === 'First Snow at the Merriwick' && !mine(q).active, `${name}: on the list`)
+  await buy()
+  if (name === 'show_leave') {
+    // The ticket outlives a reload; leaving in the middle puts one back on the sidewalk with it still good.
+    await me.load(); q = await me.until('it goes on after a reload', q => mine(q).active)
+    check(mine(q).progress === 'You have a ticket', `${name}: a ticket after a reload`)
+    await me.there(SHOW); await enter()
+    await me.offered('Take your seat'); await me.act()
+    await me.offered('Watch from the balcony'); await sleep(1500); await me.leave()
+    q = await me.until('out again', q => !mine(q).active && !q.goal && !q.prompt.includes('Watch'))
+    await sleep(1800); await me.picture('06_left')
+    let p = await me.at()
+    check(p.y > 0 && Math.hypot(p.x - front(0, 6)[0], p.z - front(0, 6)[1]) < 1.5, `${name}: left midway, back on the sidewalk`)
+    check(!(await playing()), `${name}: and the music with it`)
+    check(mine(q).progress === 'You have a ticket', `${name}: the ticket's still good`)
+    await me.walk(...front(1.5, 8.5), 0.6)
+    // In once more, and the page reloaded from the seat.
+    await enter(); await me.offered('Take your seat'); await me.act(); await me.offered('Watch from the balcony'); await sleep(800)
+    await me.load(); await sleep(500)
+    p = await me.at(); q = await me.quest()
+    check(p.y > 0 && mine(q).progress === 'You have a ticket' && mine(q).active, `${name}: reloaded in the seat: outside, ticket in hand`)
+    await me.leave(); await me.until('put away', q => !mine(q).active)
+  } else {
+    await enter()
+    await me.offered('Take your seat'); if (name === 'show_whole') await sleep(4500); else await me.act()
+    await me.offered('Watch from the balcony', 12000); await sleep(1500); await me.picture('06_seat')
+    await me.look(300); await sleep(500); await me.picture('07_looking_round'); await me.look(-300)
+    await me.until('the music plays', async () => !!(await playing()), 12000)
+    check(true, `${name}: the band plays`)
+    const skip = t => me.page.evaluate(t => winter.input(8, 20, t, 0), t)
+    if (name === 'show_whole') {
+      const end = Date.now() + 200000
+      for (let k = 0; Date.now() < end && !(await me.quest()).prompt.includes('Go out'); k++) { await sleep(6000); await me.picture(`08_${String(k).padStart(2, '0')}`) }
+    } else {
+      await skip(22); await sleep(700)
+      await me.offered('Watch from the balcony'); await me.act(); await sleep(2300); await me.picture('08_balcony')
+      await me.offered('Watch from the wings'); await me.act(); await sleep(1000); await me.picture('09_wings')
+      await me.offered('Let the view follow'); await me.act(); await sleep(1500); await me.picture('10_following')
+      await me.offered('Back to your seat'); await me.act(); await sleep(2200)
+      await me.offered('Watch from the balcony'); await me.sip(); await sleep(150)
+      await skip(132); await sleep(1500); await me.picture('11_kicks')
+      await skip(153); await sleep(1500); await me.picture('12_bows')
+    }
+    await me.offered('Go out into the evening', 20000); await me.picture('13_over'); await me.act()
+    q = await me.until('out in the street', q => !mine(q).active && !q.goal, 6000)
+    await sleep(2200); await me.picture('14_evening')
+    const p = await me.at()
+    check(p.y > 0, `${name}: out on the sidewalk`)
+    check(mine(q).progress === 'Seen', `${name}: "${mine(q).progress}"`)
+    const hour = await me.page.evaluate(() => winter.page().hour)
+    check(hour === undefined || hour >= 17.7, `${name}: evening has come (${hour})`)
+    await me.walk(...front(1.5, 8.5), 0.6)
+    check(true, `${name}: and free to walk again`)
+    await me.load(); q = await me.quest()
+    check(mine(q).progress === 'Seen' && !mine(q).active, `${name}: remembered after a reload`)
+  }
+  check(!me.bad.length, `${name}: no errors ${me.bad.slice(0, 4).join(' | ')}`)
+  await me.context.close()
+}
+
 const upright = !!process.env.UPRIGHT
 const SCREENS = { keys: { viewport: { width: 1600, height: 900 } }, leave: { viewport: { width: 1200, height: 700 } }, touch: { touch: true, viewport: { width: upright ? 390 : 844, height: upright ? 844 : 390, deviceScaleFactor: 3, isMobile: true, hasTouch: true, isLandscape: !upright } } }
 await Promise.all(parts.map(async part => {
-  try { await market(await visit(SCREENS[part], part), part) } catch (e) { failed++; console.log(`FAIL ${part}: stopped at ${e.message}`) }
+  try { await (part.startsWith('show') ? show : market)(await visit(SCREENS[part] ?? SCREENS[{ show_touch: 'touch', show_leave: 'leave' }[part] ?? 'keys'], part), part) } catch (e) { failed++; console.log(`FAIL ${part}: stopped at ${e.message}`) }
 }))
 server?.kill()
 console.log(failed ? `${failed} failed` : 'all passed')

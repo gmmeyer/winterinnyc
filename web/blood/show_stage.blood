@@ -1,0 +1,385 @@
+/// Putting the show on: the hall built when somebody goes in, and every frame the dancers, the lights, the curtain, the scenery
+/// and the audience as they are at that moment of the music. Nothing of it exists in the city outside.
+namespace show
+
+/// The number of public/show/dancers.bin (root.blood's file_ready).
+const FILE_DANCERS: u32 = 800
+/// Poses the audience shares.
+const SITTING: u64 = 12
+
+pub struct House {
+    skins: figure.Skins
+    dance: Dance
+    dancers: u64
+    /// Everything of one piece: set numbers.
+    hall: u64
+    shade: u64
+    curtain: u64
+    valance: u64
+    backdrop: u64
+    wood: u64
+    avenue: u64
+    gold: u64
+    seats: u64
+    crowd: Option<u64>
+    filled: bool
+    /// The house lights and the stage's spill the seats were last given.
+    seats_lit: (f32, f32)
+    snow: u32
+    snow_bind: u32
+    snow_buffer: u32
+    snow_for: f32
+    level: u32
+    /// In the city's space: where the stage's middle front is.
+    x: f64
+    y: f64
+    z: f64
+    shown: bool
+    frame: u64
+    /// Which way the followed spots point on the curtain.
+    out: Vec<f32>
+}
+pub fn House.at(h: House, p: math.Vec3) -> math.Vec3 { p.add(v3(h.x.to_f32(), h.y.to_f32(), h.z.to_f32())) }
+
+fn one(mut r: engine.Renderer, material: engine.Material, move mesh: engine.Mesh, center: math.Vec3, radius: f32, shadow: f32, moving: bool = true) -> u64 needs { engine.Host } {
+    let part = engine.Part { mesh: engine.upload(mesh), material }
+    r.set_new(engine.SetSpec { levels: [engine.Level { far: 400.0, parts: [part] }], center, radius, shadow_far: shadow, moving, indoors: true })
+}
+/// Shapes the whole hall (a few milliseconds, behind a dark screen). dancers: the bytes of dancers.bin.
+fn House.new(mut r: engine.Renderer, dancers: [u8]) -> House needs { engine.Host } {
+    let level = r.tier.level
+    let hall = r.material("show_hall", engine.MaterialOptions { two_sided: true })
+    let skins = figure.Skins.new(MOST + SITTING)
+    let dress = r.material("show_dancer", engine.MaterialOptions { two_sided: true, skinned: true, layout: skins.layout, bind: skins.bind })
+    let levels: Vec<engine.Level> = []
+    let at: u64 = 0
+    for far in [8.5f32, 24.0, 200.0] {
+        let mesh = engine.upload(people.unpack_clothes(dancers, mut at))
+        levels.push(engine.Level { far, parts: [engine.Part { mesh, material: dress }] })
+    }
+    let dance = Dance.new(match level { 0 => 18, 1 => 24, _ => 36 })
+    let layout = engine.Host.layout_new("[{'at':'v','read':1}]")
+    let snow_buffer = engine.Host.buffer_new(48, engine.STORAGE | engine.COPY_DST)
+    let plush = r.material("show_curtain", engine.MaterialOptions { two_sided: true })
+    let shade = engine.Material { surface: 0, shadow: hall.shadow, bind: 0 }
+    House {
+        dancers: r.set_new(engine.SetSpec { levels, center: v3(0.0, 1.0, 0.0), radius: 1.6, shadow_far: 50.0, moving: true, indoors: true })
+        hall: one(mut r, hall, hall_mesh(level), v3(0.0, 6.0, 10.0), 34.0, 0.0)
+        shade: one(mut r, shade, shade_mesh(), v3(0.0, 18.0, 30.0), 90.0, 54.0)
+        curtain: one(mut r, plush, curtain_mesh(level), v3(0.0, 5.0, 0.0), 16.0, 50.0)
+        valance: one(mut r, hall, valance_mesh(level), v3(0.0, 9.0, 0.0), 15.0, 0.0)
+        backdrop: one(mut r, r.material("show_backdrop", engine.MaterialOptions { two_sided: true, shadow: false }), backdrop_mesh(), v3(0.0, 5.0, -12.9), 16.0, 0.0)
+        wood: one(mut r, hall, wood_mesh(level), v3(0.0, 5.0, -8.0), 18.0, 50.0)
+        avenue: one(mut r, hall, avenue_mesh(level), v3(0.0, 5.0, -8.0), 18.0, 50.0)
+        gold: one(mut r, hall, gold_mesh(level), v3(0.0, 5.0, -8.0), 18.0, 0.0)
+        seats: one(mut r, hall, seat_mesh(level), v3(0.0, 0.5, 0.1), 0.75, 0.0, false)
+        crowd: .None, filled: false, seats_lit: (-1.0, -1.0)
+        snow: r.veil_pipeline("show_snow", layout), snow_bind: engine.Host.bind_new(layout, [0, engine.BUF, snow_buffer, 0]), snow_buffer, snow_for: 0.0
+        skins, dance, level, x: 0.0, y: 0.0, z: 0.0, shown: false, frame: 0, out: []
+    }
+}
+/// The most dancers there are.
+const MOST: u64 = 36
+
+/// Where everyone in the house sits: (x, y, z, turned), the player's own left out.
+fn chairs(level: u32) -> Vec<[f32; 4]> {
+    let all: Vec<[f32; 4]> = []
+    for r in 0..28u32 {
+        let z = ROW_1 + r.to_f32() * ROWS_APART
+        for k in 0..18u32 { all.push([(k.to_f32() - 8.5) * SEATS_APART, floor_at(z), z, 0.0]) }
+        for k in 0..19u32 {
+            let off = 6.55 + k.to_f32() * SEATS_APART
+            let in_ = 0.016 * (off - 6.0) * (off - 6.0)
+            for s in [-1.0f32, 1.0] { all.push([s * off, floor_at(z - in_), z - in_, s * 0.032 * (off - 6.0)]) }
+        }
+    }
+    for b in 0..2u64 {
+        for r in 0..(if level == 0 { 3u32 } else { 7u32 }) {
+            for k in 0..58u32 {
+                let x = (k.to_f32() - 28.5) * SEATS_APART
+                if std.f32.abs(std.f32.abs(x) - AISLE) < 0.65 { continue }
+                let z0 = balcony_front(b, x)
+                let z = z0 + 0.95 + r.to_f32() * 1.02
+                all.push([x, BALCONY[b].1 + 0.10 + 0.40 * (z - z0), z, x * 0.018])
+            }
+        }
+    }
+    all
+}
+/// Fills the seats, and lights them: a little redder with the house up, dark in the show.
+fn House.seat(mut h: House, mut r: engine.Renderer, folk: people.People, home: f32, spill: f32) needs { engine.Host } {
+    if std.f32.abs(h.seats_lit.0 - home) + std.f32.abs(h.seats_lit.1 - spill) > 0.03 {
+        h.seats_lit = (home, spill)
+        let out: Vec<f32> = []
+        for c in chairs(h.level) {
+            // Farther from the stage, less of its light: a seat only knows its own space.
+            let far = (std.f32.max(c[2], 0.0) + 3.0) / 16.0
+            let i = engine.Inst.standing(h.at(v3(c[0], c[1], c[2])), -c[3])
+            i.data = [home, spill * 0.35 / (0.3 + far * far), 0.0, 0.5]
+            i.push_to(mut out)
+        }
+        r.set_block(h.seats, 0, move out)
+    }
+    if h.filled || !folk.rig.ready() { return }
+    if h.crowd is .None {
+        let bodies = folk.bodies(r)
+        if bodies.len() == 0 { return }
+        let material = r.material("person", engine.MaterialOptions { skinned: true, layout: h.skins.layout, bind: h.skins.bind })
+        let levels: Vec<engine.Level> = []
+        let fars: [f32; 4] = [4.5, 9.0, 19.0, 120.0]
+        for k in 0..bodies.len() { levels.push(engine.Level { far: fars[k], parts: [engine.Part { mesh: bodies[k], material }] }) }
+        h.crowd = .Some(r.set_new(engine.SetSpec { levels, center: v3(0.0, 0.8, 0.0), radius: 1.0, shadow_far: 0.0, indoors: true }))
+    }
+    let .Some(crowd) = h.crowd else { return }
+    let out: Vec<f32> = []
+    let k: u32 = 0
+    for c in chairs(h.level) {
+        k += 1
+        let mine = std.f32.abs(c[0] - SEAT_X) < 0.3 && std.f32.abs(c[2] - SEAT_Z) < 0.3
+        let ahead = c[0] > SEAT_X - 0.3 && c[0] < SEAT_X + 1.4 && c[2] < SEAT_Z && c[2] > SEAT_Z - ROWS_APART * 1.5
+        let share: f32 = if h.level == 0 { if c[2] > 16.0 { 0.15 } else { 0.5 } } else { 0.87 }
+        if mine || ahead || places.rand(k * 7 + 1) > share { continue }
+        let look = people.Outfit.of(k + 4000)
+        // Coats off, hats in laps.
+        look.bag = 0
+        look.hold = 0
+        look.scarf = look.seed < 0.2
+        look.hat = if look.seed < 0.45 { 1 } else { 0 }
+        look.cut = if look.seed > 0.86 { 0 } else { 2 }
+        look.scale = std.f32.clamp(look.scale, 0.82, 0.98)
+        // Lower at the back than on a park bench: the hips on the cushion.
+        let i = engine.Inst.standing(h.at(v3(c[0], c[1] + SAT * look.scale, c[2] - 0.13)), 3.1415927 - c[3])
+        let flags = look.cut | (look.hat << 2) | (if look.scarf { 512u32 } else { 0 }) | (if look.beard { 1024u32 } else { 0 })
+        i.data = [(MOST + (k * 5 % 12).to_u64()).to_f32(), flags.to_f32(), look.coat.to_f32(), look.skin.to_f32()]
+        i.seed = look.seed
+        i.scale = look.scale
+        i.size = v3(look.width * 0.95, 1.0, 0.5 + 0.5 * look.width)
+        i.push_to(mut out)
+    }
+    r.set_block(crowd, 0, move out)
+    h.filled = true
+}
+/// How far a sitter's feet are under the floor of the sitting clip's bench (m).
+const SAT: f32 = 0.0
+
+/// Somebody in the audience: sitting back, following the show, and clapping as much as they do at that moment.
+fn sitter(r: figure.Rig, k: u64, t: f32, clap: f32) -> figure.Pose {
+    let own = k.to_f32() * 1.7
+    let pose = r.pose(figure.SIT, t * 0.6 + own * 3.1)
+    let much = ease(0.12 + 0.05 * (k % 6).to_f32(), 0.30 + 0.08 * (k % 6).to_f32(), clap)
+    let h = r.joint(pose, figure.HIPS).p
+    if much > 0.0 {
+        let beat = t * (3.6 + 0.35 * (k % 5).to_f32()) + own
+        let apart = 0.028 + 0.075 * (0.5 + 0.5 * std.f32.sin(beat * TAU * 0.5 * 2.0))
+        for s in [1.0f32, -1.0] {
+            let arm = if s > 0.0 { figure.ARM_L } else { figure.ARM_R }
+            let to = v3(s * apart, h.y + 0.40 + 0.02 * s, h.z + 0.37)
+            let was = r.joint(pose, arm + 2).p
+            r.reach(mut pose, arm, was.lerp(to, much), v3(s, -0.8, -0.3))
+            r.set_turn(mut pose, arm + 2, r.joint(pose, arm + 2).q.nlerp(ry(-s * 1.15).mul(rz(-s * 0.2)).mul(r.rest_turn(arm + 2)), much))
+        }
+    }
+    let look = 0.12 * std.f32.sin(t * 0.31 + own) + 0.10 * std.f32.sin(own * 5.0)
+    r.set_turn(mut pose, figure.HEAD, ry(look).mul(rx(-0.05 + 0.03 * std.f32.sin(t * 0.5 + own))).mul(r.rest_turn(figure.HEAD)))
+    pose
+}
+
+// ---- The running order ----
+
+/// What stands on the stage at a moment: the scene (its part), and the beat in it. Behind the closed curtain one scene gives
+/// way to the next.
+fn on_stage(c: Clock) -> Clock {
+    match c.part {
+        OVERTURE => Clock { part: SNOW, beat: 0.0 }
+        CHANGE => if c.beat < 6.5 { Clock { part: SNOW, beat: PARTS[SNOW].1 } } else { Clock { part: AVENUE, beat: 0.0 } }
+        CHANGE_2 => if c.beat < 6.5 { Clock { part: AVENUE, beat: PARTS[AVENUE].1 } } else { Clock { part: FINALE, beat: 0.0 } }
+        _ => c
+    }
+}
+/// How far the curtain is open.
+fn curtain_at(c: Clock) -> f32 {
+    match c.part {
+        OVERTURE => ease(14.0, 19.6, c.beat)
+        CHANGE | CHANGE_2 => 1.0 - ease(1.8, 6.0, c.beat) + ease(11.0, 15.6, c.beat)
+        OUT => 1.0 - ease(1.0, 6.0, c.beat)
+        _ => 1.0
+    }
+}
+fn house_lights(c: Clock) -> f32 {
+    match c.part { OVERTURE => 1.0 - 0.97 * ease(1.0, 9.0, c.beat), OUT => 0.03 + 0.97 * ease(5.0, 13.0, c.beat), _ => 0.03 }
+}
+/// How hard they clap, 0..1.
+fn applause(c: Clock) -> f32 {
+    match c.part {
+        SNOW => ease(61.5, 64.0, c.beat)
+        CHANGE | CHANGE_2 => 1.0 - ease(5.0, 10.0, c.beat)
+        AVENUE => ease(61.0, 64.0, c.beat)
+        FINALE => 0.5 * during(70.0, 73.0, 78.0, 82.0, c.beat) + 0.75 * during(103.0, 106.0, 112.0, 116.0, c.beat) + ease(121.0, 123.0, c.beat)
+        BOWS => 1.0
+        OUT => 1.0 - 0.9 * ease(7.0, 15.0, c.beat)
+        _ => 0.0
+    }
+}
+
+/// The stage's light at a moment. Colors are what falls on somebody standing there.
+@derive(Copy)
+struct Look { front: math.Vec3, back: math.Vec3, left: math.Vec3, right: math.Vec3, foot: f32, drop: f32, warm: f32, snow: f32 }
+fn Look.toward(a: Look, b: Look, k: f32) -> Look {
+    Look { front: a.front.lerp(b.front, k), back: a.back.lerp(b.back, k), left: a.left.lerp(b.left, k), right: a.right.lerp(b.right, k)
+        foot: std.f32.lerp(a.foot, b.foot, k), drop: std.f32.lerp(a.drop, b.drop, k), warm: std.f32.lerp(a.warm, b.warm, k), snow: std.f32.lerp(a.snow, b.snow, k) }
+}
+const OUT_OF_LIGHT: Look = Look { front: math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }, back: math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }, left: math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }, right: math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }, foot: 0.0, drop: 0.0, warm: 0.5, snow: 0.0 }
+fn look_at(c: Clock) -> Look {
+    let b = c.beat
+    match c.part {
+        SNOW => {
+            // Moonlight, which warms a little where the dancers are; then the whole wood sparkles.
+            let moon = Look { front: v3(0.42, 0.52, 0.80), back: v3(0.35, 0.60, 1.30), left: v3(0.10, 0.22, 0.60), right: v3(0.30, 0.38, 0.80), foot: 0.10, drop: 0.75, warm: 0.0, snow: 0.35 }
+            let full = Look { front: v3(1.45, 1.46, 1.55), back: v3(0.55, 0.85, 1.60), left: v3(0.20, 0.42, 1.00), right: v3(0.62, 0.52, 0.95), foot: 0.28, drop: 1.0, warm: 0.1, snow: 1.0 }
+            moon.toward(full, 0.55 * ease(3.0, 9.0, b) + 0.45 * ease(40.0, 44.0, b))
+        }
+        AVENUE => {
+            let dusk = Look { front: v3(1.35, 1.18, 1.06), back: v3(1.05, 0.50, 0.75), left: v3(1.00, 0.42, 0.30), right: v3(0.35, 0.30, 1.00), foot: 0.35, drop: 0.95, warm: 0.7, snow: 0.0 }
+            let bright = Look { front: v3(1.80, 1.62, 1.46), back: v3(1.20, 0.65, 0.85), left: v3(1.10, 0.62, 0.40), right: v3(0.55, 0.40, 1.00), foot: 0.45, drop: 1.0, warm: 0.7, snow: 0.0 }
+            dusk.toward(bright, ease(22.0, 27.0, b))
+        }
+        FINALE | BOWS | OUT => {
+            let rise = Look { front: v3(1.50, 1.32, 1.10), back: v3(1.30, 0.75, 0.30), left: v3(1.10, 0.40, 0.25), right: v3(1.10, 0.40, 0.25), foot: 0.40, drop: 0.75, warm: 1.0, snow: 0.0 }
+            let blaze = Look { front: v3(2.20, 2.04, 1.82), back: v3(1.70, 1.10, 0.55), left: v3(1.15, 0.72, 0.42), right: v3(1.15, 0.72, 0.42), foot: 0.60, drop: 1.0, warm: 1.0, snow: 0.0 }
+            let l = rise.toward(blaze, if c.part == FINALE { ease(44.0, 58.0, b) } else { 1.0 })
+            // Gold falls at the end.
+            l.snow = if c.part == FINALE { ease(119.0, 122.0, b) } else if c.part == BOWS { 1.0 - ease(14.0, 24.0, b) } else { 0.0 }
+            l
+        }
+        _ => OUT_OF_LIGHT
+    }
+}
+
+/// Everything, at a time of the music (s). `home`: how far the house lights are up when the music has none to say (before
+/// it begins), `clap` how hard they clap. Returns the light to draw the room by.
+fn House.draw(mut h: House, mut r: engine.Renderer, crowd: people.People, cam: engine.Camera, t: f32, now: f32, dt: f32) -> quests.Room needs { engine.Host } {
+    let c = clock(t)
+    let on = on_stage(c)
+    let open = curtain_at(c)
+    let home = house_lights(c)
+    let look = look_at(on)
+    if c.part == OVERTURE || c.part == CHANGE || c.part == CHANGE_2 { look = look.toward(OUT_OF_LIGHT, 0.35) }
+    let seen = ease(0.0, 0.5, open)
+    let beat = if on.part == c.part { c.beat } else { on.beat + now * 1.5 }
+    h.shown = true
+    h.frame += 1
+
+    // The dancers, all to the same clock.
+    h.out.clear()
+    if crowd.rig.ready() && open > 0.001 {
+        let scene: f32 = match on.part { SNOW => 0.0, AVENUE => 1.0, _ => 2.0 }
+        for i in 0..h.dance.n {
+            let (m, pose) = h.dance.dance(crowd.rig, i, on.part, on.beat)
+            h.skins.put(crowd.rig, i, crowd.rig.joints(pose))
+            let e = engine.Inst.standing(h.at(v3(m.x, 0.0, m.z)), m.yaw)
+            e.scale = SIZE
+            e.seed = places.rand(i.to_u32() * 3 + 5)
+            e.data = [i.to_f32(), scene, TONES[(places.rand(i.to_u32() + 90) * 7.99).to_u64()].to_f32(), 0.0]
+            e.push_to(mut h.out)
+        }
+    }
+    r.set_all(h.dancers, h.out)
+    // Those who watch: few poses, so all of them move.
+    if crowd.rig.ready() {
+        let clap = applause(c)
+        for k in 0..SITTING {
+            if h.frame > 14 && (h.frame + k) % (if h.level == 0 { 4u64 } else { 2u64 }) != 0 { continue }
+            h.skins.put(crowd.rig, MOST + k, crowd.rig.joints(sitter(crowd.rig, k, now, clap)))
+        }
+    }
+    h.skins.send()
+
+    let spill = luma(look.front) * seen * 0.8 + 0.12 * (1.0 - seen) * (1.0 - home)
+    h.put(mut r, h.hall, 0.0, [home, spill, beat, look.warm])
+    h.put(mut r, h.shade, 0.0, [0.0, 0.0, 0.0, 0.0])
+    h.put(mut r, h.valance, -0.35, [home + 0.10 * look.foot, 0.0, beat, look.warm])
+    h.put(mut r, h.curtain, -0.55, [open, home + 0.12 * (1.0 - open), 0.0, 0.0])
+    let scene = if open < 0.001 { 9u64 } else { on.part }
+    if scene < 9 {
+        let what: f32 = match on.part { SNOW => 0.0, AVENUE => 1.0, _ => 2.0 }
+        h.put(mut r, h.backdrop, 0.0, [what, look.drop * 0.70, beat, 0.0])
+    } else { h.none(mut r, h.backdrop) }
+    for (which, set) in [(SNOW, h.wood), (AVENUE, h.avenue), (FINALE, h.gold)] {
+        let there = scene < 9 && (on.part == which || (which == FINALE && on.part > FINALE))
+        if there { h.put(mut r, set, 0.0, [0.0, 0.0, beat, look.warm]) } else { h.none(mut r, set) }
+    }
+    h.seat(mut r, crowd, home, spill)
+
+    // The lamps. A pool of light d meters off needs d squared as much.
+    if seen > 0.0 {
+        let back: u32 = if h.level == 0 { 3 } else { 5 }
+        for k in 0..back {
+            let at = (k.to_f32() + 0.5 - back.to_f32() * 0.5) * 21.0 / back.to_f32()
+            r.lamps.push(h.lamp(v3(at, 8.3, -11.4), 19.0, look.back.scale(seen * 62.0 * 5.0 / back.to_f32()), v3(0.0, -0.72, 0.70), 0.60))
+        }
+        for k in 0..2u32 {
+            let at = -3.4 - k.to_f32() * 4.6
+            r.lamps.push(h.lamp(v3(-12.0, 3.4, at), 27.0, look.left.scale(seen * 60.0), v3(1.0, -0.14, 0.0), 0.72))
+            r.lamps.push(h.lamp(v3(12.0, 3.4, at), 27.0, look.right.scale(seen * 60.0), v3(-1.0, -0.14, 0.0), 0.72))
+        }
+        for k in 0..4u32 { r.lamps.push(h.lamp(v3((k.to_f32() - 1.5) * 5.6, 0.12, 0.75), 10.0, v3(1.0, 0.72, 0.45).scale(look.foot * seen * 7.0), v3(0.0, 0.35, -1.0), 0.0)) }
+    }
+    // What comes back off the stage onto faces in the house.
+    r.lamps.push(h.lamp(v3(0.0, 4.6, 1.0), 36.0, v3(0.8, 0.85, 1.0).lerp(v3(1.1, 0.85, 0.6), look.warm).scale(spill * 34.0), v3(0.0, -0.12, 1.0), 0.0))
+    if home > 0.04 {
+        for (ax, az) in [(-10.0f32, 7.0f32), (10.0, 7.0), (0.0, 13.6), (-10.0, 20.0), (10.0, 20.0)] { r.lamps.push(h.lamp(v3(ax, 9.5, az), 22.0, v3(1.0, 0.68, 0.40).scale(home * 46.0), v3(0.0, -1.0, 0.0), -1.0)) }
+    }
+    // While it's shut, two spots wander over the curtain and find each other.
+    if open < 0.6 && home < 0.9 {
+        let k = (1.0 - home) * (1.0 - ease(0.2, 0.6, open))
+        for s in [-1.0f32, 1.0] {
+            let to = v3(s * (4.6 + 3.4 * std.f32.sin(now * 0.55 + s)) * (0.5 + 0.5 * std.f32.cos(now * 0.23)), 3.2 + 1.3 * std.f32.sin(now * 0.8 + s * 1.3), -0.5)
+            let from = v3(s * 8.0, 10.5, 15.0)
+            r.lamps.push(h.lamp(from, 30.0, (if on.part == SNOW { v3(0.75, 0.9, 1.2) } else { v3(1.25, 0.92, 0.6) }).scale(k * 330.0), to.sub(from), 0.9935))
+        }
+    }
+
+    // Snow, or gold.
+    h.snow_for = if look.snow * seen > 0.01 { std.f32.max(h.snow_for + dt, 0.01) } else { 0.0 }
+    if h.snow_for > 0.0 {
+        let gold = on.part >= FINALE
+        let light = look.front.scale(0.20).add(look.back.scale(0.14))
+        let color = if gold { v3(light.x * 5.0, light.y * 3.1, light.z * 1.0) } else { light.scale(2.6) }
+        let mid = h.at(v3(0.0, 0.0, -6.0))
+        let flakes: u32 = match h.level { 0 => 900, 1 => 1800, _ => 3200 }
+        engine.Host.buffer_f32(h.snow_buffer, 0, [mid.x, mid.y, mid.z, look.snow * flakes.to_f32() / 6000.0, 12.0, 4.6, 5.6, now, color.x, color.y, color.z, 1.0])
+        r.veils.push(engine.Veil { pipeline: h.snow, bind: h.snow_bind, vertices: 4, instances: flakes })
+    }
+    let front = look.front.scale(seen)
+    quests.Room {
+        light: engine.Light { dir: FRONT_LIGHT, color: front, sun: v3(0.0, -1.0, 0.0), night: 1.0, exposure: 1.55 }
+        weather: engine.Weather { snow_cover: 0.0, falling: 0.0, clouds: 0.0, haze: 0.0, wind_x: 0.0, wind_z: 0.0, wet: 0.0 }
+    }
+}
+const TONES: [u32; 8] = [0xf0c1a4, 0xe8b797, 0xdba381, 0xb97754, 0x935e43, 0x6f422e, 0xe7b28c, 0xcb8d69]
+fn luma(c: math.Vec3) -> f32 { c.x * 0.21 + c.y * 0.72 + c.z * 0.07 }
+/// A lamp somewhere in the hall.
+fn House.lamp(h: House, at: math.Vec3, reach: f32, color: math.Vec3, dir: math.Vec3, cone: f32) -> engine.Lamp {
+    engine.Lamp { x: h.x + at.x.to_f64(), y: h.y + at.y.to_f64(), z: h.z + at.z.to_f64(), reach, color, dir: dir.normalize_or_zero(), cone, soft: 0.7 }
+}
+fn House.put(h: House, mut r: engine.Renderer, set: u64, z: f32, data: [f32; 4]) {
+    let i = engine.Inst { pos: h.at(v3(0.0, 0.0, z)), data }
+    let out: Vec<f32> = []
+    i.push_to(mut out)
+    r.set_all(set, out)
+}
+fn House.none(h: House, mut r: engine.Renderer, set: u64) {
+    let out: Vec<f32> = []
+    r.set_all(set, out)
+}
+/// Out of the hall: nothing of it is left for the renderer to look at.
+fn House.dark(mut h: House, mut r: engine.Renderer) {
+    if !h.shown { return }
+    h.shown = false
+    h.frame = 0
+    for set in [h.dancers, h.hall, h.shade, h.curtain, h.valance, h.backdrop, h.wood, h.avenue, h.gold] { h.none(mut r, set) }
+    r.set_drop(h.seats, 0)
+    h.seats_lit = (-1.0, -1.0)
+    if h.crowd is .Some(c) { r.set_drop(c, 0) }
+    h.filled = false
+}

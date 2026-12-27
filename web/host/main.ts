@@ -87,6 +87,7 @@ async function start() {
     host_sound_play: (id: number, gain: number, rate: number, pan: number, loop: number) => sound.play(id, gain, rate, pan, !!loop),
     host_sound_set: (voice: number, gain: number, rate: number, pan: number) => sound.set(voice, gain, rate, pan),
     host_sound_stop: (voice: number, fade: number) => sound.stop(voice, fade),
+    host_sound_at: (voice: number) => sound.at(voice),
     // Loads a file whole; the engine gets it later through file_ready(id).
     host_file_load: (id: number, p: number, n: number) => {
       fetch(base + str(p, n)).then(r => { if (!r.ok) throw new Error(`${r.status} ${r.url}`); return r.arrayBuffer() })

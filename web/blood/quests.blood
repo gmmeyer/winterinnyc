@@ -9,13 +9,14 @@
 ///     leave(stage, me)            the player has had enough: put things down (what the stage lent is taken back for you)
 ///     progress() -> str           "2 of 4 gifts", for the list
 ///
-/// and five short lines in this file, marked `a line per quest`.
+/// and a few short lines in this file, marked `a line per quest`.
 namespace quests
 
 pub const NONE: u64 = 99
 // A line per quest: its number, which is also its place in the list.
 pub const MARKET: u64 = 0
-const COUNT: u64 = 1
+pub const SHOW: u64 = 1
+const COUNT: u64 = 2
 
 /// What the page's list says of a quest. id: a short word, never changed (progress is saved under it). x, z, yaw (degrees, as
 /// Player.yaw): where one arrives, facing what there is to do. No `|` or `=` in any text that goes to the page.
@@ -27,6 +28,10 @@ struct Kept { id: str, numbers: Vec<u32> }
 /// Where the camera is taken (`Stage.film`): x, y, z in the world, yaw and pitch as the player's.
 @derive(Copy)
 pub struct Shot { pub x: f64, pub y: f64, pub z: f64, pub yaw: f32, pub pitch: f32, pub fov: f32 = 1.05 }
+
+/// A room of a quest's own, out of the city's sight (far under it, say): its light and air. See `Stage.room`.
+@derive(Copy)
+pub struct Room { pub light: engine.Light, pub weather: engine.Weather }
 
 /// What a quest asks things of. See docs/WEB.md, "Quests".
 pub struct Stage {
@@ -60,11 +65,20 @@ pub struct Stage {
     shot_k: f32
     saved: Vec<Kept>
     ear: engine.Camera
+    /// We're in here: the city is neither drawn, lit nor heard, only sets marked `indoors` and whoever's on stage. Set it in draw.
+    pub room: Option<Room>
+    /// The picture fades to black, 0..1.
+    pub dark: f32
+    /// Time has passed: it's this hour outside now.
+    pub hour: Option<f32>
+    /// From tools (setting 20): a moment to rehearse, two numbers the quest understands.
+    pub cue: Option<(f32, f32)>
+    clock: f32
     listed: bool
 }
 pub fn Stage.new() -> Stage {
     Stage { active: NONE, time: 0.0, dt: 0.0, riding: false, using: false, pressed: false, used: false, ask: "", ask_use: "", shown: "", shown_use: "", goal: "", goal_shown: ""
-        hide_goal: false, lines: [], left: 0.0, told: false, fresh: false, moving: false, shot: Shot { x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, shot_for: 0.0, shot_k: 0.0, saved: [], ear: engine.Camera {}, listed: false }
+        hide_goal: false, lines: [], left: 0.0, told: false, fresh: false, moving: false, shot: Shot { x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, shot_for: 0.0, shot_k: 0.0, saved: [], ear: engine.Camera {}, room: .None, dark: 0.0, hour: .None, cue: .None, clock: 12.0, listed: false }
 }
 
 // ---- What a quest calls ----
@@ -121,6 +135,8 @@ pub fn Stage.end(mut s: Stage) {
     s.active = NONE
     s.goal = ""
 }
+/// It has got dark outside in the meantime (or is already).
+pub fn Stage.evening(mut s: Stage) { if s.clock > 5.0 && s.clock < 17.8 { s.hour = .Some(17.8) } }
 /// Remembers a quest's progress in the browser: `load` gets these numbers when the page is opened again.
 pub fn Stage.keep(mut s: Stage, id: str, numbers: [u32]) needs { engine.Host } {
     let found = false
@@ -199,21 +215,22 @@ pub struct Quests {
     pub stage: Stage
     // A line per quest.
     market: market.Market
+    show: show.Show
 }
-pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new() } }
+pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), show: show.Show.new() } }
 
 fn Quests.card(k: u64) -> Card {
     // A line per quest.
-    match k { _ => market.Market.card() }
+    match k { SHOW => show.Show.card(), _ => market.Market.card() }
 }
 fn Quests.progress(q: Quests, k: u64) -> str {
     // A line per quest.
-    match k { _ => q.market.progress() }
+    match k { SHOW => q.show.progress(), _ => q.market.progress() }
 }
 fn Quests.leave(mut q: Quests, k: u64, mut me: player.Player) needs { engine.Host } {
     if q.stage.active == k { q.stage.end() }
     // A line per quest.
-    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, _ => {} }
+    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, SHOW => { q.show.leave(mut q.stage, mut me) }, _ => {} }
     q.stage.hush()
     q.stage.no_note()
     q.stage.shot_for = 0.0
@@ -246,11 +263,14 @@ pub fn Quests.kept(mut q: Quests, data: [u8]) {
     // A line per quest.
     let was = q.stage.kept("market")
     q.market.load(mut q.stage, was.view_of())
+    let was = q.stage.kept("show")
+    q.show.load(mut q.stage, was.view_of())
 }
 
 /// Before the player moves: E and Q go to whoever has asked for them.
-pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Player, world: engine.World, places: places.Places, dt: f32) needs { engine.Host } {
+pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Player, world: engine.World, places: places.Places, hour: f32, dt: f32) needs { engine.Host } {
     q.stage.dt = dt
+    q.stage.clock = hour
     q.stage.time += dt.to_f64()
     q.stage.riding = me.on_bike
     q.stage.ear = me.cam
@@ -267,10 +287,14 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     q.stage.ask = ""
     q.stage.ask_use = ""
     let active = q.stage.active
-    for s in input.settings { if s.code == 6 { q.leave(s.x.to_u64(), mut me) } }
+    for s in input.settings {
+        if s.code == 6 { q.leave(s.x.to_u64(), mut me) }
+        if s.code == 20 { q.stage.cue = .Some((s.x, s.y)) }
+    }
     if input.hit('X') && active != NONE { q.leave(active, mut me) }
     // A line per quest.
     q.market.update(mut q.stage, mut me, world, places)
+    q.show.update(mut q.stage, mut me, world)
     if active != q.stage.active && active != NONE && q.stage.active != NONE {
         let now = q.stage.active
         q.leave(active, mut me)
@@ -287,6 +311,8 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
 }
 /// After it has: the camera, if a quest has taken it.
 pub fn Quests.film(mut q: Quests, mut me: player.Player, dt: f32) {
+    // A line per quest that films by where the player looks.
+    q.show.film(mut q.stage, me.cam)
     let s = q.stage.shot
     q.stage.shot_for -= dt
     let on = q.stage.shot_for > 0.0 && !me.fly
@@ -305,7 +331,12 @@ pub fn Quests.draw(mut q: Quests, mut r: engine.Renderer, world: engine.World, m
     crowd.begin_cast()
     // A line per quest.
     q.market.draw(mut q.stage, mut r, world, mut crowd, me, places, night)
+    q.show.draw(mut q.stage, mut r, mut crowd, me, night, dt)
 }
+/// A quest's own file has come (root.blood's file_ready; 800 and up).
+pub fn Quests.file(mut q: Quests, id: u32, data: [u8]) { q.show.file(id, data) }
+/// What of theirs the player can't walk through.
+pub fn Quests.near(q: Quests, x: f64, z: f64, mut things: Vec<player.Obstacle>) { q.show.near(x, z, mut things) }
 
 /// Tells the page what changed.
 fn Stage.tell(mut s: Stage) needs { engine.Host } {

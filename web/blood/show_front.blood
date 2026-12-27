@@ -1,0 +1,452 @@
+/// The Merriwick from the sidewalk: a stone front with brass fins put before a plain glass building, a stepped marquee of bulbs, the
+/// name down a blade sign, lit doors, a kiosk that sells tickets, and the people who work there.
+///
+/// The front's space: x to the right of whoever looks at it, z out over the sidewalk, y up from the pavement.
+namespace show
+
+const STONE: [f32; 4] = [0.80, 0.74, 0.64, 1.0]
+const GRANITE: [f32; 4] = [0.17, 0.13, 0.15, 1.0]
+const PLUM_DARK: [f32; 4] = [0.27, 0.07, 0.15, 1.0]
+const MILK: [f32; 4] = [1.0, 0.88, 0.68, 1.0]
+const INK: [f32; 4] = [0.20, 0.04, 0.10, 1.0]
+const AMBER: [f32; 4] = [1.0, 0.74, 0.38, 1.0]
+
+const O_PAINT: [f32; 4] = [0.0, 0.55, 0.0, 0.5]
+const O_STONE: [f32; 4] = [1.0, 0.62, 0.0, 0.7]
+const O_POLISHED: [f32; 4] = [3.0, 0.22, 0.10, 0.0]
+const O_BRASS: [f32; 4] = [3.0, 0.32, 0.80, 0.35]
+/// Lit from inside: a panel, a tube of the signs, a bulb.
+const O_PANEL: [f32; 4] = [6.0, 0.4, 0.0, 0.34]
+const O_TUBE: [f32; 4] = [6.0, 0.4, 0.0, 1.5]
+const O_BULB: [f32; 4] = [6.0, 0.3, 0.0, 1.9]
+
+/// The kiosk, and where the usher stands.
+const BOOTH_X: f32 = 3.9
+const BOOTH_Z: f32 = 4.6
+const USHER_X: f32 = -0.95
+const USHER_Z: f32 = 1.55
+const MARQUEE_X: f32 = 7.6
+const MARQUEE_Y: f32 = 4.5
+const MARQUEE_Z: f32 = 4.9
+
+/// How far the bays with the bills stand out: past the awnings of the shops they were put before.
+const BAY: f32 = 1.55
+
+struct Front { set: u64, ticket: quests.Thing }
+
+/// Words in block letters, from their middle: `right` the way they run, `up` theirs, `size` how tall.
+fn letters(mut m: engine.Mesh, words: str, at: math.Vec3, right: math.Vec3, up: math.Vec3, size: f32, color: [f32; 4], data: [f32; 4], down: bool = false) {
+    let bytes = std.bytes.of_str(words)
+    let p = size / 7.0
+    let n = bytes.len().to_f32()
+    for k in 0..bytes.len() {
+        let l = bytes[k]
+        if l < 65 || l > 90 { continue }
+        // Beside each other, or below each other.
+        let mid = if down { at.add(up.scale(((n - 1.0) * 0.5 - k.to_f32()) * size * 1.22)) } else { at.add(right.scale((k.to_f32() - (n - 1.0) * 0.5) * p * 6.0)) }
+        for row in 0..7u64 {
+            let bits = places.LETTERS[(l - 65).to_u64()][row]
+            let col: u64 = 0
+            while col < 5 {
+                if bits & (16u8 >> col.to_u8()) == 0 { col += 1; continue }
+                let from = col
+                while col < 5 && bits & (16u8 >> col.to_u8()) != 0 { col += 1 }
+                let (x0, x1) = ((from.to_f32() - 2.5) * p, (col.to_f32() - 2.5) * p)
+                let (y0, y1) = ((2.5 - row.to_f32()) * p, (3.5 - row.to_f32()) * p)
+                let c = [mid.add(right.scale(x0)).add(up.scale(y0)), mid.add(right.scale(x1)).add(up.scale(y0)), mid.add(right.scale(x1)).add(up.scale(y1)), mid.add(right.scale(x0)).add(up.scale(y1))]
+                m.quad(c[0], c[1], c[2], c[3], color, data)
+            }
+        }
+    }
+}
+/// Bulbs along a line.
+fn bulbs(mut m: engine.Mesh, a: math.Vec3, b: math.Vec3, gap: f32, r: f32) {
+    let n = std.num.max((b.sub(a).length() / gap).to_u32(), 1u32)
+    for k in 0..=n { places.lightpoint(mut m, a.lerp(b, k.to_f32() / n.to_f32()), r, AMBER, O_BULB) }
+}
+fn front_mesh(phone: bool) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let gap: f32 = if phone { 0.42 } else { 0.24 }
+    // The wall: granite below, stone above, going up in steps toward the middle.
+    slab(mut m, -12.0, -1.0, -0.25, 12.0, 4.9, 0.42, GRANITE, O_POLISHED)
+    for (x, y) in [(12.0f32, 11.0f32), (9.4, 12.6), (6.6, 14.2), (3.8, 15.6)] { slab(mut m, -x, 4.9, -0.25, x, y, 0.30 + (12.0 - x) * 0.022, STONE, O_STONE) }
+    // Fins of brass, taller to the middle, and between them dark glass lit a little from behind.
+    for k in 0..9u32 {
+        let x = (k.to_f32() - 4.0) * 1.72
+        let top = 14.6 - 0.62 * std.f32.abs(k.to_f32() - 4.0)
+        for j in 0..3u32 {
+            let w = (j.to_f32() - 1.0) * 0.13
+            slab(mut m, x + w - 0.04, 6.4, 0.42, x + w + 0.04, top + (if j == 1 { 0.45 } else { 0.0 }), 0.66 + (if j == 1 { 0.12 } else { 0.0 }), places.BRASS, O_BRASS)
+        }
+        if k < 8 {
+            let t = std.f32.min(top, 14.6 - 0.62 * std.f32.abs(k.to_f32() - 3.0)) - 0.6
+            slab(mut m, x + 0.36, 6.9, 0.40, x + 1.36, t, 0.52, [0.95, 0.60, 0.36, 1.0], [6.0, 0.4, 0.0, 0.10])
+            for j in 1..6u32 { slab(mut m, x + 0.36, 6.9 + (t - 6.9) * j.to_f32() / 6.0 - 0.03, 0.5, x + 1.36, 6.9 + (t - 6.9) * j.to_f32() / 6.0 + 0.03, 0.56, places.BRASS, O_BRASS) }
+        }
+    }
+    star(mut m, v3(0.0, 14.9, 0.60), 0.85, 0.30, 8, [0.95, 0.80, 0.50, 1.0], O_BRASS)
+    // Pines in relief at either end.
+    for s in [-1.0f32, 1.0] {
+        for k in 0..5u32 {
+            let f = k.to_f32()
+            places.triangle(mut m, v3(s * 9.6 - 0.95 + 0.15 * f, 6.4 + f * 0.8, 0.46), v3(s * 9.6 + 0.95 - 0.15 * f, 6.4 + f * 0.8, 0.46), v3(s * 9.6, 7.7 + f * 0.8, 0.56), places.BRASS, O_BRASS)
+        }
+    }
+
+    // The doors: five pairs, warm light behind bevelled glass, brass rays over them.
+    for k in 0..5u32 {
+        let x = (k.to_f32() - 2.0) * 2.05
+        slab(mut m, x - 0.92, 0.0, 0.40, x + 0.92, 2.42, 0.46, [1.0, 0.70, 0.40, 1.0], [6.0, 0.3, 0.0, 0.26])
+        for t in [-1.0f32, 1.0] {
+            slab(mut m, x + t * 0.88 - 0.07, 0.0, 0.42, x + t * 0.88 + 0.07, 2.50, 0.56, places.BRASS, O_BRASS)
+            slab(mut m, x + t * 0.055 - 0.05, 0.0, 0.42, x + t * 0.055 + 0.05, 2.42, 0.55, places.BRASS, O_BRASS)
+            slab(mut m, x + t * 0.20 - 0.018, 0.85, 0.55, x + t * 0.20 + 0.018, 1.35, 0.62, places.BRASS, O_BRASS)
+            // A star cut in each pane's lower panel.
+            star(mut m, v3(x + t * 0.46, 0.42, 0.47), 0.22, 0.08, 4, PLUM_DARK, O_PAINT)
+            slab(mut m, x + t * 0.46 - 0.38, 0.0, 0.42, x + t * 0.46 + 0.38, 0.14, 0.50, places.BRASS, O_BRASS)
+        }
+        slab(mut m, x - 0.95, 2.42, 0.40, x + 0.95, 2.54, 0.58, places.BRASS, O_BRASS)
+        slab(mut m, x - 0.86, 2.58, 0.40, x + 0.86, 3.62, 0.45, MILK, [6.0, 0.4, 0.0, 0.20])
+        for j in 0..7u32 {
+            let (s, c) = std.f32.sin_cos((j.to_f32() - 3.0) * 0.42)
+            m.tube(v3(x, 2.58, 0.48), v3(x + s * 0.98, 2.58 + c * 0.98, 0.48), 0.020, 0.014, 4, places.BRASS, O_BRASS)
+        }
+    }
+    // Showcases with the bill: rays, a moon, a line of dancers.
+    for s in [-1.0f32, 1.0] {
+        let x = s * 7.6
+        slab(mut m, x - 1.55, -1.0, 0.3, x + 1.55, 3.95, BAY, GRANITE, O_POLISHED)
+        slab(mut m, x - 1.62, 3.95, 0.3, x + 1.62, 4.08, BAY + 0.07, places.BRASS, O_BRASS)
+        slab(mut m, x - 1.0, 0.75, BAY + -0.020, x + 1.0, 3.35, BAY + 0.120, places.BRASS, O_BRASS)
+        slab(mut m, x - 0.88, 0.87, BAY + 0.080, x + 0.88, 3.23, BAY + 0.140, if s < 0.0 { [0.12, 0.22, 0.45, 1.0] } else { [0.55, 0.12, 0.20, 1.0] }, O_PANEL)
+        places.orb(mut m, v3(x + 0.34, 2.46, BAY + 0.130), v3(0.30, 0.30, 0.03), 14, 6, MILK, [6.0, 0.4, 0.0, 0.55])
+        for j in 0..6u32 {
+            let px = x - 0.66 + j.to_f32() * 0.265
+            // A body, a skirt, a leg flung up, all the same.
+            places.triangle(mut m, v3(px - 0.05, 1.86, BAY + 0.155), v3(px + 0.05, 1.86, BAY + 0.155), v3(px, 1.58, BAY + 0.155), MILK, [6.0, 0.4, 0.0, 0.5])
+            places.triangle(mut m, v3(px - 0.10, 1.50, BAY + 0.155), v3(px + 0.10, 1.50, BAY + 0.155), v3(px, 1.70, BAY + 0.155), AMBER, [6.0, 0.4, 0.0, 0.6])
+            m.tube(v3(px - 0.03, 1.52, BAY + 0.155), v3(px - 0.03, 1.14, BAY + 0.155), 0.018, 0.010, 4, MILK, [6.0, 0.4, 0.0, 0.5])
+            m.tube(v3(px + 0.03, 1.54, BAY + 0.155), v3(px + 0.19, 1.93, BAY + 0.155), 0.018, 0.010, 4, MILK, [6.0, 0.4, 0.0, 0.5])
+            places.orb(mut m, v3(px, 1.93, BAY + 0.155), v3(0.036, 0.042, 0.01), 7, 4, MILK, [6.0, 0.4, 0.0, 0.5])
+        }
+        letters(mut m, "FIRST", v3(x - 0.28, 2.88, BAY + 0.155), v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), 0.17, MILK, [6.0, 0.4, 0.0, 0.7])
+        letters(mut m, "SNOW", v3(x - 0.28, 2.64, BAY + 0.155), v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), 0.17, MILK, [6.0, 0.4, 0.0, 0.7])
+        bulbs(mut m, v3(x - 0.94, 0.81, BAY + 0.150), v3(x - 0.94, 3.29, BAY + 0.150), gap, 0.028)
+        bulbs(mut m, v3(x + 0.94, 0.81, BAY + 0.150), v3(x + 0.94, 3.29, BAY + 0.150), gap, 0.028)
+    }
+
+    // The marquee: a long tray in three steps, its edges running with bulbs, the bill on milk glass.
+    let (x, y, z) = (MARQUEE_X, MARQUEE_Y, MARQUEE_Z)
+    slab(mut m, -x, y, 0.3, x, y + 0.16, z, places.BRASS, O_BRASS)
+    slab(mut m, -x + 0.1, y + 0.16, 0.3, x - 0.1, y + 1.24, z - 0.1, PLUM_DARK, O_PAINT)
+    slab(mut m, -x, y + 1.24, 0.3, x, y + 1.38, z, places.BRASS, O_BRASS)
+    slab(mut m, -5.2, y + 1.38, 0.3, 5.2, y + 1.62, z - 0.5, PLUM_DARK, O_PAINT)
+    slab(mut m, -4.7, y + 1.62, 0.3, 4.7, y + 1.74, z - 0.75, places.BRASS, O_BRASS)
+    slab(mut m, -x + 0.35, y + 0.27, z - 0.12, x - 0.35, y + 1.13, z - 0.05, MILK, O_PANEL)
+    let (right, up) = (v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0))
+    letters(mut m, "FIRST SNOW", v3(-3.15, y + 0.70, z - 0.035), right, up, 0.62, INK, O_PAINT)
+    letters(mut m, "THE FROSTLARKS", v3(3.15, y + 0.70, z - 0.035), right, up, 0.42, INK, O_PAINT)
+    star(mut m, v3(0.0, y + 0.70, z - 0.04), 0.34, 0.12, 6, [0.72, 0.12, 0.18, 1.0], O_PAINT)
+    for s in [-1.0f32, 1.0] {
+        slab(mut m, std.f32.min(s * (x - 0.04), s * (x - 0.11)), y + 0.27, 0.8, std.f32.max(s * (x - 0.04), s * (x - 0.11)), y + 1.13, z - 0.4, MILK, O_PANEL)
+        letters(mut m, "FIRST SNOW", v3(s * (x - 0.02), y + 0.70, 2.65), v3(0.0, 0.0, -s), up, 0.44, INK, O_PAINT)
+        bulbs(mut m, v3(s * (x + 0.02), y + 0.08, 0.6), v3(s * (x + 0.02), y + 0.08, z), gap, 0.045)
+        bulbs(mut m, v3(s * (x + 0.02), y + 1.31, 0.6), v3(s * (x + 0.02), y + 1.31, z), gap, 0.045)
+    }
+    bulbs(mut m, v3(-x, y + 0.08, z + 0.03), v3(x, y + 0.08, z + 0.03), gap, 0.045)
+    bulbs(mut m, v3(-x, y + 1.31, z + 0.03), v3(x, y + 1.31, z + 0.03), gap, 0.045)
+    bulbs(mut m, v3(-4.7, y + 1.68, z - 0.72), v3(4.7, y + 1.68, z - 0.72), gap, 0.040)
+    // Its name stands on it.
+    letters(mut m, "MERRIWICK", v3(0.0, y + 2.62, z - 0.95), right, up, 1.10, [1.0, 0.46, 0.34, 1.0], O_TUBE)
+    letters(mut m, "MERRIWICK", v3(0.03, y + 2.60, z - 1.01), right, up, 1.12, PLUM_DARK, O_PAINT)
+    for k in 0..6u32 { m.tube(v3((k.to_f32() - 2.5) * 1.6, y + 1.7, z - 1.03), v3((k.to_f32() - 2.5) * 1.6, y + 3.1, z - 1.03), 0.03, 0.03, 4, places.BRASS, O_BRASS) }
+    // Underneath, a ceiling of bulbs in rays.
+    let rows: u32 = if phone { 5 } else { 8 }
+    let cols: u32 = if phone { 15 } else { 27 }
+    for j in 0..rows { for k in 0..cols {
+        let bx = (k.to_f32() - (cols - 1).to_f32() * 0.5) * (2.0 * x - 0.8) / (cols - 1).to_f32()
+        places.lightpoint(mut m, v3(bx, y - 0.03, 0.8 + j.to_f32() * (z - 1.2) / (rows - 1).to_f32()), 0.045, AMBER, [6.0, 0.3, 0.0, 1.1])
+    } }
+
+    // The blade: a tall fin over the avenue, its name down both sides.
+    let bx: f32 = 9.0
+    slab(mut m, bx - 0.20, 5.6, 0.3, bx + 0.20, 17.2, 2.0, PLUM_DARK, O_PAINT)
+    slab(mut m, bx - 0.26, 5.4, 0.3, bx + 0.26, 5.62, 2.12, places.BRASS, O_BRASS)
+    slab(mut m, bx - 0.26, 17.2, 0.3, bx + 0.26, 17.4, 2.12, places.BRASS, O_BRASS)
+    slab(mut m, bx - 0.14, 17.4, 0.5, bx + 0.14, 18.0, 1.7, places.BRASS, O_BRASS)
+    for s in [-1.0f32, 1.0] {
+        letters(mut m, "MERRIWICK", v3(bx + s * 0.215, 11.4, 1.18), v3(0.0, 0.0, -s), up, 0.98, [1.0, 0.80, 0.50, 1.0], O_TUBE, true)
+        for e in [0.42f32, 1.94] { bulbs(mut m, v3(bx + s * 0.21, 5.8, e), v3(bx + s * 0.21, 17.0, e), gap * 1.3, 0.042) }
+    }
+
+    // The kiosk: eight sides of plum and brass, open to the front from the waist up.
+    let at = v3(BOOTH_X, 0.0, BOOTH_Z)
+    for k in 0..8u32 {
+        let a = (k.to_f32() - 0.5) * TAU / 8.0
+        let b = (k.to_f32() + 0.5) * TAU / 8.0
+        let (p, q) = (at.add(corner(a)), at.add(corner(b)))
+        let top = v3(0.0, 1.0, 0.0)
+        m.quad(p, q, q.add(top), p.add(top), PLUM_DARK, O_PAINT)
+        // A fan of brass on each side.
+        let mid = p.lerp(q, 0.5).add(p.lerp(q, 0.5).sub(at).normalize_or_zero().scale(0.012))
+        for j in 0..5u32 {
+            let (s, c) = std.f32.sin_cos((j.to_f32() - 2.0) * 0.36)
+            m.tube(mid.add(v3(0.0, 0.18, 0.0)), mid.add(q.sub(p).scale(s * 0.62)).add(v3(0.0, 0.18 + 0.66 * c, 0.0)), 0.012, 0.012, 4, places.BRASS, O_BRASS)
+        }
+        m.tube(p.add(top), p.add(v3(0.0, 2.25, 0.0)), 0.028, 0.028, 5, places.BRASS, O_BRASS)
+        let edge = at.add(corner(a).scale(1.10)).add(top)
+        let edge2 = at.add(corner(b).scale(1.10)).add(top)
+        m.quad(edge, edge2, edge2.add(v3(0.0, 0.05, 0.0)), edge.add(v3(0.0, 0.05, 0.0)), places.BRASS, O_BRASS)
+        places.triangle(mut m, edge.add(v3(0.0, 0.05, 0.0)), edge2.add(v3(0.0, 0.05, 0.0)), at.add(v3(0.0, 1.045, 0.0)), places.BRASS, O_BRASS)
+        // The roof, in two tiers of light.
+        let (o, u) = (at.add(corner(a).scale(1.16)), at.add(corner(b).scale(1.16)))
+        m.quad(o.add(v3(0.0, 2.22, 0.0)), u.add(v3(0.0, 2.22, 0.0)), u.add(v3(0.0, 2.52, 0.0)), o.add(v3(0.0, 2.52, 0.0)), MILK, O_PANEL)
+        places.triangle(mut m, u.add(v3(0.0, 2.22, 0.0)), o.add(v3(0.0, 2.22, 0.0)), at.add(v3(0.0, 2.24, 0.0)), AMBER, [6.0, 0.4, 0.0, 0.22])
+        places.triangle(mut m, o.add(v3(0.0, 2.52, 0.0)), u.add(v3(0.0, 2.52, 0.0)), at.add(v3(0.0, 2.86, 0.0)), PLUM_DARK, O_PAINT)
+        bulbs(mut m, o.add(v3(0.0, 2.53, 0.0)), u.add(v3(0.0, 2.53, 0.0)), gap, 0.026)
+    }
+    places.round_light(mut m, at.add(v3(0.0, 2.92, 0.0)), 0.09, AMBER, O_BULB)
+    letters(mut m, "TICKETS", at.add(v3(0.0, 2.37, 0.99)), right, up, 0.17, INK, O_PAINT)
+
+    // Ropes that lead to the middle doors, and the plum runner between.
+    slab(mut m, -1.5, -0.02, 0.45, 1.5, 0.022, 6.2, PLUM_DARK, [4.0, 0.9, 0.0, 0.25])
+    for s in [-1.0f32, 1.0] {
+        for k in 0..3u32 {
+            let p = v3(s * 1.72, 0.0, 1.9 + k.to_f32() * 1.7)
+            m.tube(p, p.add(v3(0.0, 0.03, 0.0)), 0.16, 0.15, 12, places.BRASS, O_BRASS)
+            m.tube(p, p.add(v3(0.0, 0.95, 0.0)), 0.024, 0.024, 6, places.BRASS, O_BRASS)
+            places.round_light(mut m, p.add(v3(0.0, 0.99, 0.0)), 0.045, places.BRASS, O_BRASS)
+            if k < 2 {
+                for j in 0..8u32 {
+                    let (u0, u1) = (j.to_f32() / 8.0, (j + 1).to_f32() / 8.0)
+                    m.tube(p.add(v3(0.0, 0.90 - 0.9 * u0 * (1.0 - u0), 1.7 * u0)), p.add(v3(0.0, 0.90 - 0.9 * u1 * (1.0 - u1), 1.7 * u1)), 0.022, 0.022, 5, PLUM, [4.0, 0.8, 0.0, 0.2])
+                }
+            }
+        }
+    }
+    m
+}
+/// A corner of the kiosk, from its middle; angle 0 faces the street.
+fn corner(a: f32) -> math.Vec3 { let (s, c) = std.f32.sin_cos(a); v3(s * 0.95, 0.0, c * 0.95) }
+
+fn ticket_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let paper: [f32; 4] = [0.0, 0.8, 0.0, 0.0]
+    slab(mut m, -0.038, 0.030, -0.075, 0.038, 0.0315, 0.075, [0.95, 0.86, 0.66, 1.0], paper)
+    slab(mut m, -0.032, 0.0316, -0.020, 0.032, 0.0320, 0.066, PLUM, paper)
+    slab(mut m, -0.026, 0.0321, -0.012, 0.026, 0.0324, 0.058, [0.95, 0.86, 0.66, 1.0], paper)
+    slab(mut m, -0.032, 0.0316, -0.066, 0.032, 0.0320, -0.032, PLUM, paper)
+    m
+}
+
+/// A place in the front's space, in the world.
+fn Show.before(m: Show, p: math.Vec3) -> math.Vec3 {
+    let (x, z) = outside(p.x, p.z)
+    v3(x.to_f32(), m.ground + p.y, z.to_f32())
+}
+
+// ---- On the sidewalk ----
+
+/// The sale: asked, told, the ticket held out, and in the hand (s).
+const OFFERED: f32 = 1.3
+const HANDED: f32 = 2.2
+
+fn Show.street(mut m: Show, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    // Coming out of the dark.
+    if s.dark > 0.0 { s.dark = std.f32.max(1.0 - ease(0.1, 1.3, m.t), 0.0) }
+    let far = quests.away(me, FRONT_X, FRONT_Z)
+    if far > 120.0 {
+        m.greeted = false
+        if s.active == quests.SHOW { s.goal("The Merriwick, Sixth Avenue at 51st Street: your ticket's good") }
+        m.hold(mut me)
+        return
+    }
+    if m.ground == 0.0 || (m.t % 3.0 < s.dt && far > 14.0) {
+        let (x, z) = outside(0.0, 3.0)
+        if world.terrain_under(x, 60.0, z, 75.0) is .Some(f) { m.ground = f.y }
+        if m.ground == 0.0 { return }
+    }
+    if m.step == TICKET && far < 60.0 { m.send_for(s) }
+    let (bx, bz) = outside(BOOTH_X, BOOTH_Z + 0.4)
+    let (ux, uz) = outside(USHER_X, USHER_Z)
+    if m.sale >= 0.0 {
+        m.sale += s.dt
+        if m.sale > HANDED {
+            m.sale = -1.0
+            m.step = TICKET
+            m.ticket = true
+            m.greeted = false
+            s.begin(quests.SHOW)
+            m.keep(mut s)
+            if m.sounds.ticket != 0 { let _ = s.play_here(m.sounds.ticket, 0.5, 1.0) }
+        }
+    } else if m.step == NOTHING && !me.fly {
+        if quests.at(me, bx, bz, 2.6) {
+            if m.sounds.ticket == 0 { m.sounds.ticket = s.sound("market_paper") }
+            if s.prompt(if m.seen == 0 { "Buy a ticket" } else { "Buy a ticket again" }) {
+                s.hush()
+                s.say("The box office", if m.seen == 0 { "One for First Snow? You're in luck, there's a seat left on the aisle." } else { "Back again? So is half the balcony. Same seat?" })
+                m.send_for(s)
+                m.sale = 0.0
+            }
+        } else if quests.at(me, ux, uz, 3.0) && !m.greeted && s.quiet() {
+            m.greeted = true
+            s.say("The usher", "Good evening! Tickets are at the kiosk, just there.")
+        }
+    } else if m.step == TICKET {
+        if s.active == quests.SHOW { s.goal("Show your ticket at the door") }
+        if quests.at(me, ux, uz, 3.0) {
+            if s.prompt("Show your ticket") {
+                s.hush()
+                s.say("The usher", "Thank you. Enjoy the show!")
+                s.begin(quests.SHOW)
+                m.keep(mut s)
+                m.go(GOING_IN)
+            }
+        }
+    }
+    m.hold(mut me)
+}
+/// The ticket in the hand while it's any good, and only then is the hand ours.
+fn Show.hold(mut m: Show, mut me: player.Player) {
+    let want = m.ticket && m.place == STREET && m.step == TICKET && m.ground != 0.0 && quests.away(me, FRONT_X, FRONT_Z) < 40.0
+    if want && me.hands.right.carry == .None {
+        me.hands.right.carry = .Palm
+        m.holding = true
+    }
+    if !want && m.holding {
+        me.hands.right.carry = .None
+        m.holding = false
+    }
+}
+
+/// What one can't walk through.
+pub fn Show.near(m: Show, x: f64, z: f64, mut things: Vec<player.Obstacle>) {
+    if m.place != STREET || m.front is .None || std.f64.abs(x - FRONT_X) > 20.0 || std.f64.abs(z - FRONT_Z) > 20.0 { return }
+    let put: [(f32, f32, f32, f32); 6] = [(-7.6, 0.8, 1.55, BAY - 0.8), (7.6, 0.8, 1.55, BAY - 0.8), (BOOTH_X, BOOTH_Z, 0.95, 0.95), (0.0, 0.10, 12.0, 0.45), (-1.72, 3.6, 0.10, 1.85), (1.72, 3.6, 0.10, 1.85)]
+    for (along, off, half_x, half_z) in put {
+        let (ox, oz) = outside(along, off)
+        things.push(player.Obstacle { x: ox, z: oz, half_x, half_z, yaw: FRONT_YAW, low: m.ground - 1.0, high: m.ground + (if off > 3.0 && along * along < 9.0 { 1.0f32 } else { 3.0 }) })
+    }
+}
+
+/// Everyone and everything, wherever we are.
+pub fn Show.draw(mut m: Show, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32, dt: f32) needs { engine.Host } {
+    let cam = me.cam
+    // The hall, once its dancers are here and it's dark.
+    if m.house is .None && m.shapes.len() > 0 && (m.place == GOING_IN && s.dark >= 1.0 || s.cue is .Some(_)) {
+        m.house = .Some(House.new(mut r, m.shapes))
+        m.shapes = []
+    }
+    if (m.place == AISLE_WALK || m.place == SEATED || m.place == GOING_OUT) && m.house is .Some(_) {
+        m.inside(mut s, mut r, mut crowd, me, dt)
+        return
+    }
+    s.room = .None
+    if std.mem.take(mut m.house) is .Some(h) {
+        h.dark(mut r)
+        m.house = .Some(move h)
+    }
+    let far = std.f64.sqrt((cam.x - FRONT_X) * (cam.x - FRONT_X) + (cam.z - FRONT_Z) * (cam.z - FRONT_Z)).to_f32()
+    if far > 420.0 || m.ground == 0.0 { return }
+    if m.front is .None {
+        let material = r.material("places_material", engine.MaterialOptions { two_sided: true })
+        let part = engine.Part { mesh: engine.upload(front_mesh(r.tier.level == 0)), material }
+        let set = r.set_new(engine.SetSpec { levels: [engine.Level { far: 460.0, parts: [part] }], center: v3(0.0, 8.0, 2.0), radius: 17.0, shadow_far: 160.0 })
+        let out: Vec<f32> = []
+        engine.Inst.standing(m.before(v3(0.0, 0.0, 0.0)), FRONT_YAW).push_to(mut out)
+        r.set_block(set, 0, move out)
+        m.front = .Some(Front { set, ticket: quests.Thing.new(mut r, material, ticket_mesh(), 0.2, 30.0) })
+    }
+    if night > 0.03 && far < 130.0 {
+        let k = night * ease(130.0, 100.0, far)
+        for (x, y, z, reach, much) in [(-5.0f32, 4.2f32, 2.6f32, 11.0f32, 9.0f32), (0.0, 4.2, 2.6, 11.0, 9.0), (5.0, 4.2, 2.6, 11.0, 9.0), (0.0, 5.4, 7.4, 15.0, 16.0), (BOOTH_X, 2.05, BOOTH_Z, 3.2, 1.3)] {
+            let at = m.before(v3(x, y, z))
+            r.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach, color: v3(1.0, 0.70, 0.40).scale(much * k) })
+        }
+    }
+    if far > 90.0 { return }
+    let rig = crowd.rig.ready()
+    let (px, pz) = (me.x.to_f32(), me.z.to_f32())
+    // The box office: a cardigan and a knitted hat, elbows near the counter.
+    let desk = m.before(v3(BOOTH_X, 0.0, BOOTH_Z - 0.12))
+    let seller = people.Outfit { coat: 0x5b2a45, skin: 0xb97754, cut: 0, hat: 1, scarf: true, seed: 0.62, scale: 0.92, width: 0.94 }
+    let give = if m.sale >= 0.0 { ease(0.7, OFFERED, m.sale) * (1.0 - ease(HANDED, HANDED + 0.1, m.sale)) } else { 0.0 }
+    let pose: Option<figure.Pose> = if rig && crowd.due(desk, cam, m.frame) { .Some(clerk(crowd.rig, m.time, give, heading(desk, px, pz) )) } else { .None }
+    crowd.act(r, cam, desk, FRONT_YAW, seller, move pose)
+    // The usher by the middle doors, in plum with brass buttons.
+    let post = m.before(v3(USHER_X, 0.0, USHER_Z))
+    let usher = usher_look()
+    let close = ease(6.0, 3.5, std.f32.hypot(px - post.x, pz - post.z))
+    let pose: Option<figure.Pose> = if rig && crowd.due(post, cam, m.frame) { .Some(doorman(crowd.rig, m.time, close * (if m.step == TICKET { 1.0 } else { 0.0 }), heading(post, px, pz) * close)) } else { .None }
+    crowd.act(r, cam, post, FRONT_YAW, usher, move pose)
+    m.frame += 1
+    // The ticket: over the counter, then in the hand.
+    if std.mem.take(mut m.front) is .Some(f) {
+        if give > 0.4 && rig {
+            let at = m.before(v3(BOOTH_X, 1.17, BOOTH_Z + 0.52))
+            f.ticket.put(at, ry(FRONT_YAW).mul(rx(0.5)), 1.0, places.WHITE)
+        }
+        if m.holding && me.hands.right.holds() {
+            let (at, turn) = me.hands.right.grip()
+            f.ticket.put(at, turn, 1.0, places.WHITE)
+        }
+        f.ticket.send(mut r)
+        m.front = .Some(move f)
+    }
+}
+fn usher_look() -> people.Outfit { people.Outfit { coat: 0x57192f, skin: 0xdba381, cut: 0, hat: 0, scarf: false, seed: 0.24, scale: 0.97, width: 0.94 } }
+/// How far to the side (radians, + to their left) the player is for somebody at the front.
+fn heading(at: math.Vec3, px: f32, pz: f32) -> f32 { std.f32.clamp(short(FRONT_YAW, std.f32.atan2(px - at.x, pz - at.z)), -1.0, 1.0) }
+
+fn clerk(r: figure.Rig, t: f32, give: f32, look: f32) -> figure.Pose {
+    let pose = people.standing(r, t)
+    for side in [1.0f32, -1.0] {
+        let arm = if side > 0.0 { figure.ARM_L } else { figure.ARM_R }
+        let rest = v3(side * 0.20, 1.14, 0.36)
+        let to = if side < 0.0 { rest.lerp(v3(-0.03, 1.30, 0.62), give) } else { rest }
+        r.reach(mut pose, arm, to, v3(side, -0.8, -0.4))
+        r.set_turn(mut pose, arm + 2, ry(-side * 1.45).mul(r.rest_turn(arm + 2)))
+    }
+    r.set_turn(mut pose, figure.HEAD, ry(look * 0.8).mul(rx(0.10 + 0.03 * std.f32.sin(t * 0.7))).mul(r.rest_turn(figure.HEAD)))
+    pose
+}
+/// Hands behind the back; one comes forward for a ticket.
+fn doorman(r: figure.Rig, t: f32, offer: f32, look: f32) -> figure.Pose {
+    let pose = people.standing(r, t)
+    for side in [1.0f32, -1.0] {
+        let arm = if side > 0.0 { figure.ARM_L } else { figure.ARM_R }
+        let rest = v3(side * 0.07, 1.00, -0.20)
+        let to = if side > 0.0 { rest.lerp(v3(0.26, 1.10, 0.34), offer) } else { rest }
+        r.reach(mut pose, arm, to, v3(side, 0.0, -0.6 + 0.2 * offer))
+    }
+    r.set_turn(mut pose, figure.HEAD, ry(look * 0.9).mul(rx(0.02 + 0.02 * std.f32.sin(t * 0.6))).mul(r.rest_turn(figure.HEAD)))
+    pose
+}
+
+/// A frame of the hall.
+fn Show.inside(mut m: Show, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, dt: f32) needs { engine.Host } {
+    let .Some(h) = std.mem.take(mut m.house) else { return }
+    let (ox, oz) = m.origin()
+    h.x = ox
+    h.y = DOWN_THERE
+    h.z = oz
+    let rig = crowd.rig.ready()
+    s.room = .Some(h.draw(mut r, crowd, me.cam, m.clock, m.time, if m.held { 0.0 } else { dt }))
+    if rig {
+        // The usher ahead, down the aisle; then waits by the row until one sits, and goes back up.
+        let speed = PACE
+        let since = if m.place == AISLE_WALK { 0.0 } else { m.t }
+        if since < 14.0 {
+            let ahead = std.f32.max(TOP_Z - 1.5 - m.walked, SEAT_Z - 1.55)
+            let back = std.f32.max(since - 1.6, 0.0) * speed
+            let z = ahead + back
+            let going = if m.place == AISLE_WALK { if TOP_Z - 1.5 - m.walked > SEAT_Z - 1.55 { ease(0.2, 1.2, m.t) } else { 0.0 } } else if since > 1.6 { 1.0 } else { 0.0 }
+            let pose = if going > 0.02 { crowd.rig.stride(speed, (m.walked + back) * crowd.rig.stride_rate(speed) / speed) } else { doorman(crowd.rig, m.time, if m.place == AISLE_WALK { 1.0 } else { 1.0 - ease(0.4, 1.4, since) }, 0.0) }
+            let yaw: f32 = if m.place == AISLE_WALK { if going > 0.02 { 3.1415927 } else { 1.2 } } else if since > 1.6 { 0.0 } else { 1.2 }
+            crowd.act(r, me.cam, h.at(v3(-AISLE - 0.12, floor_at(z), z)), yaw, usher_look(), .Some(move pose))
+        }
+        m.body = .Some(if m.place == AISLE_WALK { crowd.rig.stride(PACE, m.walked * crowd.rig.stride_rate(PACE) / PACE) } else { sitter(crowd.rig, 3, m.time, 0.0) })
+    }
+    m.house = .Some(move h)
+}

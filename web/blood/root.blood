@@ -101,8 +101,32 @@ pub fn file_ready(handle: u64, id: u32, data: [u8]) needs { engine.Host } {
         1 => { g.people.file(mut g.renderer, id, data) }
         3 => { g.trees.file(mut g.renderer, data) }
         7 => { g.quests.kept(data) }
+        8 => { g.quests.file(id, data) }
         _ => {}
     }
+}
+
+/// The city's moving things and lights, on a frame out of doors.
+fn Game.streets(mut g: Game, cam: engine.Camera, light: engine.Light, dt: f32) needs { engine.Host } {
+    g.people.update(mut g.renderer, g.world, cam, g.hour, dt)
+    g.lamps.shine(mut g.renderer, cam, light.night)
+    g.cars.draw(mut g.renderer, g.traffic, cam, light.night)
+    g.props.update(mut g.renderer, g.world, cam, light.night)
+    let screen_time = (g.renderer.time + dt.to_f64()).to_f32()
+    screens.Screens.shine(mut g.renderer, cam, light.night, screen_time)
+    g.trees.shine(mut g.renderer, cam, light.night)
+    g.places.update(mut g.renderer, mut g.world, cam, light.night, dt)
+}
+fn Game.hear(mut g: Game, cam: engine.Camera, dt: f32) needs { engine.Host } {
+    g.sounds.update(audio.Facts {
+        x: cam.x, z: cam.z, yaw: cam.yaw
+        height: if g.me.fly { std.f32.max(cam.y.to_f32() - 16.0, 0.0) } else { 0.0 }
+        speed: if g.me.fly { 0.0 } else { g.me.facts.speed }
+        grounded: g.me.facts.grounded && !g.me.fly
+        on_bike: g.me.on_bike, pedalling: g.me.facts.pedalling > 0.0, braking: g.me.facts.braking > 0.1, bell: g.me.facts.bell
+        foot_fall: g.me.facts.foot_fall, surface: g.me.facts.surface, landed: g.me.facts.landed, jolt: g.me.facts.jolt, skidding: g.me.facts.skidding
+        hour: g.hour, falling: g.weather.falling, snow_cover: g.weather.snow_cover, wet: g.weather.wet
+    }, dt)
 }
 
 @export("game_frame")
@@ -134,11 +158,13 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     if !g.me.fly && !g.alone {
         for c in g.traffic.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: c.x.to_f64(), z: c.z.to_f64(), half_x: c.half_width, half_z: c.half_length, yaw: c.yaw, vx: c.vx, vz: c.vz, low: c.y, high: c.y + c.height }) }
         g.places.near(g.me.x, g.me.z, 6.0, mut things)
+        g.quests.near(g.me.x, g.me.z, mut things)
         for o in g.people.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: o.x.to_f64(), z: o.z.to_f64(), half_x: 0.06, half_z: 0.06, low: o.y, high: o.y + 1.7 }) }
     }
-    g.quests.update(mut g.input, mut g.me, g.world, g.places, dt)
+    g.quests.update(mut g.input, mut g.me, g.world, g.places, g.hour, dt)
     g.me.update(g.world, g.input, g.weather, things.view_of(), g.fov, dt)
     g.quests.film(mut g.me, dt)
+    if std.mem.take(mut g.quests.stage.hour) is .Some(h) { g.hour = h }
     if !g.me.fly && !g.me.on_bike && !g.me.led.on && !g.alone { g.people.bump(g.world, mut g.me.x, g.me.y, mut g.me.z, dt) }
     let cam = g.me.cam
     g.world.update(cam.x, cam.z)
@@ -155,26 +181,21 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     }
     g.world.gone.clear()
     let light = engine.light_at(g.hour, g.weather)
+    let weather = g.weather
+    // In a room of a quest's own there's no city to draw, light or hear.
+    let inside = false
+    if g.quests.stage.room is .Some(q) {
+        inside = true
+        light = q.light
+        weather = q.weather
+    }
+    g.renderer.indoors = inside
+    light.exposure *= 1.0 - g.quests.stage.dark
     g.me.draw(mut g.renderer, g.world, mut g.people, light.night, dt)
     g.quests.draw(mut g.renderer, g.world, mut g.people, g.me, g.places, light.night, dt)
-    g.people.update(mut g.renderer, g.world, cam, g.hour, dt)
-    g.lamps.shine(mut g.renderer, cam, light.night)
-    g.cars.draw(mut g.renderer, g.traffic, cam, light.night)
-    g.props.update(mut g.renderer, g.world, cam, light.night)
-    let screen_time = (g.renderer.time + dt.to_f64()).to_f32()
-    screens.Screens.shine(mut g.renderer, cam, light.night, screen_time)
-    g.trees.shine(mut g.renderer, cam, light.night)
-    g.places.update(mut g.renderer, mut g.world, cam, light.night, dt)
-    g.renderer.draw(g.world, cam, g.hour, light, g.weather, dt)
-    g.sounds.update(audio.Facts {
-        x: cam.x, z: cam.z, yaw: cam.yaw
-        height: if g.me.fly { std.f32.max(cam.y.to_f32() - 16.0, 0.0) } else { 0.0 }
-        speed: if g.me.fly { 0.0 } else { g.me.facts.speed }
-        grounded: g.me.facts.grounded && !g.me.fly
-        on_bike: g.me.on_bike, pedalling: g.me.facts.pedalling > 0.0, braking: g.me.facts.braking > 0.1, bell: g.me.facts.bell
-        foot_fall: g.me.facts.foot_fall, surface: g.me.facts.surface, landed: g.me.facts.landed, jolt: g.me.facts.jolt, skidding: g.me.facts.skidding
-        hour: g.hour, falling: g.weather.falling, snow_cover: g.weather.snow_cover, wet: g.weather.wet
-    }, dt)
+    if inside { g.people.only_cast(mut g.renderer) } else { g.streets(cam, light, dt) }
+    g.renderer.draw(g.world, cam, g.hour, light, weather, dt)
+    if inside { g.sounds.shut_out() } else { g.hear(cam, dt) }
     g.report_in -= dt
     if g.report_in <= 0.0 {
         g.report_in = 0.25

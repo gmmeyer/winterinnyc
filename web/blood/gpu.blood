@@ -33,6 +33,8 @@ pub extern service Host {
     fn sound_play(id: u32, gain: f32, rate: f32, pan: f32, looped: u32) -> u32 = "host_sound_play"
     fn sound_set(voice: u32, gain: f32, rate: f32, pan: f32) = "host_sound_set"
     fn sound_stop(voice: u32, fade: f32) = "host_sound_stop"
+    /// How far into its file a voice is, as heard now (s); below 0 once it has ended.
+    fn sound_at(voice: u32) -> f32 = "host_sound_at"
 }
 
 /// GPUBufferUsage bits.

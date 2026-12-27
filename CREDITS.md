@@ -182,6 +182,15 @@ Each file's Commons page is in `tools/reference/views.json` (`photo.page`).
   invented brands, lettered in Overpass (SIL Open Font License 1.1). The sign and street name images beside them are
   conversions of `assets/signs`.
 
+## The winter web game's holiday show
+
+- "First Snow", the Frostlarks and the Merriwick are invented, with choreography, costumes, hall and scenery made for this game by
+  code (`web/blood/show*.blood`, `web/tools/show_dancer.py`). Nothing downloaded.
+- Music (`web/public/audio/show_music.m4a`): arranged and synthesized by `tools/winter/show_music.py`, with no samples or recordings. The
+  overture and bridges are original. The tunes are in the public domain: "Good King Wenceslas" ("Tempus adest floridum", Piae
+  Cantiones, 1582), "God Rest Ye Merry, Gentlemen" (traditional English), "Jingle Bells" (James Pierpont, 1857) and "Joy to the
+  World" ("Antioch", Lowell Mason, 1839). The applause, bells and taps are synthesized too.
+
 ## Engine
 
 - Godot Engine 4.7 (MIT license), https://godotengine.org.

@@ -1,0 +1,362 @@
+/// An evening at the Merriwick: a music hall of our own on Sixth Avenue, and its holiday show, "First Snow", danced by the
+/// Frostlarks. All of it made up here, names, steps, costumes and scenery.
+///
+/// One buys a ticket at the booth on the sidewalk, an usher tears it at the door and leads the way down the aisle, and from the seat
+/// (or the balcony, or the wings) one watches the show, which is a little under three minutes. Then it's evening outside.
+///
+/// show_front.blood is the outside, show_hall.blood the inside, show_stage.blood the lights and who's on; show_steps.blood and
+/// show_pose.blood are the dance. The hall is only shaped when somebody goes in: a room of its own (quests.Stage.room), far under
+/// the street, during which the city isn't drawn.
+namespace show
+
+/// In the middle of the front: the sidewalk before the doors, and which way the front faces (as the tiles have it).
+const FRONT_X: f64 = 469.60
+const FRONT_Z: f64 = -325.90
+const FRONT_YAW: f32 = 1.0647
+/// How far under the street the hall is (m).
+const DOWN_THERE: f64 = -200.0
+/// The player's seat, on the aisle of the sixth row.
+const SEAT_X: f32 = -4.76
+const SEAT_Z: f32 = 9.50
+/// Where the usher starts down the aisle.
+const TOP_Z: f32 = 21.0
+const PACE: f32 = 1.45
+/// Settling in before the music (s).
+const BEFORE: f32 = 5.0
+
+// Where the player is.
+const STREET: u32 = 0
+const GOING_IN: u32 = 1
+const AISLE_WALK: u32 = 2
+const SEATED: u32 = 3
+const GOING_OUT: u32 = 4
+// How far the story is.
+const NOTHING: u32 = 0
+const TICKET: u32 = 1
+
+const VIEWS: u32 = 4
+
+@derive(Copy)
+struct Sounds { on: bool = false, music: u32 = 0, ticket: u32 = 0 }
+
+pub struct Show {
+    step: u32
+    seen: u32
+    place: u32
+    /// Seconds in that place.
+    t: f32
+    /// The music's clock (s; below 0 it hasn't begun), and the voice that plays it.
+    clock: f32
+    voice: u32
+    /// From where one watches: the seat, the balcony, the wings, and cameras that follow.
+    view: u32
+    /// The opera glasses, 0..1.
+    glasses: f32
+    /// Rehearsing (tools): the clock stands still.
+    held: bool
+    ticket: bool
+    asked: bool
+    greeted: bool
+    sat: bool
+    /// Buying: seconds since asked (below 0: not now).
+    sale: f32
+    /// dancers.bin.
+    shapes: Vec<u8>
+    sent_for: bool
+    house: Option<House>
+    front: Option<Front>
+    ground: f32
+    sounds: Sounds
+    time: f32
+    /// The player's own body, as last posed, and the usher's walk.
+    body: Option<figure.Pose>
+    walked: f32
+    holding: bool
+    frame: u64
+}
+pub fn Show.new() -> Show {
+    Show { step: NOTHING, seen: 0, place: STREET, t: 0.0, clock: 0.0, voice: 0, view: 0, glasses: 0.0, held: false, ticket: false, asked: false, greeted: false, sat: false, sale: -1.0
+        shapes: [], sent_for: false, house: .None, front: .None, ground: 0.0, sounds: Sounds {}, time: 0.0, body: .None, walked: 0.0, holding: false, frame: 0 }
+}
+pub fn Show.card() -> quests.Card {
+    let (x, z) = outside(1.4, 7.2)
+    quests.Card { id: "show", name: "First Snow at the Merriwick", place: "Sixth Avenue at 51st Street", about: "A ticket to the holiday show, danced by the Frostlarks", x, z, yaw: FRONT_YAW * 57.29578 }
+}
+pub fn Show.progress(m: Show) -> str { if m.step == TICKET { "You have a ticket" } else if m.seen > 0 { "Seen${if m.seen > 1 { " ${m.seen} times" } else { "" }}" } else { "" } }
+pub fn Show.load(mut m: Show, mut s: quests.Stage, numbers: [u32]) {
+    if numbers.len() < 4 { return }
+    m.step = std.num.min(numbers[1], TICKET)
+    m.seen = numbers[2]
+    m.ticket = m.step == TICKET
+    if numbers[3] == 1 && m.step == TICKET { s.begin(quests.SHOW) }
+}
+fn Show.keep(m: Show, mut s: quests.Stage) needs { engine.Host } {
+    s.keep("show", [1, m.step, m.seen, if s.active == quests.SHOW { 1u32 } else { 0u32 }])
+}
+/// A place before the front: `along` it to the right of who looks at it, `off` it toward the street (m).
+fn outside(along: f32, off: f32) -> (f64, f64) {
+    let (s, c) = std.f32.sin_cos(FRONT_YAW)
+    (FRONT_X + (c * along + s * off).to_f64(), FRONT_Z + (-s * along + c * off).to_f64())
+}
+/// Which way (Player.yaw) one looks at something from somewhere.
+fn yaw_to(dx: f32, dz: f32) -> f32 { std.f32.atan2(-dx, -dz) }
+
+// ---- The rules ----
+
+pub fn Show.file(mut m: Show, id: u32, data: [u8]) { if id == FILE_DANCERS { m.shapes = data.to_vec() } }
+/// What the hall needs from the net: asked for when a ticket is bought, or one comes back with one.
+fn Show.send_for(mut m: Show, s: quests.Stage) needs { engine.Host } {
+    if m.sent_for { return }
+    m.sent_for = true
+    engine.Host.file_load(FILE_DANCERS, "show/dancers.bin")
+    m.sounds.music = s.sound("show_music")
+}
+
+pub fn Show.update(mut m: Show, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    let dt = s.dt
+    m.time += dt
+    m.t += dt
+    if s.cue is .Some(q) { m.rehearse(mut s, mut me, q.0, q.1) }
+    if m.place == STREET {
+        m.street(mut s, mut me, world)
+        return
+    }
+    if m.place == GOING_IN {
+        s.dark = ease(0.0, 0.7, m.t)
+        s.goal("Finding your seat")
+        me.lead(m.standing(me), .None)
+        // (Two frames for the picture to go dark; then the hall is shaped.)
+        if m.t > 1.1 && m.house is .Some(_) {
+            m.go(AISLE_WALK)
+            me.yaw = 0.0
+            me.pitch = 0.05
+            m.walked = 0.0
+            m.sat = false
+            m.clock = -BEFORE
+            s.say("The usher", "Mind the step. Row six, on the aisle.")
+        } else if m.t > 20.0 {
+            // The net let us down.
+            s.say("The usher", "The house isn't open just yet. Try the door again in a minute.")
+            m.go(GOING_OUT)
+        }
+        return
+    }
+    if m.place == GOING_OUT {
+        s.dark = ease(0.0, 0.7, m.t)
+        me.lead(m.standing(me), .None)
+        if m.t > 0.9 {
+            m.leave_hall(mut s, mut me)
+            if m.clock > 60.0 || m.seen > 0 && m.step == NOTHING { s.say("The usher", "Good night! Mind the snow.") }
+        }
+        return
+    }
+    let y = DOWN_THERE
+    let (ox, oz) = m.origin()
+    if m.place == AISLE_WALK {
+        s.dark = 1.0 - ease(0.1, 1.2, m.t)
+        s.goal("Follow the usher")
+        let long = TOP_Z - SEAT_Z
+        m.walked += PACE * dt * ease(0.2, 1.2, m.t)
+        let left = long + 1.1 - m.walked
+        if left <= 0.0 || (m.t > 1.0 && s.prompt("Take your seat")) {
+            m.sit()
+            return
+        }
+        // Down the aisle, then into the row.
+        let z = std.f32.max(TOP_Z - m.walked, SEAT_Z - 0.30)
+        let in_ = std.f32.max(m.walked - long - 0.30, 0.0)
+        let x = -AISLE + in_
+        me.lead(player.Lead { x: ox + x.to_f64(), y: y + floor_at(z).to_f64(), z: oz + z.to_f64(), yaw: 0.0, vx: if in_ > 0.0 { PACE } else { 0.0 }, vz: if in_ > 0.0 { 0.0 } else { -PACE } }, m.body.clone())
+        return
+    }
+    // In the seat.
+    s.dark = 0.0
+    me.lead(player.Lead { x: ox + SEAT_X.to_f64(), y: y + floor_at(SEAT_Z).to_f64(), z: oz + SEAT_Z.to_f64(), yaw: 0.0, eye: -0.40, look: 2.4 }, m.body.clone())
+    m.play(mut s, dt)
+    let c = clock(m.clock)
+    let over = m.clock >= begins(OUT) + 5.5
+    s.hide_goal = m.clock > 1.0 && !over
+    s.goal(if m.clock < 1.0 { "First Snow, danced by the Frostlarks" } else { "Back out to the street" })
+    if over {
+        if s.prompt("Go out into the evening") || m.clock > whole() + 14.0 {
+            m.seen += 1
+            m.step = NOTHING
+            m.ticket = false
+            s.evening()
+            m.go(GOING_OUT)
+        }
+        m.view = 0
+        return
+    }
+    if m.held { return }
+    let next = ["Watch from the balcony", "Watch from the wings", "Let the view follow the dance", "Back to your seat"][m.view.to_u64()]
+    if s.prompt(next) { m.view = (m.view + 1) % VIEWS }
+    let near: f32 = if m.view == 0 && s.can_use("Opera glasses") { 1.0 } else if m.view == 0 && s.using { 1.0 } else { 0.0 }
+    m.glasses += (near - m.glasses) * (1.0 - std.f32.exp(-dt * 6.0))
+    let _ = c
+}
+fn Show.go(mut m: Show, place: u32) {
+    m.place = place
+    m.t = 0.0
+}
+fn Show.sit(mut m: Show) {
+    m.go(SEATED)
+    m.sat = true
+    m.view = 0
+    m.glasses = 0.0
+    m.clock = std.f32.max(m.clock, -BEFORE)
+}
+/// Where the hall's stage is in the city (x, z), so that the player's seat is right under the doormat: what the page remembers
+/// of where they are is a place on the sidewalk.
+fn Show.origin(m: Show) -> (f64, f64) {
+    let (x, z) = outside(0.0, 6.0)
+    (x - SEAT_X.to_f64(), z - SEAT_Z.to_f64())
+}
+fn Show.standing(m: Show, me: player.Player) -> player.Lead { player.Lead { x: me.x, y: me.y, z: me.z, yaw: me.yaw } }
+
+/// Keeps the clock with the music as it's heard; without any sound it runs by itself.
+fn Show.play(mut m: Show, mut s: quests.Stage, dt: f32) needs { engine.Host } {
+    if m.held { return }
+    let was = m.clock
+    m.clock += dt
+    if was < 0.0 && m.clock >= 0.0 && m.voice == 0 {
+        m.voice = s.play_here(m.sounds.music, 0.95, 1.0)
+        m.clock = 0.0
+    }
+    if m.voice != 0 {
+        let heard = engine.Host.sound_at(m.voice)
+        if heard < 0.0 { m.voice = 0 }
+        else {
+            let off = heard - m.clock
+            m.clock = if std.f32.abs(off) > 0.25 { heard } else { m.clock + off * std.f32.min(dt * 2.0, 0.3) }
+        }
+    }
+}
+fn Show.hush(mut m: Show) needs { engine.Host } {
+    if m.voice != 0 { engine.Host.sound_stop(m.voice, 0.6) }
+    m.voice = 0
+}
+/// Back on the sidewalk before the doors, facing the avenue; the dark lifts from there.
+fn Show.leave_hall(mut m: Show, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    m.hush()
+    let (x, z) = outside(0.0, 6.0)
+    me.lead(player.Lead { x, y: m.ground.to_f64(), z, yaw: FRONT_YAW + 3.1415927 }, .None)
+    me.x = x
+    me.y = m.ground.to_f64()
+    me.z = z
+    me.yaw = FRONT_YAW + 3.1415927
+    me.pitch = 0.0
+    me.let_go()
+    s.room = .None
+    m.go(STREET)
+    m.greeted = true
+    if m.step == NOTHING && s.active == quests.SHOW { s.end() }
+    m.keep(mut s)
+}
+/// The player has had enough: out, wherever they are; an unused ticket stays good.
+pub fn Show.leave(mut m: Show, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    if m.place != STREET {
+        s.dark = 1.0
+        m.leave_hall(mut s, mut me)
+    }
+    m.sale = -1.0
+    m.hold(mut me)
+    m.keep(mut s)
+}
+/// For tools: straight to a moment of the music, seen from somewhere (code 20; x seconds, y the view, 100 more: stand still).
+fn Show.rehearse(mut m: Show, mut s: quests.Stage, mut me: player.Player, t: f32, view: f32) needs { engine.Host } {
+    m.send_for(s)
+    if m.house is .None { return }
+    s.cue = .None
+    s.begin(quests.SHOW)
+    m.hush()
+    m.sit()
+    me.yaw = -0.33
+    me.pitch = 0.04
+    m.held = view >= 100.0
+    m.view = (if m.held { view - 100.0 } else { view }).to_u32()
+    m.clock = t
+}
+
+// ---- The camera ----
+
+fn aim(from: math.Vec3, to: math.Vec3, fov: f32) -> (math.Vec3, f32, f32, f32) {
+    let d = to.sub(from)
+    (from, yaw_to(d.x, d.z), std.f32.atan2(d.y, std.f32.sqrt(d.x * d.x + d.z * d.z)), fov)
+}
+/// The cameras' cuts: every eight beats another, each on a slow move, chosen for what's danced.
+fn following(c: Clock) -> (math.Vec3, f32, f32, f32) {
+    let on = on_stage(c)
+    let k = (c.beat / 8.0).to_u32()
+    let u = c.beat / 8.0 - k.to_f32()
+    let wide = aim(v3(0.0, 2.6, 13.5 - 1.2 * u), v3(0.0, 3.2, -4.0), 0.86)
+    let shut = curtain_at(c) < 0.5
+    if shut { return wide }
+    match on.part {
+        SNOW => match k {
+            0 => aim(v3(-3.0 + 1.5 * u, 1.3, 3.4), v3(-1.0, 1.5, -4.0), 0.72)
+            1 => wide
+            2 => aim(v3(7.6, 1.5, 1.0 - u), v3(0.0, 1.3, -5.5), 0.85)
+            3 => aim(v3(-2.0 + 2.0 * u, 3.4, 9.0), v3(0.0, 1.7, -5.0), 0.86)
+            4 => aim(v3(0.0, 8.4, 3.6 - u), v3(0.0, 0.5, -5.6), 0.98)
+            5 => aim(v3(-8.0 + 2.0 * u, 1.2, 1.4), v3(-1.0, 1.4, -5.0), 0.80)
+            6 => aim(v3(0.0, 1.15, 5.2 - 1.4 * u), v3(0.0, 1.6, -4.5), 0.90)
+            _ => wide
+        }
+        AVENUE => match k {
+            0 => aim(v3(3.0 - 3.0 * u, 1.0, 3.4), v3(0.0, 1.3, -4.0), 0.95)
+            1 => aim(v3(-6.0 + u, 0.9, 1.8), v3(-1.5, 1.05, -3.6), 0.80)
+            2 => wide
+            3 => aim(v3(8.0, 2.6, 3.0), v3(-0.5, 1.0, -5.4), 0.86)
+            4 => aim(v3(0.0, 8.6, 4.4 - u), v3(0.0, 0.4, -5.6), 1.05)
+            5 => aim(v3(-9.0 + 2.0 * u, 3.0, 4.0), v3(0.0, 1.0, -5.6), 0.86)
+            6 => aim(v3(2.0 * u - 1.0, 1.2, 4.2), v3(0.0, 1.4, -5.0), 0.92)
+            _ => wide
+        }
+        FINALE => match k {
+            0 => aim(v3(0.0, 8.5, 4.8 - u), v3(0.0, 0.4, -5.6), 1.02)
+            1 => aim(v3(6.5 - u, 1.5, 3.2), v3(0.0, 1.2, -5.6), 0.86)
+            2 => aim(v3(0.0, 8.7, 3.6), v3(0.0, 0.3, -5.6), 1.05)
+            3 => aim(v3(-6.0 + 2.0 * u, 2.2, 5.6), v3(0.0, 1.2, -5.6), 0.86)
+            4 | 5 => wide
+            6 => aim(v3(-11.4, 1.55, -0.4), v3(-2.0, 1.15, -2.8), 0.75)
+            7 => aim(v3(0.0, 1.0, 7.0 - u), v3(0.0, 1.5, -2.7), 1.02)
+            8 => aim(v3(11.6, 1.5, -0.7), v3(2.0, 1.25, -2.7), 0.72)
+            9 => wide
+            10 => aim(v3(-4.0 + 3.0 * u, 0.8, 1.6), v3(-1.0 + 3.0 * u, 1.35, -2.7), 0.95)
+            11 => aim(v3(-11.8, 1.7, -0.8), v3(0.0, 1.25, -2.7), 0.62)
+            12 => aim(v3(0.0, 4.4, 10.0), v3(0.0, 1.7, -2.7), 0.92)
+            13 => aim(v3(11.8, 1.8, -0.9), v3(0.0, 1.2, -2.7), 0.62)
+            _ => wide
+        }
+        _ => match k {
+            0 => aim(v3(0.0, 1.6, 9.0 - u), v3(0.0, 1.9, -3.0), 0.95)
+            1 => aim(v3(-6.0, 1.3, 1.6), v3(0.0, 1.2, -2.7), 0.85)
+            _ => wide
+        }
+    }
+}
+pub fn Show.film(mut m: Show, mut s: quests.Stage, seat: engine.Camera) {
+    if m.place != SEATED { return }
+    let c = clock(m.clock)
+    let (ox, oz) = m.origin()
+    let v = match m.view {
+        1 => aim(v3(0.0, 9.95, 23.4), v3(0.0, 1.1, -4.6), 0.58)
+        2 => aim(v3(-12.3, 1.75, -0.5), v3(0.0, 1.1, -4.4), 0.98)
+        3 => following(c)
+        // Close by, for looking hard at it (tools).
+        4 => aim(v3(-0.4, 1.35, 1.9), v3(-0.4, 1.05, -2.7), 0.80)
+        5 => aim(v3(2.4, 1.6, -0.2), v3(0.6, 1.05, -2.9), 0.80)
+        6 => aim(v3(0.0, 2.6, 6.0), v3(0.0, 1.4, -5.0), 1.0)
+        7 => aim(v3(0.0, 3.6, -2.0), v3(0.0, 2.0, 16.0), 1.1)
+        8 => aim(v3(0.0, 2.6, 17.0), v3(0.0, 4.6, 0.0), 1.15)
+        9 => aim(v3(0.0, 8.4, 2.0), v3(0.0, 0.0, -5.4), 1.05)
+        _ => {
+            if m.glasses < 0.02 { return }
+            // The glasses only narrow the view.
+            s.film(quests.Shot { x: seat.x, y: seat.y, z: seat.z, yaw: seat.yaw, pitch: seat.pitch, fov: std.f32.lerp(seat.fov, 0.30, ease(0.0, 1.0, m.glasses)) })
+            return
+        }
+    }
+    s.film(quests.Shot { x: ox + v.0.x.to_f64(), y: DOWN_THERE + v.0.y.to_f64(), z: oz + v.0.z.to_f64(), yaw: v.1, pitch: v.2, fov: v.3 })
+}
