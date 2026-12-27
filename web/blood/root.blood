@@ -36,8 +36,8 @@ pub fn game_new(options: [f32], tiles: [i32]) -> u64 needs { engine.Host } {
     let rad: f32 = 0.017453293
     let renderer = engine.Renderer.new(tier, options[1], options[2].to_u32(), options[3].to_u32())
     let there = options[4] > 0.5
-    let me = player.Player.new(mut renderer, if there { options[5].to_f64() } else { -127.0 }, if there { options[6].to_f64() } else { 0.0 }, if there { options[7].to_f64() } else { 1445.0 },
-        (if there { options[8] } else { 4.0 }) * rad, if there { options[9] * rad } else { 0.0 }, fly, options[13] > 0.5, options[15] > 0.5)
+    let me = player.Player.new(mut renderer, if there { options[5].to_f64() } else { player.START_X }, if there { options[6].to_f64() } else { 0.0 }, if there { options[7].to_f64() } else { player.START_Z },
+        (if there { options[8] } else { player.START_YAW }) * rad, if there { options[9] * rad } else { 0.0 }, fly, options[13] > 0.5, options[15] > 0.5)
     let furniture = props.Props.new(mut renderer)
     let crowd = people.People.new(renderer)
     let fleet = cars.Cars.new(mut renderer)

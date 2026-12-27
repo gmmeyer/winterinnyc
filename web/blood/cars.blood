@@ -1,10 +1,13 @@
-/// New York's cars: the models, built here by lofting each one's side silhouette, plan view and tumblehome, and their
-/// drawing (parked ones from the tiles' props, moving ones from `traffic`). shaders/car.wgsl paints them.
+/// New York's cars: the models, built here as one smooth skin each (a side silhouette, a rounded plan view, a
+/// cross-section with a shoulder and tumblehome, wheel arches), and their drawing (parked ones from the tiles' props,
+/// moving ones from `traffic`). shaders/car.wgsl paints them: glass, lamps, grille, doors and lettering are drawn
+/// there, crisp at any distance, from each model's measurements in `car_kit.blood`'s table.
 ///
-/// A model faces +z, its middle over the origin, the road at y = 0, in meters at its nominal size; the driver's right
-/// is -x. Each vertex's data.x says what it is (the M_ numbers below, the shader's too); paint vertices carry their
-/// doors' seams in data.yzw and (distance from the tail, distance to the nearest wheel's middle) in uv; wheels carry
-/// their axle (y, z) in data.yz; the parked snow blanket is described at `blanket`.
+/// A model faces +z, its middle over the origin, the road at y = 0, in meters at its nominal size; the driver's side
+/// is +x. Each vertex's data.x says what it is (the M_ numbers below, the shader's too). The skin carries (model, a,
+/// b) in data.yzw, where a is the way along the body's waist from the front corner (negative on the nose, positive
+/// down the side) and b the same from the rear corner, and (height over the windows' sill, height under the roof's
+/// edge) in uv. Wheels carry their axle (y, z) in data.yz; the parked snow blanket is described at `blanket`.
 namespace cars
 
 const M_PAINT: f32 = 0.0
@@ -12,160 +15,419 @@ const M_GLASS: f32 = 1.0
 const M_RUBBER: f32 = 2.0
 const M_RIM: f32 = 3.0
 const M_TRIM: f32 = 4.0
-const M_HEADLIGHT: f32 = 5.0
-const M_TAILLIGHT: f32 = 6.0
 const M_PLATE: f32 = 8.0
 const M_SIGN: f32 = 9.0
 const M_UNDER: f32 = 10.0
 const M_SNOW: f32 = 11.0
 const M_WHITE: f32 = 12.0
 const M_CHROME: f32 = 15.0
-const M_LED: f32 = 16.0
 
-/// A model's measurements.
-struct Spec {
-    length: f32
-    width: f32
-    height: f32
-    /// The body's bottom edge, and the windows' bottom edge at the back and at the front.
-    sill: f32
-    belt_back: f32
-    belt_front: f32
-    /// How far the cabin's sides lean in at the roof, and the plan view's rounding at the ends.
-    lean: f32
-    inset: f32
-    reach: f32
-    wheel: f32
-    rear_axle: f32
-    front_axle: f32
-    /// The side silhouette's top, from tail to nose: (z, y).
-    top: Vec<(f32, f32)>
-    /// Where along it the rear window and the windshield are, and the side windows (z from, to; none if from > to).
-    rear_glass: (f32, f32)
-    front_glass: (f32, f32)
-    side_glass: (f32, f32)
-    glass_top: f32 = 9.0
-    pillars: Vec<f32>
-    seams: (f32, f32, f32)
-    /// Lamps: (half width in from the side, y, height) of the headlights and of the tail lights.
-    head: (f32, f32, f32)
-    tail: (f32, f32, f32)
-}
-
-priv fn spec(model: u32) -> Spec {
-    match model {
-        0 => Spec { length: 4.7, width: 1.85, height: 1.45, sill: 0.24, belt_back: 1.0, belt_front: 0.9, lean: 0.17, inset: 0.3,
-            reach: 0.55, wheel: 0.34, rear_axle: -1.4, front_axle: 1.43,
-            top: [(-2.35, 0.78), (-2.31, 0.98), (-2.18, 1.05), (-1.6, 1.08), (-1.36, 1.11), (-0.66, 1.41), (-0.15, 1.455), (0.3, 1.425), (0.58, 1.37), (1.3, 0.97), (1.6, 0.92), (2.05, 0.84), (2.27, 0.75), (2.35, 0.6)]
-            rear_glass: (-1.34, -0.68), front_glass: (0.58, 1.27), side_glass: (-1.1, 1.08), pillars: [-0.08],
-            seams: (-0.98, -0.08, 1.0), head: (0.42, 0.68, 0.12), tail: (0.45, 0.86, 0.14) }
-        1 => Spec { length: 4.2, width: 1.8, height: 1.5, sill: 0.23, belt_back: 1.02, belt_front: 0.9, lean: 0.15, inset: 0.28,
-            reach: 0.5, wheel: 0.32, rear_axle: -1.28, front_axle: 1.3,
-            top: [(-2.1, 0.72), (-2.09, 1.02), (-2.0, 1.15), (-1.72, 1.42), (-1.45, 1.5), (-0.35, 1.51), (0.2, 1.45), (1.02, 0.96), (1.35, 0.9), (1.85, 0.8), (2.04, 0.71), (2.1, 0.56)]
-            rear_glass: (-2.0, -1.7), front_glass: (0.22, 0.98), side_glass: (-1.55, 0.82), pillars: [-0.2, -1.2],
-            seams: (-1.05, -0.2, 0.78), head: (0.4, 0.68, 0.11), tail: (0.3, 0.98, 0.26) }
-        2 => Spec { length: 4.9, width: 1.95, height: 1.75, sill: 0.34, belt_back: 1.18, belt_front: 1.07, lean: 0.14, inset: 0.26,
-            reach: 0.45, wheel: 0.38, rear_axle: -1.48, front_axle: 1.45,
-            top: [(-2.45, 0.8), (-2.44, 1.12), (-2.38, 1.24), (-2.16, 1.67), (-1.95, 1.74), (-0.3, 1.755), (0.45, 1.69), (1.2, 1.18), (1.45, 1.13), (2.16, 1.04), (2.38, 0.93), (2.45, 0.68)]
-            rear_glass: (-2.38, -2.16), front_glass: (0.47, 1.16), side_glass: (-2.0, 1.02), pillars: [-0.14, -1.28],
-            seams: (-1.12, -0.14, 0.95), head: (0.45, 0.84, 0.13), tail: (0.28, 1.1, 0.3) }
-        3 => Spec { length: 5.1, width: 2.0, height: 1.8, sill: 0.27, belt_back: 1.1, belt_front: 0.98, lean: 0.14, inset: 0.28,
-            reach: 0.55, wheel: 0.35, rear_axle: -1.54, front_axle: 1.52,
-            top: [(-2.55, 0.8), (-2.53, 1.15), (-2.45, 1.66), (-2.2, 1.79), (-0.5, 1.8), (0.62, 1.69), (1.68, 1.08), (2.18, 0.94), (2.47, 0.82), (2.55, 0.6)]
-            rear_glass: (-2.52, -2.44), front_glass: (0.64, 1.66), side_glass: (-2.2, 1.4), pillars: [0.32, -0.95],
-            seams: (-0.82, 0.32, 1.38), head: (0.45, 0.76, 0.13), tail: (0.2, 1.3, 0.5) }
-        4 => Spec { length: 5.7, width: 2.0, height: 1.85, sill: 0.45, belt_back: 1.27, belt_front: 1.22, lean: 0.11, inset: 0.18,
-            reach: 0.3, wheel: 0.41, rear_axle: -1.75, front_axle: 1.85,
-            top: [(-2.85, 0.8), (-2.84, 1.27), (-0.76, 1.27), (-0.7, 1.3), (-0.6, 1.78), (-0.42, 1.845), (0.55, 1.84), (0.8, 1.76), (1.38, 1.31), (1.65, 1.27), (2.55, 1.2), (2.79, 1.08), (2.85, 0.8)]
-            rear_glass: (-0.69, -0.6), front_glass: (0.8, 1.36), side_glass: (-0.55, 1.2), pillars: [0.32],
-            seams: (-0.55, 0.32, 1.28), head: (0.4, 0.98, 0.16), tail: (0.17, 1.02, 0.36) }
-        5 => Spec { length: 5.6, width: 2.05, height: 2.5, sill: 0.4, belt_back: 1.38, belt_front: 1.3, lean: 0.07, inset: 0.18,
-            reach: 0.35, wheel: 0.36, rear_axle: -1.75, front_axle: 1.9,
-            top: [(-2.8, 0.9), (-2.79, 2.3), (-2.68, 2.45), (0.6, 2.5), (1.38, 2.38), (1.72, 2.1), (2.25, 1.35), (2.64, 1.13), (2.8, 0.85)]
-            rear_glass: (1.0, 0.0), front_glass: (1.75, 2.22), side_glass: (1.02, 2.05), glass_top: 1.98, pillars: [],
-            seams: (-0.3, 0.92, 2.05), head: (0.42, 0.93, 0.16), tail: (0.14, 1.25, 0.55) }
-        6 => Spec { length: 4.8, width: 1.85, height: 1.5, sill: 0.26, belt_back: 1.04, belt_front: 0.93, lean: 0.15, inset: 0.3,
-            reach: 0.52, wheel: 0.34, rear_axle: -1.42, front_axle: 1.46,
-            top: [(-2.4, 0.78), (-2.37, 1.02), (-2.22, 1.11), (-1.75, 1.14), (-1.45, 1.18), (-0.72, 1.46), (-0.2, 1.505), (0.32, 1.47), (0.62, 1.41), (1.34, 1.0), (1.65, 0.95), (2.1, 0.86), (2.32, 0.77), (2.4, 0.62)]
-            rear_glass: (-1.43, -0.74), front_glass: (0.62, 1.31), side_glass: (-1.18, 1.12), pillars: [-0.08],
-            seams: (-1.02, -0.08, 1.02), head: (0.42, 0.7, 0.12), tail: (0.45, 0.9, 0.15) }
-        7 => Spec { length: 7.5, width: 2.4, height: 3.3, sill: 0.55, belt_back: 1.6, belt_front: 1.55, lean: 0.06, inset: 0.14,
-            reach: 0.25, wheel: 0.49, rear_axle: -2.0, front_axle: 2.65,
-            top: [(1.6, 2.5), (1.7, 2.62), (2.9, 2.62), (3.18, 2.45), (3.55, 1.65), (3.7, 1.48), (3.75, 1.1)]
-            rear_glass: (1.0, 0.0), front_glass: (3.19, 3.54), side_glass: (2.25, 3.22), pillars: [],
-            seams: (-20.0, 1.95, 3.05), head: (0.45, 0.95, 0.18), tail: (0.3, 0.9, 0.18) }
-        _ => Spec { length: 12.2, width: 2.6, height: 3.2, sill: 0.36, belt_back: 1.3, belt_front: 1.3, lean: 0.04, inset: 0.14,
-            reach: 0.3, wheel: 0.5, rear_axle: -3.3, front_axle: 3.6,
-            top: [(-6.1, 1.0), (-6.08, 2.98), (-5.94, 3.14), (-5.6, 3.2), (5.6, 3.2), (5.94, 3.12), (6.07, 2.9), (6.1, 2.4)]
-            rear_glass: (1.0, 0.0), front_glass: (7.0, 6.0), side_glass: (-5.3, 5.6), glass_top: 2.45,
-            pillars: [-4.1, -2.7, -1.3, 0.1, 1.5, 2.9, 4.3], seams: (-20.0, -20.0, -20.0), head: (0.5, 0.75, 0.16), tail: (0.22, 1.1, 0.6) }
-    }
-}
+/// Far from any corner: a painted part that is never glass, lamp or grille.
+const PLAIN_PART: [f32; 2] = [99.0, 99.0]
 
 priv fn mix(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
 priv fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+priv fn ramp(x: f32, a: f32, b: f32) -> f32 { std.f32.smoothstep(a, b, x) }
 
-/// The silhouette's height at z (its ends go on).
-priv fn top_at(s: Spec, z: f32) -> f32 {
-    let n = s.top.len()
-    if z <= s.top[0].0 { return s.top[0].1 }
-    for k in 1..n {
-        let (z1, y1) = s.top[k]
-        if z <= z1 {
-            let (z0, y0) = s.top[k - 1]
-            return mix(y0, y1, (z - z0) / std.f32.max(z1 - z0, 0.001))
+/// Cuts the silhouette's corners, at most `radius` along each side of one, twice over.
+priv fn rounded(move line: Vec<(f32, f32)>, radius: f32) -> Vec<(f32, f32)> {
+    let out = move line
+    for pass in 0..2u32 {
+        let r = if pass == 0 { radius } else { radius * 0.4 }
+        let next: Vec<(f32, f32)> = [out[0]]
+        for k in 0..out.len() - 1 {
+            let (z0, y0) = out[k]
+            let (z1, y1) = out[k + 1]
+            let t = std.f32.min(r / std.f32.max(std.f32.hypot(z1 - z0, y1 - y0), 0.001), 0.3)
+            if k > 0 { next.push((mix(z0, z1, t), mix(y0, y1, t))) }
+            if k + 2 < out.len() { next.push((mix(z0, z1, 1.0 - t), mix(y0, y1, 1.0 - t))) }
+        }
+        next.push(out[out.len() - 1])
+        out = next
+    }
+    out
+}
+
+/// A model's measurements and its rounded silhouette.
+struct Car {
+    s: car_kit.Spec
+    line: Vec<(f32, f32)>
+    nose: f32
+    tail: f32
+}
+
+priv fn car(model: u32) -> Car {
+    let s = car_kit.spec(model)
+    let line = rounded(car_kit.silhouette(model), s.round)
+    let nose: f32 = -100.0
+    let tail: f32 = 100.0
+    for p in line {
+        nose = std.f32.max(nose, p.0)
+        tail = std.f32.min(tail, p.0)
+    }
+    Car { s, line, nose, tail }
+}
+
+/// The silhouette's front (or back) at height y; past its ends, the end's own.
+priv fn Car.reach(c: Car, y: f32, front: bool) -> f32 {
+    let best: f32 = if front { -100.0 } else { 100.0 }
+    let found = false
+    let mid = 0.5 * (c.nose + c.tail)
+    for k in 0..c.line.len() - 1 {
+        let (z0, y0) = c.line[k]
+        let (z1, y1) = c.line[k + 1]
+        if (y0 - y) * (y1 - y) > 0.0 { continue }
+        // Each end has its own half: below the other's foot there is only this one's.
+        if front && std.f32.max(z0, z1) < mid { continue }
+        if !front && std.f32.min(z0, z1) > mid { continue }
+        let flat = std.f32.abs(y1 - y0) < 0.0001
+        let z = if flat { if front { std.f32.max(z0, z1) } else { std.f32.min(z0, z1) } } else { mix(z0, z1, (y - y0) / (y1 - y0)) }
+        best = if front { std.f32.max(best, z) } else { std.f32.min(best, z) }
+        found = true
+    }
+    if found { return best }
+    let end = if front { c.line[c.line.len() - 1] } else { c.line[0] }
+    if y < end.1 + 0.3 { end.0 } else { 0.0 }
+}
+/// The silhouette's top over z.
+priv fn Car.top(c: Car, z: f32) -> f32 {
+    let z = std.f32.clamp(z, c.tail + 0.001, c.nose - 0.001)
+    let best: f32 = c.s.sill
+    for k in 0..c.line.len() - 1 {
+        let (z0, y0) = c.line[k]
+        let (z1, y1) = c.line[k + 1]
+        if (z0 - z) * (z1 - z) > 0.0 { continue }
+        let y = if std.f32.abs(z1 - z0) < 0.0001 { std.f32.max(y0, y1) } else { mix(y0, y1, (z - z0) / (z1 - z0)) }
+        best = std.f32.max(best, y)
+    }
+    best
+}
+/// The windows' bottom edge at z.
+priv fn Car.belt(c: Car, z: f32) -> f32 { mix(c.s.belt_back, c.s.belt_front, std.f32.clamp((z - c.tail) / (c.nose - c.tail), 0.0, 1.0)) }
+
+/// Half width at height y: rocker tucked in, the side bulging, a shoulder under the windows, the glass leaning in,
+/// and the whole drawn in a little toward the ends.
+priv fn Car.half(c: Car, y: f32, z: f32) -> f32 {
+    let w = c.s.width * 0.5
+    let sill = c.s.sill
+    let belt = c.belt(z)
+    let waist = mix(sill, belt, 0.5)
+    let shoulder = belt - 0.13
+    let flat = c.s.flat
+    let f = if y < sill + 0.14 { mix(0.945, 0.975, ramp(y, sill, sill + 0.14)) }
+        else if y < waist { mix(0.975, 1.0, (y - sill - 0.14) / std.f32.max(waist - sill - 0.14, 0.01)) }
+        else if y < shoulder { mix(1.0, 0.99, (y - waist) / std.f32.max(shoulder - waist, 0.01)) }
+        else if y < belt - 0.075 { mix(0.99, 0.996, (y - shoulder) / 0.055) }
+        else if y < belt { mix(0.996, 0.93, (y - belt + 0.075) / 0.075) }
+        else { 0.93 }
+    let x = w * mix(f, 1.0, flat)
+    if y > belt { x -= c.s.lean * std.f32.clamp((y - belt) / std.f32.max(c.s.edge - belt, 0.05), 0.0, 1.0) }
+    let along = (z - 0.5 * (c.nose + c.tail)) / (0.5 * (c.nose - c.tail))
+    x * (1.0 - c.s.taper * along * along * along * along)
+}
+
+/// The wheel arches' height over z (0 between them).
+priv fn Car.arch(c: Car, z: f32) -> f32 {
+    let r = c.s.wheel + 0.055
+    for axle in [c.s.rear_axle, c.s.front_axle] {
+        let u = std.f32.abs(z - axle) / r
+        // A little squarer than a circle, as arches are.
+        if u < 1.0 { return c.s.wheel + r * std.f32.pow(1.0 - std.f32.pow(u, 2.4), 1.0 / 2.4) }
+    }
+    0.0
+}
+
+/// How finely a level of detail cuts: 0 the near one of the high tiers, 1 the near one of phones and the next on
+/// computers, 2 mid, 3 far.
+priv fn levels(c: Car, res: u32) -> Vec<f32> {
+    let s = c.s
+    let ys: Vec<f32> = [s.sill, s.edge]
+    let n = c.line.len()
+    // Spread along the nose, hood and windshield, then along the tail, by their length.
+    for end in 0..2u32 {
+        let count: u64 = if end == 0 { [20u64, 11, 4, 2][res.to_u64()] } else { [13u64, 7, 3, 1][res.to_u64()] }
+        let at: Vec<(f32, f32)> = []
+        for k in 0..n {
+            let p = if end == 0 { c.line[n - 1 - k] } else { c.line[k] }
+            at.push(p)
+            if p.1 >= s.edge { break }
+        }
+        let total: f32 = 0.0
+        for k in 1..at.len() { total += std.f32.hypot(at[k].0 - at[k - 1].0, at[k].1 - at[k - 1].1) }
+        for i in 1..count {
+            let want = total * i.to_f32() / count.to_f32()
+            let run: f32 = 0.0
+            for k in 1..at.len() {
+                let step = std.f32.hypot(at[k].0 - at[k - 1].0, at[k].1 - at[k - 1].1)
+                if run + step >= want {
+                    ys.push(mix(at[k - 1].1, at[k].1, (want - run) / std.f32.max(step, 0.0001)))
+                    break
+                }
+                run += step
+            }
         }
     }
-    s.top[n - 1].1
-}
-priv fn tail_z(s: Spec) -> f32 { s.top[0].0 }
-priv fn nose_z(s: Spec) -> f32 { s.top[s.top.len() - 1].0 }
-
-/// Half width in plan at z: rounded at the nose and the tail.
-priv fn half_width(s: Spec, z: f32) -> f32 {
-    let d = std.f32.clamp(std.f32.min(z - tail_z(s), nose_z(s) - z), 0.0, s.reach)
-    let u = 1.0 - d / s.reach
-    let w = s.width * 0.5 - s.inset * (1.0 - std.f32.sqrt(std.f32.max(1.0 - u * u, 0.0)))
-    let along = z / (s.length * 0.5)
-    w * (1.0 - 0.025 * along * along)
-}
-
-/// The bottom edge at z: the sill, tucked up under the bumpers, arched over the wheels.
-priv fn bottom(s: Spec, z: f32) -> f32 {
-    let d = std.f32.min(z - tail_z(s), nose_z(s) - z)
-    let y = s.sill + 0.1 * std.f32.max(1.0 - d / 0.3, 0.0)
-    let r = s.wheel + 0.065
-    for axle in [s.rear_axle, s.front_axle] {
-        let u = z - axle
-        if std.f32.abs(u) < r { y = std.f32.max(y, s.wheel + std.f32.sqrt(r * r - u * u)) }
+    let belt = (s.belt_front + s.belt_back) * 0.5
+    ys.push(mix(s.sill, belt, 0.5))
+    if res < 2 {
+        ys.push(s.sill + 0.05)
+        ys.push(s.sill + 0.14)
+        ys.push(belt - 0.13)
+        ys.push(belt - 0.075)
+        ys.push(belt)
     }
-    std.f32.min(y, top_at(s, z) - 0.12)
+    if res == 0 {
+        for y in [s.grille.1, s.grille.2, s.intake.1, s.intake.2] {
+            ys.push(y)
+            ys.push(y + 0.02)
+        }
+    }
+    if res < 2 && s.model < 7 { for y in [s.foot + 0.1, s.foot + 0.118, s.foot + 0.15, s.foot + 0.168] { ys.push(y) } }
+    for y in car_kit.ledges(s.model) { ys.push(y) }
+    ys.sort_by { (a: f32, b: f32) -> Ordering => std.f32.to_bits(a + 10.0).cmp(std.f32.to_bits(b + 10.0)) }
+    let least: f32 = [0.007f32, 0.018, 0.07, 0.2][res.to_u64()]
+    let out: Vec<f32> = [s.sill]
+    for y in ys {
+        if y <= s.sill + 0.001 || y > s.edge { continue }
+        if y - out[out.len() - 1] < least {
+            if y == s.edge && out.len() > 1 { out[out.len() - 1] = y }
+            continue
+        }
+        out.push(y)
+    }
+    out
 }
 
-/// The points of a cross-section, one side, from the middle of the floor over the sill, the side and the windows to
-/// the middle of the roof (or deck).
-const RING: u64 = 12
+/// The body's side samples (z, front to back): round the arches and evenly between.
+priv fn side_cuts(c: Car, res: u32) -> Vec<f32> {
+    let z: Vec<f32> = []
+    let r = c.s.wheel + 0.055
+    let n: u64 = [12u64, 6, 3, 1][res.to_u64()]
+    for axle in [c.s.rear_axle, c.s.front_axle] {
+        // Farthest, no arches: the wheels are blocks.
+        if res == 3 {
+            z.push(axle)
+            continue
+        }
+        for k in 0..=n {
+            let t = k.to_f32() / n.to_f32() * 3.14159265
+            z.push(axle - r * std.f32.cos(t))
+        }
+        // Just outside the arch too, so the rocker ends square under its lip instead of slanting down from it.
+        if res < 2 {
+            z.push(axle - r - 0.024)
+            z.push(axle + r + 0.024)
+        }
+    }
+    let long: f32 = if c.s.model == 8 { 1.8 } else { 1.0 }
+    let step: f32 = long * [0.24f32, 0.55, 1.4, 9.0][res.to_u64()]
+    let at = c.tail + 0.5
+    while at < c.nose - 0.4 {
+        z.push(at)
+        at += step
+    }
+    z.sort_by { (a: f32, b: f32) -> Ordering => std.f32.to_bits(20.0 - a).cmp(std.f32.to_bits(20.0 - b)) }
+    let out: Vec<f32> = []
+    let least: f32 = [0.02f32, 0.02, 0.2, 0.4][res.to_u64()]
+    for v in z { if out.len() == 0 || out[out.len() - 1] - v >= least { out.push(v) } }
+    out
+}
 
-priv fn section(s: Spec, z: f32) -> [(f32, f32); 12] {
-    let w = half_width(s, z)
-    let top = top_at(s, z)
-    let yb = bottom(s, z)
-    let belt = mix(s.belt_back, s.belt_front, std.f32.clamp(z / s.length + 0.5, 0.0, 1.0))
-    let b = std.f32.min(belt, top - 0.035)
-    let h = top - b
-    let glass = std.f32.smoothstep(0.06, 0.3, h)
-    let y3 = std.f32.min(std.f32.max(mix(yb, b, 0.5), yb + 0.14), top - 0.075)
-    let y4 = std.f32.min(std.f32.max(b - 0.085, y3 + 0.02), top - 0.055)
-    let y5 = std.f32.min(std.f32.max(b, y4 + 0.012), top - 0.035)
-    let y6 = y5 + std.f32.min(0.022, (top - y5) * 0.25)
-    let y8 = top - std.f32.min(0.085, (top - y6) * 0.5)
-    let y7 = std.f32.clamp(s.glass_top, y6, y8)
-    let y9 = top - std.f32.min(0.018, (top - y8) * 0.25)
-    let x6 = mix(w * 0.925, w - 0.075, glass)
-    let x8 = mix(w * 0.80, w - 0.075 - s.lean, glass)
-    let x7 = mix(x6, x8, (y7 - y6) / std.f32.max(y8 - y6, 0.001))
-    [(0.0, yb), (w * 0.86, yb), (w * 0.972, yb + 0.055), (w, y3), (w * 0.987, y4), (mix(w * 0.96, w - 0.04, glass), y5),
-        (x6, y6), (x7, y7), (x8, y8), (x8 - 0.075, y9), (x8 * 0.52, top + 0.008), (0.0, top + 0.022)]
+/// One horizontal loop of the skin, the +x half, from the middle of the nose round to the middle of the tail, and
+/// how many of its points are on the nose and on the tail.
+struct Loop { at: Vec<math.Vec3>, front: u64, back: u64, front_corner: u64, back_corner: u64 }
+
+priv fn ring(c: Car, res: u32, y: f32, cuts: Vec<f32>) -> Loop {
+    let s = c.s
+    let belt = (s.belt_front + s.belt_back) * 0.5
+    let green = ramp(y, belt - 0.02, belt + 0.14)
+    // The glass house's corners are tighter than the body's.
+    let rx = mix(s.front.0, s.pillar, green)
+    let rz = mix(s.front.1, s.pillar, green)
+    let bow = mix(s.front.2, 0.035, green)
+    let bx = mix(s.back.0, s.pillar, green)
+    let bz = mix(s.back.1, s.pillar, green)
+    let back_bow = mix(s.back.2, 0.02, green)
+    let front = c.reach(y, true)
+    let back = c.reach(y, false)
+    let zf = front - bow - rz
+    let zr = back + back_bow + bz
+    if zf < zr {
+        zf = (zf + zr) * 0.5
+        zr = zf
+    }
+    let hf = c.half(y, zf)
+    let hr = c.half(y, zr)
+    let at: Vec<math.Vec3> = []
+    // The nose.
+    let xs: Vec<f32> = match res {
+        0 => [0.0, 0.14, s.intake.0 - 0.02, s.intake.0, s.grille.0 - 0.02, s.grille.0]
+        1 => [0.0, s.grille.0 - 0.02, s.grille.0]
+        2 => [0.0, 0.4]
+        _ => [0.0]
+    }
+    xs.sort_by { (a: f32, b: f32) -> Ordering => std.f32.to_bits(a + 1.0).cmp(std.f32.to_bits(b + 1.0)) }
+    let wide = std.f32.max(hf - rx, 0.02)
+    for x0 in xs {
+        let x = std.f32.min(x0, wide)
+        let u = x / wide
+        at.push(v3(x, y, front - bow * u * u))
+    }
+    at.push(v3(wide, y, front - bow))
+    let n_front = at.len()
+    let arcs: u64 = [7u64, 4, 2, 1][res.to_u64()]
+    for k in 1..=arcs {
+        let t = k.to_f32() / arcs.to_f32() * 1.5707963
+        let (sn, cs) = std.f32.sin_cos(t)
+        at.push(v3(wide + rx * std.f32.pow(std.f32.max(sn, 0.0), 0.85), y, zf + rz * std.f32.pow(std.f32.max(cs, 0.0), 0.85)))
+    }
+    let front_corner = n_front + arcs / 2
+    for z in cuts {
+        let zz = std.f32.clamp(z, zr, zf)
+        at.push(v3(c.half(y, zz), y, zz))
+    }
+    let narrow = std.f32.max(hr - bx, 0.02)
+    let back_corner = at.len() + arcs / 2
+    for k in 0..arcs {
+        let t = (1.0 - k.to_f32() / arcs.to_f32()) * 1.5707963
+        let (sn, cs) = std.f32.sin_cos(t)
+        at.push(v3(narrow + bx * std.f32.pow(std.f32.max(sn, 0.0), 0.85), y, zr - bz * std.f32.pow(std.f32.max(cs, 0.0), 0.85)))
+    }
+    let n_back_at = at.len()
+    let rears: Vec<f32> = match res { 0 => [1.0, 0.82, 0.55, 0.3, 0.0], 1 => [1.0, 0.55, 0.0], 2 => [1.0, 0.0], _ => [1.0, 0.0] }
+    for u in rears { at.push(v3(narrow * u, y, back + back_bow * u * u)) }
+    Loop { front: n_front, back: at.len() - n_back_at, at, front_corner, back_corner }
+}
+
+/// The skin's vertices: rows from the sill up to the roof's edge and in over the roof, columns round the +x half.
+struct Skin {
+    at: Vec<math.Vec3>
+    a: Vec<f32>
+    b: Vec<f32>
+    rows: u64
+    cols: u64
+}
+
+priv fn skin(c: Car, res: u32) -> Skin {
+    let s = c.s
+    let ys = levels(c, res)
+    let cuts = side_cuts(c, res)
+    let out = Skin { at: [], a: [], b: [], rows: 0, cols: 0 }
+    let belt = (s.belt_front + s.belt_back) * 0.5
+    for y in ys {
+        let loop_ = ring(c, res, y, cuts)
+        out.cols = loop_.at.len()
+        // The way round the loop, seen from above.
+        let along: Vec<f32> = [0.0]
+        for j in 1..loop_.at.len() {
+            let p = loop_.at[j]
+            let q = loop_.at[j - 1]
+            along.push(along[j - 1] + std.f32.hypot(p.x - q.x, p.z - q.z))
+        }
+        for j in 0..loop_.at.len() {
+            let p = loop_.at[j]
+            out.a.push(along[j] - along[loop_.front_corner])
+            out.b.push(along[loop_.back_corner] - along[j])
+            let h = std.f32.max(c.half(p.y, p.z), 0.1)
+            let u = std.f32.min(p.x / h, 1.0)
+            // Arches: the side's lower points ride up over the wheels.
+            let q = p
+            if j >= loop_.front && j + loop_.back < loop_.at.len() { q.y = std.f32.max(q.y, c.arch(q.z)) }
+            // The hood's and trunk's crown.
+            let crowned = ramp(p.y, belt - 0.32, belt - 0.14) * (1.0 - ramp(p.y, belt + 0.01, belt + 0.09))
+            q.y += s.crown * (1.0 - u * u) * crowned
+            // The bumpers stand a little proud of the nose and tail above them.
+            if res < 2 && s.model < 7 {
+                if j < loop_.front + 3 && p.z > 0.0 && p.y < s.foot + 0.109 { q.z += 0.028 }
+                if j + loop_.back + 3 >= loop_.at.len() && p.z < 0.0 && p.y < s.foot + 0.159 { q.z -= 0.028 }
+            }
+            // Grille and intake sit back from the bumper.
+            if res < 2 && j < loop_.front + 2 && p.z > 0.0 {
+                for hole in [(s.grille.0, s.grille.1, s.grille.2), (s.intake.0, s.intake.1, s.intake.2)] {
+                    if p.x < hole.0 - 0.006 && p.y > hole.1 + 0.006 && p.y < hole.2 + 0.006 { q.z -= 0.035 }
+                }
+            }
+            out.at.push(q)
+        }
+        out.rows += 1
+    }
+    // Over the roof: in from the top loop to the middle, up to the silhouette.
+    let steps: Vec<f32> = match res { 0 => [0.04, 0.12, 0.27, 0.46, 0.7, 1.0], 1 => [0.07, 0.3, 0.65, 1.0], 2 => [0.2, 1.0], _ => [1.0] }
+    let top_row = (out.rows - 1) * out.cols
+    let ft = c.reach(s.edge, true)
+    let bt = c.reach(s.edge, false)
+    for t in steps {
+        for j in 0..out.cols {
+            let p = out.at[top_row + j]
+            let lo = bt + 0.22 * t
+            let hi = ft - 0.3 * t
+            let z = if lo < hi { std.f32.clamp(p.z, lo, hi) } else { (lo + hi) * 0.5 }
+            let rise = std.f32.max(c.top(z) - p.y, 0.012)
+            out.at.push(v3(p.x * (1.0 - t), p.y + rise * std.f32.sin(t * 1.5707963), z))
+            out.a.push(out.a[top_row + j])
+            out.b.push(out.b[top_row + j])
+        }
+        out.rows += 1
+    }
+    out
+}
+
+/// The normal at (row i, column j), from its neighbours, going further where they coincide.
+priv fn Skin.normal(k: Skin, i: u64, j: u64) -> math.Vec3 {
+    let n = k.cols
+    let p = k.at[i * n + j]
+    let du = v3(0.0, 0.0, 0.0)
+    for r in 1..4u64 {
+        // Past the middle of the nose or tail lies the mirrored half.
+        let after = if j + r < n { k.at[i * n + j + r] } else { let q = k.at[i * n + std.num.max(2 * (n - 1), j + r) - (j + r)]; v3(-q.x, q.y, q.z) }
+        let before = if j >= r { k.at[i * n + j - r] } else { let q = k.at[i * n + r - j]; v3(-q.x, q.y, q.z) }
+        du = after.sub(before)
+        if du.length_sq() > 0.00001 { break }
+    }
+    let dv = v3(0.0, 0.0, 0.0)
+    for r in 1..4u64 {
+        let up = k.at[std.num.min(i + r, k.rows - 1) * n + j]
+        let down = k.at[(std.num.max(i, r) - r) * n + j]
+        dv = up.sub(down)
+        if dv.length_sq() > 0.00001 { break }
+    }
+    let m = du.cross(dv)
+    if m.length_sq() > 0.0000000001 { return m.normalize_or_zero() }
+    if i + 2 >= k.rows { return v3(0.0, 1.0, 0.0) }
+    v3(p.x, 0.15, p.z * 0.3).normalize_or_zero()
+}
+
+/// The body: the skin and its mirror image.
+priv fn body(mut m: engine.Mesh, c: Car, res: u32) {
+    let k = skin(c, res)
+    let model = c.s.model.to_f32()
+    let normals: Vec<math.Vec3> = []
+    for i in 0..k.rows { for j in 0..k.cols { normals.push(k.normal(i, j)) } }
+    for side in [1.0f32, -1.0] {
+        let base = m.count()
+        for i in 0..k.rows {
+            for j in 0..k.cols {
+                let at = i * k.cols + j
+                let p = k.at[at]
+                let n = normals[at]
+                let _ = m.add(engine.Vertex { p: v3(p.x * side, p.y, p.z), n: v3(n.x * side, n.y, n.z), u: p.y - c.belt(p.z), v: c.s.edge - p.y,
+                    data: [M_PAINT, model, k.a[at], k.b[at]] })
+            }
+        }
+        for i in 0..k.rows - 1 {
+            for j in 0..k.cols - 1 {
+                let a = i * k.cols + j
+                let corners = [a, a + 1, a + k.cols + 1, a + k.cols]
+                for tri in [(0u64, 1u64, 2u64), (0, 2, 3)] {
+                    let (x, y, z) = (corners[tri.0], corners[tri.1], corners[tri.2])
+                    let area = k.at[y].sub(k.at[x]).cross(k.at[z].sub(k.at[x])).length_sq()
+                    if area < 0.000000001 { continue }
+                    let (x, y, z) = (base + x.to_u32(), base + y.to_u32(), base + z.to_u32())
+                    if side > 0.0 { m.tri(x, y, z) } else { m.tri(x, z, y) }
+                }
+            }
+        }
+    }
 }
 
 /// Adds a flat or smooth quad, counterclockwise seen from its front.
@@ -177,265 +439,53 @@ priv fn quad(mut m: engine.Mesh, p: [math.Vec3; 4], n: [math.Vec3; 4], uv: [math
     m.tri(base, base + 1, base + 2)
     m.tri(base, base + 2, base + 3)
 }
-
-priv fn paint_uv(s: Spec, p: math.Vec3) -> math.Vec2 {
-    let near = std.f32.min(std.f32.hypot(p.z - s.rear_axle, p.y - s.wheel), std.f32.hypot(p.z - s.front_axle, p.y - s.wheel))
-    math.Vec2.new(p.z - tail_z(s), near)
-}
-
-priv fn within(range: (f32, f32), z: f32) -> bool { z >= range.0 && z <= range.1 }
-
-/// What the strip between ring points k and k + 1 is made of, over the stretch at z.
-priv fn material(s: Spec, model: u32, k: u64, z: f32) -> f32 {
-    let top = top_at(s, z)
-    let belt = mix(s.belt_back, s.belt_front, std.f32.clamp(z / s.length + 0.5, 0.0, 1.0))
-    let cabin = top - belt > 0.14
-    if k == 0 { return M_UNDER }
-    if k == 1 {
-        if model == 8 { return M_PAINT }
-        return M_TRIM
-    }
-    if k == 2 && (model == 2 || model == 4) { return M_TRIM }
-    if k == 5 && cabin && within(s.side_glass, z) { return M_TRIM }
-    if k == 6 && cabin && within(s.side_glass, z) {
-        for p in s.pillars { if std.f32.abs(z - p) < (if model == 8 { 0.07f32 } else { 0.055 }) { return M_TRIM } }
-        return M_GLASS
-    }
-    if k >= 9 {
-        if within(s.rear_glass, z) || within(s.front_glass, z) { return M_GLASS }
-        // A pickup's bed is under a black cover.
-        if model == 4 && z < -0.82 { return M_TRIM }
-    }
-    if model == 7 && z < 1.7 { return M_UNDER }
-    M_PAINT
-}
-
-/// Where the cross-sections are cut: the silhouette's corners, the glass's and pillars' edges, round the wheel arches
-/// and the rounded ends, and evenly in between.
-priv fn stations(s: Spec, detail: u32) -> Vec<f32> {
-    let a = tail_z(s)
-    let b = nose_z(s)
-    let z: Vec<f32> = []
-    z.push(a)
-    z.push(b)
-    let r = s.wheel + 0.065
-    if detail == 0 {
-        for p in s.top { z.push(p.0) }
-        for range in [s.rear_glass, s.front_glass, s.side_glass] {
-            if range.0 <= range.1 {
-                z.push(range.0)
-                z.push(range.1)
-            }
-        }
-        for p in s.pillars {
-            z.push(p - 0.056)
-            z.push(p + 0.056)
-        }
-        for axle in [s.rear_axle, s.front_axle] {
-            for k in 0..=10 { z.push(axle - r * std.f32.cos(k.to_f32() * 0.314159)) }
-            z.push(axle - r - 0.02)
-            z.push(axle + r + 0.02)
-        }
-        for d in [0.015f32, 0.05, 0.11, 0.2, 0.32] {
-            z.push(a + d)
-            z.push(b - d)
-        }
-        let at = a + 0.45
-        while at < b - 0.4 {
-            z.push(at)
-            at += 0.34
-        }
-    } else if detail == 1 {
-        for p in s.top { z.push(p.0) }
-        for axle in [s.rear_axle, s.front_axle] { for u in [-1.0f32, -0.7, 0.0, 0.7, 1.0] { z.push(axle + r * u) } }
-        z.push(a + 0.1)
-        z.push(b - 0.1)
-    } else {
-        for p in [s.rear_glass.0, s.rear_glass.1, s.front_glass.0, s.front_glass.1] { if p > a && p < b { z.push(p) } }
-        // Vans and trucks have no rear window: a station for the roof's back instead.
-        if s.rear_glass.0 > s.rear_glass.1 { z.push(a + 0.2) }
-    }
-    z.sort_by { (x: f32, y: f32) -> Ordering => std.f32.to_bits(x + 100.0).cmp(std.f32.to_bits(y + 100.0)) }
-    let out: Vec<f32> = []
-    let least: f32 = if detail == 0 { 0.012 } else if detail == 1 { 0.07 } else { 0.15 }
-    for v in z {
-        if v < a || v > b { continue }
-        if out.len() > 0 && v - out[out.len() - 1] < least {
-            if v == b { out[out.len() - 1] = b }
-            continue
-        }
-        out.push(v)
-    }
-    out
-}
-
-/// The ring points a level of detail keeps.
-priv fn kept(detail: u32) -> Vec<u64> {
-    match detail {
-        0 => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
-        1 => [0, 2, 3, 5, 6, 8, 9, 11]
-        _ => [0, 2, 5, 8, 11]
+/// A flat strip between two lines of points (a toward the viewer's left of b), facing as they wind.
+priv fn ribbon(mut m: engine.Mesh, a: Vec<math.Vec3>, b: Vec<math.Vec3>, data: [f32; 4], uv: math.Vec2) {
+    for k in 0..a.len() - 1 {
+        let p = [a[k], b[k], b[k + 1], a[k + 1]]
+        let n = p[1].sub(p[0]).cross(p[3].sub(p[0])).normalize_or_zero()
+        quad(mut m, p, [n, n, n, n], [uv, uv, uv, uv], data)
     }
 }
 
-/// The body: cross-sections lofted from tail to nose, closed at both ends.
-priv fn body(mut m: engine.Mesh, s: Spec, model: u32, detail: u32) {
-    let z = stations(s, detail)
-    let n = z.len()
-    let keep = kept(detail)
-    let k_n = keep.len()
-    let at: Vec<math.Vec3> = Vec.with_capacity<math.Vec3>(n * k_n)
-    for i in 0..n {
-        let ring = section(s, z[i])
-        for k in keep { at.push(v3(ring[k].0, ring[k].1, z[i])) }
-    }
-    // Smooth normals over the grid: around the ring crossed with along the body.
-    let normals: Vec<math.Vec3> = Vec.with_capacity<math.Vec3>(n * k_n)
-    for i in 0..n {
-        for k in 0..k_n {
-            let around = at[i * k_n + std.num.min(k + 1, k_n - 1)].sub(at[i * k_n + std.num.max(k, 1) - 1])
-            let along = at[std.num.min(i + 1, n - 1) * k_n + k].sub(at[(std.num.max(i, 1) - 1) * k_n + k])
-            let normal = around.cross(along)
-            if k == 0 { normal = v3(0.0, -1.0, 0.0) }
-            if k == k_n - 1 { normal.x = 0.0 }
-            let normal = normal.normalize_or_zero()
-            normals.push(if normal.length_sq() < 0.5 { v3(1.0, 0.0, 0.0) } else { normal })
+priv fn squared(x: f32, e: f32) -> f32 { std.f32.copysign(std.f32.pow(std.f32.abs(x), e), x) }
+/// A rounded box (a superellipsoid; e: 1 an ellipsoid, toward 0 a box): mirrors, signs, handles.
+priv fn pod(mut m: engine.Mesh, c: math.Vec3, half: math.Vec3, e: f32, data: [f32; 4], around: u64, rows: u64) {
+    let base = m.count()
+    for j in 0..=rows {
+        let (sa, ca) = std.f32.sin_cos((j.to_f32() / rows.to_f32() - 0.5) * 3.14159265)
+        for i in 0..=around {
+            let (so, co) = std.f32.sin_cos(-i.to_f32() / around.to_f32() * 6.2831853)
+            let p = v3(squared(ca, e) * squared(co, e) * half.x, squared(sa, e) * half.y, squared(ca, e) * squared(so, e) * half.z)
+            let q = 2.0 - e
+            let n = v3(squared(ca, q) * squared(co, q) / half.x, squared(sa, q) / half.y, squared(ca, q) * squared(so, q) / half.z).normalize_or_zero()
+            // Under the windows' sill, so never glass.
+            let _ = m.add(engine.Vertex { p: c.add(p), n, u: -1.0, v: 1.0, data })
         }
     }
-    let seams = s.seams
-    for i in 0..n - 1 {
-        let mid = (z[i] + z[i + 1]) * 0.5
-        for k in 0..k_n - 1 {
-            let (a, b) = (keep[k], keep[k + 1])
-            let seg = if a <= 6 && b > 6 { 6u64 } else if a <= 9 && b > 9 { 9 } else { a }
-            let mat = material(s, model, seg, mid)
-            let data: [f32; 4] = [mat, seams.0, seams.1, seams.2]
-            let corners = [i * k_n + k, i * k_n + k + 1, (i + 1) * k_n + k + 1, (i + 1) * k_n + k]
-            let p = [at[corners[0]], at[corners[1]], at[corners[2]], at[corners[3]]]
-            let nn = [normals[corners[0]], normals[corners[1]], normals[corners[2]], normals[corners[3]]]
-            let uv = [paint_uv(s, p[0]), paint_uv(s, p[1]), paint_uv(s, p[2]), paint_uv(s, p[3])]
-            quad(mut m, p, nn, uv, data)
-            // The driver's side is +x; its twin is mirrored, wound the other way.
-            let q = [v3(-p[3].x, p[3].y, p[3].z), v3(-p[2].x, p[2].y, p[2].z), v3(-p[1].x, p[1].y, p[1].z), v3(-p[0].x, p[0].y, p[0].z)]
-            let qn = [v3(-nn[3].x, nn[3].y, nn[3].z), v3(-nn[2].x, nn[2].y, nn[2].z), v3(-nn[1].x, nn[1].y, nn[1].z), v3(-nn[0].x, nn[0].y, nn[0].z)]
-            quad(mut m, q, qn, [uv[3], uv[2], uv[1], uv[0]], data)
-        }
-    }
-    // The ends, fanned from their middles.
-    for end in 0..2u64 {
-        let i = if end == 0 { 0u64 } else { n - 1 }
-        let out = v3(0.0, 0.0, if end == 0 { -1.0 } else { 1.0 })
-        let lo = at[i * k_n].y
-        let hi = at[i * k_n + k_n - 1].y
-        let middle = v3(0.0, (lo + hi) * 0.5, z[i] + out.z * 0.006)
-        for side in [1.0f32, -1.0] {
-            for k in 0..k_n - 1 {
-                let p = at[i * k_n + k]
-                let q = at[i * k_n + k + 1]
-                let p = v3(p.x * side, p.y, p.z)
-                let q = v3(q.x * side, q.y, q.z)
-                let np = normals[i * k_n + k]
-                let nq = normals[i * k_n + k + 1]
-                let np = v3(np.x * side, np.y, np.z).add(out.scale(1.6)).normalize_or_zero()
-                let nq = v3(nq.x * side, nq.y, nq.z).add(out.scale(1.6)).normalize_or_zero()
-                let mat = if keep[k] < 2 { M_TRIM } else if model == 7 && end == 0 { M_UNDER } else { M_PAINT }
-                let data: [f32; 4] = [mat, -20.0, -20.0, -20.0]
-                let base = m.count()
-                let up = paint_uv(s, p)
-                let _ = m.add(engine.Vertex { p: middle, n: out, u: up.x, v: up.y, data })
-                let _ = m.add(engine.Vertex { p, n: np, u: up.x, v: up.y, data })
-                let _ = m.add(engine.Vertex { p: q, n: nq, u: up.x, v: up.y, data })
-                // Counterclockwise seen from outside.
-                if (end == 1) == (side > 0.0) { m.tri(base, base + 1, base + 2) } else { m.tri(base, base + 2, base + 1) }
-            }
+    let w = (around + 1).to_u32()
+    for j in 0..rows {
+        for i in 0..around {
+            let a = base + j.to_u32() * w + i.to_u32()
+            m.tri(a, a + 1, a + w + 1)
+            m.tri(a, a + w + 1, a + w)
         }
     }
 }
 
-/// Where the nose (front) or tail surface is at (x, y).
-priv fn end_z(s: Spec, front: bool, x: f32, y: f32) -> f32 {
-    let t = std.f32.clamp((std.f32.abs(x) / 0.975 - (s.width * 0.5 - s.inset)) / s.inset, 0.0, 1.0)
-    let d = s.reach * (1.0 - std.f32.sqrt(1.0 - t * t))
-    let z = if front { nose_z(s) - d } else { tail_z(s) + d }
-    // And not beyond where the silhouette falls below y: up the slope of the nose or tail.
-    let n = s.top.len()
-    let last = n - 1
-    for k in 0..last {
-        let near = if front { last - k } else { k }
-        let far = if front { near - 1 } else { near + 1 }
-        let (z0, y0) = s.top[near]
-        let (z1, y1) = s.top[far]
-        if y1 >= y {
-            let edge = if y1 - y0 > 0.001 { mix(z0, z1, std.f32.clamp((y - y0) / (y1 - y0), 0.0, 1.0)) } else { z0 }
-            return if front { std.f32.min(z, edge) } else { std.f32.max(z, edge) }
-        }
-    }
-    z
-}
-
-/// A patch lying on the nose or tail, a little proud of it: lamps, grille, plates, bumpers.
-priv fn patch(mut m: engine.Mesh, s: Spec, front: bool, x0: f32, x1: f32, y0: f32, y1: f32, mat: f32, lift: f32, nx: u64, ny: u64) {
-    // Clear of the end cap, which is flat where this grid's chords cut the rounded corners.
-    let dir: f32 = if front { 1.0 } else { -1.0 }
-    let lift = lift + 0.014
-    let grid: Vec<math.Vec3> = []
-    for i in 0..=nx {
-        for j in 0..=ny {
-            let x = mix(x0, x1, i.to_f32() / nx.to_f32())
-            let y = mix(y0, y1, j.to_f32() / ny.to_f32())
-            grid.push(v3(x, y, end_z(s, front, x, y) + dir * lift))
-        }
-    }
-    let w = ny + 1
-    for i in 0..nx {
-        for j in 0..ny {
-            let p = [grid[i * w + j], grid[(i + 1) * w + j], grid[(i + 1) * w + j + 1], grid[i * w + j + 1]]
-            // Counterclockwise from ahead: x leftward there.
-            let q = if front { [p[0], p[1], p[2], p[3]] } else { [p[1], p[0], p[3], p[2]] }
-            let n = q[1].sub(q[0]).cross(q[3].sub(q[0])).normalize_or_zero()
-            let u0: f32 = i.to_f32() / nx.to_f32()
-            let u1: f32 = (i + 1).to_f32() / nx.to_f32()
-            let v0: f32 = j.to_f32() / ny.to_f32()
-            let v1: f32 = (j + 1).to_f32() / ny.to_f32()
-            let uv = if front { [math.Vec2.new(u0, v0), math.Vec2.new(u1, v0), math.Vec2.new(u1, v1), math.Vec2.new(u0, v1)] }
-                else { [math.Vec2.new(u1, v0), math.Vec2.new(u0, v0), math.Vec2.new(u0, v1), math.Vec2.new(u1, v1)] }
-            quad(mut m, q, [n, n, n, n], uv, [mat, 0.0, 0.0, 0.0])
-        }
-    }
-}
-
-priv fn squared(x: f32) -> f32 { std.f32.copysign(std.f32.pow(std.f32.abs(x), 0.45), x) }
-priv fn pod_point(half: math.Vec3, i: u64, j: u64, around: u64, rows: u64) -> math.Vec3 {
-    let (sa, ca) = std.f32.sin_cos((j.to_f32() / rows.to_f32() - 0.5) * 3.14159)
-    let (so, co) = std.f32.sin_cos(-i.to_f32() / around.to_f32() * 6.28319)
-    v3(squared(ca) * squared(co) * half.x, squared(sa) * half.y, squared(ca) * squared(so) * half.z)
-}
-priv fn pod_normal(half: math.Vec3, p: math.Vec3) -> math.Vec3 {
-    let q = v3(p.x / half.x, p.y / half.y, p.z / half.z)
-    v3(q.x * q.x * q.x / half.x, q.y * q.y * q.y / half.y, q.z * q.z * q.z / half.z).normalize_or_zero()
-}
-
-/// A rounded box (a squashed superellipsoid): mirrors, the taxi's sign, door handles' kin.
-priv fn pod(mut m: engine.Mesh, c: math.Vec3, half: math.Vec3, mat: f32, around: u64, rows: u64) {
-    for i in 0..around {
-        for j in 0..rows {
-            let p = [pod_point(half, i, j, around, rows), pod_point(half, i + 1, j, around, rows), pod_point(half, i + 1, j + 1, around, rows), pod_point(half, i, j + 1, around, rows)]
-            let n = [pod_normal(half, p[0]), pod_normal(half, p[1]), pod_normal(half, p[2]), pod_normal(half, p[3])]
-            let uv = math.Vec2.ZERO
-            quad(mut m, [c.add(p[0]), c.add(p[1]), c.add(p[2]), c.add(p[3])], n, [uv, uv, uv, uv], [mat, -20.0, -20.0, -20.0])
-        }
-    }
-}
-
-/// A wheel at (side * x, r, z): tyre with a rounded shoulder, and a rim whose spokes the shader cuts (uv: across the
-/// face from the hub, in radii).
-priv fn wheel(mut m: engine.Mesh, x: f32, z: f32, r: f32, width: f32, side: f32, detail: u32) {
-    let sides: u64 = if detail == 0 { 20 } else { 9 }
+/// A wheel at (side * x, r, z): a tyre with round shoulders, a polished lip and a dished rim whose spokes the shader
+/// cuts (uv: across the face from the hub, in radii).
+priv fn wheel(mut m: engine.Mesh, x: f32, z: f32, r: f32, width: f32, side: f32, res: u32) {
+    let sides: u64 = [24u64, 16, 8, 7][res.to_u64()]
     // (distance from the axle in radii, along it: + outward, material)
-    let profile: Vec<(f32, f32, f32)> = if detail == 0 {
-        [(0.55, -0.5, M_UNDER), (0.93, -0.5, M_RUBBER), (1.0, -0.34, M_RUBBER), (1.0, 0.34, M_RUBBER), (0.93, 0.5, M_RUBBER),
-            (0.69, 0.52, M_RUBBER), (0.66, 0.5, M_CHROME), (0.61, 0.38, M_RIM), (0.16, 0.4, M_RIM), (0.0, 0.47, M_RIM)]
-    } else { [(0.7, -0.5, M_RUBBER), (1.0, -0.36, M_RUBBER), (1.0, 0.4, M_RUBBER), (0.66, 0.5, M_RIM), (0.0, 0.46, M_RIM)] }
+    let profile: Vec<(f32, f32, f32)> = match res {
+        0 => [(0.55, -0.48, M_UNDER), (0.9, -0.5, M_RUBBER), (0.975, -0.4, M_RUBBER), (1.0, -0.26, M_RUBBER), (1.0, 0.26, M_RUBBER),
+            (0.975, 0.42, M_RUBBER), (0.9, 0.5, M_RUBBER), (0.75, 0.52, M_RUBBER), (0.72, 0.53, M_CHROME), (0.67, 0.42, M_RIM),
+            (0.19, 0.4, M_RIM), (0.14, 0.5, M_CHROME), (0.0, 0.51, M_CHROME)]
+        1 => [(0.55, -0.48, M_UNDER), (0.93, -0.5, M_RUBBER), (1.0, -0.3, M_RUBBER), (1.0, 0.3, M_RUBBER), (0.93, 0.5, M_RUBBER),
+            (0.72, 0.52, M_RUBBER), (0.67, 0.43, M_CHROME), (0.0, 0.47, M_RIM)]
+        _ => [(0.7, -0.5, M_RUBBER), (1.0, -0.36, M_RUBBER), (1.0, 0.4, M_RUBBER), (0.64, 0.49, M_RUBBER), (0.0, 0.46, M_RIM)]
+    }
     for k in 0..profile.len() - 1 {
         let (r0, a0, _) = profile[k]
         let (r1, a1, mat) = profile[k + 1]
@@ -462,43 +512,280 @@ priv fn wheel(mut m: engine.Mesh, x: f32, z: f32, r: f32, width: f32, side: f32,
     }
 }
 
-/// A snow sheet's footprint.
-struct Sheet { s: Spec, truck: bool, z0: f32, z1: f32 }
-priv fn Sheet.half(c: Sheet, z: f32) -> f32 { if c.truck { 1.19 } else { section(c.s, z)[8].0 } }
-/// The car's top under (x, z).
-priv fn Sheet.height(c: Sheet, x: f32, z: f32) -> f32 {
-    if c.truck { return 3.3 }
-    let ring = section(c.s, std.f32.clamp(z, c.z0, c.z1))
-    let ax = std.f32.abs(x)
-    if ax >= ring[8].0 { return ring[8].1 }
-    for k in 9..12u64 {
-        if ax >= ring[k].0 { return mix(ring[k].1, ring[k - 1].1, (ax - ring[k].0) / std.f32.max(ring[k - 1].0 - ring[k].0, 0.001)) }
+/// The lip round a wheel arch (black cladding on the taller cars), and the dark liner inside it.
+priv fn arch_trim(mut m: engine.Mesh, c: Car, axle: f32, side: f32, res: u32) {
+    let s = c.s
+    let r = s.wheel + 0.055
+    // The same points round the arch as the skin's own (side_cuts), so the lip lies on its edge.
+    let n: u64 = if res == 0 { 12 } else { 6 }
+    let wide: f32 = if s.clad { 0.07 } else { 0.028 }
+    let inner: Vec<math.Vec3> = []
+    let outer: Vec<math.Vec3> = []
+    let deep: Vec<math.Vec3> = []
+    let under_lip: Vec<math.Vec3> = []
+    for k in 0..=n + 2 {
+        // Down to the sill at both ends, the arch between.
+        let t = (std.num.min(std.num.max(k, 1), n + 1) - 1).to_f32() / n.to_f32() * 3.14159265
+        let (sn, cs) = std.f32.sin_cos(t)
+        let zz = squared(cs, 0.83)
+        let yy = std.f32.pow(std.f32.max(sn, 0.0), 0.83)
+        let low = k == 0 || k == n + 2
+        let za = axle + r * zz
+        let ya = if low { s.sill } else { s.wheel + r * yy }
+        let zb = axle + (r + wide) * zz
+        let yb = if low { s.sill } else { s.wheel + (r + wide) * yy }
+        let xa = c.half(ya, za) + 0.012
+        let xb = c.half(yb, zb) + 0.004
+        inner.push(v3(side * xa, ya, za))
+        outer.push(v3(side * xb, yb, zb))
+        // A centimeter under the skin's own arch, or the two fight.
+        under_lip.push(v3(side * xa, ya - 0.01, za))
+        deep.push(v3(side * (xa - 0.26), ya - 0.01, za))
     }
-    ring[11].1
+    let data: [f32; 4] = if s.clad { [M_TRIM, 0.0, 0.0, 0.0] } else { [M_PAINT, s.model.to_f32(), PLAIN_PART[0], PLAIN_PART[1]] }
+    let liner: [f32; 4] = [M_UNDER, 0.0, 0.0, 0.0]
+    let uv = math.Vec2.new(-1.0, 1.0)
+    if side > 0.0 {
+        ribbon(mut m, outer, inner, data, uv)
+        ribbon(mut m, under_lip, deep, liner, uv)
+    } else {
+        ribbon(mut m, inner, outer, data, uv)
+        ribbon(mut m, deep, under_lip, liner, uv)
+    }
+}
+
+/// A plate just proud of the nose or tail (which curves, and whose bumper stands out), on a black holder that
+/// reaches back into it so it never hangs in the air.
+priv fn plate_at(mut m: engine.Mesh, c: Car, y: f32, front: bool) {
+    let s = c.s
+    let d: f32 = if front { 1.0 } else { -1.0 }
+    let z = c.reach(y, front)
+    for off in [-0.08f32, 0.08] {
+        let at = c.reach(y + off, front)
+        if (at - z) * d > 0.0 { z = at }
+    }
+    // The box truck's tail is the end of its body, not of its cab's.
+    if s.model == 7 && !front { z = -3.77 }
+    else if s.model < 7 && y - 0.08 < s.foot + (if front { 0.109f32 } else { 0.159f32 }) { z += 0.028 * d }
+    let out = z + 0.012 * d
+    let from = z - 0.06 * d
+    m.box(v3(-0.165, y - 0.09, std.f32.min(from, out - 0.003 * d)), v3(0.165, y + 0.09, std.f32.max(from, out - 0.003 * d)), [1.0, 1.0, 1.0, 1.0], [M_TRIM, 0.0, 0.0, 0.0])
+    plate(mut m, y, out, front)
+}
+
+/// A plate on the nose or tail, its uv reading the right way.
+priv fn plate(mut m: engine.Mesh, y: f32, z: f32, front: bool) {
+    let d: f32 = if front { 1.0 } else { -1.0 }
+    let (w, h) = (0.155f32, 0.08f32)
+    let p = [v3(-w * d, y - h, z), v3(w * d, y - h, z), v3(w * d, y + h, z), v3(-w * d, y + h, z)]
+    let n = v3(0.0, 0.0, d)
+    quad(mut m, p, [n, n, n, n], [math.Vec2.new(0.0, 0.0), math.Vec2.new(1.0, 0.0), math.Vec2.new(1.0, 1.0), math.Vec2.new(0.0, 1.0)], [M_PLATE, 0.0, 0.0, 0.0])
+}
+
+/// What sticks out of the skin: mirrors, wipers, handles, rails, plates, the taxi's roof light, the undercarriage.
+/// What still shows from the middle distance: the dark under the floor, plates, mirrors, a cab's roof light.
+priv fn far_fittings(mut m: engine.Mesh, c: Car, inside: f32) {
+    let s = c.s
+    let white: [f32; 4] = [1.0, 1.0, 1.0, 1.0]
+    m.box(v3(-inside, s.sill - 0.03, c.tail + 0.4), v3(inside, s.wheel * 1.8, c.nose - 0.4), white, [M_UNDER, 0.0, 0.0, 0.0])
+    plate(mut m, s.plates.0, c.reach(s.plates.0, true) + 0.04, true)
+    plate(mut m, s.plates.1, (if s.model == 7 { -3.77f32 } else { c.reach(s.plates.1, false) }) - 0.04, false)
+    if s.model < 7 {
+        for side in [1.0f32, -1.0] {
+            let at = v3(side * (c.half(s.belt_front, s.mirror) + 0.08), s.belt_front + 0.09, s.mirror)
+            m.box(at.sub(v3(0.1, 0.055, 0.045)), at.add(v3(0.1, 0.055, 0.045)), white, [M_TRIM, 0.0, 0.0, 0.0])
+        }
+    }
+    if s.model == 6 || s.model == 3 {
+        let z: f32 = if s.model == 6 { -0.35 } else { -0.3 }
+        let y = c.top(z)
+        m.box(v3(-0.4, y, z - 0.1), v3(0.4, y + 0.21, z + 0.1), white, [M_SIGN, y + 0.15, z, 0.0])
+    }
+}
+
+priv fn fittings(mut m: engine.Mesh, c: Car, res: u32) {
+    let s = c.s
+    let model = s.model
+    let paint: [f32; 4] = [M_PAINT, model.to_f32(), PLAIN_PART[0], PLAIN_PART[1]]
+    let trim: [f32; 4] = [M_TRIM, 0.0, 0.0, 0.0]
+    let chrome: [f32; 4] = [M_CHROME, 0.0, 0.0, 0.0]
+    let under: [f32; 4] = [M_UNDER, 0.0, 0.0, 0.0]
+    let white: [f32; 4] = [1.0, 1.0, 1.0, 1.0]
+    let inside = s.width * 0.5 - s.thick - 0.06
+    if res >= 2 {
+        far_fittings(mut m, c, inside)
+        return
+    }
+    // Between the wheels and under the floor, so nobody sees through.
+    m.box(v3(-inside, s.sill - 0.03, c.tail + 0.4), v3(inside, s.sill + 0.06, c.nose - 0.4), white, under)
+    for axle in [s.rear_axle, s.front_axle] {
+        m.box(v3(-inside, s.sill + 0.02, axle - s.wheel - 0.05), v3(inside, s.wheel * 2.0 + 0.04, axle + s.wheel + 0.05), white, under)
+    }
+    plate_at(mut m, c, s.plates.0, true)
+    plate_at(mut m, c, s.plates.1, false)
+    // Mirrors on their stalks, at the foot of the windshield's pillar.
+    let big = model == 4 || model == 5 || model == 7 || model == 8
+    let mz = if model == 8 { c.nose - 0.25 } else { s.mirror }
+    let my = if model == 8 { 2.05f32 } else { s.belt_front + (if big { 0.16f32 } else { 0.085 }) }
+    for side in [1.0f32, -1.0] {
+        let root = c.half(my - 0.06, mz) - 0.04
+        let reach: f32 = if big { 0.24 } else { 0.15 }
+        let mx = root + reach
+        let half = if model == 8 || model == 7 { v3(0.075, 0.19, 0.055) } else if big { v3(0.1, 0.13, 0.062) } else { v3(0.108, 0.066, 0.058) }
+        let at = v3(side * mx, my, mz)
+        pod(mut m, at, half, 0.62, if model == 6 || !big { paint } else { trim }, if res == 0 { 14 } else { 8 }, if res == 0 { 7 } else { 4 })
+        // The glass, facing back.
+        let (gx, gy, gz) = (half.x * 0.78, half.y * 0.74, mz - half.z - 0.002)
+        let p = [v3(side * mx + gx, my - gy, gz), v3(side * mx - gx, my - gy, gz), v3(side * mx - gx, my + gy, gz), v3(side * mx + gx, my + gy, gz)]
+        let n = v3(0.0, 0.0, -1.0)
+        let uv = math.Vec2.ZERO
+        quad(mut m, p, [n, n, n, n], [uv, uv, uv, uv], chrome)
+        // The stalk.
+        let lo = v3(side * root, my - (if big { 0.05f32 } else { 0.075 }), mz + 0.02)
+        let hi = v3(side * (mx - half.x * 0.7), my - half.y * 0.45, mz)
+        m.tube(lo, hi, 0.022, 0.017, if res == 0 { 8u32 } else { 4 }, white, trim)
+    }
+    if model != 8 && model != 7 {
+        // Door handles, flush pulls.
+        for z in [s.seams.0, s.seams.1] {
+            if z < -10.0 { continue }
+            let y = s.handle
+            let at = z + 0.17
+            for side in [1.0f32, -1.0] {
+                pod(mut m, v3(side * (c.half(y, at) + 0.004), y, at), v3(0.012, 0.018, 0.085), 0.5, if s.clad { paint } else { chrome },
+                    if res == 0 { 8 } else { 4 }, if res == 0 { 4 } else { 2 })
+            }
+        }
+    }
+    if res == 0 && model != 8 {
+        // Wipers, resting at the windshield's foot.
+        let low = s.belt_front + s.crown + 0.012
+        for (x0, x1) in [(0.62f32, 0.06f32), (-0.02, -0.6)] {
+            let a: Vec<math.Vec3> = []
+            let b: Vec<math.Vec3> = []
+            for k in 0..=5u64 {
+                let t = k.to_f32() / 5.0
+                let x = mix(x0, x1, t) * s.width / 1.86
+                let y = low + 0.02 + 0.06 * t
+                let z = c.reach(y, true) - 0.035 * x * x / (s.width * s.width * 0.25) + 0.016
+                a.push(v3(x, y + 0.011, z))
+                b.push(v3(x, y - 0.006, z + 0.012))
+            }
+            // Drawn from the driver's side leftward: a over b, seen from ahead.
+            ribbon(mut m, a, b, trim, math.Vec2.ZERO)
+        }
+        // Exhaust tips.
+        for side in [1.0f32, -1.0] {
+            if side < 0.0 && (model == 6 || model == 1 || model == 3) { continue }
+            let x = side * s.width * 0.3
+            let z = c.reach(s.sill + 0.08, false)
+            m.tube(v3(x, s.sill + 0.02, z + 0.2), v3(x, s.sill + 0.02, z - 0.015), 0.042, 0.045, 10, white, chrome)
+        }
+    }
+    if s.rails.0 < s.rails.1 && res < 2 {
+        for side in [1.0f32, -1.0] {
+            let n: u64 = if res == 0 { 10 } else { 4 }
+            let before = v3(0.0, 0.0, 0.0)
+            for k in 0..=n {
+                let t = k.to_f32() / n.to_f32()
+                let z = mix(s.rails.0, s.rails.1, t)
+                let x = c.half(s.edge, z) - 0.1
+                // Feet at the ends.
+                let lift: f32 = if k == 0 || k == n { -0.035 } else { 0.05 }
+                let at = v3(side * x, c.top(z) + lift - 0.012, z)
+                if k > 0 { m.tube(before, at, 0.022, 0.022, 6, white, trim) }
+                before = at
+            }
+        }
+    }
+    if s.fin && res < 2 {
+        let z = c.reach(s.edge, false) + 0.25
+        let y = c.top(z)
+        pod(mut m, v3(0.0, y + 0.035, z), v3(0.022, 0.05, 0.12), 0.9, paint, 8, 4)
+    }
+    if model == 6 || model == 3 {
+        // The taxi's roof light (the shader shows it only on yellow ones).
+        let z: f32 = if model == 6 { -0.35 } else { -0.3 }
+        let y = c.top(z)
+        let sign: [f32; 4] = [M_SIGN, y + 0.15, z, 0.0]
+        pod(mut m, v3(0.0, y + 0.025, z), v3(0.3, 0.04, 0.09), 0.4, sign, if res == 0 { 16 } else { 8 }, if res == 0 { 6 } else { 4 })
+        pod(mut m, v3(0.0, y + 0.145, z), v3(0.44, 0.09, 0.12), 0.45, sign, if res == 0 { 20 } else { 8 }, if res == 0 { 8 } else { 4 })
+    }
+}
+
+/// The box truck's cargo box and frame, the bus's roof units.
+priv fn extras(mut m: engine.Mesh, model: u32, res: u32) {
+    let white: [f32; 4] = [1.0, 1.0, 1.0, 1.0]
+    let shell: [f32; 4] = [M_WHITE, 0.0, 0.0, 0.0]
+    let under: [f32; 4] = [M_UNDER, 0.0, 0.0, 0.0]
+    let trim: [f32; 4] = [M_TRIM, 0.0, 0.0, 0.0]
+    let chrome: [f32; 4] = [M_CHROME, 0.0, 0.0, 0.0]
+    if model == 7 {
+        m.box(v3(-1.2, 1.2, -3.75), v3(1.2, 3.3, 1.45), white, shell)
+        m.box(v3(-0.55, 0.65, -3.6), v3(0.55, 1.2, 1.7), white, under)
+        if res < 2 {
+            // The box's aluminium edges, the bumper bar, lamps, mud flaps and the fuel tank.
+            for x in [-1.215f32, 1.165] {
+                for z in [-3.765f32, 1.415] { m.box(v3(x, 1.2, z), v3(x + 0.05, 3.32, z + 0.05), white, chrome) }
+                m.box(v3(x, 3.27, -3.765), v3(x + 0.05, 3.32, 1.465), white, chrome)
+                m.box(v3(x, 1.18, -3.765), v3(x + 0.05, 1.27, 1.465), white, chrome)
+            }
+            m.box(v3(-1.15, 0.55, -3.74), v3(1.15, 0.72, -3.62), white, trim)
+            for x in [-1.05f32, 0.77] {
+                m.box(v3(x, 0.86, -3.78), v3(x + 0.28, 1.04, -3.74), white, [6.0, 0.0, 0.0, 0.0])
+                m.box(v3(x, 0.38, -2.78), v3(x + 0.28, 0.98, -2.75), white, [M_RUBBER, 0.0, 0.0, 0.0])
+            }
+            m.tube(v3(1.0, 0.72, -0.2), v3(1.0, 0.72, 0.9), 0.27, 0.27, 12, white, chrome)
+        }
+    }
+    if model == 8 {
+        m.box(v3(-0.85, 3.15, -3.8), v3(0.85, 3.34, 1.2), white, shell)
+        m.box(v3(-0.7, 3.15, 2.2), v3(0.7, 3.27, 4.1), white, trim)
+    }
+}
+
+/// A snow sheet's footprint.
+struct Sheet { c: Car, truck: bool, z0: f32, z1: f32 }
+priv fn Sheet.half(sh: Sheet, z: f32) -> f32 {
+    if sh.truck { return 1.19 }
+    let y = sh.c.top(z) - 0.1
+    std.f32.max(sh.c.half(std.f32.min(y, sh.c.s.edge), z) - 0.07, 0.1)
+}
+/// The car's top under (x, z).
+priv fn Sheet.height(sh: Sheet, x: f32, z: f32) -> f32 {
+    if sh.truck { return 3.3 }
+    let zz = std.f32.clamp(z, sh.z0, sh.z1)
+    let u = std.f32.min(std.f32.abs(x) / std.f32.max(sh.half(zz), 0.1), 1.0)
+    sh.c.top(zz) + sh.c.s.crown * 0.5 * (1.0 - u * u) + 0.004 - 0.075 * u * u * u * u
 }
 /// 0 at the sheet's edge, 1 well inside.
-priv fn Sheet.edge(c: Sheet, x: f32, z: f32) -> f32 {
-    std.f32.sqrt(std.f32.clamp(std.f32.min(c.half(z) - std.f32.abs(x), std.f32.min(z - c.z0, c.z1 - z)) / 0.2, 0.0, 1.0))
+priv fn Sheet.edge(sh: Sheet, x: f32, z: f32) -> f32 {
+    std.f32.sqrt(std.f32.clamp(std.f32.min(sh.half(z) - std.f32.abs(x), std.f32.min(z - sh.z0, sh.z1 - z)) / 0.2, 0.0, 1.0))
 }
 
 /// The snow that lies on a parked car: a sheet over its top (or a box truck's box), flush with it until the shader
 /// raises it by the car's own depth and, when deep, drapes its edges down the sides. data: (M_SNOW, the car's top
 /// under this point, 0 at the sheet's edge .. 1 inside, the car's half width here); uv: the top's slope (x, z);
 /// color.rg: the edge factor's slope.
-priv fn blanket(mut m: engine.Mesh, move s: Spec, model: u32, detail: u32) {
-    if model == 8 { return }
-    let truck = model == 7
-    let cols: Vec<f32> = if detail == 0 { [-1.0, -0.9, -0.66, -0.34, 0.0, 0.34, 0.66, 0.9, 1.0] } else if detail == 1 { [-1.0, -0.66, 0.0, 0.66, 1.0] } else { [-1.0, 0.0, 1.0] }
-    let z0 = if truck { -3.74f32 } else { tail_z(s) + 0.05 }
-    let z1 = if truck { 1.44f32 } else { nose_z(s) - 0.12 }
+priv fn blanket(mut m: engine.Mesh, move c: Car, res: u32) {
+    if c.s.model == 8 { return }
+    let truck = c.s.model == 7
+    let cols: Vec<f32> = match res {
+        0 => [-1.0, -0.92, -0.72, -0.45, -0.15, 0.15, 0.45, 0.72, 0.92, 1.0]
+        1 => [-1.0, -0.8, -0.34, 0.34, 0.8, 1.0]
+        2 => [-1.0, -0.66, 0.0, 0.66, 1.0]
+        _ => [-1.0, 0.0, 1.0]
+    }
+    let z0 = if truck { -3.74f32 } else { c.tail + 0.09 }
+    let z1 = if truck { 1.44f32 } else { c.nose - 0.16 }
     let zs: Vec<f32> = []
-    let inner: u64 = if detail == 0 { 13 } else if detail == 1 { 6 } else { 3 }
+    let inner: u64 = [20u64, 12, 6, 3][res.to_u64()]
     zs.push(z0)
     zs.push(z0 + 0.09)
     for k in 1..inner { zs.push(mix(z0, z1, k.to_f32() / inner.to_f32())) }
     zs.push(z1 - 0.12)
     zs.push(z1)
-    let sheet = Sheet { s, truck, z0, z1 }
+    let sheet = Sheet { c, truck, z0, z1 }
     let start = m.count()
     let across = cols.len()
     for j in 0..zs.len() {
@@ -511,7 +798,7 @@ priv fn blanket(mut m: engine.Mesh, move s: Spec, model: u32, detail: u32) {
             let dz = (sheet.height(x, z + e) - sheet.height(x, z - e)) / (2.0 * e)
             let ex = (sheet.edge(x + e, z) - sheet.edge(x - e, z)) / (2.0 * e)
             let ez = (sheet.edge(x, z + e) - sheet.edge(x, z - e)) / (2.0 * e)
-            let car_half = if truck { 1.2f32 } else { half_width(sheet.s, z) }
+            let car_half = if truck { 1.2f32 } else { sheet.c.half(sheet.c.s.belt_front - 0.1, z) }
             let _ = m.add(engine.Vertex { p: v3(x, y, z), n: v3(0.0, 1.0, 0.0), u: dx, v: dz,
                 color: [0.5 + ex / 16.0, 0.5 + ez / 16.0, 0.0, 1.0], data: [M_SNOW, y, sheet.edge(x, z), car_half] })
         }
@@ -527,110 +814,37 @@ priv fn blanket(mut m: engine.Mesh, move s: Spec, model: u32, detail: u32) {
     }
 }
 
-priv fn mirrored(side: f32, a: f32, b: f32) -> (f32, f32) { if side > 0.0 { (a, b) } else { (-b, -a) } }
-
-/// The whole model at a level of detail (0 near, 1 mid, 2 far).
-pub fn build(model: u32, detail: u32) -> engine.Mesh {
-    let s = spec(model)
+/// The whole model at a level of detail (0 nearest .. 3 far; see `levels`).
+pub fn build(model: u32, res: u32) -> engine.Mesh {
+    let c = car(model)
+    let s = c.s
     let m = engine.Mesh.new()
-    body(mut m, s, model, detail)
-    let w = s.width * 0.5
-    // The box truck's cargo box and frame.
-    if model == 7 {
-        m.box(v3(-1.2, 1.2, -3.75), v3(1.2, 3.3, 1.45), [1.0, 1.0, 1.0, 1.0], [M_WHITE, 0.0, 0.0, 0.0])
-        m.box(v3(-0.55, 0.65, -3.6), v3(0.55, 1.2, 1.7), [1.0, 1.0, 1.0, 1.0], [M_UNDER, 0.0, 0.0, 0.0])
-        if detail < 2 {
-            m.box(v3(-1.15, 0.55, -3.74), v3(1.15, 0.75, -3.62), [1.0, 1.0, 1.0, 1.0], [M_TRIM, 0.0, 0.0, 0.0])
-            for x in [-0.95f32, 0.75] { m.box(v3(x, 0.8, -3.78), v3(x + 0.2, 1.0, -3.74), [1.0, 1.0, 1.0, 1.0], [M_TAILLIGHT, 0.0, 0.0, 0.0]) }
-        }
-    }
-    // Wheels, under dark wells.
-    let r = s.wheel
-    let thick: f32 = if model >= 7 { 0.32 } else if model == 4 || model == 2 { 0.27 } else { 0.22 }
-    let x = half_width(s, s.front_axle) - thick * 0.5 - 0.02
-    if detail < 2 {
+    body(mut m, c, res)
+    extras(mut m, model, res)
+    let thick = s.thick
+    let x = s.width * 0.5 - thick * 0.5 - 0.012
+    if res < 3 {
         for side in [1.0f32, -1.0] {
-            wheel(mut m, x, s.front_axle, r, thick, side, detail)
-            wheel(mut m, x, s.rear_axle, r, thick, side, detail)
-            // The inner wall of the wheel wells, so nobody sees through.
+            wheel(mut m, x, s.front_axle, s.wheel, thick, side, res)
+            wheel(mut m, x, s.rear_axle, s.wheel, thick, side, res)
         }
         for axle in [s.rear_axle, s.front_axle] {
-            let inner = x - thick * 0.55
-            m.box(v3(-inner, s.sill + 0.03, axle - r - 0.04), v3(inner, s.wheel * 2.0 + 0.02, axle + r + 0.04), [1.0, 1.0, 1.0, 1.0], [M_UNDER, 0.0, 0.0, 0.0])
+            // The box truck's rear wheels stand under its box, outside the cab's skin.
+            if res < 2 && !(model == 7 && axle < 0.0) { for side in [1.0f32, -1.0] { arch_trim(mut m, c, axle, side, res) } }
         }
+        fittings(mut m, c, res)
     } else {
         for axle in [s.rear_axle, s.front_axle] {
-            m.box(v3(-x - thick * 0.45, 0.0, axle - r * 0.8), v3(x + thick * 0.45, r * 1.6, axle + r * 0.8), [1.0, 1.0, 1.0, 1.0], [M_RUBBER, 0.0, 0.0, 0.0])
+            m.box(v3(-x - thick * 0.45, 0.0, axle - s.wheel * 0.8), v3(x + thick * 0.45, s.wheel * 1.6, axle + s.wheel * 0.8), [1.0, 1.0, 1.0, 1.0], [M_RUBBER, 0.0, 0.0, 0.0])
         }
     }
-    // Lamps.
-    let (hw, hy, hh) = s.head
-    let (tw, ty, th) = s.tail
-    let n: u64 = if detail == 0 { 7 } else { 2 }
-    let high: u64 = if detail == 0 { 3 } else { 1 }
-    for side in [1.0f32, -1.0] {
-        let (a, b) = mirrored(side, w - hw, w - 0.14)
-        if detail == 0 {
-            let (c, d) = mirrored(side, w - hw - 0.02, w - 0.125)
-            patch(mut m, s, true, c, d, hy - hh * 0.5 - 0.02, hy + hh * 0.5 + 0.02, M_TRIM, 0.008, n, high)
-        }
-        patch(mut m, s, true, a, b, hy - hh * 0.5, hy + hh * 0.5, M_HEADLIGHT, if detail == 2 { 0.05 } else { 0.018 }, if detail == 2 { 1 } else { n }, high)
-        let (a, b) = mirrored(side, w - tw, w - 0.11)
-        patch(mut m, s, false, a, b, ty - th * 0.5, ty + th * 0.5, M_TAILLIGHT, if detail == 2 { 0.05 } else { 0.018 }, if detail == 2 { 1 } else { n }, high)
-    }
-    if detail < 2 {
-        // Grille, intake, bumpers and plates.
-        let gw = std.f32.max(w - hw - 0.08, 0.3)
-        let gy = hy - hh * 0.3
-        if model != 8 {
-            patch(mut m, s, true, -gw, gw, gy - (if model == 4 || model == 7 { 0.24f32 } else { 0.13 }), gy + 0.05, M_TRIM, 0.01, n, high)
-            patch(mut m, s, true, -w + 0.22, w - 0.22, s.sill + 0.13, s.sill + 0.27, M_TRIM, 0.032, n + 3, 1)
-            patch(mut m, s, false, -w + 0.12, w - 0.12, s.sill + 0.1, s.sill + 0.3, M_TRIM, 0.032, n + 3, 1)
-        }
-        if detail == 0 && model != 8 {
-            patch(mut m, s, true, -gw, gw, gy + 0.05, gy + 0.075, M_CHROME, 0.022, n, 1)
-            patch(mut m, s, false, -w + 0.45, -w + 0.6, s.sill + 0.04, s.sill + 0.1, M_CHROME, 0.04, 2, 1)
-        }
-        let plate = std.f32.max(s.sill + 0.22, 0.5)
-        patch(mut m, s, true, -0.155, 0.155, plate - 0.02, plate + 0.14, M_PLATE, 0.04, 1, 1)
-        let back = if model == 7 { 0.72f32 } else { ty - 0.06 }
-        patch(mut m, s, false, -0.155, 0.155, back - 0.08, back + 0.08, M_PLATE, 0.04, 1, 1)
-        // Mirrors.
-        let mz = if model == 8 { 5.75f32 } else { s.front_glass.1 - 0.16 }
-        let my = if model == 8 { 2.1f32 } else if model == 5 || model == 7 { 1.55 } else { s.belt_front + 0.1 }
-        let big = model == 5 || model == 7 || model == 8 || model == 4
-        for side in [1.0f32, -1.0] {
-            let mx = half_width(s, std.f32.min(mz, nose_z(s) - s.reach)) + 0.09
-            pod(mut m, v3(side * mx, my, mz), v3(0.1, if big { 0.14 } else { 0.075 }, 0.07), if model == 6 { M_PAINT } else { M_TRIM },
-                if detail == 0 { 10 } else { 6 }, if detail == 0 { 5 } else { 2 })
-            if detail == 0 { m.box(v3(std.f32.min(side * (mx - 0.02), side * (mx - 0.2)), my - 0.07, mz - 0.03), v3(std.f32.max(side * (mx - 0.02), side * (mx - 0.2)), my - 0.03, mz + 0.03), [1.0, 1.0, 1.0, 1.0], [M_TRIM, 0.0, 0.0, 0.0]) }
-        }
-    }
-    if model == 6 {
-        // The roof light.
-        let y = top_at(s, -0.15)
-        m.box(v3(-0.45, y, -0.25), v3(0.45, y + 0.05, -0.05), [1.0, 1.0, 1.0, 1.0], [M_TRIM, 0.0, 0.0, 0.0])
-        pod(mut m, v3(0.0, y + 0.13, -0.15), v3(0.42, 0.095, 0.12), M_SIGN, if detail == 0 { 12 } else { 6 }, if detail == 0 { 5 } else { 2 })
-    }
-    if model == 8 {
-        // Windshield, rear window, destination signs, and the doors on the curb side.
-        patch(mut m, s, true, -1.14, 1.14, 1.15, 2.55, M_GLASS, 0.018, 8, 3)
-        patch(mut m, s, true, -0.85, 0.85, 2.66, 2.93, M_LED, 0.03, 4, 1)
-        patch(mut m, s, false, -0.9, 0.9, 2.05, 2.55, M_GLASS, 0.02, 6, 1)
-        patch(mut m, s, false, -0.45, 0.45, 2.7, 2.92, M_LED, 0.03, 3, 1)
-        for (z0, z1) in [(4.2f32, 5.3f32), (-1.2, 0.0)] {
-            let x = half_width(s, z0) + 0.012
-            m.quad(v3(-x, 0.45, z0), v3(-x, 0.45, z1), v3(-x, 2.45, z1), v3(-x, 2.45, z0), [1.0, 1.0, 1.0, 1.0], [M_GLASS, 0.0, 0.0, 0.0])
-            m.box(v3(-x - 0.008, 0.45, (z0 + z1) * 0.5 - 0.025), v3(-x + 0.01, 2.45, (z0 + z1) * 0.5 + 0.025), [1.0, 1.0, 1.0, 1.0], [M_TRIM, 0.0, 0.0, 0.0])
-        }
-        m.box(v3(-0.85, 3.18, -3.8), v3(0.85, 3.34, 1.2), [1.0, 1.0, 1.0, 1.0], [M_WHITE, 0.0, 0.0, 0.0])
-    }
-    blanket(mut m, move s, model, detail)
+    blanket(mut m, move c, res)
     m
 }
 
-/// Each level's far end (m): near, mid, far.
-const FAR: [f32; 3] = [22.0, 70.0, 380.0]
+/// Each level's far end (m): computers' four, phones' three.
+const FAR_HIGH: [f32; 4] = [13.0, 30.0, 75.0, 380.0]
+const FAR_PHONE: [f32; 3] = [22.0, 70.0, 240.0]
 
 pub struct Cars {
     /// The sets for parked cars (by model; buses never park) and for moving ones.
@@ -647,13 +861,19 @@ const PUFFING: u64 = 24
 const PUFFS: u64 = 5
 
 pub fn Cars.new(mut r: engine.Renderer) -> Cars needs { engine.Host } {
-    let paint = r.material("car", engine.MaterialOptions {})
-    let far = if r.tier.level == 0 { 240.0f32 } else { FAR[2] }
+    // The shader's table: each model's measurements, then the letters.
+    let table = car_kit.table()
+    let kit = engine.Host.buffer_new((table.len() * 4).to_u32(), engine.STORAGE | engine.COPY_DST)
+    engine.Host.buffer_u32(kit, 0, table.view_of())
+    let kit_layout = engine.Host.layout_new("[{'at':'vf','read':1}]")
+    let kit_bind = engine.Host.bind_new(kit_layout, [0, engine.BUF, kit, 0])
+    let paint = r.material("car", engine.MaterialOptions { layout: kit_layout, bind: kit_bind })
+    let phone = r.tier.level == 0
     let parked: Vec<u64> = []
     let moving: Vec<u64> = []
     for model in 0..9u32 {
-        let levels: Vec<engine.GpuMesh> = []
-        for detail in 0..3u32 { levels.push(engine.upload(build(model, detail))) }
+        let meshes: Vec<engine.GpuMesh> = []
+        for res in (if phone { 1u32 } else { 0u32 })..4u32 { meshes.push(engine.upload(build(model, res))) }
         let size = traffic.SIZES[model.to_u64()]
         for move_set in [false, true] {
             if !move_set && model == 8 {
@@ -661,13 +881,15 @@ pub fn Cars.new(mut r: engine.Renderer) -> Cars needs { engine.Host } {
                 continue
             }
             let lods: Vec<engine.Level> = []
-            for d in 0..3u64 {
-                lods.push(engine.Level { far: if d == 2 { far } else { FAR[d] }, parts: [engine.Part { mesh: levels[d], material: paint }] })
+            for d in 0..meshes.len() {
+                let far = if phone { FAR_PHONE[d] } else { FAR_HIGH[d] }
+                lods.push(engine.Level { far, parts: [engine.Part { mesh: meshes[d], material: paint }] })
             }
             let set = r.set_new(engine.SetSpec {
                 levels: lods, center: math.Vec3.new(0.0, size[2] * 0.5, 0.0)
                 radius: std.f32.hypot(size[0] * 0.5, std.f32.hypot(size[1] * 0.5, size[2] * 0.5)) + 0.5
-                shadow_far: if r.tier.level == 0 { 40.0 } else { 90.0 }, moving: move_set
+                // Every cascade casts from the next level down: the near meshes are for the eye.
+                shadow_far: if phone { 40.0 } else { 90.0 }, moving: move_set, coarse: 1
             })
             if move_set { moving.push(set) } else { parked.push(set) }
         }
@@ -687,14 +909,20 @@ pub fn Cars.tile(c: Cars, mut r: engine.Renderer, id: u32, t: engine.TileInfo, d
     for k in 0..data.len() / 10 {
         let p = data[k * 10..k * 10 + 10]
         if p[8] != 15.0 { continue }
-        let model = std.num.min(std.num.max(p[6], 0.0).to_u32(), 7).to_u64()
+        let picked = std.num.min(std.num.max(p[6], 0.0).to_u32(), 7)
+        // Some of the cabs are minivans.
+        let van = picked == traffic.TAXI && traffic.taxi_van(p[9])
+        let model = (if van { traffic.MINIVAN } else { picked }).to_u64()
+        let paint = if van { 12u32 } else { traffic.own_paint(picked, p[7].to_u32()) }
         let size = traffic.SIZES[model]
+        // Fitted to the space the tile gave it, keeping its own proportions.
+        let long = std.f32.clamp(p[4] / size[0], 0.9, 1.06)
         let (s, co) = std.f32.sin_cos(p[5] * 0.5)
         engine.Inst {
             pos: math.Vec3.new(t.x.to_f32() + p[0], p[1], t.z.to_f32() + p[2])
             turn: [0.0, s, 0.0, co]
-            size: math.Vec3.new(1.0, p[3] / size[2], p[4] / size[0])
-            seed: p[9], data: [traffic.own_paint(model.to_u32(), p[7].to_u32()).to_f32(), 0.0, 0.0, 0.0]
+            size: math.Vec3.new(1.0, (1.0 + long) * 0.5, long)
+            seed: p[9], data: [paint.to_f32(), 0.0, 0.0, 0.0]
         }.push_to(mut lists[model])
     }
     for m in 0..8u64 {

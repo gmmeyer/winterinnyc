@@ -9,10 +9,11 @@ import { join, resolve } from 'node:path'
 const out = process.argv[2] ?? '/tmp/winter-page'
 mkdirSync(out, { recursive: true })
 const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
-const server = spawn(join(import.meta.dirname, '../node_modules/.bin/vite'), ['--port', String(port), '--strictPort'], { cwd: join(import.meta.dirname, '..'), stdio: 'ignore' })
-const url = `http://localhost:${port}/`
+// URL= uses a server that's already running.
+const server = process.env.URL ? null : spawn(join(import.meta.dirname, '../node_modules/.bin/vite'), ['--port', String(port), '--strictPort'], { cwd: join(import.meta.dirname, '..'), stdio: 'ignore' })
+const url = process.env.URL ?? `http://localhost:${port}/`
 for (let k = 0; k < 300; k++) { try { await fetch(url); break } catch { await new Promise(r => setTimeout(r, 100)) } }
-process.on('exit', () => server.kill())
+process.on('exit', () => server?.kill())
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true,
   args: ['--enable-unsafe-webgpu', '--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist', '--hide-scrollbars', '--mute-audio'],
@@ -148,6 +149,6 @@ for (const [name, width, height] of [['landscape', 844, 390], ['portrait', 390, 
   check(!bad.length, `${name}: no errors ${bad.slice(0, 4).join(' | ')}`)
   await context.close()
 }
-await browser.close(); server.kill()
+await browser.close(); server?.kill()
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)
