@@ -12,6 +12,9 @@ const UP = vec3f(0,1,0);
 const IRON = vec3f(0.032,0.034,0.035);
 const ICE = vec3f(0.79,0.83,0.88);
 
+// The shops the signs round the player name, by square of street (props_shops.blood): where the middle of the front is
+// (x, z), its width + 64 (what it sells + 1) + 1024 if it has an awning, and which way it faces.
+@group(1) @binding(1) var<storage, read> shops: array<vec4f>;
 struct Face {
   p: vec2f, dx: vec2f, dy: vec2f, fp: vec2f, px: f32,
   n: vec3f, t: vec3f, eye: vec2f, sun: vec2f, // tangent offsets per meter out from the wall
@@ -262,6 +265,22 @@ fn shop_case(shop: u32, p: vec2f, a: vec2f, id: f32, background: vec3f) -> vec3f
       atm += vec3f(0.13,0.84,0.48)*rect(vec2f(u-0.239,y-1.051),vec2f(0.053,0.012),a);
       c = mix(c,atm*(0.59+0.41*smoothstep(0.16,1.17,y)),box);
     }
+    case SALON: {
+      // Chairs on steel stems before a row of lit mirrors.
+      let u = modulo(x+0.37*id,1.47)-0.735;
+      let glass = rect(vec2f(u,y-1.62),vec2f(0.36,0.46),a);
+      let frame = rect(vec2f(u,y-1.62),vec2f(0.43,0.53),a);
+      c = mix(c,vec3f(1.45,1.31,1.13),frame);
+      c = mix(c,vec3f(0.29,0.33,0.35)+vec3f(0.2)*smoothstep(-0.2,0.35,y-1.6+0.7*u),glass);
+      c = mix(c,vec3f(0.31,0.24,0.18),band(y,0.93,0.985,a.y)*band(abs(u),-0.1,0.6,a.x));
+      let v = u-0.04;
+      let back = band(abs(v),-0.1,0.25,a.x)*band(y,0.55,1.24,a.y);
+      let seat = band(abs(v),-0.1,0.33,a.x)*band(y,0.47,0.62,a.y);
+      let stem = band(abs(v),-0.1,0.045,a.x)*band(y,0.05,0.5,a.y);
+      let foot = band(abs(v),-0.1,0.27,a.x)*band(y,0.0,0.06,a.y);
+      c = mix(c,vec3f(0.6),max(stem,foot));
+      c = mix(c,mix(vec3f(0.035),vec3f(0.42,0.035,0.05),step(0.5,id))*(1.0+0.6*sat(1.0-4.0*abs(v+0.1))),max(back,seat));
+    }
     case BAKERY, DELI, PHARMACY: {
       let bread = shop==BAKERY;
       let rx = shop==PHARMACY;
@@ -383,7 +402,7 @@ fn interior(d: Face, entry: vec2f, room: vec2f, id: f32, office: bool, shop: boo
       let aisle = band(front.x,door-0.63,door+0.63,d.fp.x);
       value = mix(display,value,aisle);
     }
-    if (store==LAUNDRY || store==PHARMACY || store==CLEANERS || store==BANK) { return value; }
+    if (store==LAUNDRY || store==PHARMACY || store==CLEANERS || store==BANK || store==SALON) { return value; }
     // Counter, lit lip, bottles and pendants at a separate depth from the back wall.
     let line = front.x+id*2.8;
     if (store==BAR) {
@@ -697,7 +716,7 @@ fn lettering(d: Face, xy: vec2f, height: f32, word: u32) -> f32 {
 }
 
 const BAKERY = 0u; const DINER = 1u; const DELI = 2u; const PHARMACY = 3u;
-const CLOTHES = 4u; const BANK = 5u; const BAR = 6u; const LAUNDRY = 7u; const CLEANERS = 8u;
+const CLOTHES = 4u; const BANK = 5u; const BAR = 6u; const LAUNDRY = 7u; const CLEANERS = 8u; const SALON = 9u;
 
 // Flower buckets in front of the glass. Offset plants and pots toward the
 // viewer so a moving camera sees the bouquets cross the window frames.
@@ -768,17 +787,49 @@ fn pub_neon(d: Face, s: Surface, p: vec2f) -> Surface {
   return out;
 }
 
-fn shopfront(d: Face, wall: Surface, lobby: bool, boutique: bool) -> Surface {
+// The shop with a sign here: how far along it this is (m from its middle), its width, what it sells (-1: its neighbors
+// have signs, it hasn't) and whether an awning hangs over it. No width: no sign near.
+struct Signed { x: f32, width: f32, sells: i32, awning: bool, id: f32 }
+fn signed_shop(d: Face, world: vec3f) -> Signed {
+  let at = world.xz+0.04*d.n.xz;
+  let square = vec2u(vec2i(floor(at/8.0))&vec2i(63));
+  let first = (square.y*64u+square.x)*6u;
+  for (var k = 0u; k<6u; k++) {
+    let s = shops[first+k];
+    if (s.z==0.0) { break; }
+    let to = at-s.xy;
+    let code = u32(s.z);
+    let width = s.z-f32(code&~63u);
+    let x = dot(to,d.t.xz);
+    if (abs(x)>0.5*width || abs(dot(to,d.n.xz))>0.7 || dot(d.n.xz,vec2f(sin(s.w),cos(s.w)))<0.9) { continue; }
+    // One without a sign is only a guess: it has to fit on this front.
+    let start = d.frontage.x-x-0.5*width;
+    let sells = i32((code>>6u)&15u)-1;
+    if (sells<0 && (start< -0.4 || start+width>d.frontage.y+0.4)) { continue; }
+    return Signed(x,width,sells,code>=1024u,floor(dot(s.xy,vec2f(0.61,1.37))));
+  }
+  return Signed(0,0,-1,false,0);
+}
+
+fn shopfront(d: Face, wall: Surface, office: bool, boutique: bool, world: vec3f) -> Surface {
   // Fit complete bays to the measured run, including on partial retail blocks.
   let span = d.frontage.y;
   if (span<1.26) { return wall; }
-  let period = span/max(1.0,round(span/select(6.36,10.2,lobby)));
+  let sign = signed_shop(d,world);
+  let named = sign.sells>=0;
+  let lobby = office && !named;
+  var period = span/max(1.0,round(span/select(6.36,10.2,lobby)));
   let slot = floor(d.frontage.x/period);
-  let id = slot+round(dot(d.n.xz,vec2f(14,9)))+floor((d.p.x-d.frontage.x+0.31)/2.57);
+  var x = d.frontage.x-(slot+0.5)*period;
+  var id = slot+round(dot(d.n.xz,vec2f(14,9)))+floor((d.p.x-d.frontage.x+0.31)/2.57);
+  if (sign.width>0.0 && (named || !lobby)) {
+    x = sign.x;
+    period = sign.width;
+    id = sign.id;
+  }
   let r = hash(vec2f(id,613.0*d.seed));
   let b = hash(vec2f(id+0.25,72.0*d.seed));
-  let store = min(8u,u32(9.0*r));
-  let x = d.frontage.x-(slot+0.5)*period;
+  let store = select(min(8u,u32(9.0*r)),u32(sign.sells),named);
   let y = d.p.y;
   let width = 0.5*period-0.19;
   let top = d.h-select(0.68,0.32,lobby);
@@ -789,7 +840,7 @@ fn shopfront(d: Face, wall: Surface, lobby: bool, boutique: bool) -> Surface {
   if (store==BAR) { closed = hour>3.0 && hour<14.0; }
   if (store==DINER || store==LAUNDRY) { closed = b<0.55 && closed; }
   closed = !lobby && (closed || b<0.045);
-  let awning = !lobby && !boutique && b<0.54 && top>2.46;
+  let awning = !lobby && !boutique && !sign.awning && b<0.54 && top>2.46;
   let door_x = select(-min(1.68,width-0.82),0.0,lobby || width<1.54);
   let w = select(0.57,1.01,lobby);
   let leaf = abs(x-door_x);
@@ -823,7 +874,9 @@ fn shopfront(d: Face, wall: Surface, lobby: bool, boutique: bool) -> Surface {
   } else if (!lobby) {
     let word = 7u*store+min(6u,u32(7.0*b));
     let height = min(0.39+0.085*b,(2.0*width-0.20)*0.147);
-    let letters = lettering(d,vec2f(x,y-top-0.332),height,word);
+    // Where a sign hangs, the band behind it is bare.
+    var letters = 0.0;
+    if (!named) { letters = lettering(d,vec2f(x,y-top-0.332),height,word); }
     let trim = band(y,top+0.056,top+0.076,a.y)+band(y,top+0.593,top+0.61,a.y);
     let gilt = boutique || store==BAR || store==CLOTHES;
     let enamel = select(vec3f(0.79,0.78,0.71),vec3f(0.7,0.45,0.18),gilt);
@@ -1144,7 +1197,7 @@ fn facade(d: Face, f: Style, k: u32, flags: u32, below: f32, world: vec3f) -> Su
   if (!upper) {
     let retail = (flags & (RETAIL|SIGNS)) != 0u || k == STORE;
     let lobby = k == OFFICE || k == MIDCENTURY || k == TOWER || k == HOTEL || k == CONDO;
-    if (front && (retail || lobby)) { return shopfront(d,s,!retail,k==LOFT); }
+    if (front && (retail || lobby)) { return shopfront(d,s,!retail,k==LOFT,world); }
     s.color *= 0.69+0.31*smoothstep(0.39,0.52,d.p.y);
     s.color *= 1.0-0.26*band(d.p.y,0.39,0.453,d.fp.y);
     s = ledge(s,d,band(d.p.y,0.486,0.52,d.fp.y));

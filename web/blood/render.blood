@@ -135,6 +135,8 @@ pub struct Renderer {
     chunk_cap: u32
     chunk_buffer: u32
     chunk_bind: u32
+    /// The shops round the player by square of street (props_shops.blood), for the painted storefronts.
+    shop_buffer: u32
     frame_buffer: u32
     frame_bind: u32
     cascade_bind: u32
@@ -204,7 +206,7 @@ pub struct MaterialOptions {
 pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { Host } {
     let layouts = Layouts {
         frame: Host.layout_new("[{'at':'vfc','uniform':1},{'at':'vfc','sampler':''},{'at':'vfc','sampler':''},{'at':'vf','view':'2d-array'},{'at':'vf','view':'2d-array'},{'at':'f'}]")
-        city: Host.layout_new("[{'at':'v','read':1}]")
+        city: Host.layout_new("[{'at':'v','read':1},{'at':'f','read':1}]")
         inst: Host.layout_new("[{'at':'v','read':1},{'at':'v','read':1},{'at':'v','read':'dynamic'}]")
         cascade: Host.layout_new("[{'at':'v','uniform':'dynamic'}]")
         lit: Host.layout_new("[{'at':'vf','texture':'depth','view':'2d-array'},{'at':'vf','sampler':'comparison'},{'at':'vf'},{'at':'vf','read':1},{'at':'vf','read':1},{'at':'vf','read':1},{'at':'f','texture':'depth'}]")
@@ -273,7 +275,7 @@ pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { 
     let r = Renderer {
         tier, scale, width: 0, height: 0, out_width: 0, out_height: 0, frame: 0, time: 0.0, layouts, sets: [], lamps: [], veils: [], city
         cascades: [Cascade {}, Cascade {}, Cascade {}, Cascade {}], before: Camera {}, before_jitter: math.Vec2.ZERO
-        cmd: Cmd.new(), data: [], chunk_data: [], chunk_cap: 0, chunk_buffer: 0, chunk_bind: 0, frame_buffer, frame_bind
+        cmd: Cmd.new(), data: [], chunk_data: [], chunk_cap: 0, chunk_buffer: 0, chunk_bind: 0, shop_buffer: Host.buffer_new(SHOP_BYTES, STORAGE | COPY_DST), frame_buffer, frame_bind
         cascade_bind: Host.bind_new(l.cascade, [0, BUF, which, 16])
         views_buffer: Host.buffer_new(480, UNIFORM | COPY_DST)
         args: Host.buffer_new(ARGS_WORDS * 4, STORAGE | INDIRECT | COPY_DST), args_data: [], args_used: 0
@@ -690,6 +692,10 @@ priv fn lamp_away(l: Lamp, cam: Camera) -> f32 {
     dx * dx + dz * dz
 }
 
+const SHOP_BYTES: u32 = 393216
+/// Says which shops stand round the player: SHOP_BYTES of them, as props_shops.blood lays them out.
+pub fn Renderer.set_shops(r: Renderer, table: [f32]) needs { Host } { Host.buffer_f32(r.shop_buffer, 0, table) }
+
 /// Uploads where the drawn tiles' chunks are relative to the camera; returns each tile's first slot.
 priv fn Renderer.write_chunks(mut r: Renderer, world: World, cam: Camera) -> Vec<u32> needs { Host } {
     let starts: Vec<u32> = Vec.with_capacity<u32>(world.tiles.len())
@@ -708,7 +714,7 @@ priv fn Renderer.write_chunks(mut r: Renderer, world: World, cam: Camera) -> Vec
         Host.buffer_free(r.chunk_buffer)
         Host.bind_free(r.chunk_bind)
         r.chunk_buffer = Host.buffer_new(r.chunk_cap * 32, STORAGE | COPY_DST)
-        r.chunk_bind = Host.bind_new(r.layouts.city, [0, BUF, r.chunk_buffer, 0])
+        r.chunk_bind = Host.bind_new(r.layouts.city, [0, BUF, r.chunk_buffer, 0, 1, BUF, r.shop_buffer, 0])
     }
     if n > 0 { Host.buffer_f32(r.chunk_buffer, 0, r.chunk_data.view_of()) }
     starts
