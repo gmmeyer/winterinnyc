@@ -1,0 +1,86 @@
+/// The eye: its place in the world in doubles, everything drawn relative to it in floats.
+namespace engine
+
+@derive(Copy)
+pub struct Camera {
+    pub x: f64 = 0.0
+    pub y: f64 = 20.0
+    pub z: f64 = 0.0
+    /// Radians: 0 looks north (-z), growing to the left.
+    pub yaw: f32 = 0.0
+    pub pitch: f32 = 0.0
+    pub roll: f32 = 0.0
+    /// Vertical field of view (radians).
+    pub fov: f32 = 1.05
+}
+pub const NEAR: f32 = 0.08
+
+pub fn Camera.forward(c: Camera) -> math.Vec3 {
+    let (sy, cy) = std.f32.sin_cos(c.yaw)
+    let (sp, cp) = std.f32.sin_cos(c.pitch)
+    math.Vec3.new(-sy * cp, sp, -cy * cp)
+}
+pub fn Camera.right(c: Camera) -> math.Vec3 {
+    let (sy, cy) = std.f32.sin_cos(c.yaw)
+    let flat = math.Vec3.new(cy, 0.0, -sy)
+    if c.roll == 0.0 { return flat }
+    let up = flat.cross(c.forward())
+    let (s, k) = std.f32.sin_cos(c.roll)
+    flat.scale(k).add(up.scale(s))
+}
+pub fn Camera.up(c: Camera) -> math.Vec3 { c.right().cross(c.forward()) }
+
+/// rel -> clip with reversed, infinite depth; `jx`, `jy`: a nudge in clip units.
+pub fn Camera.view_proj(c: Camera, aspect: f32, jx: f32, jy: f32) -> math.Mat4 {
+    let r = c.right()
+    let u = c.up()
+    let f = c.forward()
+    let ty = std.f32.tan(c.fov * 0.5)
+    let tx = ty * aspect
+    // clip.x = right / tx + jx * depth, clip.y likewise, clip.z = near, clip.w = depth along forward
+    math.Mat4.from_cols(
+        math.Vec4.new(r.x / tx + f.x * jx, u.x / ty + f.x * jy, 0.0, f.x),
+        math.Vec4.new(r.y / tx + f.y * jx, u.y / ty + f.y * jy, 0.0, f.y),
+        math.Vec4.new(r.z / tx + f.z * jx, u.z / ty + f.z * jy, 0.0, f.z),
+        math.Vec4.new(0.0, 0.0, NEAR, 0.0),
+    )
+}
+/// clip (x, y, depth, 1) -> rel, before dividing by w.
+pub fn Camera.inverse(c: Camera, aspect: f32, jx: f32, jy: f32) -> math.Mat4 {
+    let r = c.right()
+    let u = c.up()
+    let f = c.forward()
+    let ty = std.f32.tan(c.fov * 0.5)
+    let tx = ty * aspect
+    let o = f.sub(r.scale(jx * tx)).sub(u.scale(jy * ty))
+    math.Mat4.from_cols(r.scale(tx).extend(0.0), u.scale(ty).extend(0.0), math.Vec4.new(0.0, 0.0, 0.0, 1.0 / NEAR), o.extend(0.0))
+}
+
+/// Six planes (xyz, w), positive inside, in rel space.
+pub fn planes_of(m: math.Mat4, endless: bool) -> [math.Vec4; 6] {
+    [plane(row(m, 3).add(row(m, 0))), plane(row(m, 3).sub(row(m, 0))), plane(row(m, 3).add(row(m, 1))), plane(row(m, 3).sub(row(m, 1))),
+        if endless { math.Vec4.new(0.0, 0.0, 0.0, 1.0) } else { plane(row(m, 2)) },
+        if endless { math.Vec4.new(0.0, 0.0, 0.0, 1.0) } else { plane(row(m, 3).sub(row(m, 2))) }]
+}
+priv fn row(m: math.Mat4, k: u64) -> math.Vec4 {
+    match k {
+        0 => math.Vec4.new(m.x_axis.x, m.y_axis.x, m.z_axis.x, m.w_axis.x)
+        1 => math.Vec4.new(m.x_axis.y, m.y_axis.y, m.z_axis.y, m.w_axis.y)
+        2 => math.Vec4.new(m.x_axis.z, m.y_axis.z, m.z_axis.z, m.w_axis.z)
+        _ => math.Vec4.new(m.x_axis.w, m.y_axis.w, m.z_axis.w, m.w_axis.w)
+    }
+}
+priv fn plane(p: math.Vec4) -> math.Vec4 {
+    let n = std.f32.sqrt(p.x * p.x + p.y * p.y + p.z * p.z)
+    math.Vec4.new(p.x / n, p.y / n, p.z / n, p.w / n)
+}
+/// Whether a box touches the space inside the planes.
+pub fn box_inside(planes: [math.Vec4; 6], lo: math.Vec3, hi: math.Vec3) -> bool {
+    for p in planes {
+        let x = if p.x > 0.0 { hi.x } else { lo.x }
+        let y = if p.y > 0.0 { hi.y } else { lo.y }
+        let z = if p.z > 0.0 { hi.z } else { lo.z }
+        if p.x * x + p.y * y + p.z * z + p.w < 0.0 { return false }
+    }
+    true
+}

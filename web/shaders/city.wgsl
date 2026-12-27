@@ -1,0 +1,34 @@
+// The city's own meshes (packed chunks): vertex stages for the surfaces and shadow passes. A material file
+// beside this one defines  fn surface(v: V) -> Surface  and may define  fn keep(v: V) -> bool  (holes).
+struct Chunk { rel: vec3f, quantum: f32, world: vec3f, sink: f32 }
+@group(1) @binding(0) var<storage, read> chunks: array<Chunk>;
+struct VIn { @builtin(instance_index) chunk: u32, @location(0) p: vec4u, @location(1) uv: vec2f, @location(2) uv2: vec2f }
+struct V {
+  @builtin(position) at: vec4f,
+  @location(0) world: vec3f, @location(1) rel: vec3f, @location(2) normal: vec3f,
+  @location(3) uv: vec2f, @location(4) uv2: vec2f, @location(5) @interpolate(flat) code: vec2f,  // uv2 of one corner
+  @location(6) now: vec4f, @location(7) before: vec4f,
+}
+fn unpack_normal(w: u32) -> vec3f {
+  return oct_unpack(vec2f(f32(extractBits(i32(w), 0u, 8u)), f32(extractBits(i32(w), 8u, 8u))) / 127.0);
+}
+fn city_vertex(i: VIn) -> V {
+  let c = chunks[i.chunk];
+  let p = vec3f(i.p.xyz) * c.quantum;
+  var v: V;
+  v.rel = c.rel + p; v.world = c.world + p; v.normal = unpack_normal(i.p.w);
+  v.rel.y -= c.sink;
+  v.uv = i.uv; v.uv2 = i.uv2; v.code = i.uv2;
+  return v;
+}
+@vertex fn vs(i: VIn) -> V {
+  var v = city_vertex(i);
+  v.at = F.view_proj * vec4f(v.rel, 1);
+  v.now = F.clean_view_proj * vec4f(v.rel, 1);
+  v.before = F.prev_view_proj * vec4f(v.rel + F.cam_move.xyz, 1);
+  return v;
+}
+@fragment fn fs(v: V) -> GOut {
+  if (!keep(v)) { discard; }
+  return pack_surface(surface(v), v.now, v.before);
+}

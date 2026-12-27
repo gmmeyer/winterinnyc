@@ -1,0 +1,3 @@
+{ "name": "winter", "private": true, "type": "module",
+  "scripts": { "wasm": "./build.sh", "dev": "vite", "build": "./build.sh && vite build", "check": "tsc --noEmit", "shot": "node tools/shot.mjs" },
+  "devDependencies": { "@webgpu/types": "*", "puppeteer-core": "*", "typescript": "*", "vite": "8.4.6" } }

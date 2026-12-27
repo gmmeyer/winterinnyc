@@ -1,5 +1,8 @@
 # AGENTS.md
 
+**This checkout is the winter game for browsers, under `web/`: read [docs/WEB.md](docs/WEB.md) and work
+there. The rest of this file describes the Godot project it grew from, kept only as a reference.**
+
 Guidance for coding agents working in this repository. Read
 [README.md](README.md) for what the game is; the full developer guide is
 "Working on the project" and "Constraints" near the end of

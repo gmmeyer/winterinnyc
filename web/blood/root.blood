@@ -1,0 +1,92 @@
+/// The game: what the host calls, and the modules it hands each frame, tile and file to.
+namespace winter
+
+struct Game {
+    world: engine.World
+    renderer: engine.Renderer
+    input: engine.Input
+    me: walker.Walker
+    lamps: lamps.Lamps
+    hour: f32
+    weather_kind: u32
+    weather: engine.Weather
+    fov: f32
+    still: bool
+}
+
+/// options: tier, render scale, canvas w, h, flying 0/1, x, y, z, yaw and pitch (degrees), hour, weather, still 0/1,
+/// on a bike 0/1, field of view (degrees; 0: the usual), 0. tiles: (level, i, j) each.
+@export("game_new")
+pub fn game_new(options: [f32], tiles: [i32]) -> u64 needs { engine.Host } {
+    let tier = engine.Tier.of(options[0].to_u32())
+    let weather_kind = options[11].to_u32()
+    let fly = options[4] > 0.5
+    let rad: f32 = 0.017453293
+    let me = if fly { walker.Walker.new(options[5].to_f64(), options[6].to_f64(), options[7].to_f64(), options[8] * rad, options[9] * rad, true) }
+        else { walker.Walker.new(-127.0, 0.0, 1445.0, 4.0 * rad, 0.03, false) }
+    std.hot.box_new<Game>(Game {
+        world: engine.World.new(tiles, tier.reach)
+        renderer: engine.Renderer.new(tier, options[1], options[2].to_u32(), options[3].to_u32())
+        input: engine.Input.new(), me, lamps: lamps.Lamps.new(), hour: options[10], weather_kind
+        weather: engine.Weather.of(weather_kind)
+        fov: (if options[14] > 1.0 { options[14] } else { 62.0 }) * rad
+        still: options[12] > 0.5
+    })
+}
+
+@export("game_input")
+pub fn game_input(handle: u64, kind: u32, code: u32, x: f32, y: f32) {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
+    defer { std.hot.box_put<Game>(handle, move g) }
+    g.input.event(kind, code, x, y)
+}
+
+@export("tile_ready")
+pub fn tile_ready(handle: u64, id: u32, vertices: u32, indices: u32, table: [f32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
+    defer { std.hot.box_put<Game>(handle, move g) }
+    g.world.arrived(id, vertices, indices, table)
+}
+/// A tile's points: 10 floats each (position in the tile, normal, uv, uv2; tools/citygen says what they mean).
+@export("tile_points")
+pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
+    defer { std.hot.box_put<Game>(handle, move g) }
+    let t = engine.TileInfo.of(g.world.tiles[id.to_u64()])
+    if kind == engine.KIND_PROPS { g.lamps.tile(id, t, data) }
+    let _ = index
+}
+@export("tile_solid")
+pub fn tile_solid(handle: u64, id: u32, data: [f32]) {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
+    defer { std.hot.box_put<Game>(handle, move g) }
+    let k = id.to_u64()
+    g.world.solids.insert(k, engine.Solid.new(g.world.tiles[k].x, g.world.tiles[k].z, data))
+}
+@export("file_ready")
+pub fn file_ready(handle: u64, id: u32, data: [u8]) {
+    let _ = handle
+    let _ = id
+    let _ = data
+}
+
+@export("game_frame")
+pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
+    defer { std.hot.box_put<Game>(handle, move g) }
+    g.renderer.resize(w, h)
+    if g.input.hit('F') { g.me.fly = !g.me.fly }
+    if g.input.hit('K') { g.weather_kind = (g.weather_kind + 1) % 4 }
+    if g.input.held('T') { g.hour = std.f32.rem_euclid(g.hour + dt * 1.5, 24.0) }
+    if !g.still { g.hour = std.f32.rem_euclid(g.hour + dt / 240.0, 24.0) }
+    g.weather = g.weather.toward(engine.Weather.of(g.weather_kind), 1.0 - std.f32.exp(-dt * 0.4))
+    g.me.update(g.world, g.input, dt)
+    let cam = g.me.camera(g.fov)
+    g.world.update(cam.x, cam.z)
+    for id in g.world.gone { g.lamps.gone(id) }
+    g.world.gone.clear()
+    let light = engine.light_at(g.hour, g.weather)
+    g.lamps.shine(mut g.renderer, cam, light.night)
+    g.renderer.draw(g.world, cam, g.hour, light, g.weather, dt)
+    g.input.next()
+}

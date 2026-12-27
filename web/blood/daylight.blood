@@ -1,0 +1,87 @@
+/// The sun over Manhattan on January 7th by the clock, the weather, and what they mean for the light.
+namespace engine
+
+@derive(Copy)
+pub struct Light {
+    /// Toward what lights the scene: the sun, or the moon at night.
+    pub dir: math.Vec3
+    pub color: math.Vec3
+    /// The sun itself, also below the horizon.
+    pub sun: math.Vec3
+    /// 0 day .. 1 night (lamps and windows).
+    pub night: f32
+    pub exposure: f32
+}
+
+/// What the weather is doing. `snow_cover`: how much lies already; `falling`: how hard it's snowing.
+@derive(Copy)
+pub struct Weather {
+    pub snow_cover: f32 = 0.85
+    pub falling: f32 = 0.0
+    pub clouds: f32 = 0.2
+    pub haze: f32 = 0.00012
+    pub wind_x: f32 = 0.8
+    pub wind_z: f32 = 0.5
+    pub wet: f32 = 0.5
+}
+/// 0 clear, 1 flurries, 2 snow, 3 storm.
+pub fn Weather.of(kind: u32) -> Weather {
+    match kind {
+        0 => Weather { clouds: 0.12, haze: 0.00010 }
+        1 => Weather { falling: 0.12, clouds: 0.45, haze: 0.00028 }
+        2 => Weather { falling: 0.5, clouds: 0.95, haze: 0.0016, wind_x: 1.5, wind_z: 0.9, snow_cover: 0.95 }
+        _ => Weather { falling: 1.0, clouds: 1.0, haze: 0.0055, wind_x: 5.0, wind_z: 2.5, snow_cover: 1.0 }
+    }
+}
+/// Eases from one weather toward another.
+pub fn Weather.toward(a: Weather, b: Weather, k: f32) -> Weather {
+    Weather {
+        snow_cover: std.f32.lerp(a.snow_cover, b.snow_cover, k * 0.3)
+        falling: std.f32.lerp(a.falling, b.falling, k)
+        clouds: std.f32.lerp(a.clouds, b.clouds, k)
+        haze: std.f32.lerp(a.haze, b.haze, k)
+        wind_x: std.f32.lerp(a.wind_x, b.wind_x, k)
+        wind_z: std.f32.lerp(a.wind_z, b.wind_z, k)
+        wet: std.f32.lerp(a.wet, b.wet, k)
+    }
+}
+
+/// Light left after the air (the same fit as sky.wgsl's optical()).
+priv fn through_air(mu: f32) -> math.Vec3 {
+    let c = std.f32.max(mu, -0.05)
+    let angle = std.f32.acos(std.f32.clamp(c, -1.0, 1.0)) * 57.29578
+    let path = 1.0 / (c + 0.15 * std.f32.pow(std.f32.max(93.885 - angle, 0.6), -1.253))
+    math.Vec3.new(
+        std.f32.exp(-(0.0058 * 8.4 + 0.00065 * 12.0 + 0.006) * path),
+        std.f32.exp(-(0.0135 * 8.4 + 0.00188 * 12.0 + 0.006) * path),
+        std.f32.exp(-(0.0331 * 8.4 + 0.000085 * 12.0 + 0.006) * path),
+    )
+}
+
+/// The sun's direction at an hour (0..24, New York's winter clock) on January 7th.
+pub fn sun_at(hour: f32) -> math.Vec3 {
+    let lat: f32 = 40.76 / 57.29578
+    let tilt: f32 = -22.45 / 57.29578
+    let turn = (hour - 12.03) * 15.0 / 57.29578
+    let (sl, cl) = std.f32.sin_cos(lat)
+    let (sd, cd) = std.f32.sin_cos(tilt)
+    let (sh, ch) = std.f32.sin_cos(turn)
+    // East, up, south.
+    math.Vec3.new(-cd * sh, sl * sd + cl * cd * ch, sl * cd * ch - cl * sd)
+}
+
+pub fn light_at(hour: f32, w: Weather) -> Light {
+    let sun = sun_at(hour)
+    let night = 1.0 - std.f32.smoothstep(-0.09, 0.07, sun.y)
+    let covered = 1.0 - 0.985 * std.f32.smoothstep(0.35, 0.95, w.clouds)
+    if sun.y > -0.012 {
+        let up = std.f32.smoothstep(-0.012, 0.02, sun.y)
+        return Light { dir: sun, sun, night, color: through_air(sun.y).scale(6.4 * up * covered), exposure: day_exposure(sun.y, w) }
+    }
+    let moon = math.Vec3.new(0.45, 0.62, 0.55).normalize_or_zero()
+    Light { dir: moon, sun, night, color: math.Vec3.new(0.010, 0.013, 0.019).scale(covered), exposure: day_exposure(sun.y, w) }
+}
+priv fn day_exposure(up: f32, w: Weather) -> f32 {
+    let day = std.f32.lerp(0.62, 0.46, std.f32.smoothstep(0.0, 0.3, up)) * (1.0 + w.clouds * 0.7)
+    std.f32.exp(std.f32.lerp(std.f32.ln(5.0), std.f32.ln(day), std.f32.smoothstep(-0.13, 0.05, up)))
+}

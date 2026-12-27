@@ -1,0 +1,140 @@
+/// What the browser lends the engine (web/host), and the recorder for a frame's GPU commands.
+///
+/// WebAssembly can't reach WebGPU by itself, so resources live in the host under numbers (0: none) and a frame's
+/// work is a list of words that `Host.submit` plays back (web/host/gpu.ts reads the same numbers).
+/// Specs are JSON written with single quotes.
+namespace engine
+
+pub extern service Host {
+    fn log(text: [u8]) = "host_log"
+    fn buffer_new(size: u32, usage: u32) -> u32 = "host_buffer_new"
+    fn buffer_f32(id: u32, at: u32, data: [f32]) = "host_buffer_f32"
+    fn buffer_u32(id: u32, at: u32, data: [u32]) = "host_buffer_u32"
+    fn buffer_free(id: u32) = "host_buffer_free"
+    fn texture_new(spec: [u8]) -> u32 = "host_texture_new"
+    fn texture_free(id: u32) = "host_texture_free"
+    fn view_new(texture: u32, spec: [u8]) -> u32 = "host_view_new"
+    fn view_free(id: u32) = "host_view_free"
+    fn sampler_new(spec: [u8]) -> u32 = "host_sampler_new"
+    fn layout_new(spec: [u8]) -> u32 = "host_layout_new"
+    fn bind_new(layout: u32, entries: [u32]) -> u32 = "host_bind_new"
+    fn bind_free(id: u32) = "host_bind_free"
+    fn pipeline_new(spec: [u8]) -> u32 = "host_pipeline_new"
+    fn image_load(texture: u32, layer: u32, url: [u8]) = "host_image_load"
+    fn submit(words: [u32]) = "host_submit"
+    /// Asks for a city tile; it arrives through tile_ready, tile_points and tile_solid.
+    fn tile_load(id: u32, lod: u32, i: i32, j: i32, solid: u32) = "host_tile_load"
+    /// Asks for a file under web/public; it arrives through file_ready.
+    fn file_load(id: u32, url: [u8]) = "host_file_load"
+    /// A line for the page: "key=value".
+    fn page(line: [u8]) = "host_page"
+    fn sound_load(url: [u8]) -> u32 = "host_sound_load"
+    /// Returns the voice, 0 while sound isn't ready yet.
+    fn sound_play(id: u32, gain: f32, rate: f32, pan: f32, looped: u32) -> u32 = "host_sound_play"
+    fn sound_set(voice: u32, gain: f32, rate: f32, pan: f32) = "host_sound_set"
+    fn sound_stop(voice: u32, fade: f32) = "host_sound_stop"
+}
+
+/// GPUBufferUsage bits.
+pub const COPY_DST: u32 = 8
+pub const INDEX: u32 = 16
+pub const VERTEX: u32 = 32
+pub const UNIFORM: u32 = 64
+pub const STORAGE: u32 = 128
+pub const INDIRECT: u32 = 256
+
+/// Passes, by the names host/gpu.ts gives their timings.
+pub const PASS_PREPARE: u32 = 0
+pub const PASS_SHADOW: u32 = 1
+pub const PASS_SURFACES: u32 = 2
+pub const PASS_OCCLUSION: u32 = 3
+pub const PASS_LIGHT: u32 = 4
+pub const PASS_GLASS: u32 = 5
+pub const PASS_STEADY: u32 = 6
+pub const PASS_BLOOM: u32 = 7
+pub const PASS_FINAL: u32 = 8
+
+/// A frame's commands.
+pub struct Cmd { pub w: Vec<u32> }
+
+pub fn Cmd.new() -> Cmd { Cmd { w: Vec.with_capacity<u32>(65536) } }
+
+/// Starts a render pass drawing into `colors` (cleared unless `load`) with `depth` (0: none).
+/// depth_mode: 0 clear to `depth_clear`, 1 keep, 2 read only.
+pub fn Cmd.render(mut c: Cmd, pass: u32, depth: u32, depth_mode: u32, depth_clear: f32, colors: [u32], load: bool) {
+    c.w.push(1)
+    c.w.push(pass)
+    c.w.push(depth)
+    c.w.push(depth_mode)
+    c.w.push(depth_clear.to_bits())
+    c.w.push(colors.len().to_u32())
+    for view_id in colors {
+        c.w.push(view_id)
+        c.w.push(if load { 1 } else { 0 })
+        for _k in 0..4 { c.w.push(0) }
+    }
+}
+pub fn Cmd.end(mut c: Cmd) { c.w.push(2) }
+pub fn Cmd.pipeline(mut c: Cmd, id: u32) {
+    c.w.push(3)
+    c.w.push(id)
+}
+pub fn Cmd.bind(mut c: Cmd, slot: u32, id: u32) {
+    c.w.push(4)
+    c.w.push(slot)
+    c.w.push(id)
+    c.w.push(0)
+}
+pub fn Cmd.bind_at(mut c: Cmd, slot: u32, id: u32, offset: u32) {
+    c.w.push(4)
+    c.w.push(slot)
+    c.w.push(id)
+    c.w.push(1)
+    c.w.push(offset)
+}
+pub fn Cmd.vertices(mut c: Cmd, buffer: u32) {
+    c.w.push(5)
+    c.w.push(0)
+    c.w.push(buffer)
+    c.w.push(0)
+}
+pub fn Cmd.indices(mut c: Cmd, buffer: u32, wide: bool) {
+    c.w.push(6)
+    c.w.push(buffer)
+    c.w.push(if wide { 1 } else { 0 })
+}
+pub fn Cmd.draw(mut c: Cmd, vertices: u32, instances: u32) {
+    c.w.push(7)
+    c.w.push(vertices)
+    c.w.push(instances)
+    c.w.push(0)
+    c.w.push(0)
+}
+pub fn Cmd.draw_indexed(mut c: Cmd, count: u32, first: u32, base: u32, instance: u32) {
+    c.w.push(8)
+    c.w.push(count)
+    c.w.push(1)
+    c.w.push(first)
+    c.w.push(base)
+    c.w.push(instance)
+}
+pub fn Cmd.draw_indirect(mut c: Cmd, buffer: u32, at: u32) {
+    c.w.push(9)
+    c.w.push(buffer)
+    c.w.push(at)
+}
+pub fn Cmd.compute(mut c: Cmd, pass: u32) {
+    c.w.push(10)
+    c.w.push(pass)
+}
+pub fn Cmd.dispatch(mut c: Cmd, x: u32, y: u32, z: u32) {
+    c.w.push(11)
+    c.w.push(x)
+    c.w.push(y)
+    c.w.push(z)
+}
+
+/// A bind group over (binding, kind, id, size) words: see `buf`, `tex`, `smp`.
+pub const BUF: u32 = 0
+pub const TEX: u32 = 1
+pub const SMP: u32 = 2

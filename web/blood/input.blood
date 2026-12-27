@@ -1,0 +1,50 @@
+/// Keys, mouse and touch, as the host reports them (web/host/ui.ts).
+namespace engine
+
+pub struct Input {
+    down: Vec<bool>
+    pressed: Vec<bool>
+    /// Look movement since the last frame (pixels).
+    pub look_x: f32
+    pub look_y: f32
+    /// The touch stick, -1..1 (y forward).
+    pub stick_x: f32
+    pub stick_y: f32
+    pub wheel: f32
+    /// Named buttons pressed on the page (touch): the letter of the key they stand for.
+    pub locked: bool
+}
+pub fn Input.new() -> Input {
+    Input { down: Vec.filled<bool>(256, false), pressed: Vec.filled<bool>(256, false), look_x: 0.0, look_y: 0.0, stick_x: 0.0, stick_y: 0.0, wheel: 0.0, locked: false }
+}
+/// Held now. Keys by number: letters by their capital ('W'), 16 shift, 17 control, 32 space.
+pub fn Input.held(i: Input, key: u8) -> bool { i.down[key.to_u64()] }
+/// Pressed since the last frame.
+pub fn Input.hit(i: Input, key: u8) -> bool { i.pressed[key.to_u64()] }
+pub fn Input.event(mut i: Input, kind: u32, code: u32, x: f32, y: f32) {
+    let k = (code & 255).to_u64()
+    match kind {
+        1 => {
+            i.down[k] = true
+            i.pressed[k] = true
+        }
+        2 => { i.down[k] = false }
+        3 => {
+            i.look_x += x
+            i.look_y += y
+        }
+        4 => {
+            i.stick_x = x
+            i.stick_y = y
+        }
+        5 => { i.wheel += y }
+        6 => { i.pressed[k] = true }
+        _ => { i.locked = x > 0.5 }
+    }
+}
+pub fn Input.next(mut i: Input) {
+    for p in mut i.pressed { p = false }
+    i.look_x = 0.0
+    i.look_y = 0.0
+    i.wheel = 0.0
+}

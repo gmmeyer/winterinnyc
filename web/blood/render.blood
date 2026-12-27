@@ -1,0 +1,677 @@
+/// The renderer: shadows, surfaces, occlusion and bounce light, light, see-through things, a steady picture, bloom,
+/// film. One path for every machine; the tier decides how much of it runs (`Tier.of`).
+namespace engine
+
+/// What a quality setting spends.
+@derive(Copy)
+pub struct Tier {
+    pub level: u32
+    /// How far each level of tile detail reaches (m).
+    pub reach: [f32; 3]
+    pub cascades: u32
+    pub shadow_size: u32
+    /// Scanned materials' size (px).
+    pub scans: u32
+    pub occlusion: bool
+    pub reflections: bool
+    pub bounce: bool
+    /// Stretches models' distances.
+    pub detail: f32
+    pub lamps: u32
+    pub flakes: u32
+}
+pub fn Tier.of(level: u32) -> Tier {
+    match level {
+        0 => Tier { level: 0, reach: [260.0, 1300.0, 7000.0], cascades: 2, shadow_size: 1024, scans: 512, occlusion: false, reflections: false,
+            bounce: false, detail: 0.5, lamps: 48, flakes: 2500 }
+        1 => Tier { level: 1, reach: [480.0, 2600.0, 12000.0], cascades: 3, shadow_size: 2048, scans: 1024, occlusion: true, reflections: false,
+            bounce: false, detail: 0.75, lamps: 128, flakes: 7000 }
+        2 => Tier { level: 2, reach: [800.0, 4200.0, 18000.0], cascades: 4, shadow_size: 2048, scans: 1024, occlusion: true, reflections: true,
+            bounce: true, detail: 1.0, lamps: 256, flakes: 14000 }
+        _ => Tier { level: 3, reach: [1300.0, 6500.0, 24000.0], cascades: 4, shadow_size: 4096, scans: 1024, occlusion: true, reflections: true,
+            bounce: true, detail: 1.5, lamps: 512, flakes: 24000 }
+    }
+}
+
+/// A lamp for one frame: world position, how far it reaches (m), its color, and a cone (cos of its edge; -1: all round).
+@derive(Copy)
+pub struct Lamp {
+    pub x: f64
+    pub y: f64
+    pub z: f64
+    pub reach: f32
+    pub color: math.Vec3
+    pub dir: math.Vec3 = math.Vec3 { x: 0.0, y: -1.0, z: 0.0 }
+    pub cone: f32 = -1.0
+    pub soft: f32 = 0.5
+}
+
+/// A shadow cascade as last drawn: its middle in the sun's own axes, and those axes.
+@derive(Copy)
+struct Cascade {
+    x: f64 = 0.0
+    y: f64 = 0.0
+    z: f64 = 0.0
+    right: math.Vec3 = math.Vec3 { x: 1.0, y: 0.0, z: 0.0 }
+    up: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 1.0 }
+    sun: math.Vec3 = math.Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+    radius: f32 = 1.0
+}
+/// Where the cascades end (m).
+const SPLITS: [f32; 4] = [14.0, 55.0, 190.0, 750.0]
+const BLOOMS: u64 = 7
+const SHADOW_DEPTH: f32 = 1400.0
+
+/// Screen-sized pictures, made again when the canvas changes size.
+struct Targets {
+    textures: Vec<u32>
+    views: Vec<u32>
+    depth: u32
+    color: u32
+    normal: u32
+    glow: u32
+    motion: u32
+    light: u32
+    near_a: u32
+    near_b: u32
+    steady: [u32; 2]
+    bloom: Vec<u32>
+    binds: Vec<u32>
+    lit: [u32; 1]
+    occlusion: [u32; 2]
+    blur_a: u32
+    blur_b: u32
+    light_bind: [u32; 2]
+    steady_bind: [u32; 2]
+    bloom_first: [u32; 2]
+    bloom_down: Vec<u32>
+    bloom_up: Vec<u32>
+    final_bind: [u32; 2]
+}
+
+struct Layouts {
+    frame: u32
+    city: u32
+    inst: u32
+    cascade: u32
+    lit: u32
+    cull: u32
+    one: u32
+    two: u32
+    three: u32
+    light: u32
+    clusters: u32
+    sky: u32
+}
+
+/// A picture drawn over the scene after it's lit: a pipeline, and how many vertices and instances to draw.
+@derive(Copy)
+pub struct Veil { pub pipeline: u32, pub bind: u32, pub vertices: u32, pub instances: u32 }
+
+pub struct Renderer {
+    pub tier: Tier
+    pub scale: f32
+    pub width: u32
+    pub height: u32
+    out_width: u32
+    out_height: u32
+    pub frame: u64
+    pub time: f64
+    pub layouts: Layouts
+    pub sets: Vec<Set>
+    pub lamps: Vec<Lamp>
+    /// Drawn blended after the light pass, this frame.
+    pub veils: Vec<Veil>
+    city: Map<u32, Material>
+    cascades: [Cascade; 4]
+    before: Camera
+    before_jitter: math.Vec2
+    cmd: Cmd
+    data: Vec<f32>
+    chunk_data: Vec<f32>
+    chunk_cap: u32
+    chunk_buffer: u32
+    chunk_bind: u32
+    frame_buffer: u32
+    frame_bind: u32
+    cascade_bind: u32
+    views_buffer: u32
+    lamp_buffer: u32
+    cluster_buffer: u32
+    cluster_bind: u32
+    basis_buffer: u32
+    ambient_buffer: u32
+    shadow_sampler: u32
+    shadow_layers: [u32; 4]
+    shadow_view: u32
+    sky_view: u32
+    sky_binds: Vec<u32>
+    targets: Targets
+    p_cull: u32
+    p_clusters: u32
+    p_pano: u32
+    p_blur: u32
+    p_gather: u32
+    p_occlusion: u32
+    p_occlusion_blur: u32
+    p_light: u32
+    p_steady: u32
+    p_down: u32
+    p_up: u32
+    p_final: u32
+    snow: Veil
+}
+
+const GBUFFER: str = "'targets':['rgba8unorm-srgb','rgba8unorm','rgba16float','rg16float']"
+const CITY_VERTEX: str = "'buffers':[{'stride':24,'attributes':[['uint16x4',0],['float32x2',8],['float32x2',16]]}]"
+
+/// A material for the city's own meshes: shaders/<name>.wgsl beside city.wgsl.
+priv fn city_material(l: Layouts, name: str, cull: str, shadow: bool, holes: bool, bias: str) -> Material needs { Host } {
+    let surface = Host.pipeline_new("{'label':'$name','shaders':['common','city','gbuffer','$name','keep_default?keep'],'layouts':[${l.frame},${l.city}],$CITY_VERTEX,$GBUFFER,'cull':'$cull','depth':{'compare':'greater'$bias}}")
+    let fragment = if holes { "'fs_shadow'" } else { "null" }
+    let cast = if shadow {
+        Host.pipeline_new("{'label':'$name shadow','shaders':['common','city','city_shadow','gbuffer','$name','keep_default?keep'],'layouts':[${l.frame},${l.city},0,${l.cascade}],$CITY_VERTEX,'vertex':'vs_shadow','fragment':$fragment,'depth':{'compare':'less','slope':1.5,'bias':1}}")
+    } else { 0u32 }
+    Material { surface, shadow: cast, bind: 0 }
+}
+
+/// How a model's material is drawn.
+@derive(Copy)
+pub struct MaterialOptions {
+    /// Both sides show.
+    pub two_sided: bool = false
+    pub shadow: bool = true
+    /// It has holes (`keep`), so its shadow has too.
+    pub holes: bool = false
+    /// A layout and bind group of its own at group 2 (0: none).
+    pub layout: u32 = 0
+    pub bind: u32 = 0
+}
+
+pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { Host } {
+    let layouts = Layouts {
+        frame: Host.layout_new("[{'at':'vfc','uniform':1},{'at':'vfc','sampler':''},{'at':'vfc','sampler':''},{'at':'vf','view':'2d-array'},{'at':'vf','view':'2d-array'}]")
+        city: Host.layout_new("[{'at':'v','read':1}]")
+        inst: Host.layout_new("[{'at':'v','read':1},{'at':'v','read':1},{'at':'v','read':'dynamic'}]")
+        cascade: Host.layout_new("[{'at':'v','uniform':'dynamic'}]")
+        lit: Host.layout_new("[{'at':'vf','texture':'depth','view':'2d-array'},{'at':'vf','sampler':'comparison'},{'at':'vf'},{'at':'vf','read':1},{'at':'vf','read':1},{'at':'vf','read':1},{'at':'f','texture':'depth'}]")
+        cull: Host.layout_new("[{'at':'c','uniform':1},{'at':'c','uniform':1},{'at':'c','read':1},{'at':'c','write':1},{'at':'c','write':1}]")
+        one: Host.layout_new("[{'at':'f'}]")
+        two: Host.layout_new("[{'at':'f'},{'at':'f'}]")
+        three: Host.layout_new("[{'at':'f'},{'at':'f'},{'at':'f'}]")
+        light: Host.layout_new("[{'at':'f'},{'at':'f'},{'at':'f'},{'at':'f'},{'at':'f'}]")
+        clusters: Host.layout_new("[{'at':'c','read':1},{'at':'c','write':1},{'at':'c','uniform':1}]")
+        sky: Host.layout_new("[{'at':'c','storage':'rgba16float'},{'at':'c','write':1},{'at':'c'}]")
+    }
+    let l = layouts
+    let frame_buffer = Host.buffer_new(1024, UNIFORM | COPY_DST)
+    let repeat_sampler = Host.sampler_new("{'addressModeU':'repeat','addressModeV':'repeat','minFilter':'linear','magFilter':'linear','mipmapFilter':'linear','maxAnisotropy':${if tier.level == 0 { 4u32 } else { 12u32 }}}")
+    let clamp_sampler = Host.sampler_new("{'minFilter':'linear','magFilter':'linear','mipmapFilter':'linear'}")
+    let shadow_sampler = Host.sampler_new("{'minFilter':'linear','magFilter':'linear','compare':'less-equal'}")
+    let mips = if tier.scans == 512 { 10u32 } else { 11u32 }
+    let scan_spec = "{'size':[${tier.scans},${tier.scans},12],'format':'rgba8unorm','mips':$mips,'usage':'TEXTURE_BINDING COPY_DST RENDER_ATTACHMENT'}"
+    let detail = Host.texture_new(scan_spec)
+    let surface = Host.texture_new(scan_spec)
+    for k in 0..12u32 {
+        Host.image_load(detail, k, "materials/d${k}_${tier.scans}.webp")
+        Host.image_load(surface, k, "materials/s${k}_${tier.scans}.webp")
+    }
+    let frame_bind = Host.bind_new(l.frame, [0, BUF, frame_buffer, 0, 1, SMP, repeat_sampler, 0, 2, SMP, clamp_sampler, 0,
+        3, TEX, Host.view_new(detail, "{'dimension':'2d-array'}"), 0, 4, TEX, Host.view_new(surface, "{'dimension':'2d-array'}"), 0])
+    // Which cascade a shadow pass draws: four numbers, 256 bytes apart.
+    let which = Host.buffer_new(1024, UNIFORM | COPY_DST)
+    for k in 0..4u32 { Host.buffer_u32(which, k * 256, [k, 0, 0, 0]) }
+    let shadow = Host.texture_new("{'size':[${tier.shadow_size},${tier.shadow_size},4],'format':'depth32float','usage':'TEXTURE_BINDING RENDER_ATTACHMENT'}")
+    let shadow_layers: [u32; 4] = [0, 0, 0, 0]
+    for k in 0..4u64 { shadow_layers[k] = Host.view_new(shadow, "{'dimension':'2d','baseArrayLayer':$k,'arrayLayerCount':1}") }
+    // The sky's panorama and its blurrier mips.
+    let ambient_buffer = Host.buffer_new(96, STORAGE | COPY_DST)
+    let sky = Host.texture_new("{'size':[128,128],'format':'rgba16float','mips':6,'usage':'TEXTURE_BINDING STORAGE_BINDING'}")
+    let sky_binds: Vec<u32> = []
+    for m in 0..6u32 {
+        let from = if m == 0 { 5u32 } else { m - 1 }
+        sky_binds.push(Host.bind_new(l.sky, [0, TEX, Host.view_new(sky, "{'baseMipLevel':$m,'mipLevelCount':1}"), 0, 1, BUF, ambient_buffer, 0,
+            2, TEX, Host.view_new(sky, "{'baseMipLevel':$from,'mipLevelCount':1}"), 0]))
+    }
+    // Reads the sharp panorama to gather the light from six sides (writes the smallest mip's slot, unused).
+    sky_binds.push(Host.bind_new(l.sky, [0, TEX, Host.view_new(sky, "{'baseMipLevel':5,'mipLevelCount':1}"), 0, 1, BUF, ambient_buffer, 0,
+        2, TEX, Host.view_new(sky, "{'baseMipLevel':2,'mipLevelCount':1}"), 0]))
+    let lamp_buffer = Host.buffer_new(tier.lamps * 48, STORAGE | COPY_DST)
+    let cluster_buffer = Host.buffer_new(16 * 9 * 24 * 32 * 4, STORAGE | COPY_DST)
+    let basis_buffer = Host.buffer_new(48, UNIFORM | COPY_DST)
+    let city: Map<u32, Material> = Map.new<u32, Material>()
+    let facade = city_material(l, "building", "back", true, false, "")
+    for kind in [KIND_BUILDINGS, KIND_LANDMARKS, KIND_CHURCHES, KIND_WATERFRONT, KIND_PLACES] { city.insert(kind, facade) }
+    let ground = city_material(l, "ground", "none", true, false, "")
+    city.insert(KIND_GROUND, Material { shadow: 0, ..ground })
+    city.insert(KIND_STRUCTURES, ground)
+    city.insert(KIND_WATER, city_material(l, "water", "none", false, false, ""))
+    city.insert(KIND_MARKINGS, city_material(l, "markings", "none", false, false, ",'write':true,'bias':80,'slope':1"))
+    city.insert(KIND_BANKS, city_material(l, "bank", "none", true, true, ""))
+    let snow_pipeline = Host.pipeline_new("{'label':'snowfall','shaders':['common','lit','snowfall'],'layouts':[${l.frame},0,0,${l.lit}],'topology':'triangle-strip','targets':[{'format':'rgba16float','blend':'premultiplied'}],'depth':{'write':false,'compare':'greater'}}")
+    let r = Renderer {
+        tier, scale, width: 0, height: 0, out_width: 0, out_height: 0, frame: 0, time: 0.0, layouts, sets: [], lamps: [], veils: [], city
+        cascades: [Cascade {}, Cascade {}, Cascade {}, Cascade {}], before: Camera {}, before_jitter: math.Vec2.ZERO
+        cmd: Cmd.new(), data: [], chunk_data: [], chunk_cap: 0, chunk_buffer: 0, chunk_bind: 0, frame_buffer, frame_bind
+        cascade_bind: Host.bind_new(l.cascade, [0, BUF, which, 16])
+        views_buffer: Host.buffer_new(480, UNIFORM | COPY_DST)
+        lamp_buffer, cluster_buffer, basis_buffer, ambient_buffer, shadow_sampler, shadow_layers
+        cluster_bind: Host.bind_new(l.clusters, [0, BUF, lamp_buffer, 0, 1, BUF, cluster_buffer, 0, 2, BUF, basis_buffer, 0])
+        shadow_view: Host.view_new(shadow, "{'dimension':'2d-array'}")
+        sky_view: Host.view_new(sky, "")
+        sky_binds
+        targets: Targets.none()
+        p_cull: Host.pipeline_new("{'shaders':['common','cull'],'layouts':[${l.frame},${l.cull}],'compute':'cull'}")
+        p_clusters: Host.pipeline_new("{'shaders':['common','clusters'],'layouts':[${l.frame},${l.clusters}],'compute':'assign'}")
+        p_pano: Host.pipeline_new("{'shaders':['common','sky','sky_prepare'],'layouts':[${l.frame},${l.sky}],'compute':'panorama'}")
+        p_blur: Host.pipeline_new("{'shaders':['common','sky','sky_prepare'],'layouts':[${l.frame},${l.sky}],'compute':'blur'}")
+        p_gather: Host.pipeline_new("{'shaders':['common','sky','sky_prepare'],'layouts':[${l.frame},${l.sky}],'compute':'gather'}")
+        p_occlusion: screen_pipeline(l, "'lit','occlusion'", l.two, "fs", "'rgba16float'")
+        p_occlusion_blur: screen_pipeline(l, "'lit','occlusion_blur'", l.one, "fs", "'rgba16float'")
+        p_light: screen_pipeline(l, "'sky','lit','light'", l.light, "fs", "'rgba16float'")
+        p_steady: screen_pipeline(l, "'lit','steady'", l.three, "fs", "'rgba16float'")
+        p_down: screen_pipeline(l, "'bloom'", l.one, "down", "'rgba16float'")
+        p_up: screen_pipeline(l, "'bloom'", l.one, "up", "{'format':'rgba16float','blend':'add'}")
+        p_final: screen_pipeline(l, "'final'", l.three, "fs", "'canvas'")
+        snow: Veil { pipeline: snow_pipeline, bind: 0, vertices: 4, instances: tier.flakes }
+    }
+    r.resize(w, h)
+    r
+}
+priv fn screen_pipeline(l: Layouts, shaders: str, group: u32, entry: str, target: str) -> u32 needs { Host } {
+    Host.pipeline_new("{'label':'${shaders.replace("'", "")}','shaders':['common','screen',$shaders],'layouts':[${l.frame},$group,0,${l.lit}],'fragment':'$entry','targets':[$target]}")
+}
+
+/// A material for models: shaders/<name>.wgsl beside model.wgsl.
+pub fn Renderer.material(r: Renderer, name: str, o: MaterialOptions) -> Material needs { Host } {
+    let l = r.layouts
+    let cull = if o.two_sided { "none" } else { "back" }
+    let surface = Host.pipeline_new("{'label':'$name','shaders':['common','model','gbuffer','$name','keep_default?keep','deform_default?deform'],'layouts':[${l.frame},${l.inst},${o.layout}],'buffers':[$VERTEX_SPEC],$GBUFFER,'cull':'$cull','depth':{'compare':'greater'}}")
+    let fragment = if o.holes { "'fs_shadow'" } else { "null" }
+    let shadow = if o.shadow {
+        Host.pipeline_new("{'label':'$name shadow','shaders':['common','model','model_shadow','gbuffer','$name','keep_default?keep','deform_default?deform'],'layouts':[${l.frame},${l.inst},${o.layout},${l.cascade}],'buffers':[$VERTEX_SPEC],'vertex':'vs_shadow','fragment':$fragment,'depth':{'compare':'less','slope':1.5,'bias':1}}")
+    } else { 0u32 }
+    Material { surface, shadow, bind: o.bind }
+}
+/// A see-through material: shaders/<name>.wgsl with its own vs and fs beside lit.wgsl (see snowfall.wgsl); fs returns
+/// light premultiplied by its cover. layout: its group 1 (0: none). Draw it by pushing a Veil every frame.
+pub fn Renderer.veil_pipeline(r: Renderer, name: str, layout: u32) -> u32 needs { Host } {
+    let l = r.layouts
+    Host.pipeline_new("{'label':'$name','shaders':['common','lit','$name'],'layouts':[${l.frame},$layout,0,${l.lit}],'topology':'triangle-strip','targets':[{'format':'rgba16float','blend':'premultiplied'}],'depth':{'write':false,'compare':'greater'}}")
+}
+pub fn upload(m: Mesh) -> GpuMesh needs { Host } {
+    if m.indices.len() == 0 { return GpuMesh { vertices: 0, indices: 0, count: 0 } }
+    let vertices = Host.buffer_new((m.vertices.len() * 4).to_u32(), VERTEX | COPY_DST)
+    let indices = Host.buffer_new((m.indices.len() * 4).to_u32(), INDEX | COPY_DST)
+    Host.buffer_u32(vertices, 0, m.vertices.view_of())
+    Host.buffer_u32(indices, 0, m.indices.view_of())
+    GpuMesh { vertices, indices, count: m.indices.len().to_u32() }
+}
+/// Adds a set and returns its number, for set_block, set_drop and set_all.
+pub fn Renderer.set_new(mut r: Renderer, move spec: SetSpec) -> u64 {
+    r.sets.push(Set.new(move spec))
+    r.sets.len() - 1
+}
+pub fn Renderer.set_block(mut r: Renderer, set: u64, key: u64, move data: Vec<f32>) { r.sets[set].block(key, move data) }
+pub fn Renderer.set_drop(mut r: Renderer, set: u64, key: u64) { r.sets[set].drop_block(key) }
+pub fn Renderer.set_all(mut r: Renderer, set: u64, data: Vec<f32>) { r.sets[set].replace_all(data) }
+
+priv fn Targets.none() -> Targets {
+    Targets { textures: [], views: [], depth: 0, color: 0, normal: 0, glow: 0, motion: 0, light: 0, near_a: 0, near_b: 0, steady: [0, 0], bloom: [],
+        binds: [], lit: [0], occlusion: [0, 0], blur_a: 0, blur_b: 0, light_bind: [0, 0], steady_bind: [0, 0], bloom_first: [0, 0],
+        bloom_down: [], bloom_up: [], final_bind: [0, 0] }
+}
+priv fn Targets.picture(mut t: Targets, w: u32, h: u32, format: str) -> u32 needs { Host } {
+    let texture = Host.texture_new("{'size':[$w,$h],'format':'$format','usage':'TEXTURE_BINDING RENDER_ATTACHMENT'}")
+    t.textures.push(texture)
+    let v = Host.view_new(texture, "")
+    t.views.push(v)
+    v
+}
+priv fn Targets.bound(mut t: Targets, layout: u32, views: [u32]) -> u32 needs { Host } {
+    let words: Vec<u32> = []
+    for k in 0..views.len() {
+        words.push(k.to_u32())
+        words.push(TEX)
+        words.push(views[k])
+        words.push(0)
+    }
+    let b = Host.bind_new(layout, words.view_of())
+    t.binds.push(b)
+    b
+}
+
+/// Makes the screen-sized pictures for a canvas of w x h.
+pub fn Renderer.resize(mut r: Renderer, w: u32, h: u32) needs { Host } {
+    if w == r.out_width && h == r.out_height { return }
+    for x in r.targets.binds { Host.bind_free(x) }
+    for x in r.targets.views { Host.view_free(x) }
+    for x in r.targets.textures { Host.texture_free(x) }
+    r.out_width = w
+    r.out_height = h
+    r.width = std.num.max((w.to_f32() * r.scale).to_u32(), 16)
+    r.height = std.num.max((h.to_f32() * r.scale).to_u32(), 16)
+    r.frame = 0
+    let t = Targets.none()
+    let (rw, rh) = (r.width, r.height)
+    t.depth = t.picture(rw, rh, "depth32float")
+    t.color = t.picture(rw, rh, "rgba8unorm-srgb")
+    t.normal = t.picture(rw, rh, "rgba8unorm")
+    t.glow = t.picture(rw, rh, "rgba16float")
+    t.motion = t.picture(rw, rh, "rg16float")
+    t.light = t.picture(rw, rh, "rgba16float")
+    t.near_a = t.picture((rw + 1) / 2, (rh + 1) / 2, "rgba16float")
+    t.near_b = t.picture((rw + 1) / 2, (rh + 1) / 2, "rgba16float")
+    t.steady = [t.picture(w, h, "rgba16float"), t.picture(w, h, "rgba16float")]
+    let bw = w
+    let bh = h
+    for _k in 0..BLOOMS {
+        bw = std.num.max(bw / 2, 1)
+        bh = std.num.max(bh / 2, 1)
+        let v = t.picture(bw, bh, "rgba16float")
+        t.bloom.push(v)
+    }
+    let l = r.layouts
+    let lit = Host.bind_new(l.lit, [0, TEX, r.shadow_view, 0, 1, SMP, r.shadow_sampler, 0, 2, TEX, r.sky_view, 0, 3, BUF, r.ambient_buffer, 0,
+        4, BUF, r.lamp_buffer, 0, 5, BUF, r.cluster_buffer, 0, 6, TEX, t.depth, 0])
+    t.binds.push(lit)
+    t.lit = [lit]
+    t.blur_a = t.bound(l.one, [t.near_a])
+    for k in 0..2u64 {
+        // k: the picture written this frame; the other is last frame's.
+        let last = t.steady[1 - k]
+        let now = t.steady[k]
+        t.occlusion[k] = t.bound(l.two, [t.normal, last])
+        t.light_bind[k] = t.bound(l.light, [t.color, t.normal, t.glow, t.near_b, last])
+        t.steady_bind[k] = t.bound(l.three, [t.light, last, t.motion])
+        t.bloom_first[k] = t.bound(l.one, [now])
+        t.final_bind[k] = t.bound(l.three, [now, t.bloom[0], t.bloom[BLOOMS - 1]])
+    }
+    for k in 0..BLOOMS {
+        let b = t.bound(l.one, [t.bloom[k]])
+        t.bloom_down.push(b)
+    }
+    r.targets = t
+}
+
+priv fn halton(i: u64, base: u64) -> f32 {
+    let f: f32 = 1.0
+    let x: f32 = 0.0
+    let k = i
+    while k > 0 {
+        f /= base.to_f32()
+        x += f * (k % base).to_f32()
+        k /= base
+    }
+    x
+}
+priv fn put_mat(mut d: Vec<f32>, m: math.Mat4) {
+    for c in [m.x_axis, m.y_axis, m.z_axis, m.w_axis] { put4(mut d, c.x, c.y, c.z, c.w) }
+}
+priv fn put4(mut d: Vec<f32>, x: f32, y: f32, z: f32, w: f32) {
+    d.push(x)
+    d.push(y)
+    d.push(z)
+    d.push(w)
+}
+
+/// Fits a cascade around the part of the view it covers, moving in whole texels so shadows don't crawl.
+priv fn Cascade.fit(cam: Camera, aspect: f32, near: f32, far: f32, sun: math.Vec3, size: u32) -> Cascade {
+    let ty = std.f32.tan(cam.fov * 0.5)
+    let k = 1.0 + ty * ty * (1.0 + aspect * aspect)
+    // The smallest ball around the slice of the view.
+    let mid = std.f32.min((near + far) * 0.5 * k, far)
+    let radius = std.f32.sqrt((far - mid) * (far - mid) + far * far * (k - 1.0))
+    let right = math.Vec3.new(0.0, 1.0, 0.0).cross(sun).normalize_or_zero()
+    let up = sun.cross(right)
+    let c = cam.forward().scale(mid)
+    let texel = (radius * 2.0 / size.to_f32()).to_f64()
+    let dot = std.f64.floor((dot64(right, cam) + right.dot(c).to_f64()) / texel) * texel
+    let dot_up = std.f64.floor((dot64(up, cam) + up.dot(c).to_f64()) / texel) * texel
+    Cascade { x: dot, y: dot_up, z: dot64(sun, cam) + sun.dot(c).to_f64(), right, up, sun, radius }
+}
+priv fn dot64(a: math.Vec3, c: Camera) -> f64 { a.x.to_f64() * c.x + a.y.to_f64() * c.y + a.z.to_f64() * c.z }
+/// rel -> the cascade's clip space for this frame's camera.
+priv fn Cascade.matrix(c: Cascade, cam: Camera) -> math.Mat4 {
+    let ox = (dot64(c.right, cam) - c.x).to_f32() / c.radius
+    let oy = (dot64(c.up, cam) - c.y).to_f32() / c.radius
+    let oz = 0.5 - (dot64(c.sun, cam) - c.z).to_f32() / (2.0 * SHADOW_DEPTH)
+    let k = 1.0 / c.radius
+    let d = -1.0 / (2.0 * SHADOW_DEPTH)
+    math.Mat4.from_cols(math.Vec4.new(c.right.x * k, c.up.x * k, c.sun.x * d, 0.0), math.Vec4.new(c.right.y * k, c.up.y * k, c.sun.y * d, 0.0),
+        math.Vec4.new(c.right.z * k, c.up.z * k, c.sun.z * d, 0.0), math.Vec4.new(ox, oy, oz, 1.0))
+}
+
+/// Draws a frame.
+pub fn Renderer.draw(mut r: Renderer, world: World, cam: Camera, hour: f32, light: Light, weather: Weather, dt: f32) needs { Host } {
+    r.time += dt.to_f64()
+    let aspect = r.out_width.to_f32() / r.out_height.to_f32()
+    let which = r.frame % 2
+    if r.frame == 0 { r.before = cam }
+    let step = r.frame % 16 + 1
+    let jx = (halton(step, 2) - 0.5) * 2.0 / r.width.to_f32()
+    let jy = (halton(step, 3) - 0.5) * 2.0 / r.height.to_f32()
+    let count = r.tier.cascades.to_u64()
+    // Far cascades change slowly: draw them every few frames.
+    let due: [bool; 4] = [true, r.tier.level > 0 || r.frame % 2 == 0, r.frame % 2 == 0, r.frame % 4 == 1]
+    if r.frame < 4 { due = [true, true, true, true] }
+    let texel: [f32; 4] = [1.0, 1.0, 1.0, 1.0]
+    for k in 0..count {
+        if due[k] { r.cascades[k] = Cascade.fit(cam, aspect, if k == 0 { 0.1 } else { SPLITS[k - 1] }, SPLITS[k], light.dir, r.tier.shadow_size) }
+        texel[k] = r.cascades[k].radius * 2.0 / r.tier.shadow_size.to_f32()
+    }
+    let mats: [math.Mat4; 4] = [math.Mat4.IDENTITY, math.Mat4.IDENTITY, math.Mat4.IDENTITY, math.Mat4.IDENTITY]
+    for k in 0..count { mats[k] = r.cascades[k].matrix(cam) }
+    let clean = cam.view_proj(aspect, 0.0, 0.0)
+    let hi = math.Vec3.new(std.f64.floor(cam.x).to_f32(), std.f64.floor(cam.y).to_f32(), std.f64.floor(cam.z).to_f32())
+    let d = std.mem.take(mut r.data)
+    d.clear()
+    put_mat(mut d, cam.view_proj(aspect, jx, jy))
+    put_mat(mut d, cam.inverse(aspect, jx, jy))
+    put_mat(mut d, clean)
+    put_mat(mut d, r.before.view_proj(aspect, 0.0, 0.0))
+    put4(mut d, hi.x, hi.y, hi.z, r.time.to_f32())
+    put4(mut d, std.f64.fract(cam.x).to_f32(), std.f64.fract(cam.y).to_f32(), std.f64.fract(cam.z).to_f32(), dt)
+    put4(mut d, (cam.x - r.before.x).to_f32(), (cam.y - r.before.y).to_f32(), (cam.z - r.before.z).to_f32(), r.frame.to_f32())
+    put4(mut d, r.width.to_f32(), r.height.to_f32(), 1.0 / r.width.to_f32(), 1.0 / r.height.to_f32())
+    put4(mut d, r.out_width.to_f32(), r.out_height.to_f32(), 1.0 / r.out_width.to_f32(), 1.0 / r.out_height.to_f32())
+    put4(mut d, jx, jy, r.before_jitter.x, r.before_jitter.y)
+    put4(mut d, light.dir.x, light.dir.y, light.dir.z, 1.0 + weather.clouds * 2.0)
+    put4(mut d, light.color.x, light.color.y, light.color.z, light.night)
+    put4(mut d, weather.snow_cover, weather.falling, weather.wind_x, weather.wind_z)
+    put4(mut d, weather.haze, 220.0, weather.clouds, weather.wet)
+    let ty = std.f32.tan(cam.fov * 0.5)
+    put4(mut d, NEAR, ty * aspect, ty, light.exposure)
+    for m in mats { put_mat(mut d, m) }
+    put4(mut d, SPLITS[0], SPLITS[1], SPLITS[2], SPLITS[3])
+    put4(mut d, texel[0], texel[1], texel[2], texel[3])
+    put4(mut d, r.tier.level.to_f32(), count.to_f32(), if r.tier.reflections { 1.0 } else { 0.0 }, if r.tier.bounce { 1.0 } else { 0.0 })
+    let lamp_n = r.write_lamps(cam)
+    put4(mut d, lamp_n.to_f32(), 2.677, 2.677, r.tier.shadow_size.to_f32())
+    put4(mut d, light.sun.x, light.sun.y, light.sun.z, hour)
+    Host.buffer_f32(r.frame_buffer, 0, d.view_of())
+    // Every view's planes, for culling sets.
+    let planes: Vec<[math.Vec4; 6]> = [planes_of(clean, true)]
+    for k in 0..count { planes.push(planes_of(mats[k], false)) }
+    d.clear()
+    for p in planes { for q in p { put4(mut d, q.x, q.y, q.z, q.w) } }
+    Host.buffer_f32(r.views_buffer, 0, d.view_of())
+    d.clear()
+    for v in [cam.right(), cam.up(), cam.forward().neg()] { put4(mut d, v.x, v.y, v.z, 0.0) }
+    Host.buffer_f32(r.basis_buffer, 0, d.view_of())
+    r.data = d
+    let starts = r.write_chunks(world, cam)
+    for s in mut r.sets { s.prepare(r.layouts.cull, r.layouts.inst, r.views_buffer, count.to_u32() + 1, r.tier.detail) }
+
+    let c = std.mem.take(mut r.cmd.w)
+    c.clear()
+    let cmd = Cmd { w: move c }
+    // Sky, lamps, culling.
+    cmd.compute(PASS_PREPARE)
+    cmd.bind(0, r.frame_bind)
+    if r.frame < 4 || r.frame % 4 == 0 {
+        cmd.pipeline(r.p_pano)
+        cmd.bind(1, r.sky_binds[0])
+        cmd.dispatch(16, 16, 1)
+        cmd.pipeline(r.p_blur)
+        let size: u32 = 64
+        for m in 1..6u64 {
+            cmd.bind(1, r.sky_binds[m])
+            cmd.dispatch((size + 7) / 8, (size + 7) / 8, 1)
+            size /= 2
+        }
+        cmd.pipeline(r.p_gather)
+        cmd.bind(1, r.sky_binds[6])
+        cmd.dispatch(1, 1, 1)
+    }
+    cmd.pipeline(r.p_clusters)
+    cmd.bind(1, r.cluster_bind)
+    cmd.dispatch(1, 1, 24)
+    cmd.pipeline(r.p_cull)
+    for s in r.sets { s.cull(mut cmd) }
+    cmd.end()
+    // Shadows.
+    for k in 0..count {
+        if !due[k] { continue }
+        cmd.render(PASS_SHADOW, r.shadow_layers[k], 0, 1.0, [], false)
+        cmd.bind(0, r.frame_bind)
+        cmd.bind_at(3, r.cascade_bind, k.to_u32() * 256)
+        cmd.bind(1, r.chunk_bind)
+        r.draw_city(mut cmd, world, cam, planes[k + 1], starts, true, if k == 3 { 1200.0 } else { 700.0 })
+        for s in r.sets { s.draw(mut cmd, k.to_u32() + 1) }
+        cmd.end()
+    }
+    // Surfaces.
+    let t = r.targets
+    cmd.render(PASS_SURFACES, t.depth, 0, 0.0, [t.color, t.normal, t.glow, t.motion], false)
+    cmd.bind(0, r.frame_bind)
+    cmd.bind(1, r.chunk_bind)
+    r.draw_city(mut cmd, world, cam, planes[0], starts, false, 30000.0)
+    for s in r.sets { s.draw(mut cmd, 0) }
+    cmd.end()
+    if r.tier.occlusion {
+        screen_pass(mut cmd, r, PASS_OCCLUSION, t.near_a, r.p_occlusion, t.occlusion[which])
+        screen_pass(mut cmd, r, PASS_OCCLUSION, t.near_b, r.p_occlusion_blur, t.blur_a)
+    }
+    screen_pass(mut cmd, r, PASS_LIGHT, t.light, r.p_light, t.light_bind[which])
+    // See-through things.
+    cmd.render(PASS_GLASS, t.depth, 2, 0.0, [t.light], true)
+    cmd.bind(0, r.frame_bind)
+    cmd.bind(3, t.lit[0])
+    if weather.falling > 0.01 {
+        cmd.pipeline(r.snow.pipeline)
+        cmd.draw(4, r.snow.instances)
+    }
+    for v in r.veils {
+        if v.instances == 0 { continue }
+        cmd.pipeline(v.pipeline)
+        if v.bind != 0 { cmd.bind(1, v.bind) }
+        cmd.draw(v.vertices, v.instances)
+    }
+    cmd.end()
+    screen_pass(mut cmd, r, PASS_STEADY, t.steady[which], r.p_steady, t.steady_bind[which])
+    screen_pass(mut cmd, r, PASS_BLOOM, t.bloom[0], r.p_down, t.bloom_first[which])
+    for k in 1..BLOOMS { screen_pass(mut cmd, r, PASS_BLOOM, t.bloom[k], r.p_down, t.bloom_down[k - 1]) }
+    // The smallest stays as it is: it's what the exposure looks at.
+    for k in 0..BLOOMS - 2 {
+        let to = BLOOMS - 3 - k
+        cmd.render(PASS_BLOOM, 0, 0, 0.0, [t.bloom[to]], true)
+        cmd.bind(0, r.frame_bind)
+        cmd.bind(3, t.lit[0])
+        cmd.pipeline(r.p_up)
+        cmd.bind(1, t.bloom_down[to + 1])
+        cmd.draw(3, 1)
+        cmd.end()
+    }
+    screen_pass(mut cmd, r, PASS_FINAL, 1, r.p_final, t.final_bind[which])
+    Host.submit(cmd.w.view_of())
+    r.cmd = move cmd
+    r.before = cam
+    r.before_jitter = math.Vec2.new(jx, jy)
+    r.frame += 1
+    r.lamps.clear()
+    r.veils.clear()
+}
+priv fn screen_pass(mut c: Cmd, r: Renderer, pass: u32, to: u32, pipeline: u32, bind: u32) {
+    c.render(pass, 0, 0, 0.0, [to], false)
+    c.bind(0, r.frame_bind)
+    c.bind(3, r.targets.lit[0])
+    c.pipeline(pipeline)
+    c.bind(1, bind)
+    c.draw(3, 1)
+    c.end()
+}
+
+/// Uploads this frame's lamps, the nearest if there are too many; returns how many.
+priv fn Renderer.write_lamps(mut r: Renderer, cam: Camera) -> u32 needs { Host } {
+    let cap = r.tier.lamps.to_u64()
+    if r.lamps.len() > cap {
+        r.lamps.sort_by { (a: Lamp, b: Lamp) -> Ordering => std.f32.to_bits(lamp_away(a, cam)).cmp(std.f32.to_bits(lamp_away(b, cam))) }
+        r.lamps.truncate(cap)
+    }
+    if r.lamps.len() == 0 { return 0 }
+    let d: Vec<f32> = Vec.with_capacity<f32>(r.lamps.len() * 12)
+    for l in r.lamps {
+        put4(mut d, (l.x - cam.x).to_f32(), (l.y - cam.y).to_f32(), (l.z - cam.z).to_f32(), l.reach)
+        put4(mut d, l.color.x, l.color.y, l.color.z, l.cone)
+        put4(mut d, l.dir.x, l.dir.y, l.dir.z, l.soft)
+    }
+    Host.buffer_f32(r.lamp_buffer, 0, d.view_of())
+    r.lamps.len().to_u32()
+}
+priv fn lamp_away(l: Lamp, cam: Camera) -> f32 {
+    let dx = (l.x - cam.x).to_f32()
+    let dz = (l.z - cam.z).to_f32()
+    dx * dx + dz * dz
+}
+
+/// Uploads where the drawn tiles' chunks are relative to the camera; returns each tile's first slot.
+priv fn Renderer.write_chunks(mut r: Renderer, world: World, cam: Camera) -> Vec<u32> needs { Host } {
+    let starts: Vec<u32> = Vec.with_capacity<u32>(world.tiles.len())
+    r.chunk_data.clear()
+    for t in world.tiles {
+        starts.push((r.chunk_data.len() / 8).to_u32())
+        if !t.shown { continue }
+        for c in t.chunks {
+            put4(mut r.chunk_data, (t.x + c.origin.x.to_f64() - cam.x).to_f32(), (c.origin.y.to_f64() - cam.y).to_f32(), (t.z + c.origin.z.to_f64() - cam.z).to_f32(), c.quantum)
+            put4(mut r.chunk_data, t.x.to_f32() + c.origin.x, c.origin.y, t.z.to_f32() + c.origin.z, 0.0)
+        }
+    }
+    let n = (r.chunk_data.len() / 8).to_u32()
+    if n > r.chunk_cap || r.chunk_cap == 0 {
+        r.chunk_cap = n + n / 2 + 256
+        Host.buffer_free(r.chunk_buffer)
+        Host.bind_free(r.chunk_bind)
+        r.chunk_buffer = Host.buffer_new(r.chunk_cap * 32, STORAGE | COPY_DST)
+        r.chunk_bind = Host.bind_new(r.layouts.city, [0, BUF, r.chunk_buffer, 0])
+    }
+    if n > 0 { Host.buffer_f32(r.chunk_buffer, 0, r.chunk_data.view_of()) }
+    starts
+}
+
+priv fn Renderer.draw_city(r: Renderer, mut c: Cmd, world: World, cam: Camera, planes: [math.Vec4; 6], starts: Vec<u32>, shadow: bool, far: f32) {
+    for kind in [KIND_BUILDINGS, KIND_LANDMARKS, KIND_CHURCHES, KIND_WATERFRONT, KIND_PLACES, KIND_STRUCTURES, KIND_BANKS, KIND_GROUND, KIND_WATER, KIND_MARKINGS] {
+        let .Some(m) = r.city.lookup(kind) else { continue }
+        let pipeline = if shadow { m.shadow } else { m.surface }
+        if pipeline == 0 { continue }
+        c.pipeline(pipeline)
+        for k in 0..world.tiles.len() {
+            let t = world.tiles[k]
+            if !t.shown || t.vertices == 0 || (shadow && t.away(cam.x, cam.z) > far) { continue }
+            let set = false
+            for n in 0..t.chunks.len() {
+                let q = t.chunks[n]
+                if q.kind != kind { continue }
+                if q.finer != NONE && world.tiles[q.finer.to_u64()].shown { continue }
+                let o = math.Vec3.new((t.x - cam.x).to_f32(), (-cam.y).to_f32(), (t.z - cam.z).to_f32())
+                if !box_inside(planes, q.lo.add(o), q.hi.add(o)) { continue }
+                if !set {
+                    c.vertices(t.vertices)
+                    c.indices(t.indices, false)
+                    set = true
+                }
+                c.draw_indexed(q.count, q.first, q.base, starts[k] + n.to_u32())
+            }
+        }
+    }
+}

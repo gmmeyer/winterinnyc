@@ -1,0 +1,177 @@
+/// The city's tiles: which to load, which to draw, and what stands in them.
+namespace engine
+
+/// Surface kinds of the tiles (tools/citygen; scripts/world/city_tile_decoder.gd lists what they hold).
+pub const KIND_BUILDINGS: u32 = 0
+pub const KIND_GROUND: u32 = 1
+pub const KIND_SIDEWALKS: u32 = 2
+pub const KIND_STRUCTURES: u32 = 3
+pub const KIND_WATER: u32 = 4
+pub const KIND_PROPS: u32 = 5
+pub const KIND_MARKINGS: u32 = 6
+pub const KIND_LANES: u32 = 7
+pub const KIND_LANDMARKS: u32 = 8
+pub const KIND_TRACKS: u32 = 9
+pub const KIND_CHURCHES: u32 = 10
+pub const KIND_FRONTS: u32 = 11
+pub const KIND_WATERFRONT: u32 = 12
+pub const KIND_PLACES: u32 = 13
+pub const KIND_BANKS: u32 = 20
+
+/// Tiles' sizes (m) by level of detail.
+pub const TILE_SIZE: [f32; 3] = [500.0, 1000.0, 4000.0]
+
+@derive(Copy, Eq)
+pub enum Load { Away, Asked, Ready }
+
+/// A piece of a tile's mesh, small enough to cull: tile-local bounds and origin.
+@derive(Copy)
+pub struct Chunk {
+    pub kind: u32
+    pub first: u32
+    pub base: u32
+    pub count: u32
+    pub origin: math.Vec3
+    pub quantum: f32
+    pub lo: math.Vec3
+    pub hi: math.Vec3
+    /// The tile of the next finer level that covers it, in `World.tiles` (NONE: there's none).
+    pub finer: u32
+}
+pub const NONE: u32 = 0xffffffff
+
+pub struct Tile {
+    pub lod: u32
+    pub i: i32
+    pub j: i32
+    pub x: f64
+    pub z: f64
+    pub load: Load
+    pub shown: bool
+    pub vertices: u32
+    pub indices: u32
+    pub chunks: Vec<Chunk>
+    /// Where this tile's chunks start in the frame's chunk list.
+    pub slot: u32
+}
+
+pub struct World {
+    pub tiles: Vec<Tile>
+    index: Map<u64, u32>
+    pub solids: Map<u64, Solid>
+    /// How far each level reaches (m).
+    pub reach: [f32; 3]
+    /// Tiles that arrived or left since the last frame, for the modules (see game.blood).
+    pub gone: Vec<u32>
+}
+
+pub fn tile_key(lod: u32, i: i32, j: i32) -> u64 { (lod.to_u64() << 40) | ((i + 5000).to_u64() << 20) | (j + 5000).to_u64() }
+
+pub fn World.new(list: [i32], reach: [f32; 3]) -> World {
+    let tiles: Vec<Tile> = Vec.with_capacity<Tile>(list.len() / 3)
+    let index: Map<u64, u32> = Map.new<u64, u32>()
+    for t in 0..list.len() / 3 {
+        let lod = list[t * 3].to_u32()
+        let i = list[t * 3 + 1]
+        let j = list[t * 3 + 2]
+        let size = TILE_SIZE[lod.to_u64()].to_f64()
+        index.insert(tile_key(lod, i, j), t.to_u32())
+        tiles.push(Tile { lod, i, j, x: i.to_f64() * size, z: j.to_f64() * size, load: .Away, shown: false, vertices: 0, indices: 0, chunks: [], slot: 0 })
+    }
+    World { tiles, index, solids: Map.new<u64, Solid>(), reach, gone: [] }
+}
+
+pub fn World.find(w: World, lod: u32, i: i32, j: i32) -> u32 { w.index.lookup(tile_key(lod, i, j)) ?? NONE }
+
+/// Distance (m) on the ground from (x, z) to a tile.
+pub fn Tile.away(t: Tile, x: f64, z: f64) -> f32 {
+    let size = TILE_SIZE[t.lod.to_u64()].to_f64()
+    let dx = std.f64.max(std.f64.max(t.x - x, x - t.x - size), 0.0)
+    let dz = std.f64.max(std.f64.max(t.z - z, z - t.z - size), 0.0)
+    std.f64.sqrt(dx * dx + dz * dz).to_f32()
+}
+
+/// A tile's mesh arrived (vertices 0: it's empty). table: as unpack.blood's.
+pub fn World.arrived(mut w: World, id: u32, vertices: u32, indices: u32, table: [f32]) {
+    let k = id.to_u64()
+    let lod = w.tiles[k].lod
+    let chunks: Vec<Chunk> = Vec.with_capacity<Chunk>(table.len() / 16)
+    for c in 0..table.len() / 16 {
+        let t = table[c * 16..c * 16 + 16]
+        let finer: u32 = NONE
+        if lod > 0 {
+            let size = TILE_SIZE[lod.to_u64() - 1].to_f64()
+            finer = w.find(lod - 1, std.f64.floor((w.tiles[k].x + t[14].to_f64()) / size).to_i32(), std.f64.floor((w.tiles[k].z + t[15].to_f64()) / size).to_i32())
+        }
+        chunks.push(Chunk { kind: t[0].to_bits(), first: t[1].to_bits(), base: t[2].to_bits(), count: t[3].to_bits(),
+            origin: math.Vec3.new(t[4], t[5], t[6]), quantum: t[7], lo: math.Vec3.new(t[8], t[9], t[10]), hi: math.Vec3.new(t[11], t[12], t[13]), finer })
+    }
+    // By kind, so drawing changes materials seldom.
+    chunks.sort_by { (a: Chunk, b: Chunk) -> Ordering => a.kind.cmp(b.kind) }
+    w.tiles[k].vertices = vertices
+    w.tiles[k].indices = indices
+    w.tiles[k].chunks = chunks
+    w.tiles[k].load = .Ready
+}
+
+/// Asks for tiles coming near and lets go of those far behind; decides which are drawn.
+pub fn World.update(mut w: World, x: f64, z: f64) needs { Host } {
+    let asked: u64 = 0
+    for t in w.tiles { if t.load == .Asked { asked += 1 } }
+    for t in mut w.tiles { t.shown = t.load == .Ready && t.away(x, z) <= w.reach[t.lod.to_u64()] }
+    for k in 0..w.tiles.len() {
+        let away = w.tiles[k].away(x, z)
+        let reach = w.reach[w.tiles[k].lod.to_u64()]
+        if w.tiles[k].load == .Ready && away > reach * 1.2 + 80.0 {
+            Host.buffer_free(w.tiles[k].vertices)
+            Host.buffer_free(w.tiles[k].indices)
+            w.tiles[k].vertices = 0
+            w.tiles[k].indices = 0
+            w.tiles[k].chunks = []
+            w.tiles[k].load = .Away
+            w.tiles[k].shown = false
+            let _ = w.solids.remove(k)
+            w.gone.push(k.to_u32())
+        }
+    }
+    // The nearest few at a time, the detailed ones first.
+    while asked < 10 {
+        let best: u32 = NONE
+        let best_away: f32 = 1000000.0
+        for k in 0..w.tiles.len() {
+            if w.tiles[k].load != .Away { continue }
+            let lod = w.tiles[k].lod
+            let away = w.tiles[k].away(x, z)
+            if away > w.reach[lod.to_u64()] { continue }
+            let rank = away + lod.to_f32() * 150.0
+            if rank < best_away {
+                best_away = rank
+                best = k.to_u32()
+            }
+        }
+        if best == NONE { break }
+        let k = best.to_u64()
+        w.tiles[k].load = .Asked
+        asked += 1
+        Host.tile_load(best, w.tiles[k].lod, w.tiles[k].i, w.tiles[k].j, if w.tiles[k].lod == 0 { 1 } else { 0 })
+    }
+}
+
+/// The solid tile under (x, z), if it's here.
+pub fn World.floor_under(w: World, x: f64, y: f32, z: f64, down: f32) -> Option<Floor> {
+    let k = w.find(0, std.f64.floor(x / 500.0).to_i32(), std.f64.floor(z / 500.0).to_i32())
+    if k == NONE { return .None }
+    let .Some(s) = w.solids.get_view(k.to_u64()) else { return .None }
+    s.floor_under(x, y, z, down)
+}
+pub fn World.push_out(w: World, x: f64, z: f64, lo: f32, hi: f32, radius: f32) -> (f32, f32) {
+    let k = w.find(0, std.f64.floor(x / 500.0).to_i32(), std.f64.floor(z / 500.0).to_i32())
+    if k == NONE { return (0.0, 0.0) }
+    let .Some(s) = w.solids.get_view(k.to_u64()) else { return (0.0, 0.0) }
+    s.push_out(x, z, lo, hi, radius)
+}
+
+/// What a module needs to know about a tile whose points it's given.
+@derive(Copy)
+pub struct TileInfo { pub lod: u32, pub x: f64, pub z: f64 }
+pub fn TileInfo.of(t: Tile) -> TileInfo { TileInfo { lod: t.lod, x: t.x, z: t.z } }

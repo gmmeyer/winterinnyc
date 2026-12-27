@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+// Pictures of the game from real Chrome (WebGPU), for looking at your work.
+//   node tools/shot.mjs OUTDIR name="at=x,y,z,yaw,pitch&time=14.5&weather=snow" [name2=...]
+// Options (env): SIZE=1600x900, URL (else its own dev server on a free port), FRAMES=90 (drawn after all is
+// loaded), PHONE=1 (iPhone-like screen, touch and the phone tier), PERF=1 (frame time and passes),
+// DO='js' (runs in the page after loading, e.g. hold a key: winter.input(1, 87)), CHROME=path.
+import puppeteer from 'puppeteer-core'
+import { spawn } from 'node:child_process'
+import { mkdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+const [out, ...shots] = process.argv.slice(2)
+if (!shots.length) { console.error('usage: shot.mjs OUTDIR name=query ...'); process.exit(2) }
+mkdirSync(out, { recursive: true })
+let url = process.env.URL, server
+if (!url) {
+  const port = 5200 + Math.floor(Math.random() * 700)
+  server = spawn(join(import.meta.dirname, '../node_modules/.bin/vite'), ['--port', String(port), '--strictPort'], { cwd: join(import.meta.dirname, '..'), stdio: 'ignore' })
+  url = `http://localhost:${port}/`
+  for (let k = 0; k < 100; k++) { try { await fetch(url); break } catch { await new Promise(r => setTimeout(r, 100)) } }
+}
+const [width, height] = (process.env.SIZE ?? (process.env.PHONE ? '844x390' : '1600x900')).split('x').map(Number)
+const browser = await puppeteer.launch({
+  executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true,
+  args: ['--enable-unsafe-webgpu', '--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist', '--hide-scrollbars', '--mute-audio', '--autoplay-policy=no-user-gesture-required'],
+})
+let bad = 0
+for (const shot of shots) {
+  const at = shot.indexOf('='), name = shot.slice(0, at), query = shot.slice(at + 1)
+  const page = await browser.newPage()
+  await page.setViewport({ width, height, deviceScaleFactor: process.env.PHONE ? 3 : 1, isMobile: !!process.env.PHONE, hasTouch: !!process.env.PHONE, isLandscape: width > height })
+  const lines = []
+  page.on('console', m => lines.push(m.text())); page.on('pageerror', e => lines.push(String(e.stack ?? e)))
+  const start = Date.now()
+  await page.goto(`${url}?${query}${process.env.PERF ? '&perf' : ''}${process.env.PHONE ? '&quality=phone' : ''}`)
+  let ready = true
+  await page.waitForFunction(() => window.winter?.errors.length > 3 || window.winter?.settled(), { timeout: 60000, polling: 200 }).catch(() => { ready = false })
+  const loaded = Date.now() - start
+  // It asks for more tiles as the first arrive: wait until it stays settled.
+  for (let k = 0, calm = 0; ready && k < 150 && calm < 5; k++) { calm = await page.evaluate(() => window.winter.settled()) ? calm + 1 : 0; await new Promise(r => setTimeout(r, 100)) }
+  if (process.env.DO) await page.evaluate(process.env.DO)
+  await page.evaluate(n => new Promise(done => { let k = 0; const f = () => ++k > n ? done() : requestAnimationFrame(f); f() }), Number(process.env.FRAMES ?? 90)).catch(() => {})
+  const path = resolve(out, `${name}.png`)
+  await page.screenshot({ path })
+  const report = await page.evaluate(() => window.winter ? { errors: window.winter.errors, ...window.winter.report() } : null).catch(() => null)
+  console.log(`${path}  loaded in ${(loaded / 1000).toFixed(1)} s${ready ? '' : ' (NOT SETTLED)'}`)
+  if (report) { const { errors, ...rest } = report; console.log('  ' + JSON.stringify(rest)); if (errors.length) { bad++; console.log(errors.slice(0, 6).join('\n---\n')) } }
+  else { bad++; console.log(lines.slice(0, 12).join('\n')) }
+  await page.close()
+}
+await browser.close(); server?.kill()
+process.exit(bad ? 1 : 0)

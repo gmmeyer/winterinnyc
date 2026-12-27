@@ -1,0 +1,10 @@
+Package {
+    name: "winter"
+    src: "blood"
+    deps: [Dep { name: "math", source: .Blood }]
+    toolchain: "0.0.24"
+    ffi: Ffi {
+        symbols: ["host_*", "game_*", "tile_*", "unpack_*", "file_ready"]
+        common: Link { ld_flags: ["--allow-undefined"] }
+    }
+}

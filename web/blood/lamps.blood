@@ -1,0 +1,38 @@
+/// Street lamps' light at night (their posts are the street furniture's business).
+namespace lamps
+
+struct TileLamps { id: u32, x: f64, z: f64, at: Vec<engine.Lamp> }
+pub struct Lamps { tiles: Vec<TileLamps> }
+pub fn Lamps.new() -> Lamps { Lamps { tiles: [] } }
+
+pub fn Lamps.tile(mut l: Lamps, id: u32, t: engine.TileInfo, data: [f32]) {
+    let at: Vec<engine.Lamp> = []
+    for k in 0..data.len() / 10 {
+        let p = data[k * 10..k * 10 + 10]
+        if p[8] != 4.0 { continue }
+        // A cobra-head reaches its arm over the street; a post-top is a warm lantern.
+        let post = p[6] > 0.5
+        let arm: f32 = if post { 0.0 } else { p[4] }
+        let (s, c) = std.f32.sin_cos(p[5])
+        at.push(engine.Lamp {
+            x: t.x + (p[0] + s * arm).to_f64(), y: (p[1] + p[3] - 0.25).to_f64(), z: t.z + (p[2] + c * arm).to_f64()
+            reach: if post { 16.0 } else { 26.0 }
+            color: if post { math.Vec3.new(5.0, 3.6, 2.1) } else { math.Vec3.new(24.0, 18.5, 12.5) }
+            cone: if post { -1.0 } else { 0.05 }, soft: 0.8
+        })
+    }
+    if at.len() > 0 { l.tiles.push(TileLamps { id, x: t.x, z: t.z, at }) }
+}
+pub fn Lamps.gone(mut l: Lamps, id: u32) { l.tiles.retain { t => t.id != id } }
+pub fn Lamps.shine(l: Lamps, mut r: engine.Renderer, cam: engine.Camera, night: f32) {
+    if night < 0.05 { return }
+    let far: f64 = 90.0 + 60.0 * r.tier.level.to_f64()
+    for t in l.tiles {
+        if t.x > cam.x + far || t.x + 500.0 < cam.x - far || t.z > cam.z + far || t.z + 500.0 < cam.z - far { continue }
+        for lamp in t.at {
+            let dx = lamp.x - cam.x
+            let dz = lamp.z - cam.z
+            if dx * dx + dz * dz < far * far { r.lamps.push(engine.Lamp { color: lamp.color.scale(night), ..lamp }) }
+        }
+    }
+}

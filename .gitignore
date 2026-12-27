@@ -20,3 +20,7 @@ node_modules/
 
 # Local engine and winter output
 .tools/
+
+# Tiles packed for the web engine
+data/web/
+web/dist/

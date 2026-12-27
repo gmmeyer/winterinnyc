@@ -1,0 +1,185 @@
+/// Sets: one model drawn many times, culled and given its level of detail on the GPU (shaders/cull.wgsl).
+///
+/// Make one with `Renderer.set_new`, then either give it blocks of instances that come and go with the city's
+/// tiles (`set_block`, `set_drop`) or replace all of them every frame (`set_all`, for what moves).
+namespace engine
+
+/// Words per instance (model.wgsl's Inst): position 3, scale, quaternion 4, size 3, seed, data 4.
+pub const INST_WORDS: u64 = 16
+
+/// An instance. See `Inst.standing` for the usual one: upright, turned by a yaw.
+@derive(Copy)
+pub struct Inst {
+    pub pos: math.Vec3
+    pub scale: f32 = 1.0
+    pub turn: [f32; 4] = [0.0, 0.0, 0.0, 1.0]
+    pub size: math.Vec3 = math.Vec3 { x: 1.0, y: 1.0, z: 1.0 }
+    pub seed: f32 = 0.0
+    pub data: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+}
+/// Upright at pos; the model's +z (its front) turned to face (sin yaw, 0, cos yaw), as the tiles' props say it.
+pub fn Inst.standing(pos: math.Vec3, yaw: f32) -> Inst {
+    let (s, c) = std.f32.sin_cos(yaw * 0.5)
+    Inst { pos, turn: [0.0, s, 0.0, c] }
+}
+/// Appends an instance's words to a list for set_block or set_all.
+pub fn Inst.push_to(i: Inst, mut out: Vec<f32>) {
+    out.push(i.pos.x)
+    out.push(i.pos.y)
+    out.push(i.pos.z)
+    out.push(i.scale)
+    for x in i.turn { out.push(x) }
+    out.push(i.size.x)
+    out.push(i.size.y)
+    out.push(i.size.z)
+    out.push(i.seed)
+    for x in i.data { out.push(x) }
+}
+
+/// A mesh in the GPU's memory.
+@derive(Copy)
+pub struct GpuMesh { pub vertices: u32, pub indices: u32, pub count: u32 }
+
+/// One mesh with one material.
+@derive(Copy)
+pub struct Part { pub mesh: GpuMesh, pub material: Material }
+
+/// Pipelines for a material's shader: the surfaces pass, and the shadow pass (0: casts none).
+@derive(Copy)
+pub struct Material { pub surface: u32, pub shadow: u32, pub bind: u32 }
+
+/// Up to a distance (m, from the camera; the quality setting stretches it), these parts. Every level of a set has
+/// the same number of parts.
+pub struct Level { pub far: f32, pub parts: Vec<Part> }
+
+pub struct SetSpec {
+    pub levels: Vec<Level>
+    /// The model's bounding sphere, before an instance's size.
+    pub center: math.Vec3
+    pub radius: f32
+    /// Farther than this (m) it casts no shadow.
+    pub shadow_far: f32 = 250.0
+    /// Its instances are replaced every frame, in the same order, and move.
+    pub moving: bool = false
+}
+
+struct Block { key: u64, data: Vec<f32> }
+
+pub struct Set {
+    pub spec: SetSpec
+    blocks: Vec<Block>
+    all: Vec<f32>
+    before: Vec<f32>
+    stale: bool
+    count: u32
+    cap: u32
+    parts: u32
+    insts: u32
+    insts_before: u32
+    seen: u32
+    args: u32
+    params: u32
+    cull_bind: u32
+    draw_bind: u32
+}
+
+pub fn Set.new(move spec: SetSpec) -> Set {
+    let parts = spec.levels[0].parts.len().to_u32()
+    Set { spec, blocks: [], all: [], before: [], stale: false, count: 0, cap: 0, parts, insts: 0, insts_before: 0, seen: 0,
+        args: 0, params: 0, cull_bind: 0, draw_bind: 0 }
+}
+pub fn Set.block(mut s: Set, key: u64, move data: Vec<f32>) {
+    s.drop_block(key)
+    if data.len() > 0 {
+        s.blocks.push(Block { key, data })
+        s.stale = true
+    }
+}
+pub fn Set.drop_block(mut s: Set, key: u64) {
+    let n = s.blocks.len()
+    s.blocks.retain { b => b.key != key }
+    if s.blocks.len() != n { s.stale = true }
+}
+pub fn Set.replace_all(mut s: Set, data: Vec<f32>) {
+    s.all.clear()
+    for x in data { s.all.push(x) }
+    s.stale = true
+}
+
+/// Uploads what changed. views: the uniform with every view's planes; views_n: how many are in use.
+pub fn Set.prepare(mut s: Set, l_cull: u32, l_inst: u32, views: u32, views_n: u32, detail: f32) needs { Host } {
+    if !s.spec.moving && s.stale {
+        s.all.clear()
+        for b in s.blocks { for x in b.data { s.all.push(x) } }
+    }
+    s.count = (s.all.len() / INST_WORDS).to_u32()
+    if s.count == 0 {
+        s.stale = false
+        return
+    }
+    let levels = s.spec.levels.len().to_u32()
+    if s.count > s.cap {
+        s.cap = (s.count + s.count / 2 + 63) / 64 * 64
+        for b in [s.insts, s.insts_before, s.seen, s.args, s.params] { Host.buffer_free(b) }
+        Host.bind_free(s.cull_bind)
+        Host.bind_free(s.draw_bind)
+        s.insts = Host.buffer_new(s.cap * 64, STORAGE | COPY_DST)
+        s.insts_before = if s.spec.moving { Host.buffer_new(s.cap * 64, STORAGE | COPY_DST) } else { 0 }
+        s.seen = Host.buffer_new(s.cap * 4 * levels * 5, STORAGE)
+        s.args = Host.buffer_new(20 * levels * 5 * s.parts, STORAGE | INDIRECT | COPY_DST)
+        s.params = Host.buffer_new(64, UNIFORM | COPY_DST)
+        s.cull_bind = Host.bind_new(l_cull, [0, BUF, views, 0, 1, BUF, s.params, 0, 2, BUF, s.insts, 0, 3, BUF, s.seen, 0, 4, BUF, s.args, 0])
+        s.draw_bind = Host.bind_new(l_inst, [0, BUF, s.insts, 0, 1, BUF, if s.spec.moving { s.insts_before } else { s.insts }, 0, 2, BUF, s.seen, s.cap * 4])
+        s.stale = true
+    }
+    if s.stale {
+        if s.spec.moving {
+            Host.buffer_f32(s.insts_before, 0, if s.before.len() == s.all.len() { s.before.view_of() } else { s.all.view_of() })
+        }
+        Host.buffer_f32(s.insts, 0, s.all.view_of())
+        if s.spec.moving {
+            s.before.clear()
+            for x in s.all { s.before.push(x) }
+        }
+        s.stale = false
+    }
+    let far: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+    for k in 0..levels.to_u64() { far[k] = s.spec.levels[k].far }
+    Host.buffer_u32(s.params, 0, [s.count, s.cap, levels, s.parts, s.spec.center.x.to_bits(), s.spec.center.y.to_bits(),
+        s.spec.center.z.to_bits(), s.spec.radius.to_bits(), far[0].to_bits(), far[1].to_bits(), far[2].to_bits(), far[3].to_bits(),
+        views_n, s.spec.shadow_far.to_bits(), detail.to_bits(), 0])
+    let args: Vec<u32> = Vec.with_capacity<u32>(5 * 5 * 4)
+    for _view in 0..5 {
+        for level in s.spec.levels {
+            for part in level.parts {
+                args.push(part.mesh.count)
+                for _k in 0..4 { args.push(0) }
+            }
+        }
+    }
+    Host.buffer_u32(s.args, 0, args.view_of())
+}
+pub fn Set.cull(s: Set, mut c: Cmd) {
+    if s.count == 0 { return }
+    c.bind(1, s.cull_bind)
+    c.dispatch((s.count + 63) / 64, 1, 1)
+}
+/// view: 0 the camera, 1.. the shadow cascades.
+pub fn Set.draw(s: Set, mut c: Cmd, view_n: u32) {
+    if s.count == 0 { return }
+    let levels = s.spec.levels.len().to_u32()
+    for l in 0..levels {
+        let share = view_n * levels + l
+        for p in 0..s.parts {
+            let part = s.spec.levels[l.to_u64()].parts[p.to_u64()]
+            let pipeline = if view_n == 0 { part.material.surface } else { part.material.shadow }
+            if pipeline == 0 || part.mesh.count == 0 { continue }
+            c.pipeline(pipeline)
+            c.bind_at(1, s.draw_bind, share * s.cap * 4)
+            if part.material.bind != 0 { c.bind(2, part.material.bind) }
+            c.vertices(part.mesh.vertices)
+            c.indices(part.mesh.indices, true)
+            c.draw_indirect(s.args, (share * s.parts + p) * 20)
+        }
+    }
+}

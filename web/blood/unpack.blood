@@ -1,0 +1,114 @@
+/// Unpacks a city tile's planes (tools/winter/pack_web.py) into vertices, and the solid part of a near tile into
+/// triangles sorted by square, for walking on. Runs in the host's workers.
+namespace unpack
+
+/// Squares along a tile's side in a solid's grid, and their size (m).
+pub const GRID: u64 = 125
+pub const SQUARE: f32 = 4.0
+
+struct Unpacked { vertices: Vec<u32>, solid: Vec<u32> }
+
+priv fn u16_at(d: [u8], at: u64) -> u32 { d[at].to_u32() | (d[at + 1].to_u32() << 8) }
+priv fn u32_at(d: [u8], at: u64) -> u32 { u16_at(d, at) | (u16_at(d, at + 2) << 16) }
+
+/// Kinds one can bump into or stand on: buildings, ground, bridges, landmarks, churches, waterfront, places.
+priv fn is_solid(kind: u32) -> bool { kind == 0 || kind == 1 || kind == 3 || kind == 8 || kind == 10 || kind == 12 || kind == 13 }
+
+/// data: the planes; table: 16 floats per chunk (kind, first index, base vertex, index count as bits; origin,
+/// quantum, bounds, cell).
+@export("unpack_new")
+pub fn unpack_new(data: [u8], table: [f32], nv: u32, ni: u32, with_solid: u32) -> u64 {
+    let n = nv.to_u64()
+    let vertices: Vec<u32> = Vec.with_capacity<u32>(n * 6)
+    for v in 0..n {
+        let x = u16_at(data, v * 2)
+        let y = u16_at(data, (n + v) * 2)
+        let z = u16_at(data, (n * 2 + v) * 2)
+        let normal = u16_at(data, n * 6 + v * 2)
+        vertices.push(x | (y << 16))
+        vertices.push(z | (normal << 16))
+        for k in 0..4 { vertices.push(u32_at(data, n * 8 + (n * k + v) * 4)) }
+    }
+    let solid: Vec<u32> = []
+    if with_solid != 0 { sort_solid(data, table, vertices, n, ni.to_u64(), mut solid) }
+    std.hot.box_new<Unpacked>(Unpacked { vertices, solid })
+}
+
+/// solid: triangle count, then 9 floats each (tile-local), then GRID*GRID + 1 starts, then the triangles' numbers.
+priv fn sort_solid(data: [u8], table: [f32], vertices: Vec<u32>, n: u64, ni: u64, mut solid: Vec<u32>) {
+    let index_at = n * 24
+    solid.push(0)
+    let count: u64 = 0
+    for c in 0..table.len() / 16 {
+        let t = c * 16
+        if !is_solid(table[t].to_bits()) { continue }
+        let first = table[t + 1].to_bits().to_u64()
+        let base = table[t + 2].to_bits().to_u64()
+        let len = table[t + 3].to_bits().to_u64()
+        let q = table[t + 7]
+        for i in 0..len {
+            let v = (base + u16_at(data, index_at + (first + i) * 2).to_u64()) * 6
+            let xy = vertices[v]
+            solid.push((table[t + 4] + (xy & 65535).to_f32() * q).to_bits())
+            solid.push((table[t + 5] + (xy >> 16).to_f32() * q).to_bits())
+            solid.push((table[t + 6] + (vertices[v + 1] & 65535).to_f32() * q).to_bits())
+        }
+        count += len / 3
+    }
+    solid[0] = count.to_u32()
+    // Count, then place (a counting sort by square).
+    let squares = GRID * GRID
+    let starts: Vec<u32> = Vec.filled<u32>(squares + 1, 0)
+    for t in 0..count {
+        let (x0, z0, x1, z1) = reach(solid, t)
+        for z in z0..=z1 { for x in x0..=x1 { starts[z * GRID + x + 1] += 1 } }
+    }
+    for s in 0..squares { starts[s + 1] += starts[s] }
+    let list: Vec<u32> = Vec.filled<u32>(starts[squares].to_u64(), 0)
+    let next = starts.clone()
+    for t in 0..count {
+        let (x0, z0, x1, z1) = reach(solid, t)
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                let s = z * GRID + x
+                list[next[s].to_u64()] = t.to_u32()
+                next[s] += 1
+            }
+        }
+    }
+    for s in starts { solid.push(s) }
+    for t in list { solid.push(t) }
+}
+
+/// The squares under a triangle's bounds.
+priv fn reach(solid: Vec<u32>, t: u64) -> (u64, u64, u64, u64) {
+    let at = 1 + t * 9
+    let xa = std.f32.from_bits(solid[at])
+    let xb = std.f32.from_bits(solid[at + 3])
+    let xc = std.f32.from_bits(solid[at + 6])
+    let za = std.f32.from_bits(solid[at + 2])
+    let zb = std.f32.from_bits(solid[at + 5])
+    let zc = std.f32.from_bits(solid[at + 8])
+    (square(std.f32.min(xa, std.f32.min(xb, xc))), square(std.f32.min(za, std.f32.min(zb, zc))),
+        square(std.f32.max(xa, std.f32.max(xb, xc))), square(std.f32.max(za, std.f32.max(zb, zc))))
+}
+
+/// The square a tile-local coordinate falls in (what hangs over the tile's edge counts with the edge).
+pub fn square(x: f32) -> u64 { std.f32.clamp(x / SQUARE, 0.0, (GRID - 1).to_f32()).to_u64() }
+
+/// Copies the vertices (0) or the solid (1) into the host's array of unpack_len(..) bytes.
+@export("unpack_copy")
+pub fn unpack_copy(handle: u64, which: u32, mut out: [u32]) {
+    let .Some(u) = std.hot.try_box_take<Unpacked>(handle) else { return }
+    defer { std.hot.box_put<Unpacked>(handle, move u) }
+    if which == 0 { for i in 0..out.len() { out[i] = u.vertices[i] } } else { for i in 0..out.len() { out[i] = u.solid[i] } }
+}
+@export("unpack_len")
+pub fn unpack_len(handle: u64, which: u32) -> u32 {
+    let .Some(u) = std.hot.try_box_take<Unpacked>(handle) else { return 0 }
+    let n = if which == 0 { u.vertices.len() } else { u.solid.len() }
+    std.hot.box_put<Unpacked>(handle, move u)
+    (n * 4).to_u32()
+}
+@export("unpack_free")
+pub fn unpack_free(handle: u64) -> bool { std.hot.try_box_drop<Unpacked>(handle) }

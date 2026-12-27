@@ -1,0 +1,54 @@
+# Winter in Manhattan, the web game
+
+An ordinary person walks, runs and bikes around a faithful Manhattan in winter, in a browser: a nice setting for
+good computers, a light one for phones. No superpowers. Everything here is under `web/`; the Godot project around it
+is only a reference to port from (never edit it), and its shaders and scripts know a lot about how the city's data is meant.
+
+- `web/blood/` the engine and game, in **Blood** (pre-alpha language, compiled to WebAssembly). `gpu.blood` what the
+  host lends us and the command recorder; `render.blood` the renderer; `sets.blood` instanced models with levels of
+  detail; `mesh.blood` building meshes; `world.blood` tiles; `solid.blood` collision; `daylight.blood` sun and
+  weather; `lamps.blood` a small example module; `root.blood` the game: exports, and the calls to every module.
+- `web/shaders/` WGSL. `common.wgsl` (frame uniform `F`, noise, scanned materials, snow, `Surface`), `city.wgsl` and
+  `model.wgsl` (the vertex stages your material file sits beside; read their headers), `lit.wgsl` (for see-through
+  things). `ground.wgsl`, `bank.wgsl` and `snowfall.wgsl` are good examples.
+- `web/host/` the thin TypeScript side: GPU, tiles, input, sound, page.
+- `web/tools/shot.mjs` pictures from real Chrome.
+
+## Work on it
+
+    cd web && npm install            # once per checkout
+    export WINTER_CITY=/Users/greg/work/winter/data/web    # the packed city (needed in a git worktree)
+    ./build.sh                       # Blood -> public/winter.wasm (seconds)
+    node tools/shot.mjs /tmp/mine view="at=-127,14.2,1445,3.8,4&time=13.5&weather=clear&still"
+    PERF=1 ... | PHONE=1 ... | DO='winter.input(1, 87)' ...   # see the file's header
+    ../.tools/blood/bin/blood check --all-errors       (main checkout's .tools; build.sh finds it itself)
+    blood guide language | ownership | effects | traps | std | list      # read the first four before writing Blood
+    blood map 'math.*' --sig                                             # a package's API
+
+`at` is x, y, z, yaw, pitch (degrees; yaw 0 looks north, positive turns left). `still` freezes the clock.
+**Look at your pictures**, compare them with real photos of winter New York in your mind, and keep going until they hold
+up: at eye level, close and far, noon, dusk (time=16.8), night (time=19), clear and snowing. Zero errors printed.
+
+Handy views: Fifth Ave/29th `-127,14.2,1445,3.8,4`; Times Square `13,16.1,-67,159.5,10`; Flatiron
+`-291,13.8,1711,167.1,8`; Broadway/72nd `350,27,-2333,118,0`; Central Park from the air `600,120,-1200,-30,-15`.
+
+## Rules
+
+- Space: x east, y up, z south, meters, from Times Square (40.758, -73.9855). World positions are f64 in Blood; f32
+  is fine in instances. Yaw as the tiles' props say it: a front faces (sin yaw, 0, cos yaw), which `Inst.standing` does.
+- Colors are linear in WGSL (`srgb()` converts). Physically plausible: snow albedo about 0.85, asphalt 0.1, brick 0.2 to
+  0.3; `glow` near 1 looks like daylit white paint by day and blinding at night (the night exposure is ~10x).
+  Night is `F.sun_color.w` (0..1). Ordinary materials never glow.
+- Budget at the high tier, 1080p: the whole frame under 8 ms GPU on a good laptop, 60 fps. Draw things many times with one set, not
+  many sets; 2-3 levels of detail; the last level tiny. The phone tier (`renderer.tier.level == 0`) gets a fraction:
+  fewer kinds, shorter distances (`tier.detail` already halves sets' distances).
+  WGSL: read textures outside `if`s (or with `textureSampleGrad`); fade patterns with `visible()` before they shimmer.
+- New art: made by code, or CC0 only (add it to `CREDITS.md`). Downloads per visitor matter: keep a module's files under
+  a couple of MB, smaller for phones.
+- A module: one namespace, its own `web/blood/<name>.blood` and `web/shaders/<name>*.wgsl`, a struct held by `Game`, and a few lines
+  in `root.blood` in the spirit of `lamps`: `tile(id, info, data)`, `gone(id)`, `update/draw(...)`. Give its functions
+  that make GPU things `needs { engine.Host }`. Touch only your files, those lines, and the smallest additions to the engine you
+  need (say which in your report).
+- Your last level of polish is snow: `snow_amount(normal, world, exposure)` and `snow_color(world)` put it on what faces the sky.
+- Commit in your worktree's branch as you go (plain-English subject, no push). End with a short report: what works, how you checked
+  it, picture paths, what's left, engine changes.
