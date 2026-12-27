@@ -1,0 +1,59 @@
+/// Colored spill on the snow beyond the light pass's short bounce radius.
+namespace screens
+
+/// Centers of the lowest LED panels around the plazas, 5 m out along the
+/// packed SIGNS normals. Fourth component is screen_phase in building.wgsl,
+/// from the 1024th of the building seed and the 19 m column at the center.
+priv const PANELS: [[f32; 4]; 22] = [
+    [-99.2, 24.8, 155.8, 6.0], [-80.6, 24.7, 121.5, 10.0], [-53.1, 24.8, 134.0, 4.0],
+    [-64.8, 24.7, 92.8, 10.0], [-28.9, 25.3, 112.0, 12.0], [-13.1, 25.4, 77.3, 3.0],
+    [-39.3, 24.0, 47.3, 1.0], [-30.1, 24.0, 30.7, 4.0], [-22.8, 24.0, 17.3, 7.0],
+    [0.3, 25.4, 28.6, 3.0], [17.4, 24.9, 11.6, 0.0], [-12.7, 23.4, -21.8, 12.0],
+    [2.7, 23.4, -67.6, 12.0], [52.5, 24.7, -51.3, 3.0], [59.6, 24.9, -57.5, 1.0],
+    [9.9, 26.4, -98.6, 2.0], [60.0, 24.2, -90.9, 7.0], [16.1, 25.1, -123.1, 2.0],
+    [68.0, 23.9, -104.3, 10.0], [22.5, 23.5, -145.6, 1.0], [93.0, 24.3, -127.0, 5.0],
+    [74.2, 24.0, -161.0, 4.0],
+]
+
+/// Match screen_color and the two-second crossfade in building.wgsl.
+priv fn color(slot: u32) -> math.Vec3 {
+    match slot % 5 {
+        0 => math.Vec3.new(1.0, 0.026, 0.055)
+        1 => math.Vec3.new(0.025, 0.34, 1.0)
+        2 => math.Vec3.new(0.98, 0.30, 0.021)
+        3 => math.Vec3.new(0.46, 0.035, 0.96)
+        _ => math.Vec3.new(0.018, 0.84, 0.72)
+    }
+}
+
+pub struct Screens {}
+pub fn Screens.shine(mut r: engine.Renderer, cam: engine.Camera, night: f32, time: f32) {
+    if night < 0.015 || std.f64.abs(cam.x) > 320.0 || std.f64.abs(cam.z) > 380.0 { return }
+    let phone = r.tier.level == 0
+    let nearby: Vec<engine.Lamp> = []
+    for p in PANELS {
+        let x = p[0].to_f64()
+        let y = p[1].to_f64()
+        let z = p[2].to_f64()
+        let dx = x - cam.x
+        let dy = y - cam.y
+        let dz = z - cam.z
+        if dx*dx + dy*dy + dz*dz > 40000.0 { continue }
+        let t = std.f32.rem_euclid(time*0.125 + p[3]*0.72, 5.0)
+        let slot = t.to_u32()
+        let fade = std.f32.smoothstep(0.75, 1.0, t-slot.to_f32())
+        let rgb = color(slot).scale(1.0-fade).add(color(slot+1).scale(fade))
+        let lamp = engine.Lamp { x, y, z, reach: 41.0, color: rgb.scale(60.0*night), cone: -1.0, soft: 0.8 }
+        if phone { nearby.push(lamp) } else { r.lamps.push(lamp) }
+    }
+    if phone {
+        nearby.sort_by { (a: engine.Lamp, b: engine.Lamp) -> Ordering => distance2(a, cam).to_bits().cmp(distance2(b, cam).to_bits()) }
+        for k in 0..std.num.min(6u64, nearby.len()) { r.lamps.push(nearby[k]) }
+    }
+}
+priv fn distance2(p: engine.Lamp, cam: engine.Camera) -> f64 {
+    let x = p.x - cam.x
+    let y = p.y - cam.y
+    let z = p.z - cam.z
+    x*x + y*y + z*z
+}
