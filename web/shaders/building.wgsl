@@ -430,7 +430,8 @@ fn interior(d: Face, entry: vec2f, room: vec2f, id: f32, office: bool, shop: boo
 fn glazing(d: Face, k: u32, cell: vec2f, pane: vec2f, size: vec2f, radiance: vec3f,
            curtain: bool, shop: bool, sunlit: f32, store: u32) -> Surface {
   let id = hash(cell+d.seed*57.0);
-  let blind = hash(cell+d.seed*67.0+42.0);
+  var blind = hash(cell+d.seed*67.0+42.0);
+  if (!shop) { blind = max(blind,holiday_open(k,cell,d.seed)); }  // holiday_homes.wgsl
   let office = k >= OFFICE && k <= TOWER;
   let local = pane/size;
   var room = vec3f(select(0.47,0.28,shop));
@@ -584,7 +585,8 @@ fn window(d: Face, f: Style, wall: Surface, k: u32, cell: vec2f, at: vec2f,
     }
     pane *= 1.0-rail;
     let light = illumination(k,cell,d.seed,resolve)*mix(0.047,0.245,F.sun_color.w);
-    let glass = glazing(d,k,cell,seen,size,light,curtain,false,sun,0u);
+    var glass = glazing(d,k,cell,seen,size,light,curtain,false,sun,0u);
+    glass = holiday_home(d,k,cell,seen,inset,glass,resolved);
     let frame_area = (1.0-2.0*frame/size.x)*(1.0-2.0*frame/size.y)*select(0.946,1.0,ribbon);
     let glass_share = mix(frame_area,pane,d.detail);
     var opening_s = coat(bars,glass,glass_share);
