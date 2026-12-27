@@ -26,6 +26,8 @@ const PACE: f32 = 1.35
 fn clear_way(x: f32, z: f32) -> bool {
     if std.f32.hypot(x - SWITCH.0, z - SWITCH.1) < 2.3 || std.f32.hypot(x - DRUM.0, z - DRUM.1) < 2.6 { return false }
     if std.f32.hypot(x - 20.5, z + 7.6) < 1.9 { return false }
+    // (The family that wants its picture taken, photo.blood.)
+    if std.f32.hypot(x - 18.8, z + 5.0) < 1.5 { return false }
     if std.f32.hypot(x - JUNE.0, z - JUNE.1) < 0.85 { return false }
     // From the switch to June, and what the camera at the lever looks past.
     let t = std.f32.clamp(((x - 16.0) * (JUNE.0 - 16.0) + (z - 7.2) * (JUNE.1 - 7.2)) / 26.9, 0.0, 1.0)
