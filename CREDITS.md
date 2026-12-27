@@ -78,6 +78,12 @@ lines below wherever a license asks for one (the aerial photos do).
   invented (`tools/citygen/sign_names.py`), drawn in Anton, Lilita One, Alfa
   Slab One and Pacifico (Google Fonts, SIL Open Font License 1.1; the game
   holds only a texture of the names, not the fonts).
+- **Browser storefronts and LED displays** use invented names and artwork.
+  `web/tools/facade_type.py` renders glyphs from [Overpass](https://github.com/google/fonts/blob/main/ofl/overpass/OFL.txt),
+  [Anton](https://github.com/google/fonts/blob/main/ofl/anton/OFL.txt) and
+  [Alfa Slab One](https://github.com/google/fonts/blob/main/ofl/alfaslabone/OFL.txt),
+  each by its respective project authors under the SIL Open Font License
+  1.1. Only the resulting image ships with the game.
 - **Street name signs:** the streets' names from the city's street
   centerlines (CSCL, above), drawn in Overpass Bold (Google Fonts, SIL Open
   Font License 1.1; `tools/citygen/street_signs.py`: the game holds only a
@@ -166,6 +172,13 @@ are shown publicly, credit them as below and keep the share-alike terms.
   CC BY 3.0.
 
 Each file's Commons page is in `tools/reference/views.json` (`photo.page`).
+
+## The winter web game's street furniture
+
+- Models: made by code (`web/blood/props_models.blood`, `props_signs.blood`). Nothing downloaded.
+- Posters, labels and screens in `web/public/props/props_art_*.webp`: drawn by `tools/winter/make_props_art.py` with
+  invented brands, lettered in Overpass (SIL Open Font License 1.1). The sign and street name images beside them are
+  conversions of `assets/signs`.
 
 ## Engine
 

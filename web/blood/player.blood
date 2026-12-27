@@ -179,7 +179,7 @@ priv fn icy(x: f32, z: f32, wet: f32) -> Tread {
 
 // What stands in the tiles' streets, to walk around (cars and people come from their own modules).
 struct TilePosts { id: u32, x: f64, z: f64, things: Vec<Obstacle>, docks: Vec<Obstacle> }
-priv fn posts(id: u32, t: engine.TileInfo, data: [f32]) -> TilePosts {
+priv fn posts(world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) -> TilePosts {
     let out = TilePosts { id, x: t.x, z: t.z, things: [], docks: [] }
     for k in 0..data.len() / 10 {
         let p = data[k * 10..k * 10 + 10]
@@ -208,7 +208,11 @@ priv fn posts(id: u32, t: engine.TileInfo, data: [f32]) -> TilePosts {
         }
         let (s, c) = std.f32.sin_cos(p[5])
         let o = Obstacle { x: t.x + (p[0] + s * on).to_f64(), z: t.z + (p[2] + c * on).to_f64(), half_x: hx, half_z: hz, yaw: p[5], low: p[1] - 0.5, high: p[1] + high }
-        if (p[8] + 0.5).to_u32() == 20 && variant == 0 { out.docks.push(o) } else { out.things.push(o) }
+        if (p[8] + 0.5).to_u32() == 20 && variant == 0 {
+            if !at_curb(world, t.x + p[0].to_f64(), p[1], t.z + p[2].to_f64(), p[5]) { continue }
+            out.docks.push(o)
+        }
+        out.things.push(o)
     }
     out
 }
@@ -306,7 +310,7 @@ pub fn Player.new(mut r: engine.Renderer, x: f64, y: f64, z: f64, yaw: f32, pitc
         bob: 0.0, effort: 0.0, shown: here, shown_ride: bike.Ride {}, time: 0.0, last_track: here, near: [], tiles: [], body: Body.new(r)
         bikes: bike_model.Bikes.new(mut r), marks: marks.Marks.new(r) }
 }
-pub fn Player.tile(mut p: Player, id: u32, t: engine.TileInfo, data: [f32]) { if t.lod == 0 { p.tiles.push(posts(id, t, data)) } }
+pub fn Player.tile(mut p: Player, world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) { if t.lod == 0 { p.tiles.push(posts(world, id, t, data)) } }
 pub fn Player.gone(mut p: Player, id: u32) { p.tiles.retain { t => t.id != id } }
 pub fn Player.file(mut p: Player, mut r: engine.Renderer, id: u32, data: [u8]) needs { engine.Host } { p.body.file(mut r, id, data) }
 
@@ -357,7 +361,7 @@ pub fn Player.update(mut p: Player, world: engine.World, input: engine.Input, we
     }
     if input.hit('V') { p.third = !p.third }
     if input.wheel != 0.0 && p.third { p.zoom = std.f32.clamp(p.zoom * std.f32.exp(std.f32.clamp(input.wheel, -4.0, 4.0) * 0.12), 1.2, 7.0) }
-    p.gather(world, things)
+    p.gather(things)
     if input.hit('E') { if p.on_bike { p.get_off(world) } else { p.get_on(world) } }
     if input.hit('B') && !p.on_bike { p.call_bike(world) }
     if input.hit(32) { if p.on_bike { p.facts.bell = true } else { p.want_hop = 0.14 } }
@@ -470,21 +474,20 @@ priv fn Player.place(mut p: Player, world: engine.World) {
 const RIDE_PITCH: f32 = -0.36
 
 /// This frame's things to bump into.
-priv fn Player.gather(mut p: Player, world: engine.World, things: [Obstacle]) {
+priv fn Player.gather(mut p: Player, things: [Obstacle]) {
     p.near.clear()
     for o in things { if std.f64.abs(o.x - p.x) < 14.0 && std.f64.abs(o.z - p.z) < 14.0 { p.near.push(o) } }
     for t in p.tiles {
         if t.x > p.x + 10.0 || t.x + 500.0 < p.x - 10.0 || t.z > p.z + 10.0 || t.z + 500.0 < p.z - 10.0 { continue }
         for o in t.things { if std.f64.abs(o.x - p.x) < 5.0 && std.f64.abs(o.z - p.z) < 5.0 { p.near.push(o) } }
-        for o in t.docks { if std.f64.abs(o.x - p.x) < 5.0 && std.f64.abs(o.z - p.z) < 5.0 && at_curb(world, o) { p.near.push(o) } }
     }
 }
-/// Whether a dock stands by a sidewalk. Some of the city's rows run on across an avenue: those sections aren't there.
-/// (Whoever draws them should ask this too.)
-pub fn at_curb(world: engine.World, o: Obstacle) -> bool {
-    let (s, c) = std.f32.sin_cos(o.yaw)
-    for side in [-3.0f32, 3.0] {
-        let there = world.floor_under(o.x + (s * side).to_f64(), o.high + 0.5, o.z + (c * side).to_f64(), 3.5)
+/// Whether bike docks at (x, y, z) with their front to `yaw` stand by a sidewalk. Some of the data's rows run on across an
+/// avenue or a park drive: those sections are neither drawn (props.blood) nor in the way.
+pub fn at_curb(world: engine.World, x: f64, y: f32, z: f64, yaw: f32) -> bool {
+    let (s, c) = std.f32.sin_cos(yaw)
+    for along in [-2.3f32, 3.7] {
+        let there = world.floor_under(x + (s * along).to_f64(), y + 1.5, z + (c * along).to_f64(), 3.5)
         if there is .Some(f) && f.kind == engine.KIND_GROUND && f.ground == 1 { continue }
         return true
     }
@@ -646,11 +649,11 @@ priv fn Player.keep_safe(mut p: Player, world: engine.World, dt: f32) {
 
 // The bike.
 
-priv fn Player.near_dock(p: Player, world: engine.World) -> bool {
+priv fn Player.near_dock(p: Player) -> bool {
     for t in p.tiles { for d in t.docks {
         let dx = d.x - p.x
         let dz = d.z - p.z
-        if dx * dx + dz * dz < 12.5 && std.f64.abs(d.high.to_f64() - 1.1 - p.y) < 2.0 && at_curb(world, d) { return true }
+        if dx * dx + dz * dz < 12.5 && std.f64.abs(d.high.to_f64() - 1.1 - p.y) < 2.0 { return true }
     } }
     false
 }
@@ -659,7 +662,7 @@ priv fn Player.get_on(mut p: Player, world: engine.World) {
     let dz = p.ride.z - p.z
     let parked = p.owned && dx * dx + dz * dz < 5.0 && std.f64.abs(p.ride.y - p.y) < 1.2
     if !parked {
-        if !p.near_dock(world) {
+        if !p.near_dock() {
             // No bike here: one's own comes, to get on with the next press (phones have no B).
             p.call_bike(world)
             return

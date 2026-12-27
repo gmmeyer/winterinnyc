@@ -53,8 +53,9 @@ async function start() {
     const vertices = t.vertices.length ? gpu.bufferFrom(t.vertices, GPUBufferUsage.VERTEX) : 0
     const indices = t.indices.length ? gpu.bufferFrom(t.indices, GPUBufferUsage.INDEX) : 0
     lend([t.table], at => e.tile_ready(game, t.id, vertices, indices, at, t.table.length))
-    for (const p of t.points) lend([p.data, p.index], (a, b) => e.tile_points(game, t.id, p.kind, a, p.data.length, b, p.index.length))
+    // (The ground before what stands on it: some of that asks.)
     if (t.solids.length) lend([t.solids], at => e.tile_solid(game, t.id, at, t.solids.length / 4))
+    for (const p of t.points) lend([p.data, p.index], (a, b) => e.tile_points(game, t.id, p.kind, a, p.data.length, b, p.index.length))
   }
 
   const LODS = ['lod0', 'lod1', 'lod2']

@@ -44,9 +44,10 @@ pub struct GpuMesh { pub vertices: u32, pub indices: u32, pub count: u32 }
 @derive(Copy)
 pub struct Part { pub mesh: GpuMesh, pub material: Material }
 
-/// Pipelines for a material's shader: the surfaces pass, and the shadow pass (0: casts none).
+/// Pipelines for a material's shader: the surfaces pass, the shadow pass (0: casts none), and the see-through pass
+/// after the light (0: it's solid).
 @derive(Copy)
-pub struct Material { pub surface: u32, pub shadow: u32, pub bind: u32 }
+pub struct Material { pub surface: u32, pub shadow: u32, pub bind: u32, pub glass: u32 = 0 }
 
 /// Up to a distance (m, from the camera; the quality setting stretches it), these parts. Every level of a set has
 /// the same number of parts.
@@ -84,6 +85,10 @@ pub struct Set {
     insts: u32
     insts_before: u32
     seen: u32
+    /// How near (m) its nearest instance was when last measured, and from where. Sets and levels with nothing in
+    /// reach are neither culled nor drawn: every dispatch and indirect draw costs, empty or not.
+    nearest: f64
+    from: [f64; 3]
     /// Where its draws' arguments begin (words) in the one buffer all sets share: browsers check indirect draws
     /// buffer by buffer before every pass, at a millisecond or more each time for a few dozen buffers.
     args_at: u32
@@ -94,7 +99,7 @@ pub struct Set {
 
 pub fn Set.new(move spec: SetSpec, args_at: u32) -> Set {
     let parts = spec.levels[0].parts.len().to_u32()
-    Set { spec, blocks: [], all: [], before: [], stale: false, count: 0, cap: 0, parts, insts: 0, insts_before: 0, seen: 0,
+    Set { spec, blocks: [], all: [], before: [], stale: false, count: 0, cap: 0, parts, insts: 0, insts_before: 0, seen: 0, nearest: 0.0, from: [0.0, 0.0, 0.0],
         args_at, params: 0, cull_bind: 0, draw_bind: 0 }
 }
 pub fn Set.block(mut s: Set, key: u64, move data: Vec<f32>) {
@@ -116,7 +121,7 @@ pub fn Set.replace_all(mut s: Set, data: Vec<f32>) {
 }
 
 /// Uploads what changed. views: the uniform with every view's planes; views_n: how many are in use.
-pub fn Set.prepare(mut s: Set, l_cull: u32, l_inst: u32, views: u32, views_n: u32, detail: f32, args: u32) needs { Host } {
+pub fn Set.prepare(mut s: Set, l_cull: u32, l_inst: u32, views: u32, views_n: u32, detail: f32, args: u32, cam: Camera) needs { Host } {
     if !s.spec.moving && s.stale {
         s.all.clear()
         for b in s.blocks { for x in b.data { s.all.push(x) } }
@@ -150,12 +155,34 @@ pub fn Set.prepare(mut s: Set, l_cull: u32, l_inst: u32, views: u32, views_n: u3
             for x in s.all { s.before.push(x) }
         }
         s.stale = false
-    }
+        if !s.spec.moving { s.measure(cam) }
+    } else if !s.spec.moving && s.moved(cam) > 8.0 { s.measure(cam) }
     let far: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
     for k in 0..levels.to_u64() { far[k] = s.spec.levels[k].far }
     Host.buffer_u32(s.params, 0, [s.count, s.cap, levels, s.parts, s.spec.center.x.to_bits(), s.spec.center.y.to_bits(),
         s.spec.center.z.to_bits(), s.spec.radius.to_bits(), far[0].to_bits(), far[1].to_bits(), far[2].to_bits(), far[3].to_bits(),
         std.num.min(views_n, s.spec.views), s.spec.shadow_far.to_bits(), detail.to_bits(), s.spec.fade.to_bits(), s.spec.coarse, s.args_at, 0, 0])
+}
+priv fn Set.moved(s: Set, cam: Camera) -> f64 {
+    let (x, y, z) = (cam.x - s.from[0], cam.y - s.from[1], cam.z - s.from[2])
+    std.f64.sqrt(x * x + y * y + z * z)
+}
+priv fn Set.measure(mut s: Set, cam: Camera) {
+    let near: f32 = 1.0e9
+    let (cx, cy, cz) = (cam.x.to_f32(), cam.y.to_f32(), cam.z.to_f32())
+    let room = s.spec.radius + s.spec.center.length()
+    for k in 0..s.all.len() / INST_WORDS {
+        let i = s.all[k * INST_WORDS..k * INST_WORDS + INST_WORDS]
+        let (x, y, z) = (i[0] - cx, i[1] - cy, i[2] - cz)
+        let size = std.f32.max(i[8], std.f32.max(i[9], i[10])) * i[3]
+        near = std.f32.min(near, std.f32.sqrt(x * x + y * y + z * z) - room * size)
+    }
+    s.nearest = near.to_f64()
+    s.from = [cam.x, cam.y, cam.z]
+}
+/// Whether anything of it may be near enough for a level.
+pub fn Set.reaches(s: Set, level: u64, cam: Camera, detail: f32) -> bool {
+    s.count > 0 && (s.spec.moving || s.nearest - s.moved(cam) < (s.spec.levels[level].far * detail).to_f64())
 }
 /// Words its draws' arguments take.
 pub fn Set.args_words(s: Set) -> u32 { s.spec.levels.len().to_u32() * s.parts * 25 }
@@ -170,20 +197,21 @@ pub fn Set.push_args(s: Set, mut args: Vec<u32>) {
         }
     }
 }
-pub fn Set.cull(s: Set, mut c: Cmd) {
-    if s.count == 0 { return }
+pub fn Set.cull(s: Set, mut c: Cmd, cam: Camera, detail: f32) {
+    if !s.reaches(s.spec.levels.len() - 1, cam, detail) { return }
     c.bind(1, s.cull_bind)
     c.dispatch((s.count + 63) / 64, 1, 1)
 }
-/// view: 0 the camera, 1.. the shadow cascades.
-pub fn Set.draw(s: Set, mut c: Cmd, view_n: u32, args: u32) {
+/// view: 0 the camera, 1.. the shadow cascades. glass: its see-through parts instead.
+pub fn Set.draw(s: Set, mut c: Cmd, view_n: u32, args: u32, cam: Camera, detail: f32, glass: bool = false) {
     if s.count == 0 { return }
     let levels = s.spec.levels.len().to_u32()
     for l in 0..levels {
+        if !s.reaches(l.to_u64(), cam, detail) { continue }
         let share = view_n * levels + l
         for p in 0..s.parts {
             let part = s.spec.levels[l.to_u64()].parts[p.to_u64()]
-            let pipeline = if view_n == 0 { part.material.surface } else { part.material.shadow }
+            let pipeline = if glass { part.material.glass } else if view_n == 0 { part.material.surface } else { part.material.shadow }
             if pipeline == 0 || part.mesh.count == 0 { continue }
             c.pipeline(pipeline)
             c.bind_at(1, s.draw_bind, share * s.cap * 4)
