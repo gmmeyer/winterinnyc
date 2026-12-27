@@ -17,7 +17,7 @@ fight, "etc". The rest below are proposals.
 | Bring home a tree (agreed; done, `home*.blood`) | Luc's tree stand, Broadway at W 78th Street; home is behind the red door on W 78th, past Amsterdam | Have firs held up and turned, pick one, watch it netted, carry it home on the shoulder or the bike, set it up, string the lights, hang ornaments where you like |
 | Window displays (proposed) | Fifth Avenue | Walk the holiday windows |
 | Carols (agreed; done, `carols*.blood`) | Six corners from Harlem to Wall Street, ending at Washington Square Arch | Bea's choir is scattered over the city: find them by ear and by what others heard, in any order. They sing Silent Night at the arch in the evening, fuller the more have come; take a songbook and sing along |
-| Build a snowman (proposed) | Central Park | Roll three balls, find a hat, scarf and carrot |
+| Build a snowman (done, small quest 11) | Central Park | Roll three balls, find a hat, scarf and carrot |
 
 How "done" reads in the saved numbers (`stage.keep`): `lighting:1,step,times,on`, done when the third number is 1 or more. `carols:1,found,times,most,on,told`, the same: the third number is how many times all
 six groups have sung (`found` and `told` have a bit for each corner, `most` is the most groups that ever sang).
@@ -42,7 +42,7 @@ Rules
 ## Small quests and the album (asked for by the user)
 
 Small quests take one to three minutes, are met by chance while walking or riding, and end in a warm moment. They're listed under
-"Small things" only once met. None counts toward Christmas Eve.
+"Small things" only once met. None counts toward Christmas Eve. 7 to 12 are done (`errands*.blood`, `snowplay*.blood`).
 
 | Number | Quest | Where | What you do | File |
 | --- | --- | --- | --- | --- |

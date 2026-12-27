@@ -1,0 +1,228 @@
+/// The snowman's looks: the balls and what he wears, how one bends to roll and lifts, Wren and Pop.
+namespace snowplay
+
+const WOOL: [f32; 4] = [4.0, 0.82, 0.0, 0.0]
+const RED: [f32; 4] = [0.66, 0.10, 0.11, 1.0]
+
+/// A point of the world in the space of the player's figure, as it stood last.
+fn into(me: player.Player, p: math.Vec3) -> math.Vec3 { me.stood_turn.conjugate().mul_vec3(p.sub(me.stood_at)).scale(1.0 / player.SIZE) }
+
+fn Snowman.my_pose(p: Snowman, g: figure.Rig, me: player.Player, t: f32) -> figure.Pose {
+    if p.shot >= 0.0 { return errands.standing(g, t, 0.0, 0.0, 0.0, ease(0.6, 1.2, p.shot) * (1.0 - ease(5.2, 6.0, p.shot))) }
+    let pose = people.standing(g, t)
+    let going = ease(0.08, 0.6, p.v)
+    if going > 0.0 { pose.blend(g.stride(std.f32.max(p.v, 0.4), p.phase), going) }
+    let lifts = p.lift >= 0.0
+    let up = if lifts { ease(0.2, 0.9, p.lift) } else { 0.0 }
+    let k = p.bend() * (1.0 - up)
+    let down = pose.clone()
+    snowballs.crouch(g, mut down, k)
+    g.twist(mut down, figure.SPINE, math.Quat.from_rotation_x(0.16 * k + 0.10 * up))
+    let c = into(me, p.ball.add(v3(0.0, p.r * 0.93, 0.0)))
+    let r = p.r / player.SIZE
+    for i in 0..2u64 {
+        let s: f32 = if i == 0 { 1.0 } else { -1.0 }
+        let arm = if i == 0 { figure.ARM_L } else { figure.ARM_R }
+        // Hand over hand on the near side of the top; both under it to lift.
+        let a = 0.85 + 0.30 * std.f32.sin(p.phase * TAU + (if i == 0 { 0.0 } else { PI })) * going
+        let over = v3(s * 0.42, std.f32.sin(a), -std.f32.cos(a)).normalize_or_zero()
+        let under = v3(s * 0.95, -0.42, -0.32).normalize_or_zero()
+        let way = over.lerp(under, up).normalize_or_zero()
+        g.reach(mut down, arm, c.add(way.scale(r + 0.035)).add(v3(0.0, 0.0, -0.09 * (1.0 - up))), v3(s * 0.9, -0.5, -0.4))
+        let flat = math.Quat.from_rotation_x(-0.75).mul(math.Quat.from_rotation_y(-1.5708 * s))
+        let sides = math.Quat.from_rotation_z(-1.75 * s).mul(math.Quat.from_rotation_y(-1.25 * s))
+        g.set_turn(mut down, arm + 2, flat.slerp(sides, up).mul(g.rest_turn(arm + 2)))
+    }
+    g.set_turn(mut down, figure.HEAD, math.Quat.from_rotation_x(0.35 * k).mul(g.rest_turn(figure.HEAD)))
+    pose.blend(down, if lifts { 1.0 } else { ease(0.0, 0.4, p.grabbed) })
+    pose
+}
+
+fn wren_look() -> people.Outfit { people.Outfit { coat: 0xd08a1c, skin: 0x8a5a3c, cut: 0, hat: 3, scarf: true, seed: 0.47, scale: 0.665, width: 1.05 } }
+fn pop_look(own: bool) -> people.Outfit { people.Outfit { coat: 0x3c4a3a, skin: 0x7a4e35, cut: 2, hat: 2, scarf: own, beard: true, seed: 0.12, scale: 0.97, width: 1.06 } }
+
+pub fn Snowman.draw(mut p: Snowman, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player) needs { engine.Host } {
+    if (p.held || p.shot >= 0.0) && crowd.rig.ready() {
+        p.phase += crowd.rig.stride_rate(std.f32.max(p.v, 0.4)) * p.v / std.f32.max(p.v, 0.4) * s.dt
+        p.pose = .Some(p.my_pose(crowd.rig, me, s.time.to_f32()))
+    }
+    if p.near > 280.0 || p.ground[0] == 0.0 || p.ground[3] == 0.0 { return }
+    if p.models is .None { p.models = .Some(SnowmanModels.new(mut r)) }
+    let .Some(a) = std.mem.take(mut p.models) else { return }
+    let t = s.time.to_f32()
+    let one = math.Quat.IDENTITY
+    let gone = v3(LAWN_X.to_f32(), -60.0, LAWN_Z.to_f32())
+    let c = p.spot()
+    let face = math.Quat.from_rotation_y(p.yaw)
+    // The balls that are on, and the one that's being rolled.
+    for k in 0..3u64 {
+        let on = p.step >= k.to_u32() + 2
+        a.ball.put(if on { c.at(0.0, BALLS[k].0, 0.0) } else { gone }, face.mul(p.turns[k]), BALLS[k].1, places.WHITE)
+    }
+    let mine = p.r > 0.0 && p.step < DRESSING
+    a.ball.put(if mine { p.ball.add(v3(0.0, p.r * 0.93, 0.0)) } else { gone }, p.turned, std.f32.max(p.r, 0.05), places.WHITE)
+    if mine && p.held && p.lift < 0.0 {
+        let d = p.ball.sub(p.laid)
+        if d.length() > 0.30 {
+            if p.r > FIRST + 0.004 { let _ = a.tracks.lay(errands.GROOVE, p.laid, d.scale(1.12), 1.25 * p.r + 0.04) }
+            p.laid = p.ball
+            // A crumb or two comes off it.
+            let (h, j) = (a.bits.chance(), a.bits.chance())
+            a.bits.drop(r, p.ball.add(v3(h * p.r * 0.7, p.r * 0.9, j * p.r * 0.7)), v3(h * 0.7, 0.5 + 0.4 * j, j * 0.6), 0.010 + 0.006 * h)
+        }
+    }
+    a.heap.put(v3(HEAP.0.to_f32(), p.ground[0], HEAP.1.to_f32()), math.Quat.from_rotation_y(0.6), 1.0, places.WHITE)
+    // His things: where they've got to, in the hand, or on him.
+    let (hand, turn) = me.hands.right.grip()
+    let holds = me.hands.right.holds()
+    let lies = p.bits & (HAT | HAT << 3) == 0
+    let hat = if p.bits & HAT << 3 != 0 { c.at(0.0, HAT_UP, 0.0) } else if p.hand == HAT && holds { hand.add(v3(0.0, -0.01, 0.0)) } else if lies { v3(HAT_AT.0.to_f32(), p.ground[1] + 0.17, HAT_AT.1.to_f32()) } else { gone }
+    a.hat.put(hat, if p.bits & HAT << 3 != 0 { face.mul(math.Quat.from_rotation_z(0.11)) } else if lies { math.Quat.from_rotation_y(2.3).mul(math.Quat.from_rotation_x(1.95)) } else { turn }, if lies || p.bits & HAT << 3 != 0 { 1.0 } else { 0.60 }, places.WHITE)
+    let round = p.bits & (SCARF | SCARF << 3) == 0
+    a.wound.put(if round { v3(TREE.0.to_f32() - 0.16, p.ground[2] + 1.05, TREE.1.to_f32()) } else { gone }, math.Quat.from_rotation_y(-0.5), 1.0, places.WHITE)
+    a.scarf.put(if p.bits & SCARF << 3 != 0 { c.at(0.0, 1.112, 0.0) } else if p.hand == SCARF && holds { hand.add(v3(0.0, 0.03, 0.0)) } else { gone }, if p.bits & SCARF << 3 != 0 { face } else { turn }, if p.bits & SCARF << 3 != 0 { 1.0 } else { 0.62 }, places.WHITE)
+    let stuck = p.bits & (CARROT | CARROT << 3) == 0
+    let carrot = if p.bits & CARROT << 3 != 0 { c.at(0.0, 1.295, 0.17) } else if p.hand == CARROT && holds { hand.add(v3(0.0, 0.02, -0.02)) } else if stuck { v3(HEAP.0.to_f32() + 0.10, p.ground[0] + 0.50, HEAP.1.to_f32() + 0.13) } else { gone }
+    a.carrot.put(carrot, if p.bits & CARROT << 3 != 0 { face } else if stuck { math.Quat.from_rotation_y(0.9).mul(math.Quat.from_rotation_x(-0.75)) } else { turn.mul(math.Quat.from_rotation_y(0.5)) }, 1.0, places.WHITE)
+    a.face.put(if p.step > DRESSING || p.step == DRESSING && (p.t > 5.0 || p.bits != 0) { c.at(0.0, 0.0, 0.0) } else { gone }, face, 1.0, places.WHITE)
+    if p.near < 150.0 && !p.home { p.act(s, r, mut crowd, me) }
+    a.ball.send(mut r)
+    a.heap.send(mut r)
+    a.hat.send(mut r)
+    a.wound.send(mut r)
+    a.scarf.send(mut r)
+    a.carrot.send(mut r)
+    a.face.send(mut r)
+    a.bits.draw(mut r)
+    a.tracks.draw(mut r)
+    p.models = .Some(a)
+    let _ = one
+}
+fn Snowman.act(mut p: Snowman, s: quests.Stage, r: engine.Renderer, mut crowd: people.People, me: player.Player) {
+    let t = s.time.to_f32()
+    let at = p.wren.at()
+    let look = wren_look()
+    let far = quests.away(me, p.wren.x, p.wren.z)
+    let seen = 1.0 - ease(8.0, 13.0, far)
+    let pose: Option<figure.Pose> = .None
+    if crowd.rig.ready() && crowd.due(at, me.cam, r.frame) {
+        let g = crowd.rig
+        let (way, tilt) = errands.regard(at, p.wren.yaw, 1.02, me)
+        let glad = if p.step == MADE && p.t < 14.0 { 1.0f32 } else { 0.0 }
+        let q = errands.standing(g, t * (1.0 + 0.3 * glad), if p.shot >= 0.0 { -0.08 } else { std.f32.lerp(-0.6, way, seen) }, if p.shot >= 0.0 { -0.12 } else { std.f32.lerp(0.4, tilt, seen) }, if s.quiet() { 0.0 } else { 0.6 }, if p.shot >= 0.0 { 1.0 } else { 0.0 })
+        let chest = g.joint(q, figure.CHEST).p
+        if p.lift >= 0.0 {
+            // Her share of the lifting.
+            let c = math.Quat.from_rotation_y(-p.wren.yaw).mul_vec3(p.ball.add(v3(0.0, p.r * 0.5, 0.0)).sub(at)).scale(1.0 / look.scale)
+            for i in 0..2u64 { market.hand(g, mut q, i == 0, v3(if i == 0 { 0.13 } else { -0.13 }, std.f32.clamp(c.y, 0.5, 1.95), 0.42), 2.6) }
+            market.head(g, mut q, 0.0, -0.35 * ease(0.3, 1.0, p.lift))
+        } else if p.step == DRESSING && p.t < 9.0 && p.t > 1.5 {
+            for i in 0..2u64 { market.hand(g, mut q, i == 0, chest.add(v3(if i == 0 { 0.09 } else { -0.09 }, 0.62 + 0.05 * std.f32.sin(t * 5.0 + i.to_f32() * 2.0), 0.36)), 0.6) }
+            market.head(g, mut q, 0.0, -0.4)
+        } else if p.step == ASKING && s.quiet() {
+            // Hands on her hips.
+            market.hand(g, mut q, true, v3(0.20, 1.02, 0.07), 0.2)
+            market.hand(g, mut q, false, v3(-0.20, 1.02, 0.07), 0.2)
+        }
+        let hop = glad * std.f32.abs(std.f32.sin(t * 6.5)) * (if p.shot >= 0.0 { 0.02 } else { 0.09 })
+        g.put_hips(mut q, g.joint(q, figure.HIPS).p.add(v3(0.0, hop, 0.0)))
+        let v = p.wren.v / look.scale
+        if v > 0.08 { q.blend(g.stride(std.f32.max(v, 0.5), p.wren.phase), ease(0.08, 0.5, v)) }
+        p.rate.0 = if v > 0.05 { g.stride_rate(std.f32.max(v, 0.5)) } else { 0.0 }
+        pose = .Some(q)
+    }
+    crowd.act(r, me.cam, at, p.wren.yaw, look, move pose)
+    // (He's behind his telephone while he takes the picture.)
+    if p.shot >= 0.0 && s.filming() > 0.15 { return }
+    let at = p.pop.at()
+    let look = pop_look(false)
+    let pose: Option<figure.Pose> = .None
+    if crowd.rig.ready() && crowd.due(at, me.cam, r.frame) {
+        let g = crowd.rig
+        let (way, tilt) = errands.regard(at, p.pop.yaw, 1.6, me)
+        let q = errands.standing(g, t + 3.0, std.f32.lerp(0.5, way, seen), std.f32.lerp(0.2, tilt, seen), if s.quiet() { 0.0 } else { 0.4 }, 0.0)
+        if p.step == MADE && s.active == quests.SNOWMAN {
+            // The telephone held up in both hands.
+            let chest = g.joint(q, figure.CHEST).p
+            for i in 0..2u64 { market.hand(g, mut q, i == 0, chest.add(v3(if i == 0 { 0.07 } else { -0.07 }, 0.20, 0.36)), 1.5) }
+        }
+        let v = p.pop.v
+        if v > 0.08 { q.blend(g.stride(std.f32.max(v, 0.5), p.pop.phase), ease(0.08, 0.5, v)) }
+        p.rate.1 = if v > 0.05 { g.stride_rate(std.f32.max(v, 0.5)) } else { 0.0 }
+        pose = .Some(q)
+    }
+    crowd.act(r, me.cam, at, p.pop.yaw, look, move pose)
+}
+
+/// A scarf wound round something `far` out, one end hanging down. About the ring's middle.
+fn wound_mesh(far: f32, thick: f32, tail: f32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let points: Vec<math.Vec3> = []
+    for j in 0..=28u32 {
+        let (s, c) = std.f32.sin_cos(-j.to_f32() / 28.0 * TAU)
+        for i in 0..=12u32 {
+            let (up, out) = std.f32.sin_cos(i.to_f32() / 12.0 * TAU)
+            let q = far - thick * out
+            points.push(v3(s * q, -0.02 * c + thick * 1.1 * up + 0.006 * std.f32.sin(j.to_f32() * 2.1), c * q))
+        }
+    }
+    snowballs.skin(mut m, points.view_of(), 28, 12, RED, WOOL)
+    // Its end: flat, with a stripe and a fringe.
+    let cream: [f32; 4] = [0.86, 0.80, 0.66, 1.0]
+    let (x, z) = (0.07f32, far + thick * 0.6)
+    let steps: u32 = 8
+    for j in 0..steps {
+        let (a, b) = (j.to_f32() / steps.to_f32(), (j + 1).to_f32() / steps.to_f32())
+        let color = if j == 5 || j == 7 { cream } else { RED }
+        let (za, zb) = (z + 0.045 * std.f32.sin(a * 2.4), z + 0.045 * std.f32.sin(b * 2.4))
+        m.box(v3(x - 0.045, -tail * b, std.f32.min(za, zb) - 0.010), v3(x + 0.045, -tail * a, std.f32.max(za, zb) + 0.010), color, WOOL)
+    }
+    for j in 0..6u32 { let u = x - 0.038 + 0.0152 * j.to_f32(); m.tube(v3(u, -tail, z + 0.03), v3(u, -tail - 0.045, z + 0.03), 0.004, 0.003, 4, cream, WOOL) }
+    m
+}
+/// Two eyes, a mouth and buttons of coal, and arms.
+fn face_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let coal: [f32; 4] = [0.09, 0.09, 0.10, 1.0]
+    let twig: [f32; 4] = [0.27, 0.19, 0.13, 1.0]
+    for s in [-1.0f32, 1.0] { places.orb(mut m, v3(s * 0.068, 1.345, 0.187), v3(0.020, 0.022, 0.017), 10, 6, coal, places.UNLIT) }
+    for j in 0..5 {
+        let u = (j.to_f32() - 2.0) * 0.036
+        places.orb(mut m, v3(u, 1.205 + u * u * 6.0, 0.185), v3(0.012, 0.012, 0.010), 7, 5, coal, places.UNLIT)
+    }
+    for j in 0..3 { places.orb(mut m, v3(0.0, 0.76 + 0.105 * j.to_f32(), 0.286 - 0.02 * std.f32.abs(j.to_f32() - 1.0)), v3(0.022, 0.022, 0.018), 9, 6, coal, places.UNLIT) }
+    for s in [-1.0f32, 1.0] {
+        let lift = 0.24 + 0.07 * s
+        let elbow = v3(s * 0.52, 0.93 + lift, 0.05)
+        m.tube(v3(s * 0.22, 0.93, 0.0), elbow, 0.014, 0.010, 7, twig, places.WOOD)
+        for f in [-0.09f32, 0.02, 0.12] { m.tube(elbow, v3(s * 0.63, 0.95 + lift + f, 0.06 + f * 0.4), 0.008, 0.004, 5, twig, places.WOOD) }
+    }
+    m
+}
+/// Along +z from its thick end, a bit crooked, with a few rings.
+fn carrot_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let orange: [f32; 4] = [0.90, 0.40, 0.09, 1.0]
+    let line: [f32; 4] = [0.70, 0.28, 0.06, 1.0]
+    let bare: [f32; 4] = [0.0, 0.6, 0.0, 0.0]
+    m.tube(v3(0.0, 0.0, -0.03), v3(0.004, 0.0, 0.10), 0.027, 0.020, 12, orange, bare)
+    m.tube(v3(0.004, 0.0, 0.10), v3(0.012, -0.010, 0.205), 0.020, 0.004, 12, orange, bare)
+    for z in [0.02f32, 0.055, 0.12] { m.tube(v3(0.002, 0.0, z), v3(0.002, 0.0, z + 0.003), 0.0258 - z * 0.055, 0.0258 - z * 0.055, 10, line, bare) }
+    m
+}
+fn SnowmanModels.new(mut r: engine.Renderer) -> SnowmanModels needs { engine.Host } {
+    let white = r.material("snow_things", engine.MaterialOptions { two_sided: true })
+    let stuff = r.material("places_material", engine.MaterialOptions { two_sided: true })
+    let ball = engine.Mesh.new()
+    snowballs.ball_of_snow(mut ball, v3(0.0, 0.0, 0.0), 1.0, 1.0, 2.9, 32, 20)
+    // Three times fallen over.
+    let heap = engine.Mesh.new()
+    snowballs.ball_of_snow(mut heap, v3(0.0, 0.16, 0.0), 0.42, 0.72, 3.3, 28, 16)
+    snowballs.ball_of_snow(mut heap, v3(0.36, 0.06, 0.20), 0.25, 0.80, 8.3, 22, 13)
+    snowballs.ball_of_snow(mut heap, v3(-0.33, 0.04, 0.24), 0.22, 0.75, 5.9, 20, 12)
+    snowballs.ball_of_snow(mut heap, v3(0.74, 0.10, -0.32), 0.17, 0.95, 1.9, 20, 12)
+    snowballs.ball_of_snow(mut heap, v3(-0.10, 0.02, -0.44), 0.16, 0.7, 4.4, 16, 10)
+    SnowmanModels { ball: quests.Thing.new(mut r, white, move ball, 1.05, 280.0), heap: quests.Thing.new(mut r, white, move heap, 1.1, 200.0), face: quests.Thing.new(mut r, stuff, face_mesh(), 1.6, 160.0)
+        hat: quests.Thing.new(mut r, stuff, snowballs.hat_mesh(0), 0.3, 200.0), scarf: quests.Thing.new(mut r, stuff, wound_mesh(0.165, 0.046, 0.34), 0.5, 160.0), wound: quests.Thing.new(mut r, stuff, wound_mesh(0.19, 0.050, 0.42), 0.6, 160.0)
+        carrot: quests.Thing.new(mut r, stuff, carrot_mesh(), 0.25, 80.0), bits: marks.Marks.new(r), tracks: errands.Tracks.new(r, 320) }
+}

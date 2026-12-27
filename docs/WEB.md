@@ -170,13 +170,20 @@ for anybody in the crowd; `Citizen.hit` makes a passer-by brush it off (`people_
 of the game and every ball. `quests.mjs` parts: `snow-keys`, `snow-touch`, `snow-leave`, and `snow-throws` (the same arc at 30, 60 and 144
 frames a second; no ball through a wall, a tree or a person).
 
-**The small ones** (`errands*.blood`) are met by chance: `Quests.met` keeps one out of the page's list until it has saved something, which it does when
+**The small ones** (`errands*.blood`, `snowplay*.blood`) are met by chance: `Quests.met` keeps one out of the page's list until it has saved something, which it does when
 first noticed; then it's under "Small things". Each saves `<id>:1,step,times,active,...`. `errands.blood` has what they share and the lost
 mitten, `_parcels` the three parcels (its `DOORS` are real doors of W 75th, 76th and 78th from the tiles, and get gold numbers), `_push` the cab in the snow
 (`Traffic.also` is where cars stop for it), `_stoop` Mr. Booker's steps, `_things` the models,
 `_tracks` marks that stay on the ground (`shaders/prints.wgsl`: footprints, unshovelled snow, salt, a snowball's groove, a sled's runners). To
 look at one, start beside it: `?walk&at=x,0,z,yaw,pitch`. Their sounds: `tools/winter/small_sounds.py`. `quests.mjs` parts (`quests_small.mjs`):
 `mitten-keys`, `mitten-touch`, `mitten-leave`, `parcels-keys`, `push-keys`, `push-touch`, `stoop-keys`, `stoop-touch`, `stoop-leave`.
+
+`snowplay.blood` is Gerald, the snowman of Cedar Hill (`_stage` his looks and Wren's and Pop's): what's saved after `active` is where he
+stands from the lawn's middle (x, z, each + 50 m, in cm), the way he looks (thousandths of a radian) and what he has on, so he's still there
+the next time. `_sled` is Pilgrim Hill: `Ride.step` moves the sled 120 times a second in the hill's own space (s down the run, o to the right
+of it) and has tests; `_hill` draws it, with the children on saucers. If trees move there, `POSTS` (what one can run into) has to follow. Parts:
+`snowman-keys`, `snowman-touch`, `snowman-leave`, `snowman-dress`, `snowman-dress_touch` (from three balls on), `sled-keys`, `sled-touch`, `sled-leave`.
+The tests run with `blood test --engine vm -k snowplay`.
 
 ## A landmark of our own
 

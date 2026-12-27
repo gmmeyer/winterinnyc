@@ -1,16 +1,17 @@
 // The small quests for quests.mjs, each start to finish as a visitor would, by keys or by thumbs: met by chance on the street
 // (they aren't in the page's list until then), done with one's own steps, and remembered. mitten-leave drops it halfway, reloads and goes on.
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const NAMES = { mitten: 'The lost mitten', parcels: 'Three parcels', push: 'A push', stoop: 'The stoop' }
+const NAMES = { mitten: 'The lost mitten', parcels: 'Three parcels', push: 'A push', stoop: 'The stoop', snowman: 'A snowman', sled: 'Sledding' }
 
 export async function small(me, name, check) {
   const [which, how] = name.split('-')
+  const id = which === 'sled' ? 'sledding' : which
   const t = {
-    me, name, check, how, id: which,
+    me, name, check, how,
     mine: q => q.quests.find(k => k.name === NAMES[which]),
     says: what => check(true, `${name}: ${what}`),
     face: async (x, z) => { const p = await me.at(); await me.turn(Math.atan2(p.x - x, p.z - z)) },
-    saved: async () => (await me.page.evaluate(() => localStorage.getItem('winter.quests') ?? '')).match(new RegExp(`${which}:([\\d,]+)`))?.[1].split(',').map(Number),
+    saved: async () => (await me.page.evaluate(() => localStorage.getItem('winter.quests') ?? '')).match(new RegExp(`${id}:([\\d,]+)`))?.[1].split(',').map(Number),
     /** What the page's list shows. */
     async listed() {
       await me.sheet()
@@ -20,9 +21,14 @@ export async function small(me, name, check) {
       return { here, under: head >= 0 && here > head }
     },
   }
-  await { mitten, parcels, push, stoop }[which](t)
+  if (await { mitten, parcels, push, stoop, snowman, sled }[which](t) === 'halfway') {
+    // (Another part has the rest: each fits in about a minute.)
+    const kept = await t.saved()
+    check(kept?.[1] > 0 && !me.bad.length, `${name}: kept as "${id}:${kept}", no errors ${me.bad.slice(0, 4).join(' | ')}`)
+    return me.context.close()
+  }
   const kept = await t.saved()
-  check(kept?.[0] === 1 && kept[2] >= 1, `${name}: kept as "${which}:${kept}"`)
+  check(kept?.[0] === 1 && kept[2] >= 1, `${name}: kept as "${id}:${kept}"`)
   await me.load()
   const q = await me.quest()
   check(t.mine(q) && !t.mine(q).active && !q.goal, `${name}: after a reload done, and nothing on: "${t.mine(q)?.progress}"`)
@@ -176,4 +182,124 @@ async function stoop({ me, name, check, how, mine, face, saved, listed, says }) 
   await me.until('a cup in the hand, and done', q => q.use === 'Sip' && !mine(q).active); await sleep(800); await me.picture('06_cider')
   await me.turn(T - 2.6 + Math.PI); await sleep(300); await me.picture('07_heap')
   await me.turn(T + Math.PI); await sleep(300); await me.picture('08_view')
+}
+
+/** Gerald, on Cedar Hill: three balls rolled and stacked (keys, touch); left with one ball and gone on with (leave). */
+async function snowman(t) {
+  const { me, name, check, how, mine, face, saved, listed } = t
+  if (how.startsWith('dress')) return dress(t)
+  await me.load('&walk&at=1743.4,0,-2014.2,58,-6')
+  await me.walk(1738.8, -2016.4, 0.6); await face(1736.4, -2018)
+  await me.offered('Say hello'); await me.picture('01_heap'); await me.act()
+  await me.offered('Help build one', 20000); await me.act()
+  await me.until('it begins', q => mine(q).active && q.goal.startsWith('Roll a big one'))
+  await me.walk(1741.5, -2017, 0.6)
+  await me.offered('Roll a snowball'); await me.act(); await sleep(800); await me.picture('02_small')
+  await me.walk(1742, -2025, 0.7); await me.picture('03_bigger')
+  await me.walk(1746, -2029, 0.7); await me.walk(1745, -2023, 0.8)
+  await me.offered('Leave it here'); await me.picture('04_big'); await me.act()
+  await me.until('the first stands', q => q.goal.startsWith('Now the middle'))
+  const kept = await saved(), at = { x: 1690 + kept[4] / 100, z: -2072 + kept[5] / 100 }
+  if (how === 'leave') {
+    await me.leave(); await me.until('it lets go', q => !mine(q).active && !q.goal); await me.picture('left')
+    await me.load(); const q = await me.quest(), again = await saved()
+    check(!mine(q).active && mine(q).progress === 'One ball of three' && again[4] === kept[4] && again[5] === kept[5], `${name}: left with one ball, reloaded: "${mine(q).progress}", at the same spot`)
+    await me.there((await listed()).here - 1); await me.picture('back')
+    await me.walk(1738.8, -2016.4, 0.6); await face(1736.4, -2018)
+    await me.offered('Go on with the snowman'); await me.act(); await me.until('it goes on', q => mine(q).active)
+    return 'halfway'
+  }
+  for (const [k, from, by] of [[1, [at.x - 4.5, at.z + 3], [at.x - 5, at.z - 4]], [2, [at.x - 3, at.z + 3.5], [at.x - 4, at.z - 1]]]) {
+    await me.walk(at.x - 3, at.z, 0.7); await me.walk(...from, 0.6)
+    await me.offered('Roll a snowball'); await me.act(); await sleep(500)
+    await me.walk(...by, 0.7); await me.walk(at.x, at.z, 2.0)
+    await me.offered('Lift it on'); await me.picture(`05_${k}_beside`); await me.act(); await sleep(850); await me.picture(`05_${k}_lift`)
+    await me.until('it is on', q => q.goal.startsWith(k === 1 ? 'Now a small one' : 'Find his hat'))
+  }
+  await sleep(700); await me.picture('06_three')
+  return 'halfway'
+}
+/** From where the other parts stop: his things found and put on, and Pop's picture (dress, dress_touch). */
+async function dress({ me, mine, face, says }) {
+  const at = { x: 1744.9, z: -2022.7 }
+  await me.page.evaluateOnNewDocument(() => localStorage.getItem('winter.quests') ?? localStorage.setItem('winter.quests', 'snowman:1,4,0,1,5490,4930,800,0'))
+  await me.load('&walk&at=1739.5,0,-2020.5,62,-6')
+  for (const [k, spot, text, put, from] of [['carrot', [1736.7, -2020.9], 'Pull out the carrot', 'Give him his nose', [1743.6, -2022]], ['hat', [1750.2, -2010], 'Pick up his hat', 'Put his hat on', [1745.8, -2021.4]], ['scarf', [1746.4, -2033.3], 'Untie the scarf', 'Wrap him up', [1745.6, -2024.1]]]) {
+    if (k === 'scarf') await me.walk(1748, -2024, 0.7)
+    await me.walk(...spot, 0.6); await face(...{ carrot: [1735.6, -2019.6], hat: [1751.2, -2008.6], scarf: [1746.81, -2034.82] }[k])
+    await me.offered(text); await me.picture(`07_${k}`); await me.act(); await sleep(700); await me.picture(`07_${k}_in_hand`)
+    await me.walk(...from, 0.5); await face(at.x, at.z)
+    await me.offered(put); await me.act(); await sleep(400); await me.picture(`08_${k}_on`)
+  }
+  await me.offered('Stand with Gerald', 25000); await me.act(); await sleep(3300); await me.picture('09_picture')
+  await me.until('done', q => !mine(q).active && !q.goal, 9000)
+  await me.load(`&walk&at=${at.x + 0.6},0,${at.z + 2.1},15,-8`)
+  await me.offered('Say hello to Gerald'); await me.picture('10_still_there'); says('still there the next time')
+}
+
+/** Down Pilgrim Hill, off into the straw once (keys), and up again with the rope. */
+async function sled({ me, name, check, how, mine, face, listed, says }) {
+  // The hill's own space, as blood/snowplay_sled.blood has it: s down, o to the right.
+  const A = 5 * Math.PI / 180, S = Math.sin(A), C = Math.cos(A), hill = (s, o) => [1492 + S * s + C * o, -1657 + S * o - C * s]
+  const where = async () => { const p = await me.at(), dx = p.x - 1492, dz = p.z + 1657; return { s: S * dx - C * dz, o: C * dx + S * dz, speed: p.speed } }
+  const stick = async (x, y) => { const at = [me.page.viewport().width * 0.2, me.page.viewport().height - 110]; await me.fingers('touchStart', [[...at, 1]]); await me.fingers('touchMove', [[at[0] + x * 60, at[1] - y * 60, 1]]) }
+  /** Leans, or pushes, for a while. */
+  const lean = async (x, y, ms) => {
+    if (me.touch) { await stick(x, y); await sleep(ms); return me.fingers('touchEnd', []) }
+    const keys = [x < 0 && 'KeyA', x > 0 && 'KeyD', y > 0 && 'KeyW', y < 0 && 'KeyS'].filter(Boolean)
+    for (const k of keys) await me.page.keyboard.down(k)
+    await sleep(ms); for (const k of keys) await me.page.keyboard.up(k)
+  }
+  /** Rides to the foot, keeping to the middle. */
+  const down = async shots => {
+    let top = 0
+    for (const end = Date.now() + 40000; Date.now() < end;) {
+      const p = await where(), q = await me.quest()
+      top = Math.max(top, p.speed)
+      if (!/^(Lean|And out|Down)/.test(q.goal)) break
+      for (const [at, what] of shots) if (p.s > at) { shots.splice(shots.findIndex(k => k[0] === at), 1); await me.picture(what) }
+      if (p.o > 1.2) await lean(-1, 0, 130); else if (p.o < -1.6) await lean(1, 0, 130); else await sleep(70)
+    }
+    return top
+  }
+  await me.load('&walk&at=1493.2,0,-1653.4,-10,-6')
+  await me.walk(...hill(-2.9, 1.4), 0.4); await face(...hill(-0.9, 1.9))
+  await me.offered('Say hello'); await me.picture('01_marisol'); await me.act()
+  await me.offered('Borrow the sled', 20000); await me.act()
+  await me.until('it begins', q => mine(q).active && q.goal === 'The sled is ready')
+  await face(...hill(-0.4, 0.6)); await me.offered('Sit down on the sled'); await me.act()
+  await me.offered('Push off'); await me.picture('02_sitting'); await me.act()
+  if (how === 'keys') {
+    // Into the straw first.
+    let shown = false
+    for (const end = Date.now() + 12000; Date.now() < end && (await me.quest()).goal !== 'Only snow';) {
+      const p = await where(), by = Math.atan2(3.8 - p.o, 6.7 - p.s) + (await me.at()).yaw + A
+      await lean(Math.sign(by), 0, 90)
+      if (p.s > 3 && !shown) { shown = true; await me.picture('03_lean') }
+    }
+    await me.until('off into the snow', q => q.goal === 'Only snow'); await sleep(250); await me.picture('04_spill'); await sleep(700); await me.picture('05_sky')
+    await me.until('up again', q => q.goal !== 'Only snow'); await sleep(300); await me.picture('06_up')
+    await me.offered('Sit down on the sled'); await me.act(); await me.offered('Push off'); await sleep(500); await me.act()
+    await lean(-1, 0, 500); await me.page.keyboard.press('KeyV')
+  }
+  const top = await down([[24, '07_bump'], [45, '08_second'], [46.4, '09_air'], [63, '10_out']])
+  let p = await where()
+  if (how === 'keys') await me.page.keyboard.press('KeyV')
+  check(p.s > 50 && top > 4, `${name}: down to ${p.s.toFixed(0)} m, ${top.toFixed(1)} m/s at the fastest`)
+  await me.offered('Take the rope'); await me.act(); await sleep(600)
+  await me.walk(...hill(56, 0), 0.8); await me.picture('11_rope')
+  if (how === 'leave') {
+    await me.leave(); await me.until('it lets go', q => !mine(q).active && !q.goal)
+    await me.load(); const q = await me.quest()
+    check(!mine(q).active && mine(q).progress === 'Now up again', `${name}: left at the foot, reloaded: "${mine(q).progress}"`)
+    await me.there((await listed()).here - 1); await me.walk(...hill(-2.9, 1.4), 0.5); await face(...hill(-0.9, 1.9))
+    await me.offered('Go on sledding'); await me.act(); await me.until('it goes on', q => mine(q).active && q.goal.startsWith('Take the rope'))
+    return 'halfway'
+  }
+  await me.walk(...hill(38, 0), 0.8); if (!me.touch) { await me.page.keyboard.press('KeyV'); await sleep(700); await me.picture('12_up'); await me.page.keyboard.press('KeyV') }
+  await me.walk(...hill(20, 0), 0.8); await me.walk(...hill(1.6, 1.2), 0.6); await face(...hill(-0.9, 1.9))
+  await me.offered('Tell her about it'); await me.picture('13_tell'); await me.act()
+  await me.offered('Sign her cast', 25000); await me.act(); await sleep(1400); await me.picture('14_sign')
+  await me.until('done', q => !mine(q).active && !q.goal, 9000)
+  await me.offered('One more run', 25000); says('and once more, if one likes'); await me.picture('15_again')
 }
