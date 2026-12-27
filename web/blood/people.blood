@@ -63,6 +63,7 @@ pub struct People {
     last_fill: f32 = 0.0
     dirty: bool = true
     started: bool = false
+    arrival: f32 = 0.0
     breath: engine.Veil
     vapor: u32
     shared: bool = false
@@ -374,12 +375,6 @@ pub fn People.gone(mut p: People, id: u32) {
     }
 }
 
-/// Shared signal clock, seconds since game start. Keep the walk window
-/// in one place to match street furniture (TrafficSignals.walk).
-fn walk_light(phase: f32, time: f32) -> bool {
-    std.f32.rem_euclid(time / 60.0 + phase - 0.5, 1.0) < 0.18
-}
-
 @derive(Copy)
 struct Citizen {
     pos: Point, yaw: f32, look: Outfit, key: u32, block: u64, line: u64
@@ -447,7 +442,14 @@ fn People.space(p: People, q: Point, rad: f32) -> bool {
 fn People.populate(mut p: People, world: engine.World, cam: engine.Camera, hour: f32, phone: bool) {
     let max = if phone { 84u64 } else { 354u64 }
     let reach = if phone { 84.0f32 } else { 163.0 }
-    let warm = p.time < 0.6 || !p.started
+    // Go To can replace the whole neighborhood between frames. Populate
+    // the new view just as at launch, including tiles that arrive later.
+    if std.f64.abs(cam.x - p.last_x) + std.f64.abs(cam.z - p.last_z) > 60.0 {
+        p.folk.clear()
+        p.started = false
+    }
+    if !p.started { p.arrival = p.time }
+    let warm = p.time - p.arrival < 0.6
     let (sx, sz) = std.f32.sin_cos(cam.yaw)
     // Retire distant walkers behind us first, leaving room along the route
     // ahead. Each sidewalk sample can have only one live occupant or pair.
@@ -650,7 +652,7 @@ fn Citizen.skate(mut a: Citizen, dt: f32) {
 /// Advance by actual distance, preserving stride phase at bends and stops.
 fn Citizen.travel(mut a: Citizen, lanes: Vec<Segment>, dt: f32, time: f32) {
     let l = lanes[a.line]
-    if a.wait && walk_light(l.signal, time) { a.wait = false }
+    if a.wait && signals.walk(l.signal, time.to_f64()) == .Go { a.wait = false }
     if a.wait { a.speed = 0.0 }
     let step = a.speed * dt
     let from = a.along
@@ -840,13 +842,6 @@ pub fn People.update(mut p: People, mut r: engine.Renderer, world: engine.World,
     r.set_all(set, p.out)
     p.out.clear()
     p.skins.send()
-}
-
-test "the walking person opens the crossing for 10.8 seconds" {
-    assert !walk_light(0.0, 29.9)
-    assert walk_light(0.0, 30.1)
-    assert !walk_light(0.0, 40.9)
-    assert walk_light(0.5, 60.1)
 }
 
 test "two curbs and a signal generate a link with a red-light stop" {

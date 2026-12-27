@@ -56,6 +56,15 @@ only good for comparing with themselves.
 - Made offline: `tools/winter/make_corners.py` (`public/corners.json`, again when the tiles' street signs change) and
   `tools/winter/web_sounds.py` (`public/audio`).
 
+## Street furniture
+
+- `props.blood` places what stands on sidewalks and roofs (prop types 3 to 26 but trees), a set per kind; `props_shapes.blood` is the
+  `Kit` it's built with, `props_models.blood` and `props_signs.blood` the models, `shaders/props*.wgsl` their paint.
+- `signals.blood` is the traffic lights' clock. Drivers and walkers ask `signals.light(offset, renderer.time)`, `walk` and
+  `time_to_change`; `props.wgsl` has the same numbers for the lamps, so change both.
+- See-through parts of a set: a part whose material is `renderer.glass_material(name, o)` (see `model_glass.wgsl`).
+- Sets and levels with no instance in reach are neither culled nor drawn (`Set.reaches`).
+
 ## Rules
 
 - Space: x east, y up, z south, meters, from Times Square (40.758, -73.9855). World positions are f64 in Blood; f32

@@ -1,0 +1,61 @@
+/// The city's traffic signals: one clock and one cycle that the lamps on the poles (shaders/props.wgsl has the same
+/// numbers) and traffic both follow, so a car stops at the red light it sees.
+///
+/// Every signal runs the same CYCLE, shifted by its own offset (0..1 of a cycle; a signal prop's uv.y, a driving
+/// lane's signal phase); the approaches crossing at a corner are half a cycle apart. The clock is `Renderer.time`.
+namespace signals
+
+/// Seconds per cycle.
+pub const CYCLE: f64 = 60.0
+/// Shares of the cycle: green, then yellow; red for the rest, a little over half, so for a moment all are red.
+pub const GREEN: f32 = 0.43
+pub const YELLOW: f32 = 0.05
+/// When the walking person comes on for those crossing this approach's street, how long it stays, and how long the
+/// flashing hand after it does.
+pub const WALK_START: f32 = 0.5
+pub const WALK: f32 = 0.18
+pub const FLASH: f32 = 0.22
+
+@derive(Copy, Eq)
+pub enum Light { Green, Yellow, Red }
+@derive(Copy, Eq)
+pub enum Walk { Stop, Go, Flashing }
+
+/// Where in its cycle (0..1) a signal is.
+pub fn phase(offset: f32, time: f64) -> f32 { std.f64.fract(time / CYCLE + offset.to_f64()).to_f32() }
+pub fn light(offset: f32, time: f64) -> Light {
+    let p = phase(offset, time)
+    if p < GREEN { .Green } else if p < GREEN + YELLOW { .Yellow } else { .Red }
+}
+/// Seconds until its light changes.
+pub fn time_to_change(offset: f32, time: f64) -> f32 {
+    let p = phase(offset, time)
+    let next: f32 = if p < GREEN { GREEN } else if p < GREEN + YELLOW { GREEN + YELLOW } else { 1.0 }
+    (next - p) * CYCLE.to_f32()
+}
+/// What the pedestrians crossing this signal's street see.
+pub fn walk(offset: f32, time: f64) -> Walk {
+    let since = std.f32.rem_euclid(phase(offset, time) - WALK_START, 1.0)
+    if since < WALK { .Go } else if since < WALK + FLASH { .Flashing } else { .Stop }
+}
+
+test "crossing approaches never both go" {
+    for k in 0..600u32 {
+        let t = k.to_f64() * 0.1
+        assert light(0.2, t) == .Red || light(0.7, t) == .Red
+        if walk(0.2, t) != .Stop { assert light(0.2, t) == .Red }
+    }
+}
+test "a light changes when it says" {
+    assert light(0.0, 1.0) == .Green
+    let wait = time_to_change(0.0, 1.0).to_f64()
+    assert light(0.0, 1.0 + wait - 0.1) == .Green
+    assert light(0.0, 1.0 + wait + 0.1) == .Yellow
+    assert light(0.0, 50.0) == .Red
+}
+test "the walking person opens the crossing for 10.8 seconds" {
+    assert walk(0.0, 29.9) != .Go
+    assert walk(0.0, 30.1) == .Go
+    assert walk(0.0, 40.9) != .Go
+    assert walk(0.5, 60.1) == .Go
+}

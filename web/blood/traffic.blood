@@ -8,19 +8,8 @@ namespace traffic
 const NONE: u32 = 0xffffffff
 const BREAK: u32 = 0xffffffff
 
-/// Seconds per signal cycle, and the shares of it that are green, then yellow (red for the rest); exactly
-/// traffic_signals.gd's, since the signal lights are drawn from the same numbers.
-pub const CYCLE: f64 = 60.0
-pub const GREEN: f64 = 0.43
-pub const YELLOW: f64 = 0.05
 /// The signals' clock wraps after this many seconds (a whole number of cycles).
 pub const CLOCK_WRAP: f64 = 3600.0
-
-/// 0 green, 1 yellow, 2 red, for a signal with this phase offset at time `at`.
-pub fn signal_light(offset: f32, at: f64) -> u32 {
-    let p = std.f64.rem_euclid(at / CYCLE + offset.to_f64(), 1.0)
-    if p < GREEN { 0 } else if p < GREEN + YELLOW { 1 } else { 2 }
-}
 
 /// Car models, the tiles' numbers. Sizes: length, width, height (m).
 pub const MODELS: u64 = 9
@@ -695,11 +684,11 @@ priv fn Traffic.may_enter(mut t: Traffic, i: u32, lane: u32, via: u32, to_end: f
     let l = lane.to_u64()
     let signal = t.paths[l].signal
     if signal >= 0.0 {
-        let light = signal_light(signal, t.clock)
-        if light != 0 {
-            let arrival = signal_light(signal, t.clock + (to_end / std.f32.max(v, 0.5)).to_f64())
+        let light = signals.light(signal, t.clock)
+        if light != .Green {
+            let arrival = signals.light(signal, t.clock + (to_end / std.f32.max(v, 0.5)).to_f64())
             let can_stop = v * v <= 2.0 * YELLOW_BRAKE * std.f32.max(to_end - 0.3, 0.0)
-            if light == 2 || arrival == 2 || (can_stop && !t.cars[k].going) {
+            if light == .Red || arrival == .Red || (can_stop && !t.cars[k].going) {
                 t.cars[k].going = false
                 t.release_claim(i, via)
                 if t.cars[k].in_box == via { t.leave_box(i) }
@@ -1147,7 +1136,6 @@ pub fn Traffic.update(mut t: Traffic, eye_x: f64, eye_z: f64, yaw: f32, dt: f32,
     let h = if warming { 1.0f32 / 20.0 } else { std.f32.min(dt / std.num.max(steps, 1).to_f32(), 1.0 / 30.0) }
     if warming { t.spawn(30, true) } else { t.spawn(4, false) }
     for _k in 0..std.num.min(steps, 6) {
-        if warming { t.clock = std.f64.rem_euclid(t.clock + 0.0, CLOCK_WRAP) }
         t.drive(h)
         t.move_on()
         t.place(h)

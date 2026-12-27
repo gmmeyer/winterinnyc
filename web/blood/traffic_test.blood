@@ -57,10 +57,3 @@ test "a car stops for a person and keeps off the car ahead" {
     let (mx, mz) = t.push_out(t.cars[0].at.x.to_f64(), 0.0, 50.6, 0.3)
     assert std.f32.abs(mx) < 0.01 && mz > 0.3
 }
-
-test "the signal's cycle is the game's" {
-    assert signal_light(0.0, 25.7) == 0
-    assert signal_light(0.0, 26.0) == 1
-    assert signal_light(0.0, 28.9) == 2
-    assert signal_light(0.5, 0.0) == 2
-}

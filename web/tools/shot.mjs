@@ -3,6 +3,7 @@
 //   node tools/shot.mjs OUTDIR name="at=x,y,z,yaw,pitch&time=14.5&weather=snow" [name2=...]
 // Options (env): SIZE=1600x900, URL (else its own dev server on a free port), FRAMES=90 (drawn after all is
 // loaded), PHONE=1 (iPhone-like screen, touch and the phone tier), PERF=1 (frame time and passes),
+// CENSUS=1 (triangles drawn by each indirect set, by pipeline),
 // DO='js' (runs in the page after loading, e.g. hold a key: winter.input(1, 87)), CHROME=path.
 import puppeteer from 'puppeteer-core'
 import { spawn } from 'node:child_process'
@@ -29,8 +30,24 @@ if (!url) {
 const [width, height] = (process.env.SIZE ?? (process.env.PHONE ? '844x390' : '1600x900')).split('x').map(Number)
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true,
-  args: ['--enable-unsafe-webgpu', '--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist', '--hide-scrollbars', '--mute-audio', '--autoplay-policy=no-user-gesture-required'],
+  args: ['--enable-unsafe-webgpu', ...(process.env.CHROME_ARGS ?? '').split(' ').filter(Boolean), '--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist', '--hide-scrollbars', '--mute-audio', '--autoplay-policy=no-user-gesture-required'],
 })
+// Records one frame's indirect draws, then reads how many instances the GPU gave each.
+async function census() {
+  const P = GPURenderPassEncoder.prototype, draw = P.drawIndexedIndirect, pipe = P.setPipeline, list = []
+  let label = ''
+  P.setPipeline = function (p) { label = p.label; return pipe.call(this, p) }
+  P.drawIndexedIndirect = function (b, at) { list.push([label, b, at]); return draw.call(this, b, at) }
+  await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
+  P.setPipeline = pipe; P.drawIndexedIndirect = draw
+  const device = winter.gpu.device, read = device.createBuffer({ size: list.length * 20 + 4, usage: 9 }), encoder = device.createCommandEncoder()
+  list.forEach(([, b, at], k) => encoder.copyBufferToBuffer(b, at, read, k * 20, 20))
+  device.queue.submit([encoder.finish()]); await read.mapAsync(1)
+  const words = new Uint32Array(read.getMappedRange()), sums = {}
+  list.forEach(([l], k) => { const s = sums[l] ??= [0, 0, 0]; s[0] += words[k * 5] / 3 * words[k * 5 + 1]; s[1] += words[k * 5 + 1]; s[2]++ })
+  const rows = Object.entries(sums).filter(r => r[1][0]).sort((a, b) => b[1][0] - a[1][0])
+  return `  indirect: ${Math.round(rows.reduce((n, r) => n + r[1][0], 0) / 1000)}k triangles\n` + rows.map(([l, [t, n, d]]) => `    ${l}: ${Math.round(t / 1000)}k triangles, ${n} instances, ${d} draws`).join('\n')
+}
 let bad = 0
 for (const shot of shots) {
   const at = shot.indexOf('='), name = shot.slice(0, at), query = shot.slice(at + 1)
@@ -47,6 +64,7 @@ for (const shot of shots) {
   for (let k = 0, calm = 0; ready && k < 150 && calm < 5; k++) { calm = await page.evaluate(() => window.winter.settled()) ? calm + 1 : 0; await new Promise(r => setTimeout(r, 100)) }
   if (process.env.DO) await page.evaluate(process.env.DO)
   await page.evaluate(n => new Promise(done => { let k = 0; const f = () => ++k > n ? done() : requestAnimationFrame(f); f() }), Number(process.env.FRAMES ?? 90)).catch(() => {})
+  if (process.env.CENSUS) console.log(await page.evaluate(census))
   const path = resolve(out, `${name}.png`)
   await page.screenshot({ path })
   const report = await page.evaluate(() => window.winter ? { errors: window.winter.errors, ...window.winter.report() } : null).catch(() => null)
