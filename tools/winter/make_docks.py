@@ -34,11 +34,12 @@ SECTION, KIOSK_AT, KIOSK_ROOM = 3.2, 0.6, 1.1   # a section; the kiosk past the 
 BEHIND, AHEAD = 0.42, 1.50
 CURB_STREET, CURB_SIDE = 0.56, 0.87             # the posts' line from the curb: out in the street, or in on the sidewalk
 WALK = 2.2                                      # what's left to walk past the bikes on a sidewalk (m)
+WAY_OUT = 2.0                                   # what's left behind the bikes' tails to back one out in the street (m)
 RACK_CURB = 0.50                                # a rack's middle from the curb
 
 # How far (m) from a station's rows everything else keeps: in the street, on a sidewalk; and from a rack.
 RULES = {
-    "corner": (3.0, 3.0, 1.5), "crosswalk": (1.5, 1.5, 1.0), "lane": (1.3, 0.0, 0.0), "wall": (0.5, 0.5, 0.35),
+    "corner": (3.0, 3.0, 1.5), "crosswalk": (2.0, 2.0, 1.0), "stop": (1.0, 0.0, 0.0), "lane": (1.3, 0.0, 0.0), "wall": (1.0, 0.8, 0.35),
     "path": (0.0, 0.0, 0.9), "station": (2.0, 2.0, 1.0), "car": (0.6, 0.0, 0.1), "rack": (0.5, 1.0, 0.7),
     TREES[0]: (0.35, 0.5, 0.45), TREES[1]: (0.35, 0.5, 0.45), TREES[2]: (0.35, 0.5, 0.45),
     LAMP: (0.35, 0.5, 0.45), HYDRANT: (3.0, 1.5, 1.0), SHELTER: (9.0, 2.5, 1.0), LINK: (0.5, 1.0, 0.8), BENCH: (0.5, 1.0, 0.6),
@@ -70,7 +71,16 @@ KEEP = [(x, z, x, z, r) for x, z, r in [
     (3368.2, -5548.0, 8), (559.2, -2172.0, 8), (367.1, 509.2, 8), (-1619.6, 2659.8, 8), (-308.4, 4177.5, 8), (-2144.8, 5664.4, 8),  # choirs
     (469.6, -325.9, 17), (699.4, -25.9, 17), (427.9, -2758.0, 12), (655.0, -2679.4, 7),   # the show, the windows, the tree stand, home
     (519.7, -2667.9, 8), (635.4, -2689.5, 5), (574.7, -2539.3, 5), (531.8, -2470.8, 5),   # the parcels
-    (-1263.7, 1501.1, 17), (3408.5, -5291.9, 9), (-1644.4, 2811.4, 6)]]                   # the cab, the stoop, the mitten
+    (-1263.7, 1501.1, 17), (3408.5, -5291.9, 9), (-1644.4, 2811.4, 6),                    # the cab, the stoop, the mitten
+    (-802.5, 2677.3, 8), (-1292.4, 2736.3, 8), (-670.0, 3158.8, 8), (-1446.5, 3069.2, 8), (-1203.7, 3272.2, 8), (-825.4, 2964.0, 8),  # the carolers
+    (18.5, 1046.5, 8), (-2368.0, 4985.1, 8), (-1282.1, 416.1, 8), (648.8, -2677.3, 4),    # the observation decks' doors, the neighbor's shovel
+    (3620.6, -2024.0, 8), (3597.0, -1994.9, 6), (3547.5, -2020.9, 8), (3530.5, -2022.2, 8),  # Gracie Mansion's gates
+    (-2145.5, 5684.4, 20), (-2113.1, 5655.0, 18), (1236.8, -1813.3, 34),                  # before the Exchange and Federal Hall; Bethesda
+    # Where "Go to" sets one down (web/host/where.ts).
+    (13.0, -67.0, 6), (634.0, -51.0, 6), (186.4, 492.2, 6), (632.0, 636.0, 6), (-121.0, 1441.0, 6), (-291.0, 1711.0, 6), (-968.4, 2959.0, 6),
+    (-429.0, 2571.0, 6), (317.0, -1170.0, 6), (1230.2, -1792.2, 6), (905.0, -1050.0, 6), (3615.0, -2022.0, 6), (-2114.8, 5657.1, 6)]]
+# Broad, Wall and Nassau Streets, closed to cars (broad.blood), with the posts across their ends.
+KEEP += [(-2167.0, 5731.0, -2124.6, 5644.8, 11.0), (-2171.5, 5611.5, -2130.0, 5647.5, 7.5), (-2130.0, 5647.5, -2036.0, 5725.0, 8.0), (-2096.5, 5596.5, -2130.0, 5644.0, 8.0)]
 KEEP += [(*grid(597.94, -71.36, 25.7 + 7.4 * j, 0.0), *grid(597.94, -71.36, 25.7 + 7.4 * j, 0.0), 3.5) for j in range(6)]
 _WAY = [(-1604.2, 2878.9), (-1628.2, 2888.0), (-1650.0, 2896.9), (-1658.3, 2888.9), (-1672.5, 2855.7), (-1679.3, 2840.6), (-1676.9, 2838.2),
         (-1657.6, 2831.2), (-1642.6, 2825.2), (-1644.3, 2812.3)]
@@ -240,6 +250,10 @@ def slices(scene, curb, mode, boxes, taken=()):
         p = make(body)
         kind, y = scene.floor(p)
         good &= all_(np.isin(kind, (ROAD, COBBLES)), len(body))
+        # Room to back a bike out: no column of an elevated railway, no wall.
+        way = make(np.linspace(CURB_STREET + AHEAD, CURB_STREET + AHEAD + WAY_OUT, 6))
+        good &= all_(~scene.walled(way, scene.floor(way)[1], 0.25), 6)
+        good &= all_(~touched(p, scene.stop_shapes, RULES["stop"][0]), len(body))
         # A sidewalk behind it, a curb's height up, not a traffic island.
         behind = make([-0.4, -1.0, -1.7, -2.4])
         k2, y2 = scene.floor(behind)
@@ -260,7 +274,9 @@ def slices(scene, curb, mode, boxes, taken=()):
         good &= all_(keep_distance(p, CARTS) > 0.5, len(body))
     good &= all_(~scene.walled(p, y, RULES["wall"][mode]) & ~scene.indoors(p, y), len(body))
     # A street to stand by, not a strip of road between two sidewalks.
-    good &= all_(np.isin(scene.floor(make(np.linspace(0.3, STREET_WIDE, 6)))[0], (ROAD, COBBLES)), 6)
+    strip = make(np.linspace(0.3, STREET_WIDE, 6))
+    k3, y3 = scene.floor(strip)
+    good &= all_(np.isin(k3, (ROAD, COBBLES)) & ~scene.walled(strip, y3, 0.3, high=2.5), 6)
     good &= all_(keep_distance(p, KEEP) > 0.0, len(body))
     good &= all_(~touched(p, scene.walk_shapes, RULES["crosswalk"][mode]), len(body))
     if len(taken):
@@ -415,6 +431,7 @@ def plan_within(job, most_far, taken=()):
 def scene_at(city, x, z, reach):
     s = street.Scene(city.round(x, z, reach), x, z, reach)
     s.walk_shapes = shapely.polygons(s.walks[:, :, [0, 2]]) if len(s.walks) else np.zeros(0, object)
+    s.stop_shapes = shapely.polygons(s.stops[:, :, [0, 2]]) if len(s.stops) else np.zeros(0, object)
     s.lane_shapes = shapely.linestrings(s.lanes[:, :, [0, 2]]) if len(s.lanes) else np.zeros(0, object)
     s.path_shapes = shapely.linestrings(s.paths[:, :, [0, 2]]) if len(s.paths) else np.zeros(0, object)
     s.walk_tree = shapely.STRtree(shapely.polygons(s.walks[:, :, [0, 2]])) if len(s.walks) else None
@@ -469,9 +486,12 @@ def racks(job):
                 return None
         if np.abs(m @ fit - y[:9]).max() > 0.02 or abs(fit[1]) > 0.15:
             return None
-        road = np.linspace(RACK_CURB + 0.3, RACK_CURB + STREET_WIDE, 7)
-        if by_curb and not np.isin(scene.floor(np.concatenate([p + right * u + front * road[:, None] for u in (-0.45, 0.0, 0.45)]))[0], (ROAD, COBBLES)).all():
-            return None
+        road = np.linspace(RACK_CURB + 0.3, RACK_CURB + STREET_WIDE, 10)
+        if by_curb:
+            strip = np.concatenate([p + right * u + front * road[:, None] for u in (-0.45, 0.0, 0.45)])
+            k3, y3 = scene.floor(strip)
+            if not np.isin(k3, (ROAD, COBBLES)).all() or scene.walled(strip, y3, 0.3, high=2.5).any():
+                return None
         if scene.indoors(at, y).any() or scene.walled(at, y, RULES["wall"][FOR_RACK], 0.1).any() or keep_distance(at[:9], KEEP).min() < 0 or keep_distance(at[:9], CARTS).min() < 0:
             return None
         close = np.hypot(boxes[:, 0] - p[0], boxes[:, 1] - p[1]) < 12

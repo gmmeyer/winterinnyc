@@ -54,9 +54,11 @@ default `data/tiles/docks` and `data/tiles/banks`, `OUT` the pack; `pack_web.py`
 
 - `make_docks.py` finds the stations in the tiles and lays each on one straight stretch of real curb near where it was: in the
   parking lane, tails to the street, or on a wide sidewalk with 2.2 m left to walk; on two stretches, or shorter, only where
-  nothing else fits. `RULES` says how far it keeps from everything. It takes out the parked cars in the way, leads people's
+  nothing else fits. `RULES` says how far it keeps from everything: elevated railways' columns and walls (and 2 m behind the
+  tails to back a bike out), stop lines, conifers' lowest boughs as well as their trunks. It takes out the parked cars in the way, leads people's
   lines round rows on sidewalks and sets every rack along the curb. `KEEP` and `CARTS` list the places the game itself puts
-  things: **add yours there** when a quest or a scene uses a new street spot, and lay the docks again.
+  things: **add yours there** when a quest or a scene uses a new street spot, and lay the docks again. A test compares
+  it with `where.ts`, the carolers' corners and the decks' doors.
 - `check_docks.py` measures the packed result with shapes of its own; `test_docks.py` tests both on a made-up block
   (`python -m unittest discover -s tools/winter -p 'test_*.py'`).
 - A dock section's (type 20) and a rack's (type 12) numbers: `normal.x` is how the ground slopes to its right, `uv.y` to its

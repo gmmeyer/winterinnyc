@@ -2,7 +2,7 @@
 
     uv run --with numpy --with shapely python -m unittest discover -s tools/winter -p 'test_*.py'
 """
-import math, unittest
+import math, os, re, unittest
 from unittest import mock
 import numpy as np
 import shapely
@@ -204,6 +204,31 @@ class Audit(unittest.TestCase):
         self.assertIn("no street by it", audit(tile, self.row()))
         self.assertEqual(planned(tile), [])
 
+    def test_a_railways_column(self):
+        for x, z, fault in ((45, 3.4, "no way out for the bikes"), (51.8, 0.5, "wall")):
+            tile = block(self.row())
+            column = [[(x, 0, z), (x + 0.4, 0, z), (x + 0.4, 5, z)], [(x, 0, z), (x + 0.4, 5, z), (x, 5, z)]]
+            tile.walls = np.concatenate([tile.walls, np.array(column, float)])
+            with self.subTest(fault):
+                self.assertIn(fault, audit(tile, self.row()))
+                for _, rows in planned(tile):
+                    for *_, p in rows:
+                        clean = block(p)
+                        clean.walls = tile.walls
+                        self.assertEqual(audit(clean, p), [])
+
+    def test_a_stop_line_and_boughs(self):
+        tile = block(self.row())
+        tile.stops = np.array(quad(52, 0, 52.45, 6, 0, 0))
+        self.assertIn("stop line", audit(tile, self.row()))
+        for _, rows in planned(tile):
+            for mode, _, _, p in rows:
+                self.assertTrue(mode == ON_SIDE or (abs(p[:, 0] - 52.2) > 1.7).all())
+        spruce = prop(street.CONIFER, 45, -4, height=12, width=8, extra=0.4, y=0.15)
+        self.assertIn(f"by {street.CONIFER}", self.faults(self.row(), props=[spruce]))
+        tree = prop(0, 45, -4, height=12, width=8, extra=0.4, y=0.15)
+        self.assertEqual(self.faults(self.row(), props=[tree]), [])
+
     def test_racks(self):
         def found(*racks):
             with city(block(racks)), mock.patch.object(make_docks, "KEEP", [(1e5, 1e5, 1e5, 1e5, 1.0)]), mock.patch.object(make_docks, "CARTS", [(1e5, 1e5, 1e5, 1e5, 1.0)]):
@@ -215,6 +240,22 @@ class Audit(unittest.TestCase):
         self.assertIn("wall", found(prop(street.RACK, 40, -5.9, y=0.15))[0])
         self.assertIn("another rack", found(good, prop(street.RACK, 41, -0.5, y=0.15))[0])
         self.assertIn("off the ground", found(prop(street.RACK, 40, -0.5, y=0.3))[0])
+
+
+class Places(unittest.TestCase):
+    """What the game's own source puts on the streets is on the list."""
+
+    def test_all_kept(self):
+        web = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../web")
+        number = r"(-?[\d.]+)"
+        for file, pattern, most in (("host/where.ts", rf"name: '[^']+', x: {number}, z: {number}", 11), ("host/where.ts", rf"facing\('[^']+', {number}, {number}", 2),
+                                    ("blood/carols.blood", rf"Group {{ x: {number}, z: {number}", 6),
+                                    ("blood/decks.blood", rf"errands\.Spot {{ x: {number}, y: 0\.0, z: {number}", 3)):
+            with open(os.path.join(web, file)) as f:
+                found = np.array(re.findall(pattern, f.read()), float)
+            self.assertGreaterEqual(len(found), most, file)
+            for spot, out in zip(found, make_docks.keep_distance(found, make_docks.KEEP)):
+                self.assertLess(out, -2, f"{file}: {spot}")
 
 
 if __name__ == "__main__":

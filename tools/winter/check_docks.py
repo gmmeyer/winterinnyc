@@ -38,6 +38,7 @@ class Round:
         self.curbs = shapely.linestrings(scene.curbs[:, :, [0, 2]]) if len(scene.curbs) else np.zeros(0, object)
         self.curb_tree = shapely.STRtree(self.curbs)
         self.walks = shapely.polygons(scene.walks[:, :, [0, 2]]) if len(scene.walks) else np.zeros(0, object)
+        self.stops = shapely.polygons(scene.stops[:, :, [0, 2]]) if len(scene.stops) else np.zeros(0, object)
         self.lanes = shapely.linestrings(scene.lanes[:, :, [0, 2]]) if len(scene.lanes) else np.zeros(0, object)
         self.paths = shapely.linestrings(scene.paths[:, :, [0, 2]]) if len(scene.paths) else np.zeros(0, object)
         found = [(p, street.box_of(p)) for p in scene.props if p[8] not in (RACK, DOCK)]
@@ -96,13 +97,20 @@ def corners_height(scene, p, behind, ahead, half):
     return float(np.max(np.abs(y - (p[1] + p[3] * u + p[7] * v)))) if np.isfinite(y).all() else math.inf
 
 
+def ahead_of(p, half, a, b):
+    """The rectangle from a to b m before a thing, `half` m to both sides."""
+    right, front = street.frame(p[5])
+    here = np.array([p[0], p[2]])
+    return shapely.Polygon([here + right * u + front * v for u, v in ((-half, a), (half, a), (half, b), (-half, b))])
+
+
 def by_a_street(near, p, away, front):
-    """Whether there's a street's width of road past the curb `away` m before a thing (front: the way into the street)."""
+    """Whether there's a street's width of road, and no wall in it, past the curb `away` m before a thing (front: the way into the street)."""
     right, _ = street.frame(p[5])
     here = np.array([p[0], p[2]])
     a, b = away + 0.3, away + docks.STREET_WIDE - SLACK
     strip = shapely.Polygon([here + right * u + front * v for u, v in ((-0.4, a), (0.4, a), (0.4, b), (-0.4, b))])
-    return sum(v for k, v in near.ground(strip).items() if k in (ROAD, COBBLES)) > strip.area * 0.98
+    return sum(v for k, v in near.ground(strip).items() if k in (ROAD, COBBLES)) > strip.area * 0.98 and not near.wall(strip, p[1], 0.0)
 
 
 def by_the_curb(near, one, p, mode, long):
@@ -162,6 +170,8 @@ def check_station(job):
             bad.add("in a building")
         if near.wall(one, r[1], rules["wall"] - SLACK):
             bad.add("wall")
+        if mode == STREET and not kiosk and near.wall(ahead_of(r, docks.SECTION / 2, docks.AHEAD, docks.AHEAD + docks.WAY_OUT - SLACK), r[1], 0.0):
+            bad.add("no way out for the bikes")
         if near.snow(shapely.buffer(one, 0.05), r[1]) > 0.06:
             bad.add("in the snow")
         yaw = abs(math.remainder(r[5] - p0[5], math.tau))
@@ -179,6 +189,8 @@ def check_station(job):
             break
     if near.nearest(near.walks, whole) < rules["crosswalk"] - SLACK:
         bad.add("crosswalk")
+    if mode == STREET and near.nearest(near.stops, whole) < rules["stop"] - SLACK:
+        bad.add("stop line")
     if mode == STREET and near.nearest(near.lanes, whole) < rules["lane"] - SLACK:
         bad.add("in the way of cars")
     for k in near.thing_tree.query(whole, predicate="dwithin", distance=10):

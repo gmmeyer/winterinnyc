@@ -13,7 +13,8 @@ import shapely
 TREES, LAMP, HYDRANT, SHELTER, LINK, BENCH, STAIRS, SIGNAL = (0, 1, 2), 4, 5, 6, 7, 8, 9, 10
 BASKET, RACK, METER, NEWSSTAND, CAR, SHED, DOCK, TABLE, PLANTER, FOOD, POLE, NAME = 11, 12, 13, 14, 15, 19, 20, 21, 22, 23, 24, 26
 PAVEMENT, ROAD, PARK, CONCRETE, PAVERS, COBBLES = 0, 1, 2, 6, 21, 22
-CROSSWALK = 13
+STOP_LINE, CROSSWALK = 10, 13
+CONIFER = 2
 # Kinds of surface that stand in the way: buildings, structures, landmarks, churches, fronts' railings, the waterfront...
 SOLID = (0, 3, 8, 10, 11, 12, 13, 14)
 SIZE = 500.0
@@ -34,6 +35,7 @@ class Tile:
     props: np.ndarray
     bank: np.ndarray = field(default_factory=lambda: np.zeros((0, 3, 3)))
     roofs: np.ndarray = field(default_factory=lambda: np.zeros((0, 3, 3)))    # buildings' level faces
+    stops: np.ndarray = field(default_factory=lambda: np.zeros((0, 3, 3)))    # stop lines' triangles (and highways' edge lines)
 
 
 def unzstd(path):
@@ -156,10 +158,10 @@ def tile_of(s, i, j):
         tri = triangles(0)[0]
         n = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
         roofs = tri[np.abs(n[:, 1]) > 0.5 * np.maximum(np.linalg.norm(n, axis=1), 1e-9)]
-    walks = np.zeros((0, 3, 3))
+    walks = stops = np.zeros((0, 3, 3))
     if 6 in s:
         tri, _, k = triangles(6)
-        walks = tri[k == CROSSWALK]
+        walks, stops = tri[k == CROSSWALK], tri[k == STOP_LINE]
     lanes, info = lines(s.get(7), i, j)
     paths, _ = lines(s.get(2), i, j)
     props = np.zeros((0, 10))
@@ -168,7 +170,7 @@ def tile_of(s, i, j):
         props = np.hstack([p, n, uv, uv2]).astype(np.float64)
         props[:, :3] += here
     bank = triangles(20)[0] if 20 in s else np.zeros((0, 3, 3))
-    return Tile(ground, kinds, edge, outs, np.concatenate(walls) if walls else np.zeros((0, 3, 3)), walks, lanes, info[:, 2], paths, props, bank, roofs)
+    return Tile(ground, kinds, edge, outs, np.concatenate(walls) if walls else np.zeros((0, 3, 3)), walks, lanes, info[:, 2], paths, props, bank, roofs, stops)
 
 
 @dataclass(frozen=True)
@@ -215,6 +217,12 @@ def box_of(p):
     kind, variant = int(round(p[8])), int(round(p[6]))
     if kind in TREES:
         r = float(np.clip(p[7] * 0.5, 0.08, 0.7))
+        if kind == CONIFER:
+            # Its lowest boughs hang near the ground, as wide as it gets.
+            r = max(r, float(p[4]) * 0.5)
+        elif 0.0 < p[3] < 5.0:
+            # A young tree's twigs are where one stands.
+            r = max(r, float(p[4]) * 0.3)
         return r, r, 0.0
     if kind == LAMP:
         return None if p[7] > 0.5 else (0.13, 0.13, 0.0)
@@ -271,6 +279,7 @@ class Scene:
         self.curbs, self.outs = pick("curbs", "outs")
         self.walls, = pick("walls")
         self.walks, = pick("walks")
+        self.stops, = pick("stops")
         self.lanes, self.speeds = pick("lanes", "speeds")
         self.paths, = pick("paths")
         self.bank, = pick("bank")
