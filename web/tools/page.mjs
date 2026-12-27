@@ -134,7 +134,16 @@ for (const [name, width, height] of [['landscape', 844, 390], ['portrait', 390, 
   await touch('touchStart', [[...left, 1]]); await touch('touchMove', [[left[0], left[1] - 60, 1]]); await sleep(1500); await touch('touchEnd', [])
   await sleep(300)
   const ran = moved(await state(page), from)
-  check(ran > 4, `${name}: running (${ran.toFixed(1)} m in 1.5 s)`)
+  // (what's within 2.5 m ahead or beside, when something was in the way)
+  const around = await page.evaluate(() => {
+    const { engine: e, game } = winter, p = e.blood_alloc(4096, 16) >>> 0
+    const list = what => { const n = e.game_near(game, what, 2.5, p, 120), d = [...new Float32Array(e.memory.buffer, p, n * 6)]; return Array.from({ length: n }, (_, k) => [d[k * 6], d[k * 6 + 1]]) }
+    const people = list(1), cars = list(0); e.game_facts(game, p, 18)
+    const f = [...new Float32Array(e.memory.buffer, p, 18)]; e.blood_free(p, 4096)
+    const from = l => l.map(([x, z]) => `${(x - f[0]).toFixed(1)},${(z - f[2]).toFixed(1)}`).join(' ')
+    return `at ${f[0].toFixed(1)},${f[2].toFixed(1)} yaw ${f[3].toFixed(2)} speed ${f[5].toFixed(1)} breath ${f[16].toFixed(2)}, people ${from(people)}, cars ${from(cars)}`
+  })
+  check(ran > 4, `${name}: running (${ran.toFixed(1)} m in 1.5 s${ran > 4 ? '' : `; ${around}`})`)
   await page.tap('#b-run'); await page.tap('#b-jump'); await page.tap('#b-bike'); await page.tap('#b-view'); await sleep(300)
   check((await state(page)).view === 'third', `${name}: view switches`)
 
