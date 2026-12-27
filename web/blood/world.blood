@@ -158,6 +158,13 @@ pub fn World.update(mut w: World, x: f64, z: f64) needs { Host } {
     }
 }
 
+/// How many tiles within reach of (x, z) aren't here yet (for the page's progress).
+pub fn World.awaiting(w: World, x: f64, z: f64) -> u32 {
+    let n: u32 = 0
+    for t in w.tiles { if t.load != .Ready && t.away(x, z) <= w.reach[t.lod.to_u64()] { n += 1 } }
+    n
+}
+
 /// The solid tile under (x, z), if it's here.
 pub fn World.floor_under(w: World, x: f64, y: f32, z: f64, down: f32) -> Option<Floor> {
     let k = w.find(0, std.f64.floor(x / 500.0).to_i32(), std.f64.floor(z / 500.0).to_i32())

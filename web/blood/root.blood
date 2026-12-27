@@ -7,6 +7,9 @@ struct Game {
     input: engine.Input
     me: walker.Walker
     lamps: lamps.Lamps
+    sounds: audio.Audio
+    /// Seconds until the page next hears where we are.
+    report_in: f32
     people: people.People
     trees: trees.Trees
     hour: f32
@@ -33,7 +36,7 @@ pub fn game_new(options: [f32], tiles: [i32]) -> u64 needs { engine.Host } {
     std.hot.box_new<Game>(Game {
         world: engine.World.new(tiles, tier.reach)
         renderer, people: crowd, trees: woods
-        input: engine.Input.new(), me, lamps: lamps.Lamps.new(), hour: options[10], weather_kind
+        input: engine.Input.new(), me, lamps: lamps.Lamps.new(), sounds: audio.Audio.new(), report_in: 0.0, hour: options[10], weather_kind
         weather: engine.Weather.of(weather_kind)
         fov: (if options[14] > 1.0 { options[14] } else { 62.0 }) * rad
         still: options[12] > 0.5
@@ -62,6 +65,7 @@ pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
     if kind == engine.KIND_PROPS {
         g.lamps.tile(id, t, data)
         g.trees.tile(mut g.renderer, id, t, data)
+        g.sounds.tile(id, t, data)
     }
     let _ = index
 }
@@ -89,6 +93,16 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
     defer { std.hot.box_put<Game>(handle, move g) }
     g.renderer.resize(w, h)
+    let rad: f32 = 0.017453293
+    for s in g.input.settings {
+        match s.code {
+            1 => { g.hour = std.f32.rem_euclid(s.x, 24.0) }
+            2 => { g.weather_kind = std.num.min(s.x.to_u32(), 3u32) }
+            3 => { g.me.go(s.x.to_f64(), s.y.to_f64()) }
+            4 => { g.me.yaw = s.x * rad }
+            _ => {}
+        }
+    }
     if g.input.hit('F') { g.me.fly = !g.me.fly }
     if g.input.hit('K') { g.weather_kind = (g.weather_kind + 1) % 4 }
     if g.input.held('T') { g.hour = std.f32.rem_euclid(g.hour + dt * 1.5, 24.0) }
@@ -100,6 +114,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     for id in g.world.gone {
         g.lamps.gone(id)
         g.trees.gone(mut g.renderer, id)
+        g.sounds.gone(id)
     }
     g.world.gone.clear()
     let light = engine.light_at(g.hour, g.weather)
@@ -109,5 +124,20 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     screens.Screens.shine(mut g.renderer, cam, light.night, screen_time)
     g.trees.shine(mut g.renderer, cam, light.night)
     g.renderer.draw(g.world, cam, g.hour, light, g.weather, dt)
+    g.sounds.update(audio.Facts {
+        x: cam.x, z: cam.z, yaw: cam.yaw
+        height: if g.me.fly { std.f32.max(cam.y.to_f32() - 16.0, 0.0) } else { 0.0 }
+        speed: if g.me.fly { 0.0 } else { g.me.speed() }
+        grounded: g.me.grounded && !g.me.fly
+        on_bike: false, pedalling: false, braking: false, bell: false
+        hour: g.hour, falling: g.weather.falling, snow_cover: g.weather.snow_cover, wet: g.weather.wet
+    }, dt)
+    g.report_in -= dt
+    if g.report_in <= 0.0 {
+        g.report_in = 0.25
+        let mode = if g.me.fly { "fly" } else { "walk" }
+        let line = "state=${g.hour},${g.me.x},${g.me.z},${g.me.yaw * 57.29578},${mode},${g.weather_kind},${g.world.awaiting(cam.x, cam.z)}"
+        engine.Host.page(line)
+    }
     g.input.next()
 }
