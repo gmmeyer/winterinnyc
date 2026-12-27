@@ -1,4 +1,5 @@
 // Sounds by number, played as voices the engine can steer.
+import { get } from './net'
 // A url ending "#loop=SECONDS" holds that much loop with PAD seconds of it repeated on either side
 // (tools/winter/web_sounds.py), so an encoder's lead-in can't put a gap in it.
 const PAD = 0.25
@@ -30,7 +31,7 @@ export class Sound {
     playing: [...this.voices.values()].map(v => `${v.name}:${v.gain.gain.value.toFixed(2)}`) } }
   setVolume(v: number) { this.volume = v; if (this.master) this.master.gain.value = v }
   private fetch(id: number) {
-    this.data[id] ??= fetch(this.base + this.urls[id]).then(r => { if (!r.ok) throw new Error(`${r.status}`); return r.arrayBuffer() }).then(b => this.context!.decodeAudioData(b)).then(b => (this.data[id] = b))
+    this.data[id] ??= get(this.base + this.urls[id]).then(r => r.arrayBuffer()).then(b => this.context!.decodeAudioData(b)).then(b => (this.data[id] = b))
       .catch(e => { console.warn(`no sound ${this.urls[id]}: ${e.message}`); return undefined as unknown as AudioBuffer })
   }
   load(url: string) {
