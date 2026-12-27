@@ -415,6 +415,7 @@ async function pocket(ok, [px, pz], seed, fps) {
     for (let k = 0; k < 8; k++) {
       const r = await p.run({ fps, seconds: 3, settle: true, walls: true, keys: ['W', ...(random() < 0.6 ? [16] : []), ...(random() < 0.3 ? [random() < 0.5 ? 'A' : 'D'] : [])] })
       const went = Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z)
+      if (r.errors.length) throw new Error(`the game stopped: ${r.errors[0]}`)
       walls += r.walls
       still = went < 0.3 ? still + 1 : 0
       if (still > worst) { worst = still; where = `${n(r.to.bx, 3)}, ${n(r.to.by, 3)}, ${n(r.to.bz, 3)} from ${start.map(v => n(v, 3))}` }
@@ -428,7 +429,7 @@ async function pocket(ok, [px, pz], seed, fps) {
       // (From further off E brings the bike, and E again gets on.)
       let on = await p.run({ fps, seconds: 1.2, steps: [[0.1, 'E']] })
       if (!on.to.bike) on = await p.run({ fps, seconds: 1.2, steps: [[0.1, 'E']] })
-      if (off.to.bike || far < 0.5 || !on.to.bike) { afoot++; where += ` (afoot: off ${!off.to.bike}, ${n(far)} m, on ${!!on.to.bike})` }
+      if (off.to.bike || far < 0.5 || !on.to.bike) { afoot++; if (afoot === 1) where += ` (afoot: off ${!off.to.bike}, ${n(far)} m, on ${!!on.to.bike})` }
       await p.run({ fps, seconds: 2.5, settle: true, keys: ['S', random() < 0.5 ? 'A' : 'D'] })
     }
   }

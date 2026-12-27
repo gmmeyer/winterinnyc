@@ -157,6 +157,11 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     let light = engine.light_at(g.hour, g.weather)
     g.me.draw(mut g.renderer, g.world, mut g.people, light.night, dt)
     g.quests.draw(mut g.renderer, g.world, mut g.people, g.me, g.places, light.night, dt)
+    if g.me.fly { g.people.meet(cam.x, cam.y - 1.66, cam.z, 0.0, 0.0) } else {
+        let (fx, fz) = bike.ahead(g.me.ride.yaw)
+        let reach: f32 = if g.me.on_bike { 0.5 } else { 0.0 }
+        g.people.meet(g.me.x, g.me.y, g.me.z, fx * reach, fz * reach)
+    }
     g.people.update(mut g.renderer, g.world, cam, g.hour, dt)
     g.lamps.shine(mut g.renderer, cam, light.night)
     g.cars.draw(mut g.renderer, g.traffic, cam, light.night)
