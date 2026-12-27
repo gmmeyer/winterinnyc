@@ -47,7 +47,7 @@ fn city_snow(base: Surface, v: V, exposure: f32, ledge: f32) -> Surface {
   s.rough = mix(s.rough, 0.83, snow);
   s.metal *= 1.0 - snow;
   s.glow *= 1.0 - snow;
-  s.normal = normalize(mix(s.normal, n, snow));
+  s.normal = normalize(mix(mix(s.normal, n, snow), vec3f(0, 1, 0), 0.58 * rim));
   if (snow > 0.5) { s.kind = K_SNOW; }
   return s;
 }

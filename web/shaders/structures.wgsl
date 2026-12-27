@@ -100,8 +100,13 @@ fn surface(v: V) -> Surface {
         let tint = 0.26 * (hash(vec2f(floor(board + 0.5), 3.7)) - 0.5) * visible(0.15, fp.x);
         let grain = noise(p * vec2f(16.0, 0.6));
         s.color = srgb(vec3f(0.50, 0.41, 0.33)) * (0.92 + tint + 0.18 * grain) * (1.0 - 0.55 * seam);
+        let bevel = sin(2.0 * PI * board) * seam * visible(0.025, fp.x);
+        s.normal = city_scan_normal(n, rel_dx, rel_dy, dx, dy, vec2f(0.28 * bevel, 0.0));
         s.rough = 0.76;
-        exposure = mix(0.32, 0.93, smoothstep(0.5, 1.9, abs(p.y))) * (0.73 + 0.27 * noise(p * 0.46));
+        let worn = noise(p * vec2f(0.56, 1.8));
+        let edge = smoothstep(0.32, 1.86, abs(p.y) + (worn - 0.5) * 0.48);
+        let fresh = smoothstep(0.42, 0.92, F.weather.y);
+        exposure = mix(0.17 + 0.12 * worn, 0.93, max(edge, fresh));
       } else if (palette == HIGH_BRIDGE) {
         let q = p / 0.20;
         let split = select(centered_stripes(q.y + 0.5, 0.075, fp.y / 0.20),
