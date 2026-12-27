@@ -54,7 +54,7 @@ fn hydrant(l: u64) -> Kit {
             k.pipe([v3(s * 0.16, 0.35, 0.02), v3(s * 0.15, 0.27, 0.035), v3(s * 0.125, 0.25, 0.045), v3(s * 0.105, 0.3, 0.05)], 0.005, 0.005, 5, false)
         }
     }
-    k.snow_round(o, [v3(0.152, 0.528, 0.0), v3(0.152, 0.532, 0.028), v3(0.135, 0.545, 0.055), v3(0.105, 0.602, 0.062), v3(0.07, 0.642, 0.075), v3(0.03, 0.735, 0.03), v3(0.0, 0.74, 0.045)], n)
+    k.snow_round(o, [v3(0.150, 0.528, 0.0), v3(0.150, 0.532, 0.04), v3(0.138, 0.535, 0.09), v3(0.118, 0.57, 0.095), v3(0.088, 0.63, 0.075), v3(0.05, 0.655, 0.085), v3(0.026, 0.735, 0.014), v3(0.0, 0.74, 0.016)], n)
     for q in 0..2u32 {
         let s: f32 = if q == 0 { 1.0 } else { -1.0 }
         k.snow_line([v3(s * 0.105, 0.434, 0.0), v3(s * 0.14, 0.45, 0.0), v3(s * 0.182, 0.448, 0.0)], 0.036, 0.035, 5)
@@ -106,7 +106,7 @@ fn basket(l: u64) -> Kit {
     let o = v3(0.0, 0.0, 0.0)
     let n = by(l, 28, 14, 8)
     k.open(0.75)
-    k.paint(IRON, 0.16, 0.34, 0.22)
+    k.paint(IRON, 0.13, 0.36, 0.22)
     if l < 2 {
         for q in 0..4u32 {
             let y: f32 = match q { 0 => 0.012, 1 => 0.4, 2 => 0.8, _ => 0.888 }
@@ -117,10 +117,10 @@ fn basket(l: u64) -> Kit {
         k.turned(o, [v2(0.226, 0.03), v2(0.0, 0.031)], n, false)
     }
     // A clear liner, slumped, full of cups and paper under the snow.
-    k.paint(RUBBER, 0.1, 0.1, 0.11)
+    k.paint(CANVAS, 0.36, 0.37, 0.38)
     k.turned(o, [v2(0.2, 0.03), v2(0.235, 0.35), v2(0.27, 0.7), v2(0.285, 0.8)], n, false)
     if l == 0 {
-        k.paint(RUBBER, 0.13, 0.13, 0.14)
+        k.paint(CANVAS, 0.36, 0.37, 0.38)
         k.turned(o, [v2(0.312, 0.8), v2(0.318, 0.86), v2(0.306, 0.905), v2(0.29, 0.895), v2(0.28, 0.74)], n, false)
         for q in 0..5u32 {
             let (s, c) = std.f32.sin_cos(q.to_f32() * 1.31 + 0.4)
@@ -142,7 +142,7 @@ fn basket(l: u64) -> Kit {
 fn basket_wire(l: u64) -> Kit {
     let k = Kit.new()
     k.open(0.7)
-    k.paint(IRON, 0.16, 0.34, 0.22)
+    k.paint(IRON, 0.13, 0.36, 0.22)
     if l > 0 {
         k.extra(1.0)
         k.turned(v3(0.0, 0.0, 0.0), [v2(0.23, 0.0), v2(0.3, 0.9)], by(l, 0, 16, 8), false)
@@ -158,7 +158,7 @@ fn basket_wire(l: u64) -> Kit {
             let (sa, ca) = std.f32.sin_cos((q / 2).to_f32() / wires.to_f32() * 6.2831853 + hand * s.to_f32() / 6.0 * 1.45)
             points.push(v3(sa * r, y, ca * r))
         }
-        k.pipe(points.view_of(), 0.0026, 0.0026, 3, false)
+        k.pipe(points.view_of(), 0.0034, 0.0034, 4, false)
     }
     k
 }

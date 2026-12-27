@@ -129,7 +129,7 @@ pub fn Props.new(mut r: engine.Renderer) -> Props needs { engine.Host } {
             if (phone && l == 0) || (kind == FAR_TOWER && l > 0) { continue }
             let parts: Vec<engine.Part> = []
             if is_sign {
-                parts.push(engine.Part { mesh: engine.upload(sign_model(kind, l)), material: if kind == SHOP + 2 { cut } else { sign } })
+                parts.push(engine.Part { mesh: engine.upload(sign_model(kind, l)), material: sign })
                 // A share of the sign's size, with room for what's in meters.
                 radius = 0.95
                 if kind == SHOP + 3 || kind >= AWNING && kind < STREET { center = v3(0.0, 0.5, 0.4) }
@@ -171,7 +171,7 @@ fn Kit.ball_round(k: Kit) -> (math.Vec3, f32) {
 }
 
 /// A number 0..1 from a prop's seed.
-priv fn salted(seed: f32, salt: f32) -> f32 { std.f32.fract(std.f32.sin(seed * 78.233 + salt * 12.9898) * 43758.547) }
+priv fn salted(seed: f32, salt: f32) -> f32 { std.f32.rem_euclid(std.f32.sin(seed * 78.233 + salt * 12.9898) * 43758.547, 1.0) }
 priv fn choose(x: f32, list: [[f32; 3]]) -> [f32; 3] { list[std.num.min((x * list.len().to_f32()).to_u64(), list.len() - 1)] }
 
 pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) {
@@ -223,7 +223,7 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
                 stand(mut out[STAIR], tinted(it, [0.05, 0.15, 0.10], std.f32.rem_euclid(yaw, 6.2831853) + if variant == 1 { 10.0 } else { 0.0 }))
                 for side in 0..2u32 {
                     glow.push(small_lamp(t, p, right.scale(2.06).add(front.scale(if side == 0 { 0.89 } else { -0.89 })).add(v3(0.0, 2.31, 0.0)),
-                        if variant == 1 { math.Vec3.new(1.2, 0.35, 0.25) } else { math.Vec3.new(0.7, 1.2, 0.8) }, 5.0))
+                        if variant == 1 { math.Vec3.new(1.0, 0.5, 0.4) } else { math.Vec3.new(0.62, 0.8, 0.62) }, 4.5))
                 }
             }
             10 => {
@@ -242,7 +242,7 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
             17 => {
                 let kind = std.num.clamp(variant, 0, 4).to_u64()
                 let name = std.f32.floor(extra + 0.01)
-                stand(mut out[SHOP + kind], engine.Inst { size: v3(width, height, width), data: [name + 64.0 * kind.to_f32(), width, height, 0.0], ..it })
+                stand(mut out[SHOP + kind], engine.Inst { pos: pos.add(front.scale(0.5)), size: v3(width, height, width), data: [name + 64.0 * kind.to_f32(), width, height, 0.0], ..it })
                 if kind == 0 && seed < 0.5 && !phone {
                     let n = std.f32.max(std.f32.round(width / 1.5), 1.0)
                     for k in 0..n.to_u32() {

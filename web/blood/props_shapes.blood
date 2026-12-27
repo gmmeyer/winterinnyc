@@ -298,8 +298,10 @@ pub fn Kit.snow(mut k: Kit, lo: math.Vec3, hi_x: f32, hi_z: f32, thick: f32, nx:
             let t = crowded(j, nz, ez)
             let a = rounded(s, ex)
             let b = rounded(t, ez)
-            let n = v3(s.signum() * a.y * b.x * 1.2, std.f32.max(a.x * b.x, 0.12), t.signum() * b.y * a.x * 1.2)
-            let _ = k.flake(v3(cx + s * hx, lo.y - 0.004, cz + t * hz), n, thick * a.x * b.x)
+            // From afar it's a slab: a mound with its only peak in the middle would show.
+            let rise = if nx < 4 { thick * 0.8 } else { thick * a.x * b.x }
+            let n = if nx < 4 { v3(0.0, 1.0, 0.0) } else { v3(s.signum() * a.y * b.x * 1.2, std.f32.max(a.x * b.x, 0.12), t.signum() * b.y * a.x * 1.2) }
+            let _ = k.flake(v3(cx + s * hx, lo.y - 0.004, cz + t * hz), n, rise)
         }
     }
     let row = nz + 1

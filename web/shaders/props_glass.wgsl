@@ -4,7 +4,7 @@ fn surface(v: V) -> Surface {
   let smear = noise(p * vec2f(1.6, 0.7)) * 0.6 + noise(p * vec2f(9.0, 3.0)) * 0.4;
   let height = min(v.uv.y, 3.0);
   let frost = smoothstep(0.75, 0.0, height * 1.5 + (fbm(p * 5.0) - 0.45) * 1.6) * smoothstep(0.2, 0.7, F.weather.x);
-  let stuck = smoothstep(0.66, 0.74, fbm(p * 3.0 + 9.0) + 0.16 * F.weather.y) * smoothstep(0.3, 0.8, F.weather.x);
+  let stuck = 0.7 * smoothstep(0.70, 0.86, fbm(p * 4.0 + 9.0) + 0.16 * F.weather.y) * smoothstep(0.3, 0.8, F.weather.x);
   let dots = mix(0.28, smoothstep(0.33, 0.27, length(fract(p / 0.04) - 0.5)), visible(0.04, pixel)) * band(v.uv.y, 1.28, 1.42, pixel);
   let edge = 1.0 - smoothstep(0.0, 0.012, v.uv.y);
   let snow = max(frost * 0.85, stuck);

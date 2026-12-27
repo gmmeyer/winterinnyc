@@ -13,7 +13,7 @@ const P_GREENS = 18; const P_LIT = 19; const P_STAIRS = 20; const P_HOLES = 21; 
 // How high snow stands at a place (times its thickness): it comes with the cover and piles up while it falls.
 fn snow_rise(world: vec3f) -> f32 {
   let cover = smoothstep(0.1, 0.85, F.weather.x) * (0.85 + 0.3 * F.weather.y);
-  return cover * (0.66 + 0.68 * (noise(world.xz * 1.7) * 0.45 + noise(world.xz * 6.0 + world.y) * 0.55));
+  return cover * (0.6 + 0.8 * (noise(world.xz * 1.7) * 0.35 + noise(world.xz * 6.0 + world.y) * 0.35 + noise(world.xz * 23.0) * 0.3));
 }
 fn deform(i: VIn, inst: Inst, time: f32, before: bool) -> Local {
   var p = i.p; let w = inst.data.w; let own = i.data.w; let kind = i32(i.data.x + 0.5);
@@ -44,16 +44,19 @@ fn stairwell(p0: vec3f, dir: vec3f, green: bool) -> array<vec3f, 2> {
   // The line of the steps' noses, then the step it falls on.
   let k_s = max((p0.y - (p0.x - top) * slope) / max(-(d.y - d.x * slope), 1e-3), 0.0);
   let k_x = select(1e3, (-2.0 - p0.x) / d.x, d.x < 0.0);
-  var k = min(k_z, k_s); var c = vec3f(0); let deep_wall = min(k_z, k_s) > k_x && p0.y + d.y * k_x > -0.35;
-  if (deep_wall) { k = k_x; }
-  let p = p0 + d * k;
-  if (deep_wall) { c = vec3f(0.35, 0.34, 0.32); }
-  else if (k_z < k_s) {
-    let tile = vec2f(p.x, p.y) / vec2f(0.15, 0.075);
-    c = vec3f(0.62, 0.62, 0.58) * (1.0 - 0.25 * max(step(0.93, fract(tile.x + 0.5 * modulo(floor(tile.y), 2.0))), step(0.88, fract(tile.y))));
-    let rail = abs(p.y - (p.x - top) * slope - 0.85);
-    c = mix(c, vec3f(0.35, 0.36, 0.37), step(rail, 0.03));
-  } else {
+  // Past the opening's end the way goes on under the street: a landing 2.5 m down and a tiled wall across it.
+  let k_f = (-2.5 - p0.y) / d.y; let k_b = select(1e3, (-4.4 - p0.x) / d.x, d.x < 0.0);
+  let lip = k_x < min(k_z, k_s) && p0.y + d.y * k_x > -0.35;
+  let k = select(min(min(k_z, k_b), min(k_s, k_f)), k_x, lip);
+  let p = p0 + d * k; var c = vec3f(0.35, 0.34, 0.32);
+  if (!lip && k == min(k_z, k_b)) {
+    let tile = vec2f(select(p.z, p.x, k_z < k_b), p.y) / vec2f(0.15, 0.075); let wide = k * 0.0016 / 0.075;
+    let joint = max(centered_stripes(tile.x + 0.5 * modulo(floor(tile.y), 2.0), 0.07, wide * 0.5), stripes(tile.y, 0.12, wide));
+    c = vec3f(0.62, 0.62, 0.58) * (1.0 - 0.3 * joint * visible(1.0, wide * 0.6));
+    if (k_z < k_b) { c = mix(c, vec3f(0.35, 0.36, 0.37), step(abs(p.y - max((p.x - top) * slope, -2.5) - 0.85), 0.025)); }
+    c = mix(c, vec3f(0.03, 0.14, 0.07), band(p.y, -0.92, -0.80, k * 0.0016));
+  } else if (!lip && k_f < k_s) { c = vec3f(0.2, 0.195, 0.185); }
+  else if (!lip) {
     let s = fract((top - p.x) / run);
     c = mix(vec3f(0.30, 0.295, 0.28), vec3f(0.17), smoothstep(0.70, 0.74, s));
     c = mix(c, vec3f(0.62, 0.5, 0.1), step(s, 0.13));
@@ -62,7 +65,7 @@ fn stairwell(p0: vec3f, dir: vec3f, green: bool) -> array<vec3f, 2> {
     c = mix(c, vec3f(0.7, 0.73, 0.77), lies * smoothstep(0.1, 0.5, F.weather.x));
   }
   let down = -p.y; let sky = exp(-down * 1.15);
-  let own = c * lamp * smoothstep(0.3, 2.2, down) * mix(0.10, 0.055, F.sun_color.w);
+  let own = c * lamp * smoothstep(0.3, 2.2, down) * mix(0.16, 0.045, F.sun_color.w);
   return array<vec3f, 2>(c * sky, own);
 }
 fn surface(v: V) -> Surface {
@@ -137,7 +140,7 @@ fn surface(v: V) -> Surface {
       // A lens over a grid of diodes.
       let q = uv * 85.0; let dots = mix(1.0, 0.55 + 0.9 * smoothstep(0.55, 0.15, length(fract(vec2f(v.local.x, v.local.y) * 85.0) - 0.5)), visible(0.012, pixel));
       s.color = tint * 0.05 + 0.012; s.rough = 0.18; s.kind = K_GLASS; dusting = 0.0;
-      s.glow = tint * select(0.0, dots * mix(2.6, 0.75, night), on); }
+      s.glow = tint * select(0.0, dots * mix(1.7, 0.6, night), on); }
     case P_WALK: {
       let since = fract(signal_phase(v.inst.w) - 0.5);
       let go = since < 0.18; let flash = since >= 0.18 && since < 0.40;
@@ -206,7 +209,7 @@ fn surface(v: V) -> Surface {
     s.color = mix(s.color, vec3f(0.42, 0.42, 0.41), crust * 0.5); s.rough = mix(s.rough, 0.9, crust); s.metal *= 1.0 - 0.8 * crust;
   }
   if (dusting > 0.0) {
-    let lies = snow_amount(n, v.world, dusting * smoothstep(0.2, 0.6, v.data.z));
+    let lies = snow_amount(n, v.world, dusting * smoothstep(0.2, 0.6, v.data.z)) * smoothstep(-0.25, 0.4, v.local.y + noise(v.world.xz * 9.0) * 0.3 - 0.15);
     s.color = mix(s.color, snow_color(v.world), lies); s.rough = mix(s.rough, 0.85, lies); s.metal *= 1.0 - lies; s.glow *= 1.0 - lies;
     if (lies > 0.5) { s.kind = K_SNOW; }
   }

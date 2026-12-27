@@ -141,13 +141,14 @@ fn shop_sign(kind: u32, l: u64) -> engine.Mesh {
         ridge(mut s, v3(0.0, 1.0, 0.14), v3(0.0, 0.01, 0.0), v3(0.0, 1.0, 1.0), v3(0.0, 0.01, 0.0), 0.065, 0.085, by(l, 8, 4, 1), steps)
         return s
     }
-    let deep: f32 = match kind { 0 => 0.08, 1 => 0.22, 2 => 0.03, _ => 0.015 }
+    // (Walls stand a few centimeters proud of where the tiles say.)
+    let deep: f32 = match kind { 0 => 0.12, 1 => 0.24, 2 => 0.1, _ => 0.09 }
     slab(mut s, lo, o, hi, v3(0.0, 0.0, deep), if kind == 2 { S_FASCIA } else { S_FACE }, if kind == 2 { S_FASCIA } else { S_EDGE }, false)
     if kind == 2 {
         // Letters with depth: the same cut-out, stacked.
         let layers = by(l, 9, 4, 1)
         for q in 0..layers {
-            let z = if layers == 1 { 0.1f32 } else { 0.045 + 0.075 * q.to_f32() / (layers - 1).to_f32() }
+            let z = if layers == 1 { 0.17f32 } else { 0.115 + 0.075 * q.to_f32() / (layers - 1).to_f32() }
             let g: f32 = if q + 1 == layers { 1.0 } else { 0.0 }
             let ids: [u32; 4] = [0, 0, 0, 0]
             for c in 0..4u64 {

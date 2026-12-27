@@ -90,8 +90,8 @@ fn surface(v: V) -> Surface {
     let code = floor(v.inst.x + 0.5); let name = modulo(code, 64.0); let kind = i32(floor(code / 64.0)); let size = v.inst.yz; let reach = v.inst.w;
     // The shop's colors: bold with light letters, light with bold ones, dark with yellow or light ones, yellow with red.
     let scheme = rnd(seed, 1.0); var hue = rnd(seed, 2.0);
-    hue = select(select(hue, 0.12, hue < 0.62), select(0.62, 0.0, hue < 0.25), hue < 0.5);
-    let bold = hsv(hue, mix(0.65, 0.88, rnd(seed, 3.0)), mix(0.36, 0.62, rnd(seed, 4.0))); let light = vec3f(0.90, 0.88, 0.81);
+    hue = select(select(hue, 0.12, hue < 0.62), select(0.59, 0.0, hue < 0.25), hue < 0.5);
+    let bold = hsv(hue, mix(0.6, 0.82, rnd(seed, 3.0)), mix(0.36, 0.62, rnd(seed, 4.0))); let light = vec3f(0.90, 0.88, 0.81);
     var face = bold; var ink = light; var rim = bold * 0.4;
     if (scheme > 0.42 && scheme <= 0.68) { face = light; ink = bold * 0.8; rim = light; }
     else if (scheme > 0.68 && scheme <= 0.88) { face = vec3f(0.10, 0.10, 0.11); ink = select(light, vec3f(0.96, 0.78, 0.24), rnd(seed, 5.0) < 0.5); rim = face; }
@@ -140,7 +140,7 @@ fn surface(v: V) -> Surface {
         // Gooseneck lamps over half the boards wash them from above (props.blood hangs them).
         if (kind == BOARD && seed < 0.5) {
           let count = max(round(size.x / 1.5), 1.0); let x = (fract(uv.x * count) - 0.5) * size.x / count; let y = (1.0 - uv.y) * size.y;
-          s.glow = s.color * vec3f(1.0, 0.80, 0.54) * night * 0.34 / (1.0 + 2.2 * x * x + 1.6 * y * y);
+          s.glow = s.color * vec3f(1.0, 0.80, 0.54) * night * 0.8 / (1.0 + 2.2 * x * x + 1.6 * y * y);
         }
       }
     } else if (part == S_EDGE) {
