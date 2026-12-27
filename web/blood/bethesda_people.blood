@@ -1,0 +1,5 @@
+/// Who is on Bethesda Terrace.
+namespace bethesda
+
+struct Folk { ready: bool = false }
+fn Folk.new() -> Folk { Folk {} }

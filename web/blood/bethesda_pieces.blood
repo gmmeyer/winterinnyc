@@ -1,0 +1,176 @@
+/// What Bethesda Terrace has many of: pierced balustrades, posts and piers with domes and urns, and the two banner poles by the water.
+namespace bethesda
+
+/// One panel of balustrade, MODULE long along x: a base, a plate pierced by a flower of eight petals in a ring, a coping with snow on it.
+/// detail 2: near; 1: a plain hole; 0: far, drawn as a pattern.
+fn rail_mesh(detail: u32) -> engine.Mesh {
+    let b = Build.new(detail == 2)
+    let h = MODULE * 0.5
+    let (lo, hi): (f32, f32) = (0.17, 0.72)
+    let a = v3(-h, 0.0, 0.0)
+    let c = v3(h, 0.0, 0.0)
+    if detail == 0 {
+        b.box(v3(-h, 0.0, -0.19), v3(h, 0.15, 0.19), SANDSTONE)
+        b.m.quad(v3(-h, lo - 0.05, 0.09), v3(h, lo - 0.05, 0.09), v3(h, hi, 0.09), v3(-h, hi, 0.09), SANDSTONE.c(), [T_PIERCED, 0.0, 0.0, 0.0])
+        b.m.quad(v3(h, lo - 0.05, -0.09), v3(-h, lo - 0.05, -0.09), v3(-h, hi, -0.09), v3(h, hi, -0.09), SANDSTONE.c(), [T_PIERCED, 0.0, 0.0, 0.0])
+        b.box(v3(-h, hi, -0.20), v3(h, 0.90, 0.20), SANDSTONE)
+        return move b.m
+    }
+    // (z from +0.2, the right of the path, over to the left.)
+    b.sweep([a, c], [(0.20, -0.02), (0.20, 0.10), (0.16, 0.15), (0.09, lo)], SANDSTONE, false)
+    b.sweep([a, c], [(-0.09, lo), (-0.16, 0.15), (-0.20, 0.10), (-0.20, -0.02)], SANDSTONE, false)
+    b.sweep([a, c], [(0.09, hi), (0.15, 0.74), (0.21, 0.77), (0.215, 0.83), (0.19, 0.875), (0.10, 0.90), (-0.10, 0.90), (-0.19, 0.875), (-0.215, 0.83), (-0.21, 0.77), (-0.15, 0.74), (-0.09, hi)], SANDSTONE, false)
+    let n: u32 = if detail == 2 { 32 } else { 8 }
+    let my = (lo + hi) * 0.5
+    let plate = Paint { snow: 0.25, ..SANDSTONE }
+    let shade = Paint { open: 0.55, snow: 0.6, ..SANDSTONE }
+    for k in 0..n {
+        let hole: [(f32, f32); 2] = [(0.0, 0.0), (0.0, 0.0)]
+        let edge: [(f32, f32); 2] = [(0.0, 0.0), (0.0, 0.0)]
+        for i in 0..2u64 {
+            let t = (k + i.to_u32()).to_f32() / n.to_f32() * 6.2831853
+            let (s, cs) = std.f32.sin_cos(t)
+            // Four lobes.
+            let r: f32 = if detail == 2 { 0.165 + 0.075 * std.f32.abs(std.f32.sin(2.0 * t)) } else { 0.215 }
+            hole[i] = (cs * r, my + s * r)
+            let reach = std.f32.min(h / std.f32.max(std.f32.abs(cs), 1e-5), (hi - lo) * 0.5 / std.f32.max(std.f32.abs(s), 1e-5))
+            edge[i] = (cs * reach, my + s * reach)
+        }
+        for z in [0.09f32, -0.09] { b.face(v3(hole[0].0, hole[0].1, z), v3(edge[0].0, edge[0].1, z), v3(edge[1].0, edge[1].1, z), v3(hole[1].0, hole[1].1, z), v3(0.0, 0.0, z), plate) }
+        b.face(v3(hole[0].0, hole[0].1, 0.09), v3(hole[1].0, hole[1].1, 0.09), v3(hole[1].0, hole[1].1, -0.09), v3(hole[0].0, hole[0].1, -0.09), v3(-hole[0].0, my - hole[0].1, 0.0), shade)
+    }
+    if detail == 2 {
+        // The flower: a boss held by a cross.
+        b.box(v3(-0.18, my - 0.022, -0.045), v3(0.18, my + 0.022, 0.045), plate)
+        b.box(v3(-0.022, my - 0.18, -0.045), v3(0.022, my + 0.18, 0.045), plate)
+        for z in [-1.0f32, 1.0] {
+            for k in 0..8u32 {
+                let (s0, c0) = std.f32.sin_cos(k.to_f32() * 0.7853982)
+                let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() * 0.7853982)
+                b.face(v3(0.0, my, z * 0.085), v3(c0 * 0.075, my + s0 * 0.075, z * 0.05), v3(c1 * 0.075, my + s1 * 0.075, z * 0.05), v3(0.0, my, z * 0.085), v3(0.0, 0.0, z), plate)
+            }
+        }
+    }
+    // The snow on it: the same at both ends, so panels meet.
+    let points: Vec<math.Vec3> = []
+    let rows: u32 = if detail == 2 { 6 } else { 1 }
+    for k in 0..=rows {
+        let t = k.to_f32() / rows.to_f32()
+        let bump = 1.0 + 0.16 * std.f32.sin(t * 6.2831853) + 0.07 * std.f32.sin(t * 18.849556)
+        for j in 0..6u32 {
+            let s = j.to_f32() / 2.5 - 1.0
+            points.push(v3(-h + MODULE * t, 0.885 + 0.115 * std.f32.sqrt(std.f32.max(1.0 - s * s * s * s, 0.0)) * bump, s * 0.19 * (1.0 + 0.05 * std.f32.cos(t * 6.2831853 + s))))
+        }
+    }
+    b.sheet(points.view_of(), 6, v3(0.0, 1.0, 0.0), Paint { rise: 0.115, ..SNOW })
+    move b.m
+}
+
+const SQUARE_TURN: f32 = 0.7853982
+/// Four-sided stone by its half widths instead of its corners' radii.
+fn Build.square(mut b: Build, at: math.Vec3, profile: [(f32, f32)], paint: Paint) {
+    let wide: Vec<(f32, f32)> = []
+    for (r, y) in profile { wide.push((r * 1.4142136, y)) }
+    b.lathe(at, wide.view_of(), 4, SQUARE_TURN, paint)
+}
+fn pier_mesh(kind: u64, fine: bool) -> engine.Mesh {
+    let b = Build.new(fine)
+    let o = math.Vec3.ZERO
+    let round: u32 = if fine { 20 } else { 8 }
+    match kind {
+        POST => {
+            b.square(o, [(0.32, -0.05), (0.32, 0.18), (0.28, 0.22), (0.27, 0.27), (0.27, 0.88), (0.31, 0.92), (0.345, 0.96), (0.345, 1.03), (0.31, 1.05)], SANDSTONE)
+            b.lathe(o, [(0.36, 1.05), (0.35, 1.10), (0.29, 1.21), (0.18, 1.30), (0.10, 1.34), (0.07, 1.36), (0.075, 1.40), (0.05, 1.43), (0.0, 1.44)], 8, EIGHTH, SANDSTONE)
+            b.lathe(o, [(0.35, 1.075), (0.345, 1.15), (0.27, 1.28), (0.16, 1.37), (0.09, 1.42), (0.08, 1.47), (0.0, 1.50)], round, 0.0, Paint { rise: 0.07, ..SNOW }, true)
+        }
+        PIER | URN => {
+            let g: f32 = if kind == PIER { 1.0 } else { 1.12 }
+            let shaft = 0.50 * g
+            b.square(o, [(0.63 * g, -0.05), (0.63 * g, 0.26), (0.59 * g, 0.31), (0.57 * g, 0.38), (0.53 * g, 0.42), (shaft, 0.46), (shaft, 1.42 * g), (0.52 * g, 1.45 * g), (0.52 * g, 1.50 * g), (0.60 * g, 1.56 * g), (0.68 * g, 1.60 * g), (0.68 * g, 1.71 * g), (0.62 * g, 1.75 * g)], SANDSTONE)
+            // On each face a framed panel with a hanging bunch of leaves, carved.
+            for k in 0..4u32 {
+                let (s, c) = std.f32.sin_cos(k.to_f32() * 1.5707963)
+                let out = v3(s, 0.0, c)
+                let ax = v3(c, 0.0, -s)
+                let (y0, y1): (f32, f32) = (0.56, 1.36 * g)
+                let w = 0.33 * g
+                let e = shaft + 0.004
+                b.face(ax.scale(-w).add(out.scale(e)).add(v3(0.0, y0, 0.0)), ax.scale(w).add(out.scale(e)).add(v3(0.0, y0, 0.0)), ax.scale(w).add(out.scale(e)).add(v3(0.0, y1, 0.0)), ax.scale(-w).add(out.scale(e)).add(v3(0.0, y1, 0.0)), out, Paint { own: 4.0, open: 0.85, snow: 0.0, ..CARVED })
+                if fine {
+                    let q = [ax.scale(-w).add(v3(0.0, y0, 0.0)), ax.scale(w).add(v3(0.0, y0, 0.0)), ax.scale(w).add(v3(0.0, y1, 0.0)), ax.scale(-w).add(v3(0.0, y1, 0.0))]
+                    for j in 0..4u64 { b.m.tube(q[j].add(out.scale(shaft)), q[(j + 1) % 4].add(out.scale(shaft)), 0.032, 0.032, 6, SANDSTONE.c(), SANDSTONE.d()) }
+                }
+            }
+            if kind == PIER {
+                b.lathe(o, [(0.74, 1.74), (0.74, 1.80), (0.70, 1.84), (0.64, 1.95), (0.50, 2.10), (0.32, 2.19), (0.19, 2.23), (0.13, 2.25), (0.12, 2.29), (0.16, 2.33), (0.155, 2.39), (0.10, 2.44), (0.0, 2.46)], 8, EIGHTH, SANDSTONE)
+                b.lathe(o, [(0.72, 1.80), (0.735, 1.90), (0.68, 2.03), (0.53, 2.18), (0.36, 2.28), (0.22, 2.335), (0.17, 2.40), (0.15, 2.47), (0.08, 2.52), (0.0, 2.53)], round, 0.0, Paint { rise: 0.10, ..SNOW }, true)
+            } else {
+                b.square(o, [(0.60, 1.95), (0.56, 2.02), (0.40, 2.12), (0.30, 2.15), (0.27, 2.24), (0.30, 2.28)], SANDSTONE)
+                // The urn, heaped with fruit under the snow.
+                b.lathe(o, [(0.24, 2.26), (0.13, 2.34), (0.10, 2.42), (0.14, 2.48), (0.30, 2.58), (0.40, 2.72), (0.42, 2.84), (0.37, 2.92), (0.40, 2.95), (0.38, 2.99), (0.20, 3.02)], round, 0.0, Paint { own: 5.0, ..CARVED }, true)
+                b.lathe(o, [(0.34, 2.97), (0.33, 3.08), (0.25, 3.20), (0.14, 3.28), (0.0, 3.31)], round, 0.0, SANDSTONE, true)
+                b.lathe(o, [(0.385, 2.985), (0.38, 3.07), (0.30, 3.22), (0.17, 3.33), (0.0, 3.375)], round, 0.0, Paint { rise: 0.08, ..SNOW }, true)
+                b.lathe(o, [(0.78, 1.955), (0.74, 2.01), (0.56, 2.11), (0.42, 2.17), (0.36, 2.18)], 8, SQUARE_TURN, Paint { rise: 0.07, ..SNOW }, true)
+            }
+        }
+        _ => {
+            b.square(o, [(0.25, 0.0), (0.25, 0.14), (0.20, 0.18), (0.20, 0.82), (0.25, 0.88), (0.27, 0.92), (0.27, 0.98), (0.22, 1.0)], SANDSTONE)
+            b.lathe(o, [(0.27, 1.0), (0.24, 1.08), (0.12, 1.14), (0.07, 1.22), (0.12, 1.30), (0.14, 1.38), (0.10, 1.48), (0.04, 1.56), (0.0, 1.62)], if fine { 12 } else { 6 }, 0.0, SANDSTONE, true)
+            b.lathe(o, [(0.27, 1.01), (0.255, 1.10), (0.15, 1.17), (0.09, 1.21)], round, 0.0, Paint { rise: 0.05, ..SNOW }, true)
+        }
+    }
+    move b.m
+}
+
+/// A pole by the water: a stone foot, a slim mast, a cross-arm with a forked banner, and an iron flower over it all.
+fn mast_mesh(fine: bool) -> engine.Mesh {
+    let b = Build.new(fine)
+    let o = math.Vec3.ZERO
+    let n: u32 = if fine { 12 } else { 6 }
+    b.lathe(o, [(0.62, -0.1), (0.62, 0.22), (0.55, 0.28), (0.48, 0.34), (0.44, 0.40), (0.44, 0.98), (0.50, 1.04), (0.54, 1.10), (0.54, 1.18), (0.40, 1.24), (0.24, 1.30)], 8, EIGHTH, SANDSTONE)
+    b.lathe(o, [(0.55, 1.17), (0.52, 1.25), (0.36, 1.31), (0.20, 1.36)], n, 0.0, Paint { rise: 0.06, ..SNOW }, true)
+    b.lathe(o, [(0.22, 1.28), (0.16, 1.36), (0.19, 1.44), (0.12, 1.56), (0.09, 1.9), (0.12, 1.96), (0.12, 2.04), (0.075, 2.10), (0.062, 8.35), (0.10, 8.42), (0.10, 8.52), (0.045, 8.60), (0.03, 9.2)], n, 0.0, IRON, true)
+    b.m.tube(v3(-0.62, 7.95, 0.0), v3(0.62, 7.95, 0.0), 0.028, 0.028, 6, IRON.c(), IRON.d())
+    if fine {
+        for s in [-1.0f32, 1.0] {
+            b.m.tube(v3(s * 0.62, 7.95, 0.0), v3(s * 0.70, 8.08, 0.0), 0.03, 0.01, 5, IRON.c(), IRON.d())
+            b.m.tube(v3(s * 0.40, 7.95, 0.0), v3(s * 0.06, 8.32, 0.0), 0.014, 0.014, 5, IRON.c(), IRON.d())
+        }
+        // The iron flower: scrolls to four sides, a spear.
+        for k in 0..4u32 {
+            let (s, c) = std.f32.sin_cos(k.to_f32() * 1.5707963)
+            for (y, size) in [(8.75f32, 0.24f32), (9.05, 0.17)] {
+                let last = v3(0.0, y, 0.0)
+                for j in 1..=9u32 {
+                    let t = j.to_f32() / 9.0
+                    let (sa, ca) = std.f32.sin_cos(-0.6 + t * 4.6)
+                    let r = size * (0.62 - 0.34 * t)
+                    let q = v3(c * (size * 0.62 + ca * r * 0.8), y + size * 0.5 + sa * r, s * (size * 0.62 + ca * r * 0.8))
+                    b.m.tube(last, q, 0.012, 0.011, 4, IRON.c(), IRON.d())
+                    last = q
+                }
+            }
+        }
+        b.lathe(v3(0.0, 9.2, 0.0), [(0.03, 0.0), (0.06, 0.05), (0.02, 0.10), (0.055, 0.18), (0.0, 0.42)], 6, 0.0, IRON)
+    }
+    // The banner, down from the arm, forked at its foot; the wind moves it (data.w: how free it hangs).
+    let (nx, ny): (u64, u64) = if fine { (6, 14) } else { (2, 4) }
+    for side in [-1.0f32, 1.0] {
+        let first = b.m.count()
+        for j in 0..=ny {
+            for i in 0..=nx {
+                let (u, v) = (i.to_f32() / nx.to_f32() * 2.0 - 1.0, j.to_f32() / ny.to_f32())
+                let fork = 0.62 * (1.0 - std.f32.abs(u)) * std.f32.smoothstep(0.70, 1.0, v)
+                let at = v3(u * 0.44 * (1.0 - 0.08 * v), 7.92 - v * 2.9 + fork, 0.03 * std.f32.sin(v * 5.0 + u * 2.0) + side * 0.002)
+                let _ = b.corner(at, v3(0.0, 0.0, side), u, v, Paint { color: [0.72, 0.13, 0.12], tag: T_BANNER, snow: 0.0, own: v })
+            }
+        }
+        let wide = (nx + 1).to_u32()
+        for j in 0..ny.to_u32() { for i in 0..nx.to_u32() {
+            let p = first + j * wide + i
+            let q = p + wide
+            if side > 0.0 { b.m.tri(p, q, q + 1); b.m.tri(p, q + 1, p + 1) } else { b.m.tri(p, q + 1, q); b.m.tri(p, p + 1, q + 1) }
+        } }
+    }
+    move b.m
+}

@@ -1,0 +1,148 @@
+/// Room for Bethesda Terrace (bethesda.blood) in the city's tile: the snowfield it lay under is cut away along the plaza's edges and the
+/// stairs down from the Mall, and the block of concrete that stood across 72nd Street's drive goes, with the snowbanks on what's now stone.
+namespace unpack
+
+/// The fountain's middle, and the way of the terrace: u goes along its front (east), w from the Lake to the Mall (south).
+pub const BETHESDA_X: f64 = 1236.75
+pub const BETHESDA_Z: f64 = -1813.25
+/// (cos, sin) of 16.5 degrees.
+pub const BETHESDA_C: f32 = 0.958820
+pub const BETHESDA_S: f32 = 0.284015
+/// Its tile, the only one it touches.
+const BETHESDA_I: i32 = 2
+const BETHESDA_J: i32 = -4
+/// The round bays by the fountain (radius), and rectangles (u, w to u, w).
+pub const BETHESDA_ROUND: f32 = 27.6
+pub const BETHESDA_CUTS: [[f32; 4]; 2] = [[-24.0, -25.0, 24.0, 69.0], [-5.6, 81.0, 5.6, 105.2]]
+
+/// Whether a point (from the fountain's middle, along the terrace) is on the terrace, with a margin.
+pub fn on_bethesda(u: f32, w: f32, more: f32) -> bool {
+    if u * u + w * w < (BETHESDA_ROUND + more) * (BETHESDA_ROUND + more) { return true }
+    for r in BETHESDA_CUTS { if u > r[0] - more && u < r[2] + more && w > r[1] - more && w < r[3] + more { return true } }
+    false
+}
+
+/// A corner while it's being cut: x, y, z in quanta, four uvs, u and w.
+@derive(Copy)
+struct Corner { at: [f32; 7], u: f32, w: f32 }
+priv fn Corner.toward(a: Corner, b: Corner, k: f32) -> Corner {
+    let c = a
+    for i in 0..7u64 { c.at[i] = a.at[i] + (b.at[i] - a.at[i]) * k }
+    c.u = a.u + (b.u - a.u) * k
+    c.w = a.w + (b.w - a.w) * k
+    c
+}
+/// The part of a polygon on one side of the line a u + b w = c: (what's under it, what's over).
+priv fn split(p: Vec<Corner>, a: f32, b: f32, c: f32) -> (Vec<Corner>, Vec<Corner>) {
+    let under: Vec<Corner> = []
+    let over: Vec<Corner> = []
+    let n = p.len()
+    for k in 0..n {
+        let (s, t) = (p[k], p[(k + 1) % n])
+        let ds = a * s.u + b * s.w - c
+        let dt = a * t.u + b * t.w - c
+        if ds <= 0.0 { under.push(s) }
+        if ds >= 0.0 { over.push(s) }
+        if ds < 0.0 && dt > 0.0 || ds > 0.0 && dt < 0.0 {
+            let m = s.toward(t, ds / (ds - dt))
+            under.push(m)
+            over.push(m)
+        }
+    }
+    (under, over)
+}
+
+struct Carved { table: Vec<f32>, indices: Vec<u8> }
+/// Cuts the tile, if it's that one. New corners go to the end of `vertices`, in chunks of their own at the end of the table.
+priv fn carve_bethesda(data: [u8], table: [f32], mut vertices: Vec<u32>, index_at: u64, ni: u64, i: i32, j: i32, size: f32) -> Option<Carved> {
+    if i != BETHESDA_I || j != BETHESDA_J || size != 500.0 { return .None }
+    let ox = (i.to_f64() * 500.0 - BETHESDA_X).to_f32()
+    let oz = (j.to_f64() * 500.0 - BETHESDA_Z).to_f32()
+    let indices: Vec<u8> = Vec.with_capacity<u8>(ni * 2 + 8192)
+    for k in 0..ni * 2 { indices.push(data[index_at + k]) }
+    let rows: Vec<f32> = table.to_vec()
+    // Every shape as lines with their insides under them.
+    let shapes: Vec<Vec<[f32; 3]>> = []
+    for r in BETHESDA_CUTS { shapes.push([[-1.0, 0.0, -r[0]], [1.0, 0.0, r[2]], [0.0, -1.0, -r[1]], [0.0, 1.0, r[3]]]) }
+    let round: Vec<[f32; 3]> = []
+    for k in 0..24 {
+        let (s, c) = std.f32.sin_cos((k.to_f32() + 0.5) * 0.26179939)
+        round.push([c, s, BETHESDA_ROUND * 0.991445])
+    }
+    shapes.push(round)
+    for c in 0..table.len() / 16 {
+        let t = c * 16
+        let kind = table[t].to_bits()
+        if kind != engine.KIND_GROUND && kind != engine.KIND_STRUCTURES && kind != 20 { continue }
+        let first = table[t + 1].to_bits().to_u64()
+        let base = table[t + 2].to_bits().to_u64()
+        let count = table[t + 3].to_bits().to_u64()
+        let q = table[t + 7]
+        let from = vertices.len() / 6
+        let new_first = indices.len() / 2
+        for f in 0..count / 3 {
+            let p: Vec<Corner> = []
+            let word: [u32; 3] = [0, 0, 0]
+            for k in 0..3u64 {
+                let v = (base + u16_at(data, index_at + (first + f * 3 + k) * 2).to_u64()) * 6
+                let (x, y, z) = ((vertices[v] & 65535).to_f32(), (vertices[v] >> 16).to_f32(), (vertices[v + 1] & 65535).to_f32())
+                word[k] = vertices[v + 1] >> 16
+                let gx = table[t + 4] + x * q + ox
+                let gz = table[t + 6] + z * q + oz
+                p.push(Corner { at: [x, y, z, f32.from_bits(vertices[v + 2]), f32.from_bits(vertices[v + 3]), f32.from_bits(vertices[v + 4]), f32.from_bits(vertices[v + 5])]
+                    u: gx * BETHESDA_C + gz * BETHESDA_S, w: gz * BETHESDA_C - gx * BETHESDA_S })
+            }
+            let near = false
+            let (u0, u1) = (std.f32.min(p[0].u, std.f32.min(p[1].u, p[2].u)), std.f32.max(p[0].u, std.f32.max(p[1].u, p[2].u)))
+            let (w0, w1) = (std.f32.min(p[0].w, std.f32.min(p[1].w, p[2].w)), std.f32.max(p[0].w, std.f32.max(p[1].w, p[2].w)))
+            if u1 < -29.0 || u0 > 29.0 || w1 < -29.0 || w0 > 106.0 { continue }
+            let gone = false
+            if kind == engine.KIND_STRUCTURES {
+                // The false block on the drive (22.6 m), and the sides and bottom of the deck, which are ours.
+                let high = std.f32.max(p[0].at[1], std.f32.max(p[1].at[1], p[2].at[1])) * q + table[t + 5]
+                gone = w0 > 60.0 && w1 < 90.0 && (high > 22.3 || f32.from_bits(vertices[(base + u16_at(data, index_at + (first + f * 3) * 2).to_u64()) * 6 + 4]) > 5.5)
+            } else if kind == 20 {
+                gone = on_bethesda((u0 + u1) * 0.5, (w0 + w1) * 0.5, 0.6)
+            } else {
+                let left: Vec<Vec<Corner>> = [p]
+                for shape in shapes {
+                    let next: Vec<Vec<Corner>> = []
+                    for piece in left {
+                        let inside = piece.clone()
+                        let out: Vec<Vec<Corner>> = []
+                        for l in shape {
+                            if inside.len() < 3 { break }
+                            let (under, over) = split(inside, l[0], l[1], l[2])
+                            if over.len() >= 3 { out.push(move over) }
+                            inside = move under
+                        }
+                        // (Whole again where it isn't touched.)
+                        if inside.len() < 3 { next.push(piece.clone()) } else { gone = true; for o in move out { next.push(move o) } }
+                    }
+                    left = move next
+                }
+                if gone {
+                    for piece in left {
+                        let v0 = vertices.len() / 6 - from
+                        for v in piece {
+                            vertices.push(std.f32.round(v.at[0]).to_u32() | (std.f32.round(v.at[1]).to_u32() << 16))
+                            vertices.push(std.f32.round(v.at[2]).to_u32() | (word[0] << 16))
+                            for k in 3..7u64 { vertices.push(v.at[k].to_bits()) }
+                        }
+                        for k in 1..piece.len() - 1 { for v in [v0, v0 + k, v0 + k + 1] { indices.push((v & 255).to_u8()); indices.push((v >> 8).to_u8()) } }
+                    }
+                }
+            }
+            if gone { for k in 0..6u64 { indices[(first + f * 3) * 2 + k] = indices[first * 2 + k % 2] } }
+        }
+        let made = indices.len() / 2 - new_first
+        if made == 0 { continue }
+        for k in 0..16u64 { rows.push(table[t + k]) }
+        let r = rows.len() - 16
+        rows[r + 1] = f32.from_bits(new_first.to_u32())
+        rows[r + 2] = f32.from_bits(from.to_u32())
+        rows[r + 3] = f32.from_bits(made.to_u32())
+    }
+    if indices.len() % 4 != 0 { indices.push(0); indices.push(0) }
+    .Some(Carved { table: rows, indices })
+}

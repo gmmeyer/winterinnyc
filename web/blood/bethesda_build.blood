@@ -1,0 +1,317 @@
+/// The mason's tools for Bethesda Terrace: walls swept along a path, turned and many-sided stone, arches, steps, drifts, and the triangles that
+/// are solid, put down together. Faces find their own way round from the side they're seen from.
+///
+/// What the material (shaders/bethesda.wgsl) reads: color's alpha is the share of the sky a corner sees; data is what it's made of (T_*), how open
+/// to falling snow, how high (m) snow lifts it, and a number of the kind's own.
+namespace bethesda
+
+const T_SANDSTONE: f32 = 1.0
+const T_GRANITE: f32 = 2.0
+const T_CARVED: f32 = 3.0
+const T_FLOOR: f32 = 4.0
+const T_POOL: f32 = 5.0
+const T_CEILING: f32 = 6.0
+const T_NICHE: f32 = 7.0
+const T_SNOW: f32 = 8.0
+const T_ICE: f32 = 9.0
+const T_IRON: f32 = 10.0
+const T_BANNER: f32 = 11.0
+const T_LAMP: f32 = 12.0
+const T_TREAD: f32 = 13.0
+const T_GILT: f32 = 14.0
+const T_BRONZE: f32 = 15.0
+const T_PIERCED: f32 = 16.0
+
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+
+@derive(Copy)
+struct Paint { color: [f32; 3], tag: f32, open: f32 = 1.0, snow: f32 = 1.0, rise: f32 = 0.0, own: f32 = 0.0 }
+fn Paint.c(p: Paint) -> [f32; 4] { [p.color[0], p.color[1], p.color[2], p.open] }
+fn Paint.d(p: Paint) -> [f32; 4] { [p.tag, p.snow, p.rise, p.own] }
+const SANDSTONE: Paint = Paint { color: [0.635, 0.555, 0.445], tag: T_SANDSTONE }
+const CARVED: Paint = Paint { color: [0.66, 0.58, 0.465], tag: T_CARVED }
+const SNOW: Paint = Paint { color: [0.9, 0.92, 0.95], tag: T_SNOW }
+const IRON: Paint = Paint { color: [0.07, 0.075, 0.075], tag: T_IRON }
+
+struct Build { m: engine.Mesh, solid: Vec<([math.Vec3; 3], u32)>, fine: bool }
+fn Build.new(fine: bool) -> Build { Build { m: engine.Mesh.new(), solid: [], fine } }
+
+/// Ground codes (see player.tread): pavers to walk on, and walls.
+const PAVED: u32 = engine.KIND_STRUCTURES | (21 << 8)
+const PACKED: u32 = engine.KIND_STRUCTURES | (2 << 8)
+fn Build.hit(mut b: Build, p: math.Vec3, q: math.Vec3, r: math.Vec3, s: math.Vec3, what: u32) {
+    b.solid.push(([p, q, r], what))
+    b.solid.push(([p, r, s], what))
+}
+/// Walls round a box, and its top, that nobody walks through.
+fn Build.hit_box(mut b: Build, lo: math.Vec3, hi: math.Vec3) {
+    let c = [v3(lo.x, 0.0, lo.z), v3(hi.x, 0.0, lo.z), v3(hi.x, 0.0, hi.z), v3(lo.x, 0.0, hi.z)]
+    for k in 0..4u64 {
+        let (p, q) = (c[k], c[(k + 1) % 4])
+        b.hit(v3(p.x, lo.y, p.z), v3(q.x, lo.y, q.z), v3(q.x, hi.y, q.z), v3(p.x, hi.y, p.z), PAVED)
+    }
+    b.hit(v3(lo.x, hi.y, lo.z), v3(hi.x, hi.y, lo.z), v3(hi.x, hi.y, hi.z), v3(lo.x, hi.y, hi.z), PAVED)
+}
+/// A wall along a line, its top at a's and b's height, `deep` down from there, `half` to either side.
+fn Build.hit_wall(mut b: Build, p: math.Vec3, q: math.Vec3, half: f32, deep: f32) {
+    let along = v3(q.x - p.x, 0.0, q.z - p.z).normalize_or_zero()
+    let out = v3(-along.z * half, 0.0, along.x * half)
+    let down = v3(0.0, deep, 0.0)
+    for s in [-1.0f32, 1.0] {
+        let (e, f) = (p.add(out.scale(s)), q.add(out.scale(s)))
+        b.hit(e.sub(down), f.sub(down), f, e, PAVED)
+    }
+    for e in [p, q] { b.hit(e.add(out).sub(down), e.sub(out).sub(down), e.sub(out), e.add(out), PAVED) }
+    b.hit(p.add(out), q.add(out), q.sub(out), p.sub(out), PAVED)
+}
+
+/// A flat face seen from the side `toward` points to.
+fn Build.face(mut b: Build, p: math.Vec3, q: math.Vec3, r: math.Vec3, s: math.Vec3, toward: math.Vec3, paint: Paint) {
+    let n = q.sub(p).cross(s.sub(p))
+    if n.dot(toward) >= 0.0 { b.m.quad(p, q, r, s, paint.c(), paint.d()) } else { b.m.quad(q, p, s, r, paint.c(), paint.d()) }
+}
+fn Build.box(mut b: Build, lo: math.Vec3, hi: math.Vec3, paint: Paint) { b.m.box(lo, hi, paint.c(), paint.d()) }
+fn Build.corner(mut b: Build, p: math.Vec3, n: math.Vec3, u: f32, v: f32, paint: Paint) -> u32 { b.m.add(engine.Vertex { p, n, u, v, color: paint.c(), data: paint.d() }) }
+
+/// A profile (out to the right, up) drawn along a path: up the right side, over the top and down the left. Corners are mitred, gentle bends smooth.
+fn Build.sweep(mut b: Build, path: [math.Vec3], profile: [(f32, f32)], paint: Paint, caps: bool = true) {
+    let n = path.len()
+    let rights: Vec<math.Vec3> = []
+    for k in 0..n - 1 {
+        let d = v3(path[k + 1].x - path[k].x, 0.0, path[k + 1].z - path[k].z).normalize_or_zero()
+        rights.push(v3(-d.z, 0.0, d.x))
+    }
+    let along: f32 = 0.0
+    for k in 0..n - 1 {
+        let (a, c) = (path[k], path[k + 1])
+        let tangent = c.sub(a).normalize_or_zero()
+        let before = if k > 0 { rights[k - 1] } else { rights[k] }
+        let after = if k + 2 < n { rights[k + 1] } else { rights[k] }
+        let here = rights[k]
+        let ends = [before.add(here), after.add(here)]
+        let miter = [here, here]
+        let shade = [here, here]
+        for e in 0..2u64 {
+            let mid = ends[e].normalize_or_zero()
+            miter[e] = mid.scale(1.0 / std.f32.max(mid.dot(here), 0.4))
+            if mid.dot(here) > 0.94 { shade[e] = mid }
+        }
+        let long = c.sub(a).length()
+        for j in 0..profile.len() - 1 {
+            let (o0, h0) = profile[j]
+            let (o1, h1) = profile[j + 1]
+            let id: [u32; 4] = [0, 0, 0, 0]
+            for i in 0..4u64 {
+                let e: u64 = if i == 1 || i == 2 { 1 } else { 0 }
+                let (o, h) = if i < 2 { (o0, h0) } else { (o1, h1) }
+                let flat = shade[e].scale(h1 - h0).add(v3(0.0, o0 - o1, 0.0))
+                let nn = flat.sub(tangent.scale(flat.dot(tangent))).normalize_or_zero()
+                let at = (if e == 0 { a } else { c }).add(miter[e].scale(o)).add(v3(0.0, h, 0.0))
+                id[i] = b.corner(at, nn, along + long * e.to_f32(), h, paint)
+            }
+            b.m.tri(id[0], id[1], id[2])
+            b.m.tri(id[0], id[2], id[3])
+        }
+        along += long
+    }
+    if caps {
+        for e in 0..2u64 {
+            let at = if e == 0 { path[0] } else { path[n - 1] }
+            let right = if e == 0 { rights[0] } else { rights[n - 2] }
+            let toward = if e == 0 { path[0].sub(path[1]).normalize_or_zero() } else { path[n - 1].sub(path[n - 2]).normalize_or_zero() }
+            let (o0, h0) = profile[0]
+            for j in 1..profile.len() - 1 {
+                let (o1, h1) = profile[j]
+                let (o2, h2) = profile[j + 1]
+                let t = [at.add(right.scale(o0)).add(v3(0.0, h0, 0.0)), at.add(right.scale(o1)).add(v3(0.0, h1, 0.0)), at.add(right.scale(o2)).add(v3(0.0, h2, 0.0))]
+                let id: [u32; 3] = [0, 0, 0]
+                for i in 0..3u64 { id[i] = b.corner(t[i], toward, t[i].x + t[i].z, t[i].y, paint) }
+                if t[1].sub(t[0]).cross(t[2].sub(t[0])).dot(toward) >= 0.0 { b.m.tri(id[0], id[1], id[2]) } else { b.m.tri(id[0], id[2], id[1]) }
+            }
+        }
+    }
+}
+/// Turned stone, or with few sides cut stone: a profile (radius to a corner, height) from below up. `soft`: its curves are round, too.
+fn Build.lathe(mut b: Build, at: math.Vec3, profile: [(f32, f32)], sides: u32, phase: f32, paint: Paint, soft: bool = false) {
+    let round = sides > 9
+    let step = 6.2831853 / sides.to_f32()
+    let count = profile.len()
+    for j in 0..count - 1 {
+        let (r0, y0) = profile[j]
+        let (r1, y1) = profile[j + 1]
+        let slope = [math.Vec2.new(y1 - y0, r0 - r1).normalize_or_zero(), math.Vec2.new(y1 - y0, r0 - r1).normalize_or_zero()]
+        if soft {
+            if j > 0 { let (r, y) = profile[j - 1]; slope[0] = slope[0].add(math.Vec2.new(y0 - y, r - r0).normalize_or_zero()).normalize_or_zero() }
+            if j + 2 < count { let (r, y) = profile[j + 2]; slope[1] = slope[1].add(math.Vec2.new(y - y1, r1 - r).normalize_or_zero()).normalize_or_zero() }
+        }
+        for k in 0..sides {
+            let id: [u32; 4] = [0, 0, 0, 0]
+            for i in 0..4u64 {
+                let side = if i == 0 || i == 3 { k + 1 } else { k }
+                let a = phase + side.to_f32() * step
+                let (s, c) = std.f32.sin_cos(a)
+                let (ns, nc) = if round { (s, c) } else { std.f32.sin_cos(phase + (k.to_f32() + 0.5) * step) }
+                let (r, y) = if i < 2 { (r0, y0) } else { (r1, y1) }
+                let m = slope[if i < 2 { 0u64 } else { 1u64 }]
+                let long = if round { a * r } else { (side.to_f32() - k.to_f32() - 0.5) * r * step }
+                id[i] = b.corner(at.add(v3(c * r, y, s * r)), v3(nc * m.x, m.y, ns * m.x), long, y, paint)
+            }
+            b.m.tri(id[0], id[1], id[2])
+            b.m.tri(id[0], id[2], id[3])
+        }
+    }
+}
+/// A sheet through a grid of points (`wide` to a row), its light smooth; seen from the side `toward`.
+fn Build.sheet(mut b: Build, points: [math.Vec3], wide: u64, toward: math.Vec3, paint: Paint) {
+    let rows = points.len() / wide
+    let first = b.m.count()
+    let sign: f32 = 0.0
+    for j in 0..rows {
+        for i in 0..wide {
+            let p = points[j * wide + i]
+            let du = points[j * wide + std.num.min(i + 1, wide - 1)].sub(points[j * wide + (if i > 0 { i - 1 } else { 0 })])
+            let dv = points[std.num.min(j + 1, rows - 1) * wide + i].sub(points[(if j > 0 { j - 1 } else { 0 }) * wide + i])
+            let n = du.cross(dv).normalize_or_zero()
+            if sign == 0.0 && n.dot(toward) != 0.0 { sign = if n.dot(toward) > 0.0 { 1.0 } else { -1.0 } }
+            let _ = b.corner(p, n.scale(sign), i.to_f32() / (wide - 1).to_f32(), j.to_f32() / (rows - 1).to_f32(), paint)
+        }
+    }
+    for j in 0..(rows - 1).to_u32() {
+        for i in 0..(wide - 1).to_u32() {
+            let p = first + j * wide.to_u32() + i
+            let q = p + wide.to_u32()
+            if sign >= 0.0 { b.m.tri(p, p + 1, q + 1); b.m.tri(p, q + 1, q) } else { b.m.tri(p, q + 1, p + 1); b.m.tri(p, q, q + 1) }
+        }
+    }
+}
+fn hash(k: f32) -> f32 { let x = std.f32.sin(k * 127.1 + 11.7) * 43758.547; x - std.f32.floor(x) }
+fn wander(x: f32) -> f32 { let i = std.f32.floor(x); let f = x - i; std.f32.lerp(hash(i), hash(i + 1.0), f * f * (3.0 - 2.0 * f)) }
+
+/// Snow blown against a wall: from a to b along its foot, lying out to the side `out`, ragged.
+fn Build.drift(mut b: Build, p: math.Vec3, q: math.Vec3, out: math.Vec3, wide: f32, high: f32, seed: f32, open: f32 = 1.0) {
+    let step: f32 = if b.fine { 0.35 } else { 1.4 }
+    let n = std.num.max((q.sub(p).length() / step).to_u64(), 2u64)
+    let points: Vec<math.Vec3> = []
+    for k in 0..=n {
+        let t = k.to_f32() / n.to_f32()
+        let x = t * n.to_f32() * step
+        let lump = 0.45 + 0.75 * wander(x * 0.55 + seed) + 0.25 * wander(x * 1.9 + seed * 3.0)
+        let ends = std.f32.min(std.f32.min(t, 1.0 - t) * n.to_f32() * 0.5, 1.0)
+        let at = p.lerp(q, t)
+        for j in 0..6u32 {
+            let s = j.to_f32() / 5.0
+            points.push(at.add(out.scale(s * wide * lump)).add(v3(0.0, high * lump * ends * (1.0 - s) * (1.0 - s) * (1.0 + 0.6 * s) - 0.012 * s, 0.0)))
+        }
+    }
+    b.sheet(points.view_of(), 6, v3(0.0, 1.0, 0.0), Paint { rise: high * 0.7, open, ..SNOW })
+}
+/// Snow along the top of a coping or a rim: rounded, thinner here and there.
+fn Build.cap(mut b: Build, path: [math.Vec3], half: f32, high: f32, seed: f32) {
+    let points: Vec<math.Vec3> = []
+    let rows: Vec<math.Vec3> = []
+    let n = path.len()
+    for k in 0..n {
+        let d = path[std.num.min(k + 1, n - 1)].sub(path[if k > 0 { k - 1 } else { 0 }])
+        let right = v3(-d.z, 0.0, d.x).normalize_or_zero()
+        let t = k.to_f32()
+        for j in 0..6u32 {
+            let s = j.to_f32() / 2.5 - 1.0
+            let edge = half * (0.80 + 0.24 * wander(t * 0.8 + seed + (if s > 0.0 { 50.0 } else { 0.0 })))
+            let up = high * std.f32.sqrt(std.f32.max(1.0 - s * s * s * s, 0.0)) * (0.55 + 0.75 * wander(t * 0.45 + seed * 2.0))
+            points.push(path[k].add(right.scale(s * edge)).add(v3(0.0, up - 0.006, 0.0)))
+        }
+        rows.push(right)
+    }
+    b.sheet(points.view_of(), 6, v3(0.0, 1.0, 0.0), Paint { rise: high, ..SNOW })
+}
+fn arc(r: f32, from: f32, to: f32, y: f32, steps: u32) -> Vec<math.Vec3> {
+    let out: Vec<math.Vec3> = []
+    for k in 0..=steps {
+        let (s, c) = std.f32.sin_cos(from + (to - from) * k.to_f32() / steps.to_f32())
+        out.push(v3(c * r, y, s * r))
+    }
+    out
+}
+
+/// A wall with round-headed openings. It runs from `at` along `ax` (0..long), `thick` toward `deep`; openings by their middles.
+@derive(Copy)
+struct Arcade { at: math.Vec3, ax: math.Vec3, deep: math.Vec3, long: f32, thick: f32, high: f32, half: f32, spring: f32 }
+fn Arcade.p(a: Arcade, x: f32, y: f32, d: f32) -> math.Vec3 { a.at.add(a.ax.scale(x)).add(a.deep.scale(d)).add(v3(0.0, y, 0.0)) }
+fn Build.arcade(mut b: Build, a: Arcade, middles: [f32], paint: Paint, inner: Paint, mouldings: bool) {
+    let steps: u32 = if b.fine { 14 } else { 6 }
+    let from: f32 = 0.0
+    let out = a.deep.scale(-1.0)
+    for k in 0..=middles.len() {
+        let to = if k < middles.len() { middles[k] - a.half } else { a.long }
+        if to > from + 0.001 {
+            b.face(a.p(from, 0.0, 0.0), a.p(to, 0.0, 0.0), a.p(to, a.high, 0.0), a.p(from, a.high, 0.0), out, paint)
+            b.face(a.p(from, 0.0, a.thick), a.p(to, 0.0, a.thick), a.p(to, a.high, a.thick), a.p(from, a.high, a.thick), a.deep, inner)
+            let (l, h) = (a.p(from, 0.0, 0.0), a.p(to, 0.0, a.thick))
+            b.hit_wall(a.p(from, a.high, a.thick * 0.5), a.p(to, a.high, a.thick * 0.5), a.thick * 0.5, a.high)
+        }
+        if k == middles.len() { break }
+        let m = middles[k]
+        for s in [-1.0f32, 1.0] {
+            b.face(a.p(m + s * a.half, 0.0, 0.0), a.p(m + s * a.half, 0.0, a.thick), a.p(m + s * a.half, a.spring, a.thick), a.p(m + s * a.half, a.spring, 0.0), a.ax.scale(-s), inner)
+        }
+        for j in 0..steps {
+            let (s0, c0) = std.f32.sin_cos(j.to_f32() / steps.to_f32() * 3.1415927)
+            let (s1, c1) = std.f32.sin_cos((j + 1).to_f32() / steps.to_f32() * 3.1415927)
+            let (x0, y0, x1, y1) = (m + c0 * a.half, a.spring + s0 * a.half, m + c1 * a.half, a.spring + s1 * a.half)
+            b.face(a.p(x0, y0, 0.0), a.p(x1, y1, 0.0), a.p(x1, a.high, 0.0), a.p(x0, a.high, 0.0), out, paint)
+            b.face(a.p(x0, y0, a.thick), a.p(x1, y1, a.thick), a.p(x1, a.high, a.thick), a.p(x0, a.high, a.thick), a.deep, inner)
+            b.face(a.p(x0, y0, 0.0), a.p(x1, y1, 0.0), a.p(x1, y1, a.thick), a.p(x0, y0, a.thick), a.ax.scale(-c0 - c1).add(v3(0.0, -s0 - s1, 0.0)), inner)
+        }
+        if mouldings {
+            for side in 0..2u32 {
+                let (d, way) = if side == 0 { (0.0f32, -1.0f32) } else { (a.thick, 1.0f32) }
+                b.arch_band(a, m, d, way, a.half + 0.02, a.half + 0.17, 0.09, steps, if side == 0 { paint } else { inner })
+                b.arch_band(a, m, d, way, a.half + 0.21, a.half + 0.30, 0.055, steps, if side == 0 { paint } else { inner })
+            }
+        }
+        from = m + a.half
+    }
+}
+/// A raised band round an arch's head.
+fn Build.arch_band(mut b: Build, a: Arcade, m: f32, d: f32, way: f32, r0: f32, r1: f32, proud: f32, steps: u32, paint: Paint) {
+    let e = d + way * proud
+    let out = a.deep.scale(way)
+    for j in 0..steps {
+        let (s0, c0) = std.f32.sin_cos(j.to_f32() / steps.to_f32() * 3.1415927)
+        let (s1, c1) = std.f32.sin_cos((j + 1).to_f32() / steps.to_f32() * 3.1415927)
+        let q = [(m + c0 * r0, a.spring + s0 * r0), (m + c0 * r1, a.spring + s0 * r1), (m + c1 * r1, a.spring + s1 * r1), (m + c1 * r0, a.spring + s1 * r0)]
+        b.face(a.p(q[0].0, q[0].1, e), a.p(q[1].0, q[1].1, e), a.p(q[2].0, q[2].1, e), a.p(q[3].0, q[3].1, e), out, paint)
+        let up = a.ax.scale(c0 + c1).add(v3(0.0, s0 + s1, 0.0))
+        b.face(a.p(q[1].0, q[1].1, d), a.p(q[2].0, q[2].1, d), a.p(q[2].0, q[2].1, e), a.p(q[1].0, q[1].1, e), up, paint)
+        b.face(a.p(q[0].0, q[0].1, d), a.p(q[3].0, q[3].1, d), a.p(q[3].0, q[3].1, e), a.p(q[0].0, q[0].1, e), up.scale(-1.0), paint)
+    }
+}
+/// Steps going up toward +z, from u0 to u1: solid too.
+fn Build.steps(mut b: Build, u0: f32, u1: f32, z: f32, y: f32, count: u32, tread: f32, riser: f32, open: f32 = 1.0) {
+    for k in 0..count {
+        let (z0, y0) = (z + k.to_f32() * tread, y + k.to_f32() * riser)
+        let (z1, y1) = (z0 + tread, y0 + riser)
+        let stone = Paint { color: [0.60, 0.565, 0.505], tag: T_TREAD, open, snow: 1.0 }
+        b.m.quad(v3(u1, y0, z0), v3(u0, y0, z0), v3(u0, y1, z0), v3(u1, y1, z0), stone.c(), stone.d())
+        b.m.quad(v3(u1, y1, z0), v3(u0, y1, z0), v3(u0, y1, z1), v3(u1, y1, z1), stone.c(), stone.d())
+        b.hit(v3(u1, y0, z0), v3(u0, y0, z0), v3(u0, y1, z0), v3(u1, y1, z0), PAVED)
+        b.hit(v3(u1, y1, z0), v3(u0, y1, z0), v3(u0, y1, z1), v3(u1, y1, z1), PAVED)
+    }
+}
+/// A floor as a grid (snow gives it its shape in the shader), solid.
+fn Build.floor(mut b: Build, u0: f32, z0: f32, u1: f32, z1: f32, y: f32, paint: Paint, cell: f32 = 0.6) {
+    let c = if b.fine { cell } else { 4.0 }
+    let nu = std.num.max(((u1 - u0) / c).to_u32(), 1u32)
+    let nz = std.num.max(((z1 - z0) / c).to_u32(), 1u32)
+    let first = b.m.count()
+    for j in 0..=nz { for i in 0..=nu { let _ = b.corner(v3(u0 + (u1 - u0) * i.to_f32() / nu.to_f32(), y, z0 + (z1 - z0) * j.to_f32() / nz.to_f32()), v3(0.0, 1.0, 0.0), 0.0, 0.0, paint) } }
+    for j in 0..nz {
+        for i in 0..nu {
+            let p = first + j * (nu + 1) + i
+            let q = p + nu + 1
+            b.m.tri(p, q, q + 1)
+            b.m.tri(p, q + 1, p + 1)
+        }
+    }
+    b.hit(v3(u0, y, z0), v3(u0, y, z1), v3(u1, y, z1), v3(u1, y, z0), PAVED)
+}

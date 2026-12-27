@@ -1,0 +1,228 @@
+/// Bethesda Terrace and its fountain in Central Park: when it's built and drawn, its lamps, what stands on it. The ground under it is cut out of
+/// the city's tile in bethesda_ground.blood; its stone is in bethesda_terrace, _fountain and _pieces.blood, its people in bethesda_people.blood.
+namespace bethesda
+
+/// The plaza's paving over the sea.
+const PLAZA_Y: f32 = 16.95
+/// The terrace's way (see unpack.BETHESDA_C): a model's x along its front, its z toward the Mall.
+const YAW: f32 = -0.287979
+/// How far away it's built and seen, and its files are asked for (m).
+const FAR: f32 = 1100.0
+const ASK: f64 = 650.0
+/// Its files' numbers (root.blood hands on the 900s) and its number among the world's solids.
+const FILE_FAR: u32 = 900
+const FILE_NEAR: u32 = 901
+const SOLID: u32 = 3999999999
+const NO_MESH: engine.GpuMesh = engine.GpuMesh { vertices: 0, indices: 0, count: 0 }
+
+pub struct Bethesda {
+    asked: bool = false
+    built: bool = false
+    solid: bool = false
+    material: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
+    /// The sculptures, finest first, once they've come.
+    near: Vec<engine.GpuMesh>
+    far: Vec<engine.GpuMesh>
+    bronze: bool = false
+    triangles: Vec<([math.Vec3; 3], u32)>
+    folk: Folk
+}
+pub fn Bethesda.new() -> Bethesda { Bethesda { near: [], far: [], triangles: [], folk: Folk.new() } }
+
+fn share(d: [u8], at: u64) -> f32 { (d[at].to_u32() | (d[at + 1].to_u32() << 8)).to_f32() / 65535.0 }
+fn signed(b: u8) -> f32 { let k = b.to_i32(); (if k > 127 { k - 256 } else { k }).to_f32() / 127.0 }
+/// A file of tools/bethesda/make.py: the meshes in it.
+fn sculptures(d: [u8]) -> Vec<engine.GpuMesh> needs { engine.Host } {
+    let out: Vec<engine.GpuMesh> = []
+    let at: u64 = 0
+    while at + 32 <= d.len() {
+        let corners = engine.word(d, at).to_u64()
+        let count = engine.word(d, at + 4).to_u64()
+        let f: [f32; 6] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        for k in 0..6u64 { f[k] = f32.from_bits(engine.word(d, at + 8 + k * 4)) }
+        at += 32
+        let m = engine.Mesh.new()
+        for k in 0..corners {
+            let q = at + k * 12
+            let p = v3(f[0] + share(d, q) * f[3], f[1] + share(d, q + 2) * f[4], f[2] + share(d, q + 4) * f[5])
+            let sky = d[q + 9].to_f32() / 255.0
+            let snow = d[q + 11].to_f32() / 255.0
+            let _ = m.add(engine.Vertex { p, n: v3(signed(d[q + 6]), signed(d[q + 7]), signed(d[q + 8])), color: [BRONZE.color[0], BRONZE.color[1], BRONZE.color[2], sky], data: [T_BRONZE, snow, snow * 0.045, 0.0] })
+        }
+        at += corners * 12
+        for k in 0..count { m.indices.push(d[at + k * 2].to_u32() | (d[at + k * 2 + 1].to_u32() << 8)) }
+        at += (count * 2 + 3) / 4 * 4
+        out.push(engine.upload(m))
+    }
+    out
+}
+pub fn Bethesda.file(mut b: Bethesda, id: u32, data: [u8]) needs { engine.Host } { if id == FILE_NEAR { b.near = sculptures(data) } else { b.far = sculptures(data) } }
+
+fn Bethesda.one(b: Bethesda, mut r: engine.Renderer, levels: Vec<(f32, engine.GpuMesh)>, center: math.Vec3, radius: f32, shadow_far: f32) -> u64 {
+    let all: Vec<engine.Level> = []
+    for (far, mesh) in levels { all.push(engine.Level { far, parts: [engine.Part { mesh, material: b.material }] }) }
+    r.set_new(engine.SetSpec { levels: all, center, radius, shadow_far })
+}
+fn standing(y: f32) -> Vec<f32> {
+    let out: Vec<f32> = []
+    engine.Inst.standing(place(v3(0.0, y, 0.0)), YAW).push_to(mut out)
+    out
+}
+fn Bethesda.build(mut b: Bethesda, mut r: engine.Renderer) needs { engine.Host } {
+    b.built = true
+    let phone = r.tier.level == 0
+    b.material = r.material_sharing("bethesda", "'city_patterns',", engine.MaterialOptions { two_sided: false })
+    let pieces = Pieces { rails: [], piers: [[], [], [], []], seed: 0.0 }
+    let near = terrace(!phone, mut pieces)
+    let aside = Pieces { rails: [], piers: [[], [], [], []], seed: 0.0 }
+    let distant = terrace(false, mut aside)
+    let set = b.one(mut r, [(if phone { 60.0 } else { 150.0 }, engine.upload(near.m)), (FAR, engine.upload(distant.m))], v3(0.0, 2.0, 38.0), 78.0, 260.0)
+    r.set_block(set, 0, standing(0.0))
+    b.triangles = near.solid.clone()
+    let stone = fountain_stone(true, phone)
+    stone.fountain_solid()
+    for t in stone.solid { b.triangles.push(t) }
+    let set = b.one(mut r, [(if phone { 40.0 } else { 90.0 }, engine.upload(stone.m)), (FAR, engine.upload(fountain_stone(false, phone).m))], v3(0.0, 2.0, 0.0), 16.5, 200.0)
+    r.set_block(set, 0, standing(0.0))
+    let rails: Vec<(f32, engine.GpuMesh)> = []
+    if !phone { rails.push((26.0, engine.upload(rail_mesh(2)))) }
+    rails.push((if phone { 30.0 } else { 80.0 }, engine.upload(rail_mesh(1))))
+    rails.push((420.0, engine.upload(rail_mesh(0))))
+    let set = b.one(mut r, rails, v3(0.0, 0.45, 0.0), 0.75, 120.0)
+    r.set_block(set, 0, pieces.rails.clone())
+    for k in 0..PIER_KINDS {
+        let set = b.one(mut r, [(if phone { 22.0 } else { 45.0 }, engine.upload(pier_mesh(k, true))), (520.0, engine.upload(pier_mesh(k, false)))], v3(0.0, 1.5, 0.0), 2.0, 160.0)
+        r.set_block(set, 0, pieces.piers[k].clone())
+    }
+    let set = b.one(mut r, [(60.0, engine.upload(mast_mesh(true))), (600.0, engine.upload(mast_mesh(false)))], v3(0.0, 4.8, 0.0), 5.2, 180.0)
+    let poles: Vec<f32> = []
+    for s in [-1.0f32, 1.0] { engine.Inst { seed: 0.5 + 0.3 * s, ..engine.Inst.standing(place(v3(s * MAST.0, 0.0, MAST.1)), YAW) }.push_to(mut poles) }
+    r.set_block(set, 0, move poles)
+}
+const MAST: (f32, f32) = (17.6, -20.6)
+
+pub fn Bethesda.update(mut b: Bethesda, mut r: engine.Renderer, mut world: engine.World, cam: engine.Camera, night: f32) needs { engine.Host } {
+    let (dx, dz) = (cam.x - unpack.BETHESDA_X, cam.z - unpack.BETHESDA_Z)
+    let away = std.f64.sqrt(dx * dx + dz * dz)
+    if away > FAR.to_f64() { return }
+    if !b.asked && away < ASK {
+        b.asked = true
+        engine.Host.file_load(FILE_FAR, "bethesda/far.bin")
+        if r.tier.level > 0 { engine.Host.file_load(FILE_NEAR, "bethesda/near.bin") }
+    }
+    if !b.built { b.build(mut r) }
+    if !b.bronze && b.far.len() == 2 && (r.tier.level == 0 || b.near.len() == 1) {
+        b.bronze = true
+        let levels: Vec<(f32, engine.GpuMesh)> = []
+        if b.near.len() == 1 { levels.push((24.0, b.near[0])) }
+        levels.push((if r.tier.level == 0 { 30.0 } else { 75.0 }, b.far[0]))
+        levels.push((FAR, b.far[1]))
+        let set = b.one(mut r, levels, v3(0.0, 5.6, 0.0), 2.7, 200.0)
+        r.set_block(set, 0, standing(POOL_Y))
+    }
+    if !b.solid && away < 420.0 {
+        b.solid = true
+        world.add_solid(solid_of(b.triangles))
+    }
+    if away < 170.0 {
+        // The hall's lamps are lit by day too.
+        for (x, z) in HALL_LAMPS {
+            let p = place(v3(x, CEILING - 0.95, z))
+            r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: 9.0, color: v3(1.0, 0.72, 0.42).scale(1.1 + 2.6 * night) })
+        }
+        if night > 0.02 {
+            // Two soft lights on the angel.
+            for s in [-1.0f32, 1.0] {
+                let p = place(v3(s * 4.2, 0.25, 6.4))
+                let dir = place(v3(0.0, 6.4, 0.0)).sub(p).normalize_or_zero()
+                r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: 15.0, color: v3(1.0, 0.86, 0.66).scale(13.0 * night), dir, cone: 0.86, soft: 0.10 })
+            }
+        }
+    }
+}
+
+/// Its triangles as the world keeps a tile's (see unpack.sort_solid): counted, sorted into squares, no snowbanks.
+fn solid_of(all: Vec<([math.Vec3; 3], u32)>) -> engine.Solid {
+    let (ox, oz) = (unpack.BETHESDA_X - 250.0, unpack.BETHESDA_Z - 200.0)
+    let words: Vec<f32> = [f32.from_bits(all.len().to_u32())]
+    let squares = unpack.GRID * unpack.GRID
+    let lists: Vec<Vec<u32>> = []
+    for _k in 0..squares { lists.push([]) }
+    for t in 0..all.len() {
+        let lo = math.Vec2.new(1000.0, 1000.0)
+        let hi = math.Vec2.new(-1000.0, -1000.0)
+        for c in all[t].0 {
+            let (cs, sn) = (unpack.BETHESDA_C, unpack.BETHESDA_S)
+            let q = v3(250.0 + c.x * cs - c.z * sn, PLAZA_Y + c.y, 200.0 + c.x * sn + c.z * cs)
+            for x in [q.x, q.y, q.z] { words.push(x) }
+            lo = lo.min(math.Vec2.new(q.x, q.z))
+            hi = hi.max(math.Vec2.new(q.x, q.z))
+        }
+        words.push(f32.from_bits(all[t].1))
+        for z in unpack.square(lo.y)..=unpack.square(hi.y) { for x in unpack.square(lo.x)..=unpack.square(hi.x) { lists[z * unpack.GRID + x].push(t.to_u32()) } }
+    }
+    let n: u32 = 0
+    for k in 0..squares {
+        words.push(f32.from_bits(n))
+        n += lists[k].len().to_u32()
+    }
+    words.push(f32.from_bits(n))
+    for l in lists { for t in l { words.push(f32.from_bits(t)) } }
+    for _k in 0..squares { words.push(0.0) }
+    engine.Solid.new(SOLID, ox, oz, words.view_of())
+}
+
+/// Lamp posts and benches as they stand (x, y, z, the way they face): the city's own records have them in the basin and in the stairs.
+const LAMPS: [(f32, f32, f32); 10] = [(-21.6, 0.0, -21.6), (21.6, 0.0, -21.6), (-22.4, 0.0, 26.2), (22.4, 0.0, 26.2), (-14.6, 0.24, 37.6), (14.6, 0.24, 37.6), (-22.6, 4.25, 67.8), (22.6, 4.25, 67.8), (-12.6, 4.25, 67.8), (12.6, 4.25, 67.8)]
+const BENCHES: [(f32, f32, f32, f32); 14] = [(-22.6, 0.0, -18.6, 90.0), (-22.6, 0.0, -16.2, 90.0), (22.6, 0.0, -18.6, -90.0), (22.6, 0.0, -16.2, -90.0), (-22.6, 0.0, 17.6, 90.0), (-22.6, 0.0, 20.0, 90.0), (22.6, 0.0, 17.6, -90.0), (22.6, 0.0, 20.0, -90.0)
+    (-8.6, 4.25, 67.6, 180.0), (-6.2, 4.25, 67.6, 180.0), (-2.4, 4.25, 67.6, 180.0), (2.4, 4.25, 67.6, 180.0), (6.2, 4.25, 67.6, 180.0), (8.6, 4.25, 67.6, 180.0)]
+/// A tile's props with the terrace cleared of what the city's records and the woods have on it, and its own lamps and benches put there.
+pub fn furnish(t: engine.TileInfo, move data: Vec<f32>) -> Vec<f32> {
+    let size = engine.TILE_SIZE[t.lod.to_u64()].to_f64()
+    if unpack.BETHESDA_X < t.x || unpack.BETHESDA_X > t.x + size || unpack.BETHESDA_Z < t.z || unpack.BETHESDA_Z > t.z + size { return data }
+    let out: Vec<f32> = Vec.with_capacity<f32>(data.len())
+    let (lamp, bench) = (data.len(), data.len())
+    for q in 0..data.len() / 10 {
+        let k = q * 10
+        let kind = (data[k + 8] + 0.5).to_u32()
+        if kind == 4 && data[k + 6] == 1.0 && lamp == data.len() { lamp = k }
+        if kind == 8 && bench == data.len() { bench = k }
+        let (x, z) = ((t.x + data[k].to_f64() - unpack.BETHESDA_X).to_f32(), (t.z + data[k + 2].to_f64() - unpack.BETHESDA_Z).to_f32())
+        let (u, w) = (x * unpack.BETHESDA_C + z * unpack.BETHESDA_S, z * unpack.BETHESDA_C - x * unpack.BETHESDA_S)
+        let woods = kind <= 2 || kind == 16
+        if unpack.on_bethesda(u, w, if woods { 1.6 } else { 0.4 }) { continue }
+        // (Trees the records have in the Lake or in the drive over the passage.)
+        if woods && (w < -24.0 && w > -60.0 && std.f32.abs(u) < 20.0 || w > 60.0 && w < 82.0 && std.f32.abs(u) < 14.0) { continue }
+        for j in 0..10u64 { out.push(data[k + j]) }
+    }
+    if lamp < data.len() { for (x, y, z) in LAMPS { put(mut out, t, data, lamp, v3(x, y, z), 0.0) } }
+    if bench < data.len() { for (x, y, z, face) in BENCHES { put(mut out, t, data, bench, v3(x, y, z), face * 0.017453293) } }
+    out
+}
+fn put(mut out: Vec<f32>, t: engine.TileInfo, data: Vec<f32>, like: u64, at: math.Vec3, face: f32) {
+    let p = place(at)
+    for j in 0..10u64 {
+        out.push(match j { 0 => (p.x.to_f64() - t.x).to_f32(), 1 => p.y, 2 => (p.z.to_f64() - t.z).to_f32(), 5 => YAW + face, _ => data[like + j] })
+    }
+}
+
+/// The tile's traffic without the turnaround the city's data has up on the terrace (a drive to nowhere, 1.2 m over the real one), and the drive's
+/// own lanes down on it: the lanes' points and indices.
+pub fn lanes(t: engine.TileInfo, data: [f32], index: [u32]) -> (Vec<f32>, Vec<u32>) {
+    let points: Vec<f32> = data.to_vec()
+    if t.lod != 0 || std.f64.abs(t.x + 250.0 - unpack.BETHESDA_X) > 300.0 || std.f64.abs(t.z + 250.0 - unpack.BETHESDA_Z) > 300.0 { return (points, index.to_vec()) }
+    let kept: Vec<u32> = []
+    let run: Vec<u32> = []
+    let bad = false
+    for i in index {
+        run.push(i)
+        if i == traffic.BREAK { if !bad { for k in run { kept.push(k) } }; run.clear(); bad = false; continue }
+        let k = i.to_u64() * 10
+        let (x, z) = ((t.x + data[k].to_f64() - unpack.BETHESDA_X).to_f32(), (t.z + data[k + 2].to_f64() - unpack.BETHESDA_Z).to_f32())
+        let (u, w) = (x * unpack.BETHESDA_C + z * unpack.BETHESDA_S, z * unpack.BETHESDA_C - x * unpack.BETHESDA_S)
+        if std.f32.abs(u) < 8.0 && w > 55.0 && w < 108.0 && data[k + 1] > 22.3 { bad = true }
+        if std.f32.abs(u) < 24.0 && w > 68.0 && w < 82.0 { points[k + 1] = std.f32.min(points[k + 1], 21.62) }
+    }
+    if !bad { for k in run { kept.push(k) } }
+    (points, kept)
+}
