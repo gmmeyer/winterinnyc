@@ -17,3 +17,6 @@ node_modules/
 # Cloudflare: wrangler dev state, and its local secrets (the TURN key)
 .wrangler/
 .dev.vars
+
+# Local engine and winter output
+.tools/

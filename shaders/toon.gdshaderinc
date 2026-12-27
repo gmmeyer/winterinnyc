@@ -15,6 +15,7 @@
 // the time of day).
 
 #include "res://shaders/night.gdshaderinc"
+#include "res://shaders/winter.gdshaderinc"
 
 // Ambient light from the sky (faces pointing up) and bounced off the ground
 // (faces pointing down); walls get the mix, a cool gray as in photos.

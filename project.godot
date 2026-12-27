@@ -10,12 +10,12 @@ config_version=5
 
 [application]
 
-config/name="NYC Heroes"
-config/version="0.9.0"
+config/name="Winter Manhattan"
+config/version="1.0.0"
 run/main_scene="res://scenes/world.tscn"
-config/features=PackedStringArray("4.7", "GL Compatibility")
+config/features=PackedStringArray("4.7", "Forward Plus")
 config/use_custom_user_dir.desktop=true
-config/custom_user_dir_name.desktop="NYC Heroes"
+config/custom_user_dir_name.desktop="Winter Manhattan"
 boot_splash/bg_color=Color(0.05, 0.06, 0.09, 1)
 boot_splash/show_image=false
 
@@ -151,9 +151,22 @@ signal_clock={
 "value": 0.0
 }
 
+snow_cover={
+"type": "float",
+"value": 0.85
+}
+snowfall={
+"type": "float",
+"value": 0.35
+}
+world_offset={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+
 [rendering]
 
-renderer/rendering_method="gl_compatibility"
+renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=2

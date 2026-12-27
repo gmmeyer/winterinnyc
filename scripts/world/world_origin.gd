@@ -33,6 +33,7 @@ func _physics_process(_delta: float) -> void:
 ## Moves the scene origin by `delta`: everything floating moves back by it.
 func shift(delta: Vector3) -> void:
 	offset += delta
+	RenderingServer.global_shader_parameter_set("world_offset", offset)
 	for node in get_tree().get_nodes_in_group("floating"):
 		(node as Node3D).global_position -= delta
 	shifted.emit(delta)
