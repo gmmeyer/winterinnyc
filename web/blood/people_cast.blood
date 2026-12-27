@@ -1,0 +1,51 @@
+/// People a quest puts on stage beside the crowd: vendors, an old lady, skaters to dance with. Same bodies and clothes.
+///
+///     crowd.begin_cast()                                          // once a frame (quests.blood does it)
+///     let pose = if crowd.due(at, cam, frame) { .Some(pose) } else { .None }
+///     crowd.act(at, yaw, outfit, pose)                            // in the same order every frame
+///
+/// The first `cast_room` of them have poses of their own; the rest stand, as one. Their yaw is the tiles' (a front faces (sin, cos)).
+namespace people
+
+/// How many can have a pose of their own.
+const CAST: u64 = 56
+const CAST_PHONE: u64 = 20
+
+pub fn People.cast_room(p: People, r: engine.Renderer) -> u64 { if r.tier.level == 0 { CAST_PHONE } else { CAST } }
+pub fn People.begin_cast(mut p: People) {
+    p.cast.clear()
+    p.cast_fog.clear()
+    p.cast_at = 0
+}
+/// Whether whoever acts next needs a new pose this frame: every frame near, seldom far away.
+pub fn People.due(p: People, at: math.Vec3, cam: engine.Camera, frame: u64) -> bool {
+    let (dx, dz) = (at.x - cam.x.to_f32(), at.z - cam.z.to_f32())
+    let d2 = dx * dx + dz * dz
+    let every = if d2 < 100.0 { 1u64 } else if d2 < 400.0 { 2u64 } else if d2 < 1600.0 { 5u64 } else { 20u64 }
+    frame < 8 || (frame + p.cast_at) % every == 0
+}
+pub fn People.act(mut p: People, r: engine.Renderer, cam: engine.Camera, at: math.Vec3, yaw: f32, look: Outfit, move pose: Option<figure.Pose>) {
+    p.cast.push(at)
+    if !p.rig.ready() { return }
+    let k = p.cast_at
+    p.cast_at += 1
+    let limit: u64 = if r.tier.level == 0 { 24 } else { 120 }
+    let slot = limit + 13
+    if k < p.cast_room(r) {
+        slot = limit + 16 + k
+        if move pose is .Some(q) {
+            let joints = p.rig.joints(q)
+            let head = joints[figure.HEAD]
+            p.skins.put(p.rig, slot, joints)
+            let (dx, dz) = (at.x - cam.x.to_f32(), at.z - cam.z.to_f32())
+            if dx * dx + dz * dz < 64.0 {
+                let ahead = head.q.mul_vec3(math.Vec3.new(0.0, 0.0, 1.0))
+                let turn = math.Quat.from_rotation_y(yaw)
+                let mouth = at.add(turn.mul_vec3(head.p.add(ahead.scale(0.11)).add(math.Vec3.new(0.0, 0.04, 0.0)).scale(look.scale)))
+                let dir = turn.mul_vec3(ahead)
+                for v in [mouth.x, mouth.y, mouth.z, look.seed, dir.x, dir.y, dir.z, 0.0] { p.cast_fog.push(v) }
+            }
+        }
+    }
+    p.dress(slot, at, yaw, look)
+}

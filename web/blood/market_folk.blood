@@ -1,0 +1,281 @@
+/// The market's people: how they stand, what they do with their hands, where they stroll, and what they say.
+namespace market
+
+// ---- What they say ----
+
+fn trade_name(kind: places.ShopKind) -> str {
+    match kind { .Ornaments => "The glassblower", .Knitwear => "The knitter", .Toys => "The toymaker", .Cocoa => "The cocoa seller" }
+}
+fn trade(kind: places.ShopKind) -> str {
+    match kind { .Ornaments => "Glass baubles", .Knitwear => "Knitting", .Toys => "Wooden toys", .Cocoa => "Mugs and cocoa" }
+}
+fn number(n: u32) -> str {
+    match n { 2 => "two", 3 => "three", 4 => "four", 5 => "five", 6 => "six", 7 => "seven", 8 => "eight", _ => "a good many" }
+}
+/// "for Theo": who a gift is for.
+fn for_whom(seed: u32, what: u32) -> str {
+    let a = mix(seed ^ (what * 71 + 9)) % 3
+    match what {
+        BAUBLE => match a { 0 => "for the front window", 1 => "for Ines (she'll be careful)", _ => "for the top branch" }
+        HAT => match a { 0 => "for Theo, who has big ears", 1 => "for the postman", _ => "for Walter's bald spot" }
+        SCARF => match a { 0 => "for my sister", 1 => "for Omar, who sings", _ => "for the lady downstairs" }
+        TRAIN => match a { 0 => "for Max", 1 => "for the twins (to share)", _ => "for Walter, he's only 71" }
+        TEDDY => match a { 0 => "for the new baby", 1 => "for Lucy, who lost hers", _ => "for me. Hush" }
+        _ => match a { 0 => "for Walter's tea", 1 => "for the night nurse", _ => "for my own one that broke" }
+    }
+}
+fn sale(k: u32, g: (u32, u32)) -> str {
+    let c = shade(g.0, g.1)
+    let first = mix(k + 3) % 2 == 0
+    match g.0 {
+        BAUBLE => if first { "The $c one? Good eye. I blew that this morning, it's hardly cold." } else { "Mind, it's thin as a breath. Hang it where the light finds it." }
+        HAT => if first { "Two evenings' work, and the bobble took one of them." } else { "That $c is the warmest I have. Don't ask me why, it just is." }
+        SCARF => if first { "Long enough to go round twice. That's the secret of a scarf." } else { "In $c! I was starting to think I'd have to wear it myself." }
+        TRAIN => if first { "She runs best on a kitchen floor. All aboard!" } else { "I painted it $c because every train should be somebody's favorite." }
+        TEDDY => if first { "Him? He's been watching the skaters all week. He'll miss them." } else { "Hold him a second. There, you see? Everyone smiles." }
+        _ => if first { "A good heavy one. Keeps the tea hot through a whole phone call." } else { "The $c? I drink out of the very same one." }
+    }
+}
+fn cocoa_line(k: u32) -> str {
+    match mix(k + 21) % 3 {
+        0 => "One hot chocolate, with too many marshmallows. Hold it with both hands."
+        1 => "Straight from the pot. Careful, it's hotter than it looks."
+        _ => "You looked cold from right across the ice. Here, this'll fix it."
+    }
+}
+fn pleased(seed: u32, g: (u32, u32)) -> str {
+    match g.0 {
+        BAUBLE => "And that glass, like a little moon."
+        HAT => "And the hat, oh, look at that bobble."
+        SCARF => "And such a soft scarf."
+        TRAIN => "And the train! I could play with it myself."
+        TEDDY => "And hello, bear."
+        _ => if seed % 2 == 0 { "And a proper mug." } else { "And the mug, just right." }
+    }
+}
+
+// ---- How they stand ----
+
+/// Where a vendor stands, in the stall: beside the urn at a cocoa stall.
+fn post(shop: places.BryantShop) -> math.Vec3 { v3(if shop.kind == .Cocoa { 0.42 } else { (mix(shop.id) % 5).to_f32() * 0.13 - 0.26 }, 0.04, 0.36) }
+/// From a stall's own space to the world. (Its door, which we're told, is 1.82 m out in front.)
+fn in_stall(shop: places.BryantShop, p: math.Vec3) -> math.Vec3 {
+    let (s, c) = std.f32.sin_cos(shop.yaw)
+    let z = p.z - 1.82
+    v3(shop.x.to_f32() + c * p.x + s * z, shop.y + p.y, shop.z.to_f32() + c * z - s * p.x)
+}
+/// The way from one yaw to another, in the tiles' sense, the short way round.
+fn round_to(from: f32, to: f32) -> f32 { std.f32.rem_euclid(to - from + 3.1415927, 6.2831853) - 3.1415927 }
+
+fn vendor_look(shop: places.BryantShop) -> people.Outfit {
+    let k = mix(shop.id * 31 + 1009)
+    let coats: [u32; 4] = match shop.kind {
+        .Ornaments => [0x2b3550, 0x5a3048, 0x31505a, 0x3b3a46]
+        .Knitwear => [0x8a3a34, 0x9a6a34, 0x6a4a6a, 0x3f5b46]
+        .Toys => [0x2f5140, 0x7a4526, 0x35466b, 0x8b2f2a]
+        .Cocoa => [0x6b3322, 0x8a2c28, 0x4a3a30, 0x2f4a3d]
+    }
+    let base = people.Outfit.of(k)
+    // Working indoors, more or less: wool and knitted hats, nothing on the back or in the hands.
+    people.Outfit { coat: coats[(k % 4).to_u64()], cut: if k % 3 == 0 { 0 } else { 1 }, hat: if k % 4 == 0 { 0 } else if k % 4 == 1 { 3 } else { 2 }, scarf: k % 2 == 0, bag: 0, hold: 0
+        beard: base.beard, scale: 0.90 + 0.10 * places.rand(k), width: 0.92 + 0.22 * places.rand(k + 1), skin: base.skin, seed: base.seed }
+}
+fn hand(r: figure.Rig, mut pose: figure.Pose, left: bool, to: math.Vec3, roll: f32) {
+    let s: f32 = if left { 1.0 } else { -1.0 }
+    let arm = if left { figure.ARM_L } else { figure.ARM_R }
+    r.reach(mut pose, arm, to, v3(s * 0.8, -1.0, -0.5))
+    r.set_turn(mut pose, arm + 2, math.Quat.from_rotation_z(-roll * s).mul(math.Quat.from_rotation_y(-1.25 * s)).mul(r.rest_turn(arm + 2)))
+}
+fn head(r: figure.Rig, mut pose: figure.Pose, yaw: f32, pitch: f32) {
+    // The chest goes some of the way.
+    let y = std.f32.clamp(yaw, -1.35, 1.35)
+    r.twist(mut pose, figure.CHEST, math.Quat.from_rotation_y(y * 0.30))
+    r.set_turn(mut pose, figure.HEAD, math.Quat.from_rotation_y(y * 0.92).mul(math.Quat.from_rotation_x(pitch)).mul(r.rest_turn(figure.HEAD)))
+}
+
+/// Where a hand goes for each thing vendors do when nobody's buying: (left, right, head down).
+fn pastime(k: u32, t: f32) -> (math.Vec3, math.Vec3, f32) {
+    let l = v3(0.25, 0.955, 0.40)
+    let r = v3(-0.25, 0.955, 0.40)
+    match k {
+        // Rubbing cold hands, blowing on them.
+        1 => (v3(0.045, 1.17, 0.27 + 0.016 * std.f32.sin(t * 11.0)), v3(-0.045, 1.17, 0.27 - 0.016 * std.f32.sin(t * 11.0)), 0.20)
+        // Setting the goods straight.
+        2 => (l, v3(-0.20 + 0.26 * std.f32.sin(t * 0.9), 1.03 + 0.03 * std.f32.sin(t * 2.6), 0.47), 0.42)
+        // Beckoning.
+        3 => (l, v3(-0.36 - 0.05 * std.f32.sin(t * 6.5), 1.46, 0.22 + 0.05 * std.f32.sin(t * 6.5)), -0.02)
+        _ => (l, r, 0.10)
+    }
+}
+/// look: which way the face turns (against the stall's front), if at someone. reach: the right hand's own business, and how much.
+fn vendor(r: figure.Rig, t: f32, k: u32, look: Option<f32>, to: math.Vec3, busy: f32, both: f32) -> figure.Pose {
+    let pose = people.standing(r, t)
+    // Leaning on the counter a little.
+    r.twist(mut pose, figure.SPINE, math.Quat.from_rotation_x(0.09 + 0.10 * busy))
+    let clock = t / 6.5 + (k % 17).to_f32() * 0.37
+    let n = clock.to_u32()
+    let near = look is .Some(_)
+    let a = pastime(if near && mix(k + n) % 6 == 2 { 0 } else { mix(k + n) % 6 }, t)
+    let b = pastime(if near && mix(k + n + 1) % 6 == 2 { 0 } else { mix(k + n + 1) % 6 }, t)
+    let w = std.f32.smoothstep(0.86, 1.0, clock - n.to_f32())
+    let left = a.0.lerp(b.0, w)
+    let right = a.1.lerp(b.1, w).lerp(to, busy)
+    let open = if right.y > 1.3 { 1.2f32 } else { 0.0 }
+    hand(r, mut pose, true, left.lerp(v3(to.x + 0.10, to.y, to.z), both * busy), 0.9 * both * busy)
+    hand(r, mut pose, false, right, std.f32.max(open, 0.9 * busy))
+    let idle = 0.35 * std.f32.sin(t * 0.31 + k.to_f32())
+    head(r, mut pose, look ?? idle, (if near { 0.02 } else { std.f32.lerp(a.2, b.2, w) }) + 0.03 * std.f32.sin(t * 1.3))
+    pose
+}
+
+fn nora_look() -> people.Outfit { people.Outfit { coat: 0x7a2438, skin: 0xe8b797, cut: 1, hat: 2, scarf: true, seed: 0.93, scale: 0.90, width: 1.08 } }
+/// Sitting with her hands in her lap, looking up at whoever comes; waves a hello once.
+fn nora(r: figure.Rig, t: f32, look: f32, near: f32, talking: f32, wave: f32) -> figure.Pose {
+    let pose = r.pose(figure.SIT, t)
+    r.twist(mut pose, figure.CHEST, math.Quat.from_rotation_x(0.013 * std.f32.sin(t * 1.9)))
+    let hips = r.joint(pose, figure.HIPS).p
+    let lap = hips.y + 0.16
+    let talk = talking * (0.5 + 0.5 * std.f32.sin(t * 2.3))
+    hand(r, mut pose, true, v3(0.06, lap, hips.z + 0.27), 0.3)
+    let up = v3(-0.33 - 0.04 * std.f32.sin(t * 7.0), hips.y + 0.72, hips.z + 0.24)
+    hand(r, mut pose, false, v3(-0.05 - 0.10 * talk, lap + 0.02 + 0.20 * talk, hips.z + 0.27 + 0.05 * talk).lerp(up, wave), 0.3 + 0.8 * std.f32.max(talk, wave))
+    head(r, mut pose, std.f32.lerp(0.3 * std.f32.sin(t * 0.23), look, near), std.f32.lerp(0.05, -0.16, near) + 0.05 * talking * std.f32.sin(t * 3.1))
+    pose
+}
+
+// ---- Who strolls ----
+
+/// Someone going from stall to stall.
+@derive(Copy)
+struct Browser {
+    key: u32, look: people.Outfit, x: f64, z: f64, y: f32
+    yaw: f32, speed: f32 = 0.0, phase: f32 = 0.0
+    /// The stall, the place along its counter, how long to stay, and which leg of the way: 0 there, 1 stepping back, 2 along, 3 stepping up.
+    shop: u32, side: f32, wait: f32, leg: u32 = 0
+}
+fn Market.settle(mut m: Market, r: engine.Renderer) {
+    let n: u32 = if r.tier.level == 0 { 4 } else if r.tier.level == 1 { 14 } else { 21 }
+    if m.folk.len() > 0 || m.shops.len() < 3 { return }
+    for k in 0..n {
+        let key = mix(k * 97 + 2025)
+        let look = people.Outfit.of(key)
+        // (Nobody's child is let loose here.)
+        if look.scale < 0.8 { look = people.Outfit { scale: 0.9, width: 0.95, cut: 1, hat: 2, bag: 0, ..look } }
+        if k % 4 == 1 { look = people.Outfit { hold: 2, bag: 0, ..look } }
+        if k % 5 == 2 { look = people.Outfit { bag: 2, hold: 0, ..look } }
+        // Two by two at every other stall, and some alone.
+        let shop = ((k / 2 * 5 + (k % 3)) % m.shops.len().to_u32())
+        let side: f32 = if k % 2 == 0 { 0.62 } else { -0.70 }
+        let at = in_stall(m.shops[shop.to_u64()], v3(side, 0.0, 1.62))
+        m.folk.push(Browser { key, look, x: at.x.to_f64(), z: at.z.to_f64(), y: at.y, yaw: m.shops[shop.to_u64()].yaw + 3.1415927, shop, side, wait: 4.0 + 26.0 * places.rand(key) })
+    }
+}
+fn Market.free(m: Market, me: u64, shop: u32, side: f32) -> bool {
+    for k in 0..m.folk.len() { if k != me && m.folk[k].shop == shop && (m.folk[k].side > 0.0) == (side > 0.0) { return false } }
+    true
+}
+fn Market.stroll(mut m: Market, world: engine.World, px: f64, pz: f64, dt: f32) {
+    for k in 0..m.folk.len() {
+        let a = m.folk[k]
+        if a.shop.to_u64() >= m.shops.len() { continue }
+        let shop = m.shops[a.shop.to_u64()]
+        let counter = in_stall(shop, v3(a.side, 0.0, 1.60))
+        let aisle = in_stall(shop, v3(a.side, 0.0, 3.35 + 0.5 * places.rand(a.key)))
+        let to = counter
+        if a.leg == 0 {
+            a.wait -= dt
+            if a.wait <= 0.0 {
+                // Another stall in this row that has room.
+                let roll = mix(a.key ^ (m.time * 13.0).to_u32())
+                a.wait = 3.0
+                for j in 0..6u32 {
+                    let by = ((roll >> (j * 2)) % 7).to_i32() - 3
+                    let next = a.shop.to_i32() + by
+                    if by == 0 || next < 0 || next >= m.shops.len().to_i32() { continue }
+                    let q = m.shops[next.to_u64()]
+                    let side: f32 = if (roll >> (j + 20)) % 2 == 0 { 0.66 } else { -0.66 }
+                    if q.yaw != shop.yaw || !m.free(k, next.to_u32(), side) { continue }
+                    let far = std.f64.abs(q.x - shop.x) + std.f64.abs(q.z - shop.z)
+                    if far > 32.0 { continue }
+                    a.shop = next.to_u32()
+                    a.side = side
+                    a.leg = 1
+                    break
+                }
+            }
+        }
+        if a.leg == 1 {
+            // Back off from where one is, straight out from the counter.
+            let (s, c) = std.f32.sin_cos(shop.yaw)
+            to = v3(a.x.to_f32() + s, a.y, a.z.to_f32() + c)
+            let back = (a.x - shop.x).to_f32() * s + (a.z - shop.z).to_f32() * c
+            if back > 1.55 { a.leg = 2 }
+        }
+        if a.leg == 2 {
+            to = aisle
+            if std.f64.abs(a.x - aisle.x.to_f64()) + std.f64.abs(a.z - aisle.z.to_f64()) < 0.5 { a.leg = 3 }
+        }
+        if a.leg == 3 || a.leg == 0 { to = counter }
+        let dx = (to.x.to_f64() - a.x).to_f32()
+        let dz = (to.z.to_f64() - a.z).to_f32()
+        let d = std.f32.sqrt(dx * dx + dz * dz)
+        let want: f32 = if a.leg == 0 { 0.0 } else { std.f32.min(0.85 + 0.35 * places.rand(a.key + 7), 0.25 + d * 1.4) }
+        if a.leg == 3 && d < 0.10 {
+            a.leg = 0
+            a.wait = 9.0 + 24.0 * places.rand(mix(a.key ^ (m.time * 7.0).to_u32()))
+        }
+        // Round whoever is in the way; the player above all.
+        let sx: f32 = 0.0
+        let sz: f32 = 0.0
+        if a.leg != 0 && d > 0.01 {
+            for j in 0..=m.folk.len() {
+                if j == k { continue }
+                let (ox, oz) = if j == m.folk.len() { ((px - a.x).to_f32(), (pz - a.z).to_f32()) } else { ((m.folk[j].x - a.x).to_f32(), (m.folk[j].z - a.z).to_f32()) }
+                let e = std.f32.sqrt(ox * ox + oz * oz)
+                if e > 1.25 || e < 0.001 { continue }
+                let ahead = (ox * dx + oz * dz) / (d * e)
+                let push = (1.25 - e) / 1.25
+                if ahead > 0.2 {
+                    // To one's right of them.
+                    sx += -dz / d * push * 0.9
+                    sz += dx / d * push * 0.9
+                    if e < 0.75 { want *= 0.25 }
+                }
+            }
+        }
+        a.speed += (want - a.speed) * (1.0 - std.f32.exp(-dt * 5.0))
+        if a.speed > 0.02 && d > 0.001 {
+            let step = std.f32.min(a.speed * dt, d)
+            let vx = dx / d + sx
+            let vz = dz / d + sz
+            let len = std.f32.max(std.f32.sqrt(vx * vx + vz * vz), 0.001)
+            a.x += (vx / len * step).to_f64()
+            a.z += (vz / len * step).to_f64()
+            a.phase = std.f32.rem_euclid(a.phase + step / (1.402 * a.look.scale * (0.5 + 0.5 * a.look.width)), 1.0)
+            if world.terrain_under(a.x, a.y + 0.6, a.z, 1.4) is .Some(f) { a.y += (f.y - a.y) * (1.0 - std.f32.exp(-dt * 8.0)) }
+            // (Straight back from a counter, one turns round.)
+            a.yaw += round_to(a.yaw, std.f32.atan2(vx, vz)) * (1.0 - std.f32.exp(-dt * 6.0))
+        } else {
+            a.speed = 0.0
+            if a.leg == 0 { a.yaw += round_to(a.yaw, shop.yaw + 3.1415927 + 0.28 * std.f32.sin(m.time * 0.23 + a.side * 9.0)) * (1.0 - std.f32.exp(-dt * 4.0)) }
+        }
+        m.folk[k] = a
+    }
+}
+/// A stroller walking, or looking over the goods and now and then picking something out.
+fn Browser.pose(a: Browser, r: figure.Rig, t: f32) -> figure.Pose {
+    let moving = a.speed > 0.15
+    let pose = people.posture(r, people.Citizen { pos: people.Point { x: a.x, z: a.z, y: a.y }, yaw: a.yaw, look: a.look, key: a.key, block: 0, line: 0, phase: a.phase
+        speed: if moving { a.speed } else { 0.0 }, action: people.WALK }, t)
+    if moving { return pose }
+    let clock = t / 7.0 + (a.key % 13).to_f32() * 0.31
+    let n = clock.to_u32()
+    let f = clock - n.to_f32()
+    let pick = if mix(a.key + n) % 3 == 0 && a.look.bag != 2 { std.f32.smoothstep(0.05, 0.22, f) * (1.0 - std.f32.smoothstep(0.75, 0.92, f)) } else { 0.0 }
+    if pick > 0.0 {
+        let was = r.joint(pose, figure.HAND_R).p
+        hand(r, mut pose, false, was.lerp(v3(-0.10 + 0.05 * std.f32.sin(t * 1.9), 1.10 + 0.03 * std.f32.sin(t * 3.0), 0.44), pick), 0.8 * pick)
+    }
+    head(r, mut pose, 0.42 * std.f32.sin(t * 0.37 + a.side * 3.0), 0.30 + 0.12 * std.f32.sin(t * 0.61))
+    pose
+}

@@ -1,0 +1,66 @@
+/* What quests show (quests.ts): quiet things, over the city. */
+#goal{position:absolute;top:var(--top);left:50%;translate:-50% 0;display:flex;align-items:center;gap:4px;max-width:min(470px,calc(100% - 520px))}
+#goal-text,#goal-leave,#prompt,#use{border:0;color:inherit;text-shadow:inherit;background:none}
+#goal-text{padding:6px 4px;font-size:15px;line-height:1.3;text-align:center;text-wrap:balance}
+#goal-leave{display:none;flex:none;width:40px;height:40px;font-size:20px;border-radius:50%}
+#goal-keys{position:absolute;top:100%;left:50%;translate:-50% 0;white-space:nowrap;font-size:13px;opacity:.9;transition:opacity 1.4s}
+#goal.quiet #goal-keys{opacity:0}
+#goal-keys kbd:not(:first-child){margin-left:10px}
+
+#talk{position:absolute;left:50%;bottom:calc(var(--bottom) + 46px);translate:-50% 0;width:min(620px,calc(100% - 28px));display:grid;justify-items:center;gap:14px}
+#say{margin:0;padding:6px 40px 10px;background:radial-gradient(closest-side,rgb(14 20 30 / .36),rgb(14 20 30 / .24) 45%,rgb(14 20 30 / .08) 78%,transparent);text-align:center;font-size:19px;line-height:1.4;text-wrap:balance;text-shadow:0 1px 2px rgb(0 0 0 / .8),0 0 14px rgb(0 0 0 / .55)}
+#say b{display:block;font:600 15px/1.3 var(--signface);color:var(--lamp)}
+#say.nobody{font-style:italic}
+#offers{display:flex;justify-content:center;gap:10px}
+#prompt,#use{display:flex;align-items:center;gap:7px;min-height:42px;padding:0 18px 0 12px;border-radius:21px;background:rgb(18 26 37 / .62);font-size:16px;font-weight:600;text-shadow:none}
+#use{font-weight:400}
+#prompt kbd,#use kbd{margin:0;font-size:14px}
+
+/* The note: held up at the lower left, away again by itself. */
+#hud #note{position:absolute;left:max(4vw,var(--left));bottom:-12px;width:min(330px,78vw,72vh);padding:0;border:0;background:none;
+  translate:0 110%;rotate:4deg;visibility:hidden;transition:translate .45s cubic-bezier(.3,.7,.3,1),rotate .45s,visibility 0s .45s;filter:drop-shadow(0 6px 14px rgb(0 0 0 / .4))}
+#hud #note.up{translate:0 0;rotate:-2.4deg;visibility:visible;transition:translate .45s cubic-bezier(.3,.7,.3,1),rotate .45s}
+#note svg{display:block;width:100%}
+#note path{fill:none;stroke:#27365c;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+#note .low{stroke-width:1.4;stroke:#46557a}
+#note .paper{fill:#f4ecd8;stroke:none}
+#note .fold{stroke:rgb(120 96 60 / .22);stroke-width:1.2}
+#note .struck{stroke:#a3312b;stroke-width:2}
+#note .struck.new{stroke-dasharray:1 1;animation:pen .5s .55s ease-in-out both}
+#note.writing path[style]{stroke-dasharray:1 1;animation:pen .16s calc(var(--n) / var(--all) * 3s + .3s) linear both}
+@keyframes pen{from{stroke-dashoffset:1;opacity:0}1%{opacity:1}to{stroke-dashoffset:0;opacity:1}}
+
+/* Under two thumbs. */
+.touch #prompt kbd,.touch #use kbd,.touch #goal-keys{display:none}
+.touch #prompt{padding:0 22px;min-height:50px;border-radius:25px;background:var(--snow);color:var(--ink)}
+/* (Not moved by translate: the Sip button in it goes by the window.) */
+.touch #talk{translate:none;left:0;right:0;margin:auto;bottom:var(--bottom);width:min(620px,calc(100% - 400px));gap:10px}
+.touch #hud #note{width:min(250px,72vh);left:var(--left)}
+.touch #hud:has(#note.up) #talk{left:80px;width:calc(100% - 480px)}
+.touch #say{font-size:17px}
+.touch #hud #note{pointer-events:none}
+.touch #goal{max-width:min(420px,calc(100% - 430px))}
+.touch #goal-leave{display:block}
+.touch.errand #hints-touch,.touch.errand #sideways{display:none}
+#hud .touch-use{display:none}
+.touch #use{position:fixed;right:calc(var(--right) + 6px);bottom:calc(var(--bottom) + 166px);width:62px;height:62px;min-height:0;padding:0;justify-content:center;border-radius:50%;
+  border:2px solid rgb(255 255 255 / .45);background:rgb(18 26 37 / .5);font-weight:600;font-size:14px}
+@media (max-width:760px),(orientation:portrait){
+  #goal{max-width:calc(100% - 300px)}
+  .touch #goal{left:var(--left);translate:none;top:calc(var(--top) + 84px);max-width:calc(100% - 28px)}
+  .touch #goal-text{text-align:left}
+  .touch #talk,.touch #hud:has(#note.up) #talk{left:0;width:calc(100% - 150px);bottom:calc(var(--bottom) + 172px)}
+  .touch #offers{padding-right:0}
+  .touch #hud #note{width:min(300px,76vw);bottom:auto;top:calc(var(--top) + 130px)}
+  .touch #hud #note:not(.up){translate:-120% 0}
+}
+
+/* The list, in the settings. */
+#quests{display:grid;gap:8px}
+.quest{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 14px;border-radius:6px;background:rgb(255 255 255 / .07)}
+.quest div{flex:1 1 100%;font-size:14px;line-height:1.4;color:#cbd5df}
+.quest b{display:block;font:600 18px/1.25 var(--signface);color:var(--snow)}
+.quest i{display:block;font-style:normal;color:var(--lamp)}
+.quest i:empty{display:none}
+.quest button{min-height:40px;padding:0 16px;border:0;border-radius:20px;background:var(--snow);color:var(--ink);font-weight:600}
+.quest button.plain{background:none;color:inherit;border:1px solid var(--line);font-weight:400}

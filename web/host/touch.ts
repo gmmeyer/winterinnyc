@@ -2,7 +2,8 @@
 type Send = (kind: number, code: number, x: number, y: number) => void
 const REACH = 56      // the stick's throw (CSS px)
 const LOOK = 3        // a finger's pixel turns as far as this many of a mouse's
-const E = 69, V = 86, SHIFT = 16, SPACE = 32
+// (The Bike button always means the bike; E also does whatever is offered.)
+const BIKE = 197, V = 86, SHIFT = 16, SPACE = 32
 
 export function makeTouch(canvas: HTMLCanvasElement, send: Send, playing: () => boolean, onView: () => void) {
   const stick = document.querySelector<HTMLElement>('#stick')!, knob = document.querySelector<HTMLElement>('#knob')!
@@ -56,7 +57,7 @@ export function makeTouch(canvas: HTMLCanvasElement, send: Send, playing: () => 
     button.addEventListener('click', e => { if (e.detail === 0) { press(); release() } })
   }
   hold('#b-jump', SPACE)
-  hold('#b-bike', E)
+  hold('#b-bike', BIKE)
   hold('#b-view', V, onView)
 
   // Run is a switch: one thumb is already busy walking.

@@ -2,9 +2,12 @@
 namespace engine
 
 /// Something set on the page (event kind 8): code 1 the hour, 2 the weather (0..3), 3 go to (x, z),
-/// 4 face (yaw, degrees). (5, the look sensitivity, is kept here and never reaches the game.)
+/// 4 face (yaw, degrees), 6 leave a quest (its number). (5, the look sensitivity, is kept here and never reaches the game.)
 @derive(Copy)
 pub struct Setting { pub code: u32, pub x: f32, pub y: f32 }
+
+/// The touch Bike button's own number: E with a quest's prompt up means the prompt (quests.blood), this never does.
+pub const BIKE: u8 = 197
 
 pub struct Input {
     down: Vec<bool>
@@ -55,6 +58,8 @@ pub fn Input.event(mut i: Input, kind: u32, code: u32, x: f32, y: f32) {
         _ => { i.locked = x > 0.5 }
     }
 }
+/// Answered: nobody after this sees the key pressed in this frame.
+pub fn Input.take(mut i: Input, key: u8) { i.pressed[key.to_u64()] = false }
 pub fn Input.next(mut i: Input) {
     for p in mut i.pressed { p = false }
     i.look_x = 0.0

@@ -3,10 +3,11 @@ import type { Sound } from './sound'
 import { keepPlace, savePrefs, TIERS, touchFirst, type Prefs } from './prefs'
 import { clock, Corners, PLACES, temperature, type Spot } from './where'
 import { makeTouch } from './touch'
+import { makeQuests } from './quests'
 
 // Input kinds: 1 key down, 2 key up, 3 look (pixels), 4 stick (-1..1), 5 wheel, 6 button (named by code),
 // 7 pointer lock (x 0/1), 8 set (code SET.*, x, y)
-const SET = { hour: 1, weather: 2, go: 3, yaw: 4, sensitivity: 5 }
+const SET = { hour: 1, weather: 2, go: 3, yaw: 4, sensitivity: 5, leave: 6 }
 type Setup = {
   base: string; tier: number; prefs: Prefs; sound: Sound
   send: (kind: number, code: number, x: number, y: number) => void
@@ -16,7 +17,7 @@ type Setup = {
   skip: boolean; bare: boolean
 }
 // Physical keys by number: letters are their capital's character code.
-const KEYS: Record<string, number> = { Space: 32, ShiftLeft: 16, ShiftRight: 16, ControlLeft: 17, ArrowUp: 87, ArrowLeft: 65, ArrowDown: 83, ArrowRight: 68, Tab: 9 }
+const KEYS: Record<string, number> = { Space: 32, ShiftLeft: 16, ShiftRight: 16, ControlLeft: 17, ArrowUp: 87, ArrowLeft: 65, ArrowDown: 83, ArrowRight: 68, Tab: 9, Enter: 13 }
 const codeOf = (e: KeyboardEvent) => KEYS[e.code] ?? (e.code.startsWith('Key') ? e.code.charCodeAt(3) : e.code.startsWith('Digit') ? e.code.charCodeAt(5) : 0)
 const $ = <T extends Element = HTMLElement>(q: string) => document.querySelector<T>(q)!
 
@@ -147,6 +148,8 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
     $('#places').append(button)
   }
 
+  const quests = makeQuests({ hud, send, playing, go: spot => { go(spot); lock() }, leave: k => send(8, SET.leave, k, 0) })
+
   function open() {
     if (!started || sheet.open) return
     release()
@@ -180,7 +183,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
     if (e.target instanceof HTMLButtonElement && (e.code === 'Space' || e.code === 'Enter')) return
     const c = codeOf(e)
     if (!c || travelling) return
-    if (!e.repeat) { send(1, c, 0, 0); if (c === 86) otherView() }
+    if (!e.repeat) { send(1, c, 0, 0); if (c === 86) otherView(); quests.key(e.code) }
     if (e.code !== 'Tab') e.preventDefault()
   })
   addEventListener('keyup', e => { const c = codeOf(e); if (c) send(2, c, 0, 0) })
@@ -207,7 +210,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
     // A line from the engine: "state=hour,x,z,yaw,mode,weather,tiles awaited".
     show(line: string) {
       const [key, value] = line.split('=')
-      if (key !== 'state') return
+      if (key !== 'state') return quests.show(key, line.slice(key.length + 1))
       const f = value.split(',')
       state.hour = Number(f[0]); state.x = Number(f[1]); state.z = Number(f[2]); state.yaw = Number(f[3])
       state.mode = f[4]; state.weather = Number(f[5]); state.awaiting = Number(f[6])
@@ -232,6 +235,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
     },
     // What's known of the game, for tools and tests.
     state: () => ({ ...state, open: sheet.open, travelling: !!travelling, view: prefs.view }),
+    quests: quests.state,
     // Still behind a curtain: take tiles faster.
     covered: () => !started || !!travelling,
     stats(report: object) { if (!debug.isConnected) hud.append(debug); debug.textContent = JSON.stringify(report, null, 1) },
