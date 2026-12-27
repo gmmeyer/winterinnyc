@@ -21,7 +21,11 @@ pub const HOME: u64 = 3
 pub const SNOWBALLS: u64 = 4
 pub const LIGHTING: u64 = 5
 pub const CAROLS: u64 = 6
-const COUNT: u64 = 7
+// The small ones, met by chance: in the list only once they've been noticed (`Quests.met`).
+pub const MITTEN: u64 = 7
+pub const PARCELS: u64 = 8
+const COUNT: u64 = 9
+const FIRST_SMALL: u64 = 7
 
 /// What the page's list says of a quest. id: a short word, never changed (progress is saved under it). x, z, yaw (degrees, as
 /// Player.yaw): where one arrives, facing what there is to do. No `|` or `=` in any text that goes to the page.
@@ -257,21 +261,32 @@ pub struct Quests {
     snowballs: snowballs.Snowballs
     lighting: lighting.Lighting
     carols: carols.Carols
+    mitten: errands.Mitten
+    parcels: errands.Parcels
 }
-pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new(), show: show.Show.new(), snowballs: snowballs.Snowballs.new(), home: home.Home.new(), lighting: lighting.Lighting.new(), carols: carols.Carols.new() } }
+pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new(), show: show.Show.new(), snowballs: snowballs.Snowballs.new(), home: home.Home.new(), lighting: lighting.Lighting.new(), carols: carols.Carols.new()
+    mitten: errands.Mitten.new(), parcels: errands.Parcels.new() } }
 
 fn Quests.card(k: u64) -> Card {
     // A line per quest.
-    match k { SKATING => skating.Skating.card(), SHOW => show.Show.card(), HOME => home.Home.card(), SNOWBALLS => snowballs.Snowballs.card(), LIGHTING => lighting.Lighting.card(), CAROLS => carols.Carols.card(), _ => market.Market.card() }
+    match k { SKATING => skating.Skating.card(), SHOW => show.Show.card(), HOME => home.Home.card(), SNOWBALLS => snowballs.Snowballs.card(), LIGHTING => lighting.Lighting.card(), CAROLS => carols.Carols.card()
+        MITTEN => errands.Mitten.card(), PARCELS => errands.Parcels.card()
+        _ => market.Market.card() }
 }
 fn Quests.progress(q: Quests, k: u64) -> str {
     // A line per quest.
-    match k { SKATING => q.skating.progress(), SHOW => q.show.progress(), HOME => q.home.progress(), SNOWBALLS => q.snowballs.progress(), LIGHTING => q.lighting.progress(), CAROLS => q.carols.progress(), _ => q.market.progress() }
+    match k { SKATING => q.skating.progress(), SHOW => q.show.progress(), HOME => q.home.progress(), SNOWBALLS => q.snowballs.progress(), LIGHTING => q.lighting.progress(), CAROLS => q.carols.progress()
+        MITTEN => q.mitten.progress(), PARCELS => q.parcels.progress()
+        _ => q.market.progress() }
 }
+/// Whether the list has it: a small one only once it has saved something, which it does when it's first noticed.
+fn Quests.met(q: Quests, k: u64) -> bool { k < FIRST_SMALL || q.stage.kept(Quests.card(k).id).len() > 0 }
 fn Quests.leave(mut q: Quests, k: u64, mut me: player.Player) needs { engine.Host } {
     if q.stage.active == k { q.stage.end() }
     // A line per quest.
-    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, SKATING => { q.skating.leave(mut q.stage, mut me) }, SHOW => { q.show.leave(mut q.stage, mut me) }, HOME => { q.home.leave(mut q.stage, mut me) }, SNOWBALLS => { q.snowballs.leave(mut q.stage, mut me) }, LIGHTING => { q.lighting.leave(mut q.stage, mut me) }, CAROLS => { q.carols.leave(mut q.stage, mut me) }, _ => {} }
+    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, SKATING => { q.skating.leave(mut q.stage, mut me) }, SHOW => { q.show.leave(mut q.stage, mut me) }, HOME => { q.home.leave(mut q.stage, mut me) }, SNOWBALLS => { q.snowballs.leave(mut q.stage, mut me) }, LIGHTING => { q.lighting.leave(mut q.stage, mut me) }, CAROLS => { q.carols.leave(mut q.stage, mut me) }
+        MITTEN => { q.mitten.leave(mut q.stage, mut me) }, PARCELS => { q.parcels.leave(mut q.stage, mut me) }
+        _ => {} }
     q.stage.hush()
     q.stage.no_note()
     q.stage.shot_for = 0.0
@@ -316,6 +331,10 @@ pub fn Quests.kept(mut q: Quests, data: [u8]) {
     q.lighting.load(mut q.stage, was.view_of())
     let was = q.stage.kept("carols")
     q.carols.load(mut q.stage, was.view_of())
+    let was = q.stage.kept("mitten")
+    q.mitten.load(mut q.stage, was.view_of())
+    let was = q.stage.kept("parcels")
+    q.parcels.load(mut q.stage, was.view_of())
 }
 
 /// Before the player moves: E and Q go to whoever has asked for them.
@@ -358,6 +377,8 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     q.snowballs.update(mut q.stage, mut me, world)
     q.lighting.update(mut q.stage, mut me, world)
     q.carols.update(mut q.stage, mut me, world)
+    q.mitten.update(mut q.stage, mut me, world)
+    q.parcels.update(mut q.stage, mut me, world)
     if active != q.stage.active && active != NONE && q.stage.active != NONE {
         let now = q.stage.active
         q.leave(active, mut me)
@@ -368,7 +389,7 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
         q.stage.listed = true
         for k in 0..COUNT {
             let c = if k == HOME { q.home.card_now() } else { Quests.card(k) }
-            engine.Host.page("quest=$k|${c.name}|${c.place}|${c.about}|${c.x}|${c.z}|${c.yaw}|${if q.stage.active == k { 1u32 } else { 0u32 }}|${q.progress(k)}")
+            engine.Host.page("quest=$k|${c.name}|${c.place}|${c.about}|${c.x}|${c.z}|${c.yaw}|${if q.stage.active == k { 1u32 } else { 0u32 }}|${q.progress(k)}|${if q.met(k) { 1u32 } else { 0u32 }}")
         }
     }
 }
@@ -400,6 +421,8 @@ pub fn Quests.draw(mut q: Quests, mut r: engine.Renderer, world: engine.World, m
     q.snowballs.draw(mut q.stage, mut r, mut crowd, me)
     q.lighting.draw(mut q.stage, mut r, world, mut crowd, me, mut places, night)
     q.carols.draw(mut q.stage, mut r, world, mut crowd, me, night)
+    q.mitten.draw(mut q.stage, mut r, mut crowd, me)
+    q.parcels.draw(mut q.stage, mut r, mut crowd, me)
 }
 /// A quest's own file has come (root.blood's file_ready; 800 and up).
 pub fn Quests.file(mut q: Quests, id: u32, data: [u8]) { q.show.file(id, data) }

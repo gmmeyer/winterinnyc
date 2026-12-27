@@ -170,6 +170,13 @@ for anybody in the crowd; `Citizen.hit` makes a passer-by brush it off (`people_
 of the game and every ball. `quests.mjs` parts: `snow-keys`, `snow-touch`, `snow-leave`, and `snow-throws` (the same arc at 30, 60 and 144
 frames a second; no ball through a wall, a tree or a person).
 
+**The small ones** (`errands*.blood`) are met by chance: `Quests.met` keeps one out of the page's list until it has saved something, which it does when
+first noticed; then it's under "Small things". Each saves `<id>:1,step,times,active,...`. `errands.blood` has what they share and the lost
+mitten, `_parcels` the three parcels (its `DOORS` are real doors of W 75th, 76th and 78th from the tiles, and get gold numbers), `_things` the models,
+`_tracks` marks that stay on the ground (`shaders/prints.wgsl`: footprints, unshovelled snow, salt, a snowball's groove, a sled's runners). To
+look at one, start beside it: `?walk&at=x,0,z,yaw,pitch`. Their sounds: `tools/winter/small_sounds.py`. `quests.mjs` parts (`quests_small.mjs`):
+`mitten-keys`, `mitten-touch`, `mitten-leave`, `parcels-keys`.
+
 ## A landmark of our own
 
 `places_arch.blood` is Washington Square Arch, which the city's data has as a brick house. `CUTS` in `unpack.blood` takes such a building
