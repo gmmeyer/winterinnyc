@@ -25,7 +25,7 @@ fn sat3(c: vec3f) -> vec3f { return clamp(c, vec3f(0), vec3f(1)); }
   let t = 1.0 / vec2f(textureDimensions(picture));
   // The eye settles to the scene's brightness, within a stop or so of what the hour calls for.
   let seen = max(luma(textureSampleLevel(average, smooth_clamp, vec2f(0.5), 0.0).rgb), 1e-4);
-  let exposure = F.lens.w * clamp(pow(0.35 / (seen * F.lens.w), 0.45), 0.6, 1.7);
+  let exposure = F.lens.w * clamp(pow(mix(mix(0.38, 0.72, F.air.z), 0.16, F.sun_color.w) / (seen * F.lens.w), 0.5), 0.5, 2.2);
   let mid = textureSampleLevel(picture, smooth_clamp, i.uv, 0.0).rgb;
   let around = (textureSampleLevel(picture, smooth_clamp, i.uv + vec2f(t.x, 0), 0.0).rgb + textureSampleLevel(picture, smooth_clamp, i.uv - vec2f(t.x, 0), 0.0).rgb
     + textureSampleLevel(picture, smooth_clamp, i.uv + vec2f(0, t.y), 0.0).rgb + textureSampleLevel(picture, smooth_clamp, i.uv - vec2f(0, t.y), 0.0).rgb) * 0.25;
@@ -33,7 +33,7 @@ fn sat3(c: vec3f) -> vec3f { return clamp(c, vec3f(0), vec3f(1)); }
   var c = mix(sharp, textureSampleLevel(bloom, smooth_clamp, i.uv, 0.0).rgb * 0.35, mix(0.05, 0.10, F.sun_color.w));
   let edge = i.uv - 0.5; c *= 1.0 - dot(edge, edge) * 0.35;
   // White balance: a camera's for daylight, warmer lamps left warm.
-  c *= mix(vec3f(0.94, 0.995, 1.13), vec3f(0.92, 1.0, 1.10), F.sun_color.w);
+  c *= mix(vec3f(0.945, 1.01, 1.09), vec3f(0.935, 1.01, 1.06), F.sun_color.w);
   c = graded(c * exposure);
   return vec4f(c + (dither(i.at.xy) - 0.5) / 160.0, 1);
 }

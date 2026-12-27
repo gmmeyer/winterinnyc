@@ -16,9 +16,15 @@ let url = process.env.URL, server
 if (!url) {
   // A port that's free now: others may be at work on this machine.
   const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
-  server = spawn(join(import.meta.dirname, '../node_modules/.bin/vite'), ['--port', String(port), '--strictPort'], { cwd: join(import.meta.dirname, '..'), stdio: 'ignore' })
+  server = spawn(join(import.meta.dirname, '../node_modules/.bin/vite'), ['--port', String(port), '--strictPort'], { cwd: join(import.meta.dirname, '..'), stdio: ['ignore', 'ignore', 'inherit'] })
   url = `http://localhost:${port}/`
-  for (let k = 0; k < 100; k++) { try { await fetch(url); break } catch { await new Promise(r => setTimeout(r, 100)) } }
+  let gone = false; server.on('exit', () => { gone = true })
+  // Slow to start on a busy machine.
+  for (let k = 0; ; k++) {
+    if (await fetch(url).then(() => true, () => false)) break
+    if (gone || k > 600) { console.error(`the dev server ${gone ? 'stopped' : 'did not start within a minute'}`); server.kill(); process.exit(2) }
+    await new Promise(r => setTimeout(r, 100))
+  }
 }
 const [width, height] = (process.env.SIZE ?? (process.env.PHONE ? '844x390' : '1600x900')).split('x').map(Number)
 const browser = await puppeteer.launch({

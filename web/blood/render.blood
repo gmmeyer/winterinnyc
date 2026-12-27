@@ -23,13 +23,13 @@ pub struct Tier {
 pub fn Tier.of(level: u32) -> Tier {
     match level {
         0 => Tier { level: 0, reach: [260.0, 1300.0, 7000.0], cascades: 2, shadow_size: 1024, scans: 512, occlusion: false, reflections: false,
-            bounce: false, detail: 0.5, lamps: 48, flakes: 2500 }
+            bounce: false, detail: 0.5, lamps: 48, flakes: 5000 }
         1 => Tier { level: 1, reach: [480.0, 2600.0, 12000.0], cascades: 3, shadow_size: 2048, scans: 1024, occlusion: true, reflections: false,
-            bounce: false, detail: 0.75, lamps: 128, flakes: 7000 }
+            bounce: false, detail: 0.75, lamps: 128, flakes: 14000 }
         2 => Tier { level: 2, reach: [800.0, 4200.0, 18000.0], cascades: 4, shadow_size: 2048, scans: 1024, occlusion: true, reflections: true,
-            bounce: true, detail: 1.0, lamps: 256, flakes: 14000 }
+            bounce: true, detail: 1.0, lamps: 256, flakes: 32000 }
         _ => Tier { level: 3, reach: [1300.0, 6500.0, 24000.0], cascades: 4, shadow_size: 4096, scans: 1024, occlusion: true, reflections: true,
-            bounce: true, detail: 1.5, lamps: 512, flakes: 24000 }
+            bounce: true, detail: 1.5, lamps: 512, flakes: 60000 }
     }
 }
 
