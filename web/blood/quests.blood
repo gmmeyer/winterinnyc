@@ -102,12 +102,16 @@ pub struct Stage {
     ear: engine.Camera
     /// We're in here: the city is neither drawn, lit nor heard, only sets marked `indoors` and whoever's on stage. Set it in draw.
     pub room: Option<Room>
+    /// With `room`: where in the city one would come out. Its tiles are kept or fetched, and the page and the album go by it.
+    pub above: Option<(f64, f64)>
     /// The picture fades to black, 0..1.
     pub dark: f32
     /// Time has passed: it's this hour outside now.
     pub hour: Option<f32>
     /// From tools (setting 20): a moment to rehearse, two numbers the quest understands.
     pub cue: Option<(f32, f32)>
+    /// The same for the subway (setting 21).
+    pub ride: Option<(f32, f32)>
     clock: f32
     listed: bool
     /// How often something was kept, the day by the visitor's calendar (since 1970), and whether the album in the parlor was opened.
@@ -121,7 +125,7 @@ pub struct Stage {
 }
 pub fn Stage.new() -> Stage {
     Stage { keeps: 0, today: 0, read: false, stamps: 0, active: NONE, time: 0.0, dt: 0.0, riding: false, using: false, ahead: 0.0, aside: 0.0, hurry: false, alone: false, eve: 0.0, indoors: false, use_key: false, duck_ask: false, ducked: false, duck_for: 0.0, duck_shown: false, aimed: -1.0, aim_shown: -1, pressed: false, used: false, ask: "", ask_use: "", shown: "", shown_use: "", goal: "", goal_shown: ""
-        hide_goal: false, lines: [], left: 0.0, told: false, fresh: false, moving: false, shot: Shot { x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, shot_for: 0.0, shot_k: 0.0, saved: [], ear: engine.Camera {}, room: .None, dark: 0.0, hour: .None, cue: .None, clock: 12.0, listed: false, hour_to: -1.0, snowing: 0.0 }
+        hide_goal: false, lines: [], left: 0.0, told: false, fresh: false, moving: false, shot: Shot { x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, shot_for: 0.0, shot_k: 0.0, saved: [], ear: engine.Camera {}, room: .None, above: .None, ride: .None, dark: 0.0, hour: .None, cue: .None, clock: 12.0, listed: false, hour_to: -1.0, snowing: 0.0 }
 }
 
 // ---- What a quest calls ----
@@ -188,6 +192,8 @@ pub fn Stage.end(mut s: Stage) {
 }
 /// It has got dark outside in the meantime (or is already).
 pub fn Stage.evening(mut s: Stage) { if s.clock > 5.0 && s.clock < 17.8 { s.hour = .Some(17.8) } }
+/// The hour outside, 0..24.
+pub fn Stage.hour_now(s: Stage) -> f32 { s.clock }
 /// Remembers a quest's progress in the browser: `load` gets these numbers when the page is opened again.
 pub fn Stage.keep(mut s: Stage, id: str, numbers: [u32]) needs { engine.Host } {
     let found = false
@@ -218,6 +224,7 @@ pub fn Stage.film(mut s: Stage, shot: Shot) {
     s.shot = shot
     s.shot_for = 0.1
 }
+pub fn Stage.film_on(s: Stage) -> bool { s.shot_for > 0.0 }
 /// How far the camera has gone over, 0..1.
 pub fn Stage.filming(s: Stage) -> f32 { s.shot_k }
 
@@ -281,11 +288,12 @@ pub struct Quests {
     sled: snowplay.Sled
     windows: windows.Windows
     photo: photo.Photo
+    subway: subway.Subway
     album: album.Album
 }
 pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new(), show: show.Show.new(), snowballs: snowballs.Snowballs.new(), home: home.Home.new(), lighting: lighting.Lighting.new(), carols: carols.Carols.new()
     mitten: errands.Mitten.new(), parcels: errands.Parcels.new(), push: errands.Push.new(), stoop: errands.Stoop.new()
-    snowman: snowplay.Snowman.new(), sled: snowplay.Sled.new(), windows: windows.Windows.new(), photo: photo.Photo.new(), album: album.Album.new() } }
+    snowman: snowplay.Snowman.new(), sled: snowplay.Sled.new(), windows: windows.Windows.new(), photo: photo.Photo.new(), subway: subway.Subway.new(), album: album.Album.new() } }
 
 fn Quests.card(k: u64) -> Card {
     // A line per quest.
@@ -403,6 +411,7 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     for s in input.settings {
         if s.code == 6 { q.leave(s.x.to_u64(), mut me) }
         if s.code == 7 { q.stage.today = s.x.to_u32() }
+        if s.code == 21 { q.stage.ride = .Some((s.x, s.y)) }
         if s.code == 20 { q.stage.cue = .Some((s.x, s.y)) }
     }
     if input.hit('X') && active != NONE { q.leave(active, mut me) }
@@ -424,6 +433,9 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     q.sled.update(mut q.stage, mut me, world)
     q.windows.update(mut q.stage, mut me, world)
     q.photo.update(mut q.stage, mut me, world)
+    q.subway.update(mut q.stage, mut me, world)
+    // (Nor on the platform.)
+    if q.subway.below() { for k in [69u8, 66, engine.BIKE] { input.take(k) } }
     if active != q.stage.active && active != NONE && q.stage.active != NONE {
         let now = q.stage.active
         q.leave(active, mut me)
@@ -487,6 +499,7 @@ pub fn Quests.draw(mut q: Quests, mut r: engine.Renderer, world: engine.World, m
     q.sled.draw(mut q.stage, mut r, mut crowd, me, world)
     q.windows.draw(mut q.stage, mut r, mut crowd, me, night)
     q.photo.draw(q.stage, mut r, mut crowd, me, night)
+    q.subway.draw(mut q.stage, mut r, mut crowd, me, night)
 }
 /// A quest's own file has come (root.blood's file_ready; 800 and up).
 pub fn Quests.file(mut q: Quests, id: u32, data: [u8]) { q.show.file(id, data) }
@@ -503,6 +516,7 @@ pub fn Quests.near(q: Quests, x: f64, z: f64, mut things: Vec<player.Obstacle>) 
     q.sled.near(x, z, mut things)
     q.windows.near(x, z, mut things)
     q.photo.near(x, z, mut things)
+    q.subway.near(x, z, mut things)
 }
 fn Stage.ducking(mut s: Stage, input: engine.Input) {
     if !s.duck_ask || input.hit(32) { s.ducked = false }
@@ -517,7 +531,10 @@ fn Stage.ducking(mut s: Stage, input: engine.Input) {
     s.duck_ask = false
 }
 /// What quests build: floors and walls of rooms (after update).
-pub fn Quests.build(q: Quests, mut world: engine.World) { q.home.build(mut world) }
+pub fn Quests.build(mut q: Quests, mut world: engine.World) {
+    q.home.build(mut world)
+    q.subway.build(mut world)
+}
 
 /// Tells the page what changed.
 fn Stage.tell(mut s: Stage) needs { engine.Host } {

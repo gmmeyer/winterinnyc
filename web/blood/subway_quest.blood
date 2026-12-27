@@ -1,0 +1,7 @@
+/// The lady with the cake.
+namespace subway
+struct Lady { step: u32 = 0 }
+fn Lady.talking(l: Lady) -> bool { false }
+fn Lady.left(mut l: Lady) {}
+fn Subway.errand(mut w: Subway, mut s: quests.Stage, mut me: player.Player) {}
+fn Subway.keep(w: Subway, mut s: quests.Stage) needs { engine.Host } {}

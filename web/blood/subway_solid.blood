@@ -1,0 +1,117 @@
+/// What one stands on and walks into down there, built anew whenever a train's doors open or shut or it leaves with one inside.
+namespace subway
+
+/// Its number among the world's solids: no tile's (home's is one less).
+const SOLID: u32 = 4000000001
+
+struct Tris { all: Vec<([math.Vec3; 3], u32)> }
+const STONE: u32 = engine.KIND_BUILDINGS
+fn Tris.quad(mut t: Tris, a: math.Vec3, b: math.Vec3, c: math.Vec3, d: math.Vec3) {
+    t.all.push(([a, b, c], STONE))
+    t.all.push(([a, c, d], STONE))
+}
+fn Tris.wall(mut t: Tris, x: f32, z: f32, x2: f32, z2: f32, low: f32, high: f32) { t.quad(v3(x, low, z), v3(x2, low, z2), v3(x2, high, z2), v3(x, high, z)) }
+fn Tris.block(mut t: Tris, x: f32, z: f32, x2: f32, z2: f32, low: f32, high: f32) {
+    t.wall(x, z, x2, z, low, high)
+    t.wall(x2, z, x2, z2, low, high)
+    t.wall(x2, z2, x, z2, low, high)
+    t.wall(x, z2, x, z, low, high)
+}
+fn Tris.floor(mut t: Tris, x: f32, x2: f32, z: f32, y: f32, z2: f32, y2: f32) { t.quad(v3(x, y2, z2), v3(x2, y2, z2), v3(x2, y, z), v3(x, y, z)) }
+/// A wall along z at x with an opening at every door of a train that stands there.
+fn Tris.doored(mut t: Tris, x: f32, from: f32, to: f32, open: bool, low: f32, high: f32) {
+    let z = from
+    if open {
+        for c in 0..CARS { for d in DOORS_AT {
+            let mid = car_z(c) + d
+            t.wall(x, z, x, mid - DOOR + 0.02, low, high)
+            z = mid + DOOR - 0.02
+        } }
+    }
+    t.wall(x, z, x, to, low, high)
+}
+fn car_z(c: u64) -> f32 { (c.to_f32() - (CARS - 1).to_f32() * 0.5) * CAR }
+
+/// The platform and all above it. open: whether the doors of the train on the east, on the west stand open.
+fn Tris.station(mut t: Tris, open: [bool; 2]) {
+    let e = HALF - 0.3
+    t.floor(-PLAT, PLAT, -HALF, 0.0, HALF, 0.0)
+    for i in 0..2u64 { t.doored(side_of(i) * (PLAT - 0.05), -HALF, HALF, open[i], -0.3, 2.6) }
+    for z in [-e, e] { t.wall(-PLAT, z, PLAT, z, -0.3, 2.6) }
+    let rows = (2.0 * HALF / COL_Z).to_u32()
+    for k in 0..rows {
+        let z = -HALF + (k.to_f32() + 0.5) * COL_Z + 0.27
+        for s in [-1.0f32, 1.0] { t.block(s * COL_X - 0.15, z - 0.14, s * COL_X + 0.15, z + 0.14, 0.0, TOP) }
+    }
+    for k in 0..7u32 {
+        let z = -50.4 + k.to_f32() * 14.4
+        if z > STAIR_0 - 4.0 { continue }
+        t.block(-0.55, z - 0.97, 0.55, z + 0.97, 0.0, 0.92)
+        t.block(-0.22, z + 1.33, 0.22, z + 1.77, 0.0, 0.92)
+        if z + 4.8 < STAIR_0 - 3.0 { t.block(-0.62, z + 4.75, 0.62, z + 4.85, 0.0, 2.0) }
+    }
+    // The stairs, their walls, and the mezzanine.
+    t.floor(-STAIR_X, STAIR_X, STAIR_0, 0.0, STAIR_1, MEZZ)
+    t.floor(-MEZZ_X, MEZZ_X, STAIR_1, MEZZ, STREET_0, MEZZ)
+    for s in [-1.0f32, 1.0] {
+        t.wall(s * STAIR_X, STAIR_0, s * STAIR_X, STAIR_1, 0.0, MEZZ_TOP)
+        t.wall(s * (STAIR_X + 0.14), STAIR_0, s * (STAIR_X + 0.14), HALF, 0.0, TOP)
+        t.wall(s * STAIR_X, STAIR_0, s * (STAIR_X + 0.14), STAIR_0, 0.0, TOP)
+        t.wall(s * STAIR_X, STAIR_1, s * MEZZ_X, STAIR_1, MEZZ - 0.1, MEZZ_TOP)
+        t.wall(s * MEZZ_X, STAIR_1, s * MEZZ_X, STREET_0, MEZZ - 0.1, MEZZ_TOP)
+        t.wall(s * STREET_X, STREET_0, s * MEZZ_X, STREET_0, MEZZ - 0.1, MEZZ_TOP)
+        t.wall(s * STREET_X, STREET_0, s * STREET_X, STREET_1 + 1.0, MEZZ - 0.1, STREET_Y + 2.5)
+        // The fence beside the turnstiles.
+        t.wall(s * (lane_x(LANES) - LANE * 0.5), GATES, s * MEZZ_X, GATES, MEZZ - 0.1, MEZZ + 1.9)
+    }
+    for k in 0..=LANES {
+        let x = lane_x(k) - LANE * 0.5
+        // (A hand's breadth narrower than they look: one turns a little to go through.)
+        t.block(x - 0.10, GATES - 0.62, x + 0.10, GATES + 0.62, MEZZ, MEZZ + 1.0)
+    }
+    t.floor(-STREET_X, STREET_X, STREET_0, MEZZ, STREET_1, STREET_Y)
+    t.floor(-STREET_X, STREET_X, STREET_1, STREET_Y, STREET_1 + 1.0, STREET_Y)
+    t.wall(-STREET_X, STREET_1 + 0.8, STREET_X, STREET_1 + 0.8, STREET_Y - 0.2, STREET_Y + 2.5)
+}
+/// The cars of the train on one track, standing at its place.
+fn Tris.train(mut t: Tris, track: u64, open: bool) {
+    let s = side_of(track)
+    let x = s * TRACK
+    // Its floor, over the gap to the platform.
+    t.floor(std.f32.min(s * PLAT, x + s * IN_X), std.f32.max(s * PLAT, x + s * IN_X), -HALF, 0.0, HALF, 0.0)
+    t.doored(x - s * IN_X, -HALF, HALF, open, -0.3, 2.2)
+    t.wall(x + s * IN_X, -HALF, x + s * IN_X, HALF, -0.3, 2.2)
+    for c in 0..CARS {
+        let z = car_z(c)
+        for e in [-CAR_END, CAR_END] { t.wall(x - IN_X, z + e, x + IN_X, z + e, -0.3, 2.2) }
+        for (a, b) in BENCHES { for w in [-1.0f32, 1.0] { t.block(x + w * (IN_X - 0.45), z + a, x + w * IN_X, z + b, 0.0, 0.84) } }
+    }
+}
+fn Tris.solid(t: Tris) -> engine.Solid {
+    // As unpack.blood lays a tile out: the triangles, where each square's list starts, the lists, no snowbanks.
+    let words: Vec<f32> = [f32.from_bits(t.all.len().to_u32())]
+    let squares = unpack.GRID * unpack.GRID
+    let lists: Vec<Vec<u32>> = []
+    for _k in 0..squares { lists.push([]) }
+    for k in 0..t.all.len() {
+        let lo = math.Vec2.new(1000.0, 1000.0)
+        let hi = math.Vec2.new(-1000.0, -1000.0)
+        for c in t.all[k].0 {
+            let q = v3(c.x + 250.0, c.y + UNDER_Y.to_f32(), c.z + 250.0)
+            for x in [q.x, q.y, q.z] { words.push(x) }
+            lo = lo.min(math.Vec2.new(q.x, q.z))
+            hi = hi.max(math.Vec2.new(q.x, q.z))
+        }
+        words.push(f32.from_bits(t.all[k].1))
+        for z in unpack.square(lo.y)..=unpack.square(hi.y) { for x in unpack.square(lo.x)..=unpack.square(hi.x) { lists[z * unpack.GRID + x].push(k.to_u32()) } }
+    }
+    let n: u32 = 0
+    for k in 0..squares {
+        words.push(f32.from_bits(n))
+        n += lists[k].len().to_u32()
+    }
+    words.push(f32.from_bits(n))
+    for l in lists { for k in l { words.push(f32.from_bits(k)) } }
+    for _k in 0..squares { words.push(0.0) }
+    engine.Solid.new(SOLID, UNDER_X - 250.0, UNDER_Z - 250.0, words.view_of())
+}

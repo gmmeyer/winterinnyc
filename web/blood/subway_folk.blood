@@ -1,0 +1,475 @@
+/// Who else is down there: people waiting, getting on and off, sitting and holding on. Those near the player live from moment to
+/// moment (Soul); the rest of the trains' passengers just sit there, worked out from a number for the train.
+///
+/// Everyone shares a handful of poses, moved a little every frame, so a full train costs what a few people do.
+namespace subway
+
+/// What somebody is doing.
+const WAITS: u32 = 0
+const COMES: u32 = 1
+const BOARDS: u32 = 2
+const RIDES: u32 = 3
+const LEAVES: u32 = 4
+
+const NOWHERE: u64 = 999
+/// After the seats: places to stand in a car, by its poles and doors (x, z).
+const STANDS: [(f32, f32); 10] = [(0.33, -4.55), (-0.33, -5.50), (0.30, -2.25), (-0.30, -2.75), (0.36, 0.45), (-0.36, -0.50), (0.30, 2.75), (-0.30, 2.25), (0.33, 5.45), (-0.33, 4.60)]
+const PLACES: u64 = 46
+
+struct Soul {
+    look: people.Outfit
+    key: u32
+    does: u32
+    /// Whose space x and z are in: 0 the station's, 1 + track a train's (from its middle).
+    frame: u64
+    x: f32
+    z: f32
+    yaw: f32
+    track: u64
+    /// Where they're walking, the last first.
+    way: Vec<(f32, f32)>
+    /// Seconds before they start; how far they've walked; how fast now.
+    wait: f32
+    walked: f32
+    speed: f32
+    /// In a train: the car and the place in it, and how many stops they still stay.
+    car: u64
+    spot: u64
+    stops: u32
+}
+struct Folk {
+    souls: Vec<Soul> = []
+    /// What was last frame: the clocks, the stop, the visit, the train we're in.
+    was: [f32; 2] = [0.0, 0.0]
+    stop: u64 = 99
+    run: u32 = 0
+    aboard: u64 = NO_TRAIN
+    /// A number for each train that's near: who sits in it.
+    train: [u32; 2] = [1, 2]
+    count: u32 = 10
+    full: f32 = 0.6
+    /// The player's own body, sitting; and in which car and seat.
+    sitting: Option<figure.Pose> = .None
+    mine_car: u64 = 99
+    mine_seat: u64 = 99
+}
+fn Folk.draw_lot(mut f: Folk) -> f32 {
+    f.count += 1
+    places.rand(f.count)
+}
+/// How crowded it is at this hour, 0..1.
+fn crowded(hour: f32) -> f32 {
+    if hour < 5.5 { 0.12 } else if hour < 7.0 { 0.45 } else if hour < 10.0 || (hour > 16.0 && hour < 19.5) { 1.0 } else if hour < 22.5 { 0.62 } else { 0.30 }
+}
+fn someone(key: u32) -> people.Outfit {
+    // (No small children by themselves.)
+    let k = key * 13 + 5
+    let look = people.Outfit.of(k)
+    for _t in 0..6u32 {
+        if look.scale > 0.8 { break }
+        k += 1
+        look = people.Outfit.of(k)
+    }
+    if key % 3 == 0 { look.hold = 1 } else if key % 7 == 1 { look.hold = 2 }
+    look
+}
+/// Who sits in a seat of a train without ever being more than looked at (0: nobody).
+fn Folk.sitter(f: Folk, track: u64, car: u64, seat: u64) -> u32 {
+    let k = f.train[track] * 977 + (car * 53 + seat * 7).to_u32()
+    if places.rand(k) < 0.10 + 0.30 * f.full { k % 60000 + 1 } else { 0 }
+}
+/// Whether a place in the train we're in, or the one on `track`, is taken.
+fn Folk.has(f: Folk, track: u64, car: u64, spot: u64) -> bool {
+    if f.mine_car == car && f.mine_seat == spot { return true }
+    if spot < SEATS && f.sitter(track, car, spot) != 0 { return true }
+    for s in f.souls { if s.track == track && s.car == car && s.spot == spot && (s.does == RIDES || s.does == BOARDS) { return true } }
+    false
+}
+fn place_of(spot: u64) -> (f32, f32) { if spot < SEATS { let (x, z, _) = seat_at(spot); (x, z) } else { STANDS[spot - SEATS] } }
+
+/// A free place on the platform for whoever waits for the train on a track: clear of columns and stairs.
+fn Folk.spot_by(mut f: Folk, track: u64) -> (f32, f32) {
+    let s = side_of(track)
+    let at = (0.0f32, 0.0f32)
+    for _t in 0..5u32 {
+        let k = std.f32.floor(f.draw_lot() * 21.0)
+        let off = (f.draw_lot() - 0.5) * 2.6
+        let x = if f.draw_lot() < 0.7 { 2.72 + 0.20 * f.draw_lot() } else { 1.35 + 0.35 * f.draw_lot() }
+        at = (s * x, -HALF + 4.8 * (k + 1.5) + 2.67 + off * 0.62)
+        // Nobody stands on somebody else's feet.
+        let free = true
+        for o in f.souls { if o.track == track && o.frame == 0 && std.f32.hypot(o.x - at.0, o.z - at.1) < 0.9 { free = false } }
+        if free { break }
+    }
+    at
+}
+fn Folk.add(mut f: Folk, track: u64, x: f32, z: f32, does: u32) {
+    let key = f.count * 31 + 7
+    f.souls.push(Soul { look: someone(key), key, does, frame: 0, x, z, yaw: side_of(track) * 1.5707963, track, way: [], wait: 0.0, walked: 0.0, speed: 0.0, car: 99, spot: NOWHERE, stops: 0 })
+}
+fn Folk.fill_platform(mut f: Folk, track: u64, few: bool) {
+    let n = std.f32.round((if few { 5.0f32 } else { 11.0 }) * f.full + f.draw_lot() * 1.6).to_u32()
+    for _k in 0..n {
+        let (x, z) = f.spot_by(track)
+        f.add(track, x, z, WAITS)
+    }
+}
+/// Some in the cars near where the player is: they'll move about, get off, make room.
+fn Folk.fill_train(mut f: Folk, track: u64, near: f32, few: bool) {
+    f.train[track] = f.count * 7 + track.to_u32() + 3
+    let (c, _) = car_of(std.f32.clamp(near, -HALF + 4.0, HALF - 4.0))
+    let n = std.f32.round((if few { 4.0f32 } else { 8.0 }) * f.full).to_u32() + 2
+    for k in 0..n {
+        let car = std.num.min(c + (k % 3).to_u64(), CARS)
+        let car = if car == 0 { 0u64 } else { std.num.min(car - 1, CARS - 1) }
+        let spot = std.num.min((f.draw_lot() * PLACES.to_f32()).to_u64(), PLACES - 1)
+        if f.has(track, car, spot) { continue }
+        let (x, z) = place_of(spot)
+        f.add(track, x, car_z(car) + z, RIDES)
+        let last = f.souls.len() - 1
+        f.souls[last].frame = 1 + track
+        f.souls[last].car = car
+        f.souls[last].spot = spot
+        f.souls[last].yaw = facing(spot)
+        f.souls[last].stops = k % 4
+    }
+}
+/// Which way (as Inst.standing) somebody faces in a place in a car.
+fn facing(spot: u64) -> f32 {
+    if spot < SEATS { return if spot < 18 { -1.5707963 } else { 1.5707963 } }
+    let j = spot - SEATS
+    [1.2f32, -1.9, -2.6, 0.6, 2.2, -0.8, -1.4, 1.8, 3.0, -0.3][j]
+}
+/// The way out: along the platform, up both stairs.
+fn way_out(x: f32, z: f32, lane: u32) -> Vec<(f32, f32)> {
+    let s: f32 = if x > 0.0 { 1.0 } else { -1.0 }
+    let l = lane_x(lane)
+    [(s * 0.5, STREET_1 - 0.6), (s * 0.5, STREET_0), (l, GATES + 1.2), (l, GATES - 1.2), (s * 0.55, STAIR_1 + 0.4), (s * 0.55, STAIR_0 - 0.5), (s * 1.42, STAIR_0 - 2.2), (s * 1.42, z)]
+}
+/// The way in, to a place on the platform.
+fn way_in(x: f32, z: f32, lane: u32) -> Vec<(f32, f32)> {
+    let s: f32 = if x > 0.0 { 1.0 } else { -1.0 }
+    let l = lane_x(lane)
+    [(x, z), (s * 1.42, z), (s * 1.42, STAIR_0 - 2.2), (s * 0.45, STAIR_0 - 0.5), (s * 0.45, STAIR_1 + 0.4), (l, GATES - 1.2), (l, GATES + 1.2)]
+}
+fn ground_y(x: f32, z: f32) -> f32 {
+    if z < STAIR_0 || std.f32.abs(x) > STAIR_X && z < STAIR_1 { 0.0 } else if z < STAIR_1 { MEZZ * (z - STAIR_0) / (STAIR_1 - STAIR_0) } else if z < STREET_0 { MEZZ } else { MEZZ + (STREET_Y - MEZZ) * std.f32.min((z - STREET_0) / (STREET_1 - STREET_0), 1.0) }
+}
+/// The door nearest to z along a train that stands at the platform.
+fn door_near(z: f32) -> f32 {
+    let (c, _) = car_of(z)
+    let best = car_z(c) + DOORS_AT[1]
+    for d in DOORS_AT { if std.f32.abs(car_z(c) + d - z) < std.f32.abs(best - z) { best = car_z(c) + d } }
+    best
+}
+/// Goes on along their way; true once they're there.
+fn Soul.step(mut s: Soul, dt: f32, me: Option<(f32, f32)>) -> bool {
+    if s.wait > 0.0 {
+        s.wait -= dt
+        s.speed = 0.0
+        return false
+    }
+    if s.way.len() == 0 { return true }
+    let to = s.way[s.way.len() - 1]
+    let (dx, dz) = (to.0 - s.x, to.1 - s.z)
+    let d = std.f32.sqrt(dx * dx + dz * dz)
+    let pace = 1.12 + 0.36 * places.rand(s.key)
+    if me is .Some(p) {
+        // Someone's in the way: a moment's patience, then round them.
+        let (px, pz) = (p.0 - s.x, p.1 - s.z)
+        let near = std.f32.sqrt(px * px + pz * pz)
+        if near < 0.62 && (px * dx + pz * dz) > 0.0 {
+            s.speed = 0.0
+            let side: f32 = if px * dz - pz * dx > 0.0 { 1.0 } else { -1.0 }
+            s.x += side * dz / std.f32.max(d, 0.1) * dt * 0.35
+            s.z -= side * dx / std.f32.max(d, 0.1) * dt * 0.35
+            return false
+        }
+    }
+    let go = std.f32.min(pace * dt, d)
+    if d > 0.001 {
+        s.x += dx / d * go
+        s.z += dz / d * go
+        s.yaw += market.round_to(s.yaw, std.f32.atan2(dx, dz)) * (1.0 - std.f32.exp(-dt * 7.0))
+    }
+    s.walked += go
+    s.speed = pace
+    if d - go < 0.03 {
+        s.way.truncate(s.way.len() - 1)
+        if s.way.len() == 0 { s.speed = 0.0 }
+    }
+    s.way.len() == 0
+}
+
+/// Everyone's next moment.
+fn Subway.live(mut w: Subway, me: player.Player, few: bool, dt: f32) {
+    let f = std.mem.replace(mut w.folk, Folk {})
+    f.full = crowded(w.hour)
+    let mine = ((me.x - UNDER_X).to_f32(), (me.z - UNDER_Z).to_f32())
+    let slide = w.slide()
+    if f.run != w.run {
+        f.run = w.run
+        f.count += w.run * 101 + w.stop.to_u32() * 17
+        f.souls.clear()
+        f.stop = w.stop
+        for i in 0..2u64 {
+            f.fill_platform(i, few)
+            f.fill_train(i, 40.0, few)
+        }
+    } else {
+        if f.aboard != w.aboard && f.aboard != NO_TRAIN && w.aboard != NO_TRAIN {
+            // Our train has crossed over; whoever's in it with us too.
+            for s in mut f.souls { if s.frame == 1 + f.aboard { s.frame = 1 + w.aboard; s.track = w.aboard } }
+            f.train[w.aboard] = f.train[f.aboard]
+        }
+        if f.stop != w.stop {
+            f.stop = w.stop
+            let ours = 1 + w.aboard
+            f.souls.retain { s => s.frame == ours }
+            for i in 0..2u64 { f.fill_platform(i, few) }
+            f.fill_train(1 - std.num.min(w.aboard, 1u64), mine.1, few)
+        }
+    }
+    f.aboard = w.aboard
+    for i in 0..2u64 {
+        let (was, c) = (f.was[i], w.clock[i])
+        f.was[i] = c
+        if c < was - 5.0 && w.aboard != i {
+            // Another train.
+            let gone_with = 1 + i
+            f.souls.retain { s => s.frame != gone_with }
+            f.fill_train(i, if w.aboard == NO_TRAIN { mine.1 } else { 0.0 }, few)
+        }
+        if was < -9.0 && c >= -9.0 { for s in mut f.souls { if s.frame == 1 + i && s.does == RIDES { s.stops = if s.stops > 0 && !w.turns(i) { s.stops - 1 } else { 0 } } } }
+        if was < OPEN && c >= OPEN {
+            // Out first, then in.
+            let k: f32 = 0.0
+            for s in mut f.souls {
+                if s.frame == 1 + i && s.does == RIDES && s.stops == 0 {
+                    s.does = LEAVES
+                    s.frame = 0
+                    s.x += side_of(i) * TRACK
+                    let door = door_near(s.z)
+                    s.way = way_out(side_of(i), door, s.key % LANES)
+                    s.way.push((side_of(i) * 2.9, door + (places.rand(s.key + 3) - 0.5) * 0.4))
+                    s.way.push((side_of(i) * TRACK, door))
+                    if s.spot < SEATS { s.way.push((side_of(i) * TRACK, s.z)) }
+                    s.wait = 0.2 + k * 0.45
+                    k += 1.0
+                }
+            }
+        }
+        if was < OPEN + 2.0 && c >= OPEN + 2.0 {
+            for k in 0..f.souls.len() {
+                if f.souls[k].track != i || f.souls[k].does != WAITS || f.souls[k].frame != 0 { continue }
+                let door = door_near(f.souls[k].z)
+                let (car, _) = car_of(door)
+                // A free place in that car, not far from the door.
+                let best = NOWHERE
+                let near: f32 = 99.0
+                for q in 0..PLACES {
+                    if f.has(i, car, q) { continue }
+                    let (_, z) = place_of(q)
+                    let d = std.f32.abs(car_z(car) + z - door) + places.rand(f.souls[k].key + q.to_u32()) * 2.5 + (if q < SEATS { 0.0f32 } else { 1.2 })
+                    if d < near { near = d; best = q }
+                }
+                if best == NOWHERE { continue }
+                let (x, z) = place_of(best)
+                let t = side_of(i) * TRACK
+                let ride = f.draw_lot()
+                f.souls[k].does = BOARDS
+                f.souls[k].car = car
+                f.souls[k].spot = best
+                f.souls[k].stops = 1 + (ride * 4.0).to_u32()
+                f.souls[k].wait = ride * 2.2
+                f.souls[k].way = [(t + x * (if best < SEATS { 0.62f32 } else { 1.0 }), car_z(car) + z), (t + x * 0.2, car_z(car) + z), (t - side_of(i) * 0.2, door), (side_of(i) * 3.1, door + (ride - 0.5) * 0.5)]
+            }
+        }
+        if was < SHUT + 0.4 && c >= SHUT + 0.4 {
+            for s in mut f.souls {
+                if s.track != i { continue }
+                let inside = std.f32.abs(s.x) > PLAT + 0.1
+                if s.does == BOARDS && s.frame == 0 && !inside { s.does = WAITS; s.way.clear(); s.spot = NOWHERE }
+                if s.does == LEAVES && s.frame == 0 && inside { s.does = RIDES; s.stops = 1; s.way.clear(); s.frame = 1 + i; s.x -= side_of(i) * TRACK }
+                // Still on the way to their seat as it leaves.
+                if s.does == BOARDS && s.frame == 0 {
+                    s.frame = 1 + i
+                    s.x -= side_of(i) * TRACK
+                    for q in mut s.way { q.0 -= side_of(i) * TRACK }
+                }
+            }
+        }
+        if was < DWELL + 7.0 && c >= DWELL + 7.0 && w.aboard != i {
+            let n = std.f32.round((if few { 3.0f32 } else { 7.0 }) * f.full + f.draw_lot()).to_u32()
+            for _k in 0..n {
+                let (x, z) = f.spot_by(i)
+                let up = f.draw_lot() * 7.0
+                f.add(i, side_of(i) * 0.5, STREET_1 - 0.6 - up, COMES)
+                let last = f.souls.len() - 1
+                f.souls[last].way = way_in(x, z, f.count % LANES)
+                f.souls[last].wait = f.draw_lot() * 12.0
+            }
+        }
+    }
+    for s in mut f.souls {
+        if s.does == WAITS {
+            let to = side_of(s.track) * 1.5707963
+            s.yaw += market.round_to(s.yaw, to) * (1.0 - std.f32.exp(-dt * 3.0))
+            continue
+        }
+        if s.does == RIDES { continue }
+        let at = if s.frame == 0 { slide } else { w.placed(s.frame - 1) }
+        let off = if s.frame == 0 { 0.0f32 } else { side_of(s.frame - 1) * TRACK }
+        let there = s.step(dt, .Some((mine.0 - off, mine.1 - at)))
+        if !there { continue }
+        if s.does == COMES { s.does = WAITS }
+        else if s.does == BOARDS {
+            if s.frame == 0 { s.x -= side_of(s.track) * TRACK; s.frame = 1 + s.track }
+            s.does = RIDES
+            let (x, z) = place_of(s.spot)
+            s.x = x
+            s.z = car_z(s.car) + z
+            s.yaw = facing(s.spot)
+        }
+    }
+    f.souls.retain { s => s.does != LEAVES || s.way.len() > 0 }
+    // (Who was left at a station that's out of sight.)
+    if std.f32.abs(slide) > 190.0 { f.souls.retain { s => s.frame != 0 } }
+    w.folk = move f
+}
+
+// ---- Drawing them ----
+
+/// The poses they share.
+const P_STAND: u64 = 0
+const P_STAND_2: u64 = 1
+const P_PHONE: u64 = 2
+const P_LOOK: u64 = 3
+const P_HOLD: u64 = 4
+const P_SIT: u64 = 5
+const P_SIT_2: u64 = 6
+const P_SIT_PHONE: u64 = 7
+const P_DOZE: u64 = 8
+const POSES: u64 = 9
+fn posed(r: figure.Rig, k: u64, t: f32, lean: f32) -> figure.Pose {
+    let sits = k >= P_SIT
+    let pose = if sits { r.pose(figure.SIT, t * 0.7 + k.to_f32() * 2.1) } else { people.standing(r, t + k.to_f32() * 1.7) }
+    let hips = r.joint(pose, figure.HIPS).p
+    let turn = 0.35 * std.f32.sin(t * 0.31 + k.to_f32() * 2.0)
+    match k {
+        P_STAND => { market.head(r, mut pose, turn, 0.04) }
+        P_STAND_2 => { market.head(r, mut pose, -turn * 1.6, 0.0); market.hand(r, mut pose, false, v3(-0.13, 0.98, 0.17), 0.6); market.hand(r, mut pose, true, v3(0.13, 0.97, 0.17), 0.6) }
+        P_PHONE => { market.hand(r, mut pose, true, v3(0.05, 1.19, 0.30), 0.9); market.head(r, mut pose, 0.10, 0.42 + 0.03 * std.f32.sin(t * 0.9)) }
+        P_LOOK => { market.head(r, mut pose, -1.15 + 0.1 * std.f32.sin(t * 0.7), 0.0); r.twist(mut pose, figure.SPINE_2, math.Quat.from_rotation_y(-0.18)) }
+        P_HOLD => {
+            market.head(r, mut pose, turn * 1.4, 0.06)
+            market.hand(r, mut pose, false, v3(-0.17, 1.60 + 0.01 * std.f32.sin(t * 2.0), 0.27), 1.2)
+        }
+        P_SIT => { market.hand(r, mut pose, true, v3(0.09, hips.y + 0.14, hips.z + 0.26), 0.3); market.hand(r, mut pose, false, v3(-0.07, hips.y + 0.15, hips.z + 0.27), 0.3); market.head(r, mut pose, turn * 1.5, 0.02) }
+        P_SIT_2 => { market.hand(r, mut pose, true, v3(0.13, hips.y + 0.13, hips.z + 0.30), 0.2); market.hand(r, mut pose, false, v3(-0.13, hips.y + 0.13, hips.z + 0.30), 0.2); market.head(r, mut pose, -turn * 1.3, 0.10) }
+        P_SIT_PHONE => { market.hand(r, mut pose, true, v3(0.06, hips.y + 0.30, hips.z + 0.30), 0.9); market.hand(r, mut pose, false, v3(-0.05, hips.y + 0.28, hips.z + 0.29), 0.6); market.head(r, mut pose, 0.0, 0.46) }
+        _ => { market.hand(r, mut pose, true, v3(0.05, hips.y + 0.13, hips.z + 0.22), 0.4); market.hand(r, mut pose, false, v3(-0.05, hips.y + 0.14, hips.z + 0.22), 0.4); market.head(r, mut pose, 0.22, 0.55 + 0.05 * std.f32.sin(t * 0.8)) }
+    }
+    // The train pulls away under everyone.
+    if lean != 0.0 { r.twist(mut pose, figure.SPINE, math.Quat.from_rotation_x(lean)) }
+    pose
+}
+/// How far a sitting body goes down so that it's on the seat and not in it.
+fn seat_drop(r: figure.Rig, scale: f32) -> f32 { SEAT_Y + 0.085 - r.joint(r.pose(figure.SIT, 0.0), figure.HIPS).p.y * scale }
+
+struct FolkKit { none_: u32 = 0 }
+fn FolkKit.new(mut r: engine.Renderer, finish: engine.Material) -> FolkKit needs { engine.Host } { FolkKit {} }
+fn FolkKit.none(mut k: FolkKit, mut r: engine.Renderer) {}
+
+/// Someone to draw: where, which way, who, in which shared pose or how far along a stride.
+struct Seen { at: math.Vec3, yaw: f32, look: people.Outfit, pose: u64, walk: Option<f32> }
+
+fn Subway.people(mut w: Subway, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, mut kit: Kit) needs { engine.Host } {
+    let few = r.tier.level == 0
+    w.live(me, few, s.dt)
+    if !crowd.rig.ready() { return }
+    let (cx, cz) = ((me.cam.x - UNDER_X).to_f32(), (me.cam.z - UNDER_Z).to_f32())
+    let slide = w.slide()
+    let drop = seat_drop(crowd.rig, 1.0)
+    let all: Vec<Seen> = []
+    for p in w.folk.souls {
+        let (ox, oz) = if p.frame == 0 { (0.0f32, slide) } else { (side_of(p.frame - 1) * TRACK, w.placed(p.frame - 1)) }
+        let far = std.f32.abs(p.z + oz - cz)
+        if far > (if few { 34.0f32 } else { 80.0 }) { continue }
+        let walks = p.speed > 0.0
+        let seated = p.does == RIDES && p.spot < SEATS
+        let y = if seated { seat_drop(crowd.rig, p.look.scale) } else if p.frame == 0 { ground_y(p.x, p.z) } else { 0.0f32 }
+        let c = w.clock[p.track]
+        let pose = if seated { sitting_as(p.key, p.look.hold) } else if p.does == RIDES { if p.look.hold == 1 && p.key % 2 == 0 { P_PHONE } else { P_HOLD } }
+            else if p.look.hold == 1 && (c < -13.0 || c > 0.0) { P_PHONE } else if c > -13.0 && c < -1.0 && p.key % 5 != 0 { P_LOOK } else if p.key % 2 == 0 { P_STAND } else { P_STAND_2 }
+        all.push(Seen { at: under(p.x + ox, y, p.z + oz), yaw: p.yaw, look: p.look, pose, walk: if walks { .Some(p.walked / (1.42 * p.look.scale)) } else { .None } })
+    }
+    // The trains' other passengers.
+    let see: f32 = if few { 12.0 } else if r.tier.level == 1 { 26.0 } else { 48.0 }
+    for i in 0..2u64 {
+        let t = w.placed(i)
+        for car in 0..CARS {
+            let z = t + car_z(car)
+            if std.f32.abs(z - cz) > see { continue }
+            for k in 0..SEATS {
+                let who = w.folk.sitter(i, car, k)
+                if who == 0 || w.folk.mine_car == car && w.folk.mine_seat == k && w.aboard == i { continue }
+                let look = someone(who)
+                let (x, sz, _) = seat_at(k)
+                all.push(Seen { at: under(side_of(i) * TRACK + x, seat_drop(crowd.rig, look.scale), z + sz), yaw: facing(k), look, pose: sitting_as(who, look.hold), walk: .None })
+            }
+        }
+    }
+    // A few on the platforms one only passes.
+    if w.aboard != NO_TRAIN && !few {
+        let far = far_of(leg_of(w.stop, w.next()))
+        if w.clock[w.aboard] > DWELL && far > 400.0 || w.clock[w.aboard] < 0.0 {
+            let back: f32 = if w.clock[w.aboard] < 0.0 { 1.0 } else { -1.0 }
+            let z = slide + (if w.up { 224.0f32 } else { -224.0 }) * back
+            if std.f32.abs(z - cz) < 90.0 {
+                for k in 0..9u32 {
+                    let key = w.stop.to_u32() * 31 + k * 7 + w.run
+                    let side: f32 = if k % 2 == 0 { 1.0 } else { -1.0 }
+                    all.push(Seen { at: under(side * (2.7 + places.rand(key) * 0.2), 0.0, z - 52.0 + k.to_f32() * 11.0), yaw: side * 1.5707963, look: someone(key), pose: k.to_u64() % 3, walk: .None })
+                }
+            }
+        }
+    }
+    // Whoever's first in a pose has it; the others are as they are.
+    let lean = std.f32.clamp(w.pull * 0.0, -0.1, 0.1)
+    let first = [NOWHERE; 9]
+    let t = w.time
+    for p in all {
+        if p.walk is .Some(share) {
+            crowd.act_as(r, p.at, p.yaw, p.look, 0, .Some(share))
+            continue
+        }
+        if first[p.pose] == NOWHERE {
+            first[p.pose] = crowd.cast_so_far()
+            crowd.act(r, me.cam, p.at, p.yaw, p.look, .Some(posed(crowd.rig, p.pose, t, lean)))
+        } else { crowd.act_as(r, p.at, p.yaw, p.look, first[p.pose], .None) }
+    }
+    if w.seat is .Some(_) {
+        let own = crowd.rig.pose(figure.SIT, t * 0.7)
+        let hips = crowd.rig.joint(own, figure.HIPS).p
+        market.hand(crowd.rig, mut own, true, v3(0.09, hips.y + 0.14, hips.z + 0.26), 0.3)
+        market.hand(crowd.rig, mut own, false, v3(-0.09, hips.y + 0.14, hips.z + 0.26), 0.3)
+        w.folk.sitting = .Some(own)
+    }
+    let _ = (cx, drop, kit.level)
+}
+fn sitting_as(key: u32, hold: u32) -> u64 { if hold == 1 { P_SIT_PHONE } else if key % 6 == 1 { P_DOZE } else if key % 2 == 0 { P_SIT } else { P_SIT_2 } }
+/// Whom the player walks into.
+pub fn Subway.near(w: Subway, x: f64, z: f64, mut things: Vec<player.Obstacle>) {
+    if w.place != BELOW { return }
+    let (px, pz) = ((x - UNDER_X).to_f32(), (z - UNDER_Z).to_f32())
+    for p in w.folk.souls {
+        if p.does == RIDES && p.spot < SEATS { continue }
+        let (ox, oz) = if p.frame == 0 { (0.0f32, w.slide()) } else { (side_of(p.frame - 1) * TRACK, w.placed(p.frame - 1)) }
+        let (dx, dz) = (p.x + ox - px, p.z + oz - pz)
+        if dx * dx + dz * dz > 9.0 { continue }
+        let y = UNDER_Y.to_f32() + (if p.frame == 0 { ground_y(p.x, p.z) } else { 0.0f32 })
+        // (Those already close don't push one about: they step round.)
+        things.push(player.Obstacle { x: x + dx.to_f64(), z: z + dz.to_f64(), half_x: 0.04, half_z: 0.04, low: y, high: y + 1.7 })
+    }
+}
