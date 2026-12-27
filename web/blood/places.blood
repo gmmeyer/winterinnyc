@@ -76,6 +76,7 @@ pub struct Places {
     material: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
     vapor: Layer = Layer {}
     glass: Layer = Layer {}
+    arch: u64 = NO_SET
 }
 pub fn Places.new() -> Places {
     let sets: Vec<u64> = []
@@ -177,6 +178,7 @@ fn Places.ensure(mut p: Places, mut r: engine.Renderer, set: u64) needs { engine
 }
 
 pub fn Places.update(mut p: Places, mut r: engine.Renderer, mut world: engine.World, cam: engine.Camera, night: f32, dt: f32) needs { engine.Host } {
+    p.arch_update(mut r, cam)
     p.phase -= dt
     if p.phase <= 0.0 {
         p.phase = 0.20

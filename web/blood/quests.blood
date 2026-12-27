@@ -17,7 +17,8 @@ pub const NONE: u64 = 99
 pub const MARKET: u64 = 0
 pub const SKATING: u64 = 1
 pub const LIGHTING: u64 = 2
-const COUNT: u64 = 3
+pub const CAROLS: u64 = 3
+const COUNT: u64 = 4
 
 /// What the page's list says of a quest. id: a short word, never changed (progress is saved under it). x, z, yaw (degrees, as
 /// Player.yaw): where one arrives, facing what there is to do. No `|` or `=` in any text that goes to the page.
@@ -212,21 +213,22 @@ pub struct Quests {
     market: market.Market
     skating: skating.Skating
     lighting: lighting.Lighting
+    carols: carols.Carols
 }
-pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new(), lighting: lighting.Lighting.new() } }
+pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new(), lighting: lighting.Lighting.new(), carols: carols.Carols.new() } }
 
 fn Quests.card(k: u64) -> Card {
     // A line per quest.
-    match k { SKATING => skating.Skating.card(), LIGHTING => lighting.Lighting.card(), _ => market.Market.card() }
+    match k { SKATING => skating.Skating.card(), LIGHTING => lighting.Lighting.card(), CAROLS => carols.Carols.card(), _ => market.Market.card() }
 }
 fn Quests.progress(q: Quests, k: u64) -> str {
     // A line per quest.
-    match k { SKATING => q.skating.progress(), LIGHTING => q.lighting.progress(), _ => q.market.progress() }
+    match k { SKATING => q.skating.progress(), LIGHTING => q.lighting.progress(), CAROLS => q.carols.progress(), _ => q.market.progress() }
 }
 fn Quests.leave(mut q: Quests, k: u64, mut me: player.Player) needs { engine.Host } {
     if q.stage.active == k { q.stage.end() }
     // A line per quest.
-    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, SKATING => { q.skating.leave(mut q.stage, mut me) }, LIGHTING => { q.lighting.leave(mut q.stage, mut me) }, _ => {} }
+    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, SKATING => { q.skating.leave(mut q.stage, mut me) }, LIGHTING => { q.lighting.leave(mut q.stage, mut me) }, CAROLS => { q.carols.leave(mut q.stage, mut me) }, _ => {} }
     q.stage.hush()
     q.stage.no_note()
     q.stage.shot_for = 0.0
@@ -263,6 +265,8 @@ pub fn Quests.kept(mut q: Quests, data: [u8]) {
     q.skating.load(mut q.stage, was.view_of())
     let was = q.stage.kept("lighting")
     q.lighting.load(mut q.stage, was.view_of())
+    let was = q.stage.kept("carols")
+    q.carols.load(mut q.stage, was.view_of())
 }
 
 /// Before the player moves: E and Q go to whoever has asked for them.
@@ -293,6 +297,7 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     q.market.update(mut q.stage, mut me, world, places)
     q.skating.update(mut q.stage, mut me, world)
     q.lighting.update(mut q.stage, mut me, world)
+    q.carols.update(mut q.stage, mut me, world)
     if active != q.stage.active && active != NONE && q.stage.active != NONE {
         let now = q.stage.active
         q.leave(active, mut me)
@@ -329,6 +334,7 @@ pub fn Quests.draw(mut q: Quests, mut r: engine.Renderer, world: engine.World, m
     q.market.draw(mut q.stage, mut r, world, mut crowd, me, places, night)
     q.skating.draw(mut q.stage, mut r, mut crowd, me, night)
     q.lighting.draw(mut q.stage, mut r, world, mut crowd, me, mut places, night)
+    q.carols.draw(mut q.stage, mut r, world, mut crowd, me, night)
 }
 /// What quests put in a walker's way.
 pub fn Quests.near(q: Quests, mut things: Vec<player.Obstacle>) {

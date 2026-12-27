@@ -1,6 +1,6 @@
 # Christmas quests
 
-How to build one: "Quests" in [WEB.md](WEB.md). Done: the Christmas market, ice skating, the tree lighting.
+How to build one: "Quests" in [WEB.md](WEB.md). Done: the Christmas market, ice skating, the tree lighting, the carols.
 
 Asked for by the user: traditional Christmas things to do in the city, as an ordinary person (no superpowers).
 They named ice skating, the Christmas market at Bryant Park, a trademark-safe version of the Rockettes, a snowball
@@ -15,10 +15,11 @@ fight, "etc". The rest below are proposals.
 | Light the big tree (agreed; done, `lighting*.blood`) | Rockefeller Center | Dot, the electrician, needs her last cable run to the switch; the lever takes two, so find June behind the coats; count down with the crowd and light it |
 | Bring home a tree (agreed) | A sidewalk tree seller | Pick a fir and carry it home |
 | Window displays (proposed) | Fifth Avenue | Walk the holiday windows |
-| Carols (agreed) | All over, ending at Washington Square Arch | Find singers around the city; each one found joins the choir |
+| Carols (agreed; done, `carols*.blood`) | Six corners from Harlem to Wall Street, ending at Washington Square Arch | Bea's choir is scattered over the city: find them by ear and by what others heard, in any order. They sing Silent Night at the arch in the evening, fuller the more have come; take a songbook and sing along |
 | Build a snowman (proposed) | Central Park | Roll three balls, find a hat, scarf and carrot |
 
-How "done" reads in the saved numbers (`stage.keep`): `lighting:1,step,times,on`, done when the third number is 1 or more.
+How "done" reads in the saved numbers (`stage.keep`): `lighting:1,step,times,on`, done when the third number is 1 or more. `carols:1,found,times,most,on,told`, the same: the third number is how many times all
+six groups have sung (`found` and `told` have a bit for each corner, `most` is the most groups that ever sang).
 
 Rules
 - No real brands: the troupe and its hall get invented names, costumes and choreography, and no "Rockettes" or "Radio City" in

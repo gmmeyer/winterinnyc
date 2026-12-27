@@ -1,0 +1,325 @@
+/// Drawing the choir: on their corners, under the arch with books and lanterns, Bea before them, and whoever stops to listen.
+namespace carols
+
+const LAMP: [f32; 4] = [6.0, 0.3, 0.0, 1.3]
+const PAPER: [f32; 4] = [0.95, 0.92, 0.84, 1.0]
+const IRON: [f32; 4] = [0.13, 0.12, 0.12, 1.0]
+struct Models { book: quests.Thing, lantern: quests.Thing, flame: quests.Thing }
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+
+/// A songbook held open: its spine at the origin, its pages toward whoever holds it (-z). The cover takes the instance's color.
+fn book_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let cover: [f32; 4] = [1.0, 1.0, 1.0, 0.0]
+    for s in [-1.0f32, 1.0] {
+        let out = v3(s * 0.148, 0.0, -0.040)
+        for lift in [0.0f32, 0.010] {
+            let c = if lift == 0.0 { cover } else { PAPER }
+            let e: f32 = if lift == 0.0 { 0.105 } else { 0.098 }
+            let (p, q) = (v3(0.0, -e, -lift), out.scale(e / 0.105).add(v3(0.0, -e, -lift)))
+            let (u, v) = (q.add(v3(0.0, e * 2.0, 0.0)), p.add(v3(0.0, e * 2.0, 0.0)))
+            if s > 0.0 { m.quad(q, p, v, u, c, places.CLOTH) } else { m.quad(p, q, u, v, c, places.CLOTH) }
+        }
+        // The page's thickness, and staves with notes on them.
+        places.box_at(mut m, out.add(v3(0.0, 0.0, -0.005)), v3(0.003, 0.195, 0.010), PAPER, places.UNLIT)
+        for row in 0..4u32 {
+            let y = 0.066 - 0.044 * row.to_f32()
+            for line in 0..3u32 {
+                let a = out.scale(0.12).add(v3(0.0, y - 0.006 * line.to_f32(), -0.0118))
+                let b = out.scale(0.90).add(v3(0.0, y - 0.006 * line.to_f32(), -0.0118))
+                m.quad(b, a, a.add(v3(0.0, 0.0012, 0.0)), b.add(v3(0.0, 0.0012, 0.0)), IRON, places.UNLIT)
+            }
+            for j in 0..7u32 { places.orb(mut m, out.scale(0.18 + 0.105 * j.to_f32()).add(v3(0.0, y - 0.013 * places.rand(row * 9 + j + (if s > 0.0 { 50 } else { 0 })), -0.012)), v3(0.0034, 0.0028, 0.001), 5, 3, IRON, places.UNLIT) }
+        }
+    }
+    m
+}
+/// An iron lantern hanging from its ring at the origin.
+fn lantern_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    for k in 0..10u32 {
+        let (s0, c0) = std.f32.sin_cos(k.to_f32() * 0.6283185)
+        let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() * 0.6283185)
+        m.tube(v3(c0 * 0.034, s0 * 0.034 - 0.030, 0.0), v3(c1 * 0.034, s1 * 0.034 - 0.030, 0.0), 0.005, 0.005, 6, IRON, places.METAL)
+    }
+    m.tube(v3(0.0, -0.125, 0.0), v3(0.0, -0.062, 0.0), 0.088, 0.012, 8, IRON, places.METAL)
+    m.tube(v3(0.0, -0.135, 0.0), v3(0.0, -0.125, 0.0), 0.092, 0.092, 8, IRON, places.METAL)
+    m.tube(v3(0.0, -0.355, 0.0), v3(0.0, -0.330, 0.0), 0.084, 0.076, 8, IRON, places.METAL)
+    places.disk(mut m, v3(0.0, -0.330, 0.0), 0.076, 8, IRON, places.METAL)
+    for k in 0..6u32 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() * 1.0471976)
+        m.tube(v3(c * 0.073, -0.332, s * 0.073), v3(c * 0.073, -0.130, s * 0.073), 0.0045, 0.0045, 5, IRON, places.METAL)
+    }
+    m.tube(v3(0.0, -0.33, 0.0), v3(0.0, -0.235, 0.0), 0.024, 0.023, 10, PAPER, places.UNLIT)
+    m
+}
+fn flame_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    places.orb(mut m, v3(0.0, -0.198, 0.0), v3(0.0125, 0.032, 0.0125), 9, 8, [1.0, 1.0, 1.0, 0.0], LAMP)
+    m
+}
+fn Carols.make(mut c: Carols, mut r: engine.Renderer) needs { engine.Host } {
+    let material = r.material("places_material", engine.MaterialOptions { two_sided: true })
+    let glow = engine.Material { shadow: 0, ..material }
+    c.models = .Some(Models { book: quests.Thing.new(mut r, material, book_mesh(), 0.2, 45.0), lantern: quests.Thing.new(mut r, material, lantern_mesh(), 0.4, 80.0), flame: quests.Thing.new(mut r, glow, flame_mesh(), 0.3, 90.0) })
+}
+
+/// The choir, by corner: the first of each carries the lantern, the rest have books.
+fn singer(k: u64, j: u32) -> people.Outfit {
+    let o = people.Outfit { scarf: true, hat: 2 }
+    match k * 4 + j.to_u64() {
+        0 => people.Outfit { coat: 0x7a2240, skin: 0x6f452f, cut: 1, hat: 1, seed: 0.13, scale: 0.90, width: 1.10, ..o }
+        1 => people.Outfit { coat: 0x24324f, skin: 0x5c3826, cut: 1, hat: 2, seed: 0.63, scale: 1.06, width: 1.02, beard: true, ..o }
+        2 => people.Outfit { coat: 0xc98a1e, skin: 0x7a4c34, cut: 0, hat: 3, seed: 0.37, scale: 0.94, ..o }
+        4 => people.Outfit { coat: 0x3d5a45, skin: 0xe0ac8a, cut: 2, hat: 2, seed: 0.51, scale: 1.02, width: 1.06, beard: true, ..o }
+        5 => people.Outfit { coat: 0xc23b2e, skin: 0xe0ac8a, cut: 0, hat: 3, seed: 0.09, scale: 0.72, ..o }
+        6 => people.Outfit { coat: 0x2f7f9e, skin: 0xe0ac8a, cut: 0, hat: 4, seed: 0.84, scale: 0.62, ..o }
+        8 => people.Outfit { coat: 0xe0d6c4, skin: 0xc98f68, cut: 1, hat: 1, seed: 0.29, scale: 0.95, ..o }
+        9 => people.Outfit { coat: 0x33363c, skin: 0xd9a27c, cut: 1, hat: 0, seed: 0.77, scale: 1.01, ..o }
+        12 => people.Outfit { coat: 0x8a3f1d, skin: 0xd8a486, cut: 1, hat: 2, seed: 0.44, scale: 1.03, width: 0.95, ..o }
+        13 => people.Outfit { coat: 0x5a3b78, skin: 0xa8704c, cut: 0, hat: 1, seed: 0.18, scale: 0.93, ..o }
+        14 => people.Outfit { coat: 0x1f5f54, skin: 0xe4b797, cut: 2, hat: 2, seed: 0.92, scale: 0.98, ..o }
+        16 => people.Outfit { coat: 0x4a4038, skin: 0xe0b090, cut: 1, hat: 2, seed: 0.58, scale: 0.93, width: 1.05, beard: true, ..o }
+        17 => people.Outfit { coat: 0xd2a13a, skin: 0xe0b090, cut: 0, hat: 3, seed: 0.33, scale: 0.68, ..o }
+        20 => people.Outfit { coat: 0x586b8c, skin: 0xb97f5a, cut: 1, hat: 1, seed: 0.24, scale: 0.92, ..o }
+        21 => people.Outfit { coat: 0x9b2f35, skin: 0x8a583c, cut: 2, hat: 2, seed: 0.69, scale: 0.97, ..o }
+        _ => people.Outfit { coat: 0x2c3a30, skin: 0xe2b493, cut: 1, hat: 2, seed: 0.05, scale: 1.04, beard: true, ..o }
+    }
+}
+const BOOKS: [[f32; 4]; 4] = [[0.55, 0.06, 0.09, 1.0], [0.07, 0.24, 0.17, 1.0], [0.08, 0.13, 0.32, 1.0], [0.42, 0.23, 0.08, 1.0]]
+fn bea_look() -> people.Outfit { people.Outfit { coat: 0x8f1f2b, skin: 0xa86f4d, cut: 1, hat: 3, scarf: true, seed: 0.81, scale: 0.91, width: 1.08 } }
+
+/// What a singer is at. sing: 0 waiting, 1 singing; full: how much they give; look, near: toward the player, and how far they attend.
+@derive(Copy)
+struct Mood { t: f32, sing: f32, full: f32, look: f32 = 0.0, near: f32 = 0.0, talk: f32 = 0.0 }
+
+/// Where the hand is that holds a lantern.
+const LIFTED: math.Vec3 = math.Vec3 { x: 0.24, y: 1.17, z: 0.30 }
+
+fn singing_pose(r: figure.Rig, m: Mood, seed: f32, lantern: bool, size: f32) -> figure.Pose {
+    let t = m.t
+    let pose = people.standing(r, t + seed * 30.0)
+    // They sway together, not quite.
+    let sway = std.f32.sin(t * 1.12 + seed * 0.7) * (0.020 + 0.022 * m.full) * m.sing
+    r.twist(mut pose, figure.SPINE, math.Quat.from_rotation_z(sway))
+    // A breath at the start of each line, given back along it.
+    let line = std.f32.rem_euclid(t / 5.6 + seed * 0.06, 1.0)
+    let breath = std.f32.smoothstep(0.90, 1.0, line) + (1.0 - std.f32.smoothstep(0.0, 0.75, line))
+    r.twist(mut pose, figure.CHEST, math.Quat.from_rotation_x(-0.075 * breath * m.sing))
+    pose.hips.y += 0.006 * breath * m.sing
+    // Eyes on the page, then up over it for the long notes.
+    let up = std.f32.smoothstep(0.18, 0.42, std.f32.rem_euclid(line + seed * 0.5, 1.0)) * (1.0 - std.f32.smoothstep(0.62, 0.86, std.f32.rem_euclid(line + seed * 0.5, 1.0)))
+    let read = if lantern { 0.02 } else { 0.24 }
+    let nod = std.f32.lerp(0.05, std.f32.lerp(read, -0.16 - 0.12 * m.full, std.f32.max(up, 0.55 * m.full)), m.sing) + 0.03 * std.f32.sin(t * 2.24 + seed * 5.0) * m.sing + 0.05 * m.talk * std.f32.sin(t * 3.1)
+    let to = if size < 0.8 { -0.24f32 } else { 0.02 }
+    let hold = v3(0.0, 1.185, 0.335)
+    if lantern {
+        market.hand(r, mut pose, true, LIFTED.add(v3(0.0, 0.05 * m.full, 0.0)), 0.2)
+        // The other hand keeps time, or talks.
+        let beat = std.f32.sin(t * 2.24)
+        let rest = v3(-0.09, 1.17, 0.20)
+        market.hand(r, mut pose, false, rest.add(v3(-0.05 * m.sing - 0.06 * m.talk, 0.05 * beat * m.sing + 0.09 * m.talk * std.f32.sin(t * 2.6), 0.07 * m.sing + 0.10 * m.talk)), 0.5 + 0.4 * m.sing)
+    } else {
+        market.hand(r, mut pose, true, hold.add(v3(0.095, -0.045, -0.010)), -0.35)
+        market.hand(r, mut pose, false, hold.add(v3(-0.095, -0.045, -0.010)), -0.35)
+    }
+    market.head(r, mut pose, std.f32.lerp(0.10 * std.f32.sin(t * 0.37 + seed * 9.0), m.look, m.near), std.f32.lerp(nod, to, m.near))
+    pose
+}
+/// Puts someone's book or lantern in their hands.
+fn Models.hold(mut a: Models, at: math.Vec3, yaw: f32, look: people.Outfit, lantern: bool, m: Mood, pose: Option<figure.Pose>, r: figure.Rig, night: f32) {
+    let turn = math.Quat.from_rotation_y(yaw)
+    let seed = look.seed
+    if lantern {
+        let hand = LIFTED
+        if pose is .Some(p) { hand = r.joint(p, figure.HAND_L).p.add(v3(0.0, -0.045, 0.045)) }
+        let swing = turn.mul(math.Quat.from_rotation_x(0.05 * std.f32.sin(m.t * 1.9 + seed * 7.0))).mul(math.Quat.from_rotation_z(0.06 * std.f32.sin(m.t * 1.3 + seed * 3.0)))
+        let p = at.add(turn.mul_vec3(hand.scale(look.scale)))
+        a.lantern.put(p, swing, 1.0, places.WHITE)
+        let k = (0.55 + 0.45 * night) * (1.0 + 0.10 * std.f32.sin(m.t * 11.0 + seed * 40.0) + 0.5 * m.full)
+        a.flame.put(p, swing, 1.0, [std.f32.min(1.0 * k, 1.0), 0.56 * k, 0.18 * k, 1.0])
+        return
+    }
+    let sway = std.f32.sin(m.t * 1.12 + seed * 0.7) * (0.020 + 0.022 * m.full) * m.sing
+    a.book.put(at.add(turn.mul_vec3(v3(-sway * 0.9, 1.205, 0.345).scale(look.scale))), turn.mul(math.Quat.from_rotation_x(0.72)), 0.72 + 0.28 * look.scale, BOOKS[(seed * 97.0).to_u64() % 4])
+}
+
+pub fn Carols.draw(mut c: Carols, mut s: quests.Stage, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, me: player.Player, night: f32) needs { engine.Host } {
+    c.night = night
+    let (mx, mz) = arch((0.0, -4.0))
+    let near_arch = quests.away(me, mx, mz) < FAR && c.ground != 0.0
+    if c.here == GROUPS && !near_arch { if c.models is .None { return } }
+    if c.models is .None { c.make(mut r) }
+    let .Some(a) = std.mem.take(mut c.models) else { return }
+    let phone = r.tier.level == 0
+    if c.here != GROUPS && (!has(c.found, c.here) || c.staying == c.here) { c.corner_people(mut a, mut s, mut r, world, mut crowd, me, night) }
+    if near_arch { c.arch_people(mut a, mut s, mut r, mut crowd, me, night, phone) }
+    a.book.send(mut r)
+    a.lantern.send(mut r)
+    a.flame.send(mut r)
+    c.models = .Some(move a)
+}
+
+fn Carols.corner_people(c: Carols, mut a: Models, mut s: quests.Stage, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, me: player.Player, night: f32) {
+    let .Some(floor) = c.floor else { return }
+    let g = CORNERS[c.here]
+    let ready = crowd.rig.ready()
+    let mid = v3(g.x.to_f32(), floor, g.z.to_f32())
+    let turn = math.Quat.from_rotation_y(g.yaw)
+    let sing = if c.voice.at >= 0.0 && c.voice.at < g.long { std.f32.smoothstep(0.0, 0.8, c.voice.at) * (1.0 - std.f32.smoothstep(g.long - 1.5, g.long, c.voice.at)) } else { 0.0 }
+    for j in 0..g.many {
+        let look = singer(c.here, j)
+        let off = j.to_f32() - (g.many.to_f32() - 1.0) * 0.5
+        let at = mid.add(turn.mul_vec3(v3(off * 0.78, 0.0, 0.16 * off * off - 0.1)))
+        if world.terrain_under(at.x.to_f64(), floor + 0.7, at.z.to_f64(), 1.6) is .Some(f) { at.y = f.y }
+        let yaw = g.yaw - off * 0.26
+        let to = std.f32.atan2((me.x - at.x.to_f64()).to_f32(), (me.z - at.z.to_f64()).to_f32())
+        let reach = quests.away(me, at.x.to_f64(), at.z.to_f64())
+        let m = Mood { t: c.time, sing: sing * (1.0 - c.turned), full: 0.25, look: std.f32.clamp(turn_to(yaw, to), -1.2, 1.2), near: c.turned * (1.0 - std.f32.smoothstep(4.0, 7.0, reach)), talk: if j == 0 && !s.quiet() { c.turned } else { 0.0 } }
+        let pose: Option<figure.Pose> = if ready && crowd.due(at, me.cam, r.frame) { .Some(singing_pose(crowd.rig, m, look.seed, j == 0, look.scale)) } else { .None }
+        a.hold(at, yaw, look, j == 0, m, pose, crowd.rig, night)
+        crowd.act(r, me.cam, at, yaw, people.Outfit { sings: m.sing > 0.3, ..look }, move pose)
+    }
+    if night > 0.02 {
+        let p = mid.add(turn.mul_vec3(v3(-0.45, 1.30, 0.95)))
+        r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: 5.5, color: v3(1.7, 0.88, 0.33).scale(night * (1.0 + 0.07 * std.f32.sin(c.time * 11.0))) })
+    }
+}
+fn turn_to(from: f32, to: f32) -> f32 { turn(from, to) }
+
+/// Places in the choir: x, z by the arch. The small ones are given the front ones first.
+const FRONT: [(f32, f32); 7] = [(0.40, -2.72), (1.22, -2.86), (-1.36, -2.80), (2.02, -3.14), (-2.18, -3.05), (2.78, -3.60), (-2.92, -3.48)]
+const BACK: [(f32, f32); 9] = [(-0.06, -1.92), (0.80, -1.98), (-0.92, -1.95), (1.62, -2.16), (-1.77, -2.08), (2.42, -2.52), (-2.58, -2.40), (0.42, -1.12), (-0.50, -1.08)]
+/// Who stops to listen: x, z where they stand, and when they come (s).
+const LISTENERS: [[f32; 3]; 12] = [[-3.9, -10.6, 2.0], [4.6, -10.9, 6.0], [-5.1, -11.6, 9.0], [5.7, -11.8, 7.0], [3.7, -12.4, 14.0], [-4.1, -12.8, 17.0], [-6.4, -10.7, 12.0], [6.9, -10.8, 21.0], [-2.9, -13.6, 24.0], [2.8, -13.9, 27.0], [-6.7, -12.9, 31.0], [6.6, -13.3, 34.0]]
+
+fn Carols.arch_people(mut c: Carols, mut a: Models, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32, phone: bool) {
+    let ready = crowd.rig.ready()
+    let cam = me.cam
+    let base = v3(0.0, c.ground - places.by_arch(0.0, 0.0, 0.0).y, 0.0)
+    let away = places.ARCH_YAW + 3.1415927
+    let song = c.singing - INTRO
+    let sing = if c.singing >= 0.0 { std.f32.smoothstep(0.0, 0.7, song) * (1.0 - std.f32.smoothstep(SONG - 3.0, SONG - 1.0, song)) } else { 0.0 }
+    let bits = if c.singing >= 0.0 { c.with } else { c.found }
+    let n = count(bits)
+    let full = std.f32.clamp(0.10 + 0.09 * n.to_f32() + 0.55 * c.joined, 0.0, 1.0)
+    let clap = if song > SONG - 0.5 { std.f32.smoothstep(SONG - 0.5, SONG + 0.3, song) * (1.0 - std.f32.smoothstep(SONG + 5.0, SONG + 7.5, song)) } else { 0.0 }
+    // The player in their place.
+    c.pose = .None
+    if c.held && ready {
+        let (x, z) = arch(MINE)
+        let to_go = quests.away(me, x, z)
+        if to_go > 0.12 && c.singing < INTRO + 1.0 { c.pose = .Some(crowd.rig.pose_at(figure.WALK, std.f32.rem_euclid(c.walked / 1.35, 1.0))) }
+        else {
+            let m = Mood { t: c.time, sing: sing * (0.35 + 0.65 * c.joined), full: c.joined }
+            c.pose = .Some(singing_pose(crowd.rig, m, 0.4, false, 0.96))
+            a.hold(v3(me.x.to_f32(), me.y.to_f32(), me.z.to_f32()), me.body_yaw + 3.1415927, people.Outfit { seed: 0.4, scale: 0.96 }, false, m, .None, crowd.rig, night)
+        }
+    }
+    // Bea.
+    let conducting = c.singing > 1.0 && song < SONG
+    let stand = if c.singing >= 0.0 { (0.95f32, -6.9f32) } else { BEA }
+    let glide = if c.singing >= 0.0 { std.f32.smoothstep(0.0, 2.2, c.singing) * (1.0 - std.f32.smoothstep(SONG + 6.0, SONG + 9.0, song)) } else { 0.0 }
+    let p = (std.f32.lerp(BEA.0, stand.0, glide), std.f32.lerp(BEA.1, stand.1, glide))
+    let at = places.by_arch(p.0, 0.0, p.1).add(base)
+    let to = std.f32.atan2((me.x - at.x.to_f64()).to_f32(), (me.z - at.z.to_f64()).to_f32())
+    let reach = quests.away(me, at.x.to_f64(), at.z.to_f64())
+    let near = (1.0 - std.f32.smoothstep(6.0, 10.0, reach)) * (1.0 - glide)
+    let yaw = places.ARCH_YAW + turn(places.ARCH_YAW, places.ARCH_YAW + 2.6) * (1.0 - glide) * (1.0 - near)
+    yaw += turn(yaw, to) * near
+    let pose: Option<figure.Pose> = .None
+    if ready && crowd.due(at, cam, r.frame) {
+        let q = people.standing(crowd.rig, c.time)
+        let t = c.time
+        let up = std.f32.smoothstep(1.4, 2.6, c.singing) * (1.0 - std.f32.smoothstep(SONG - 1.2, SONG + 0.4, song)) * (if conducting || song < SONG + 1.0 && c.singing > 1.0 { 1.0 } else { 0.0 })
+        // Down, in, out and up; still, and high, before the first note.
+        let go = std.f32.smoothstep(-1.6, -0.2, song)
+        let (sn, cs) = std.f32.sin_cos(t * 2.24)
+        let wide = 0.25 + go * (0.10 * cs + 0.05 * full)
+        let high = std.f32.lerp(1.42, 1.32 + 0.13 * sn + 0.06 * full, go)
+        let talk: f32 = if s.quiet() { 0.0 } else { near }
+        let rest_r = v3(-0.20, 1.08 + 0.08 * talk * std.f32.sin(t * 2.6), 0.22 + 0.10 * talk)
+        market.hand(crowd.rig, mut q, true, v3(0.26, 1.22, 0.33).lerp(v3(wide, high, 0.40), up), 0.3 + 0.5 * up)
+        market.hand(crowd.rig, mut q, false, rest_r.lerp(v3(-wide, high, 0.40), up), 0.4 + 0.5 * up)
+        crowd.rig.twist(mut q, figure.SPINE, math.Quat.from_rotation_z(0.03 * std.f32.sin(t * 1.12) * up))
+        market.head(crowd.rig, mut q, 0.16 * std.f32.sin(t * 0.5) * up, 0.03 - 0.10 * up * go + 0.05 * talk * std.f32.sin(t * 3.0))
+        pose = .Some(q)
+    }
+    let m = Mood { t: c.time, sing: 0.0, full: 0.0 }
+    if c.singing < 1.2 || song > SONG + 7.0 { a.hold(at, yaw, bea_look(), true, m, pose, crowd.rig, night) }
+    else {
+        // Set down in the snow beside her.
+        let q = places.by_arch(1.65, 0.355, -6.7).add(base)
+        a.lantern.put(q, math.Quat.from_rotation_y(0.4), 1.0, places.WHITE)
+        a.flame.put(q, math.Quat.from_rotation_y(0.4), 1.0, [1.0, 0.56, 0.18, 1.0])
+    }
+    crowd.act(r, cam, at, yaw, bea_look(), move pose)
+    // Whoever has come.
+    let (front, back) = (0u64, 0u64)
+    for k in 0..GROUPS {
+        if !has(bits, k) || c.staying == k && c.here == k { continue }
+        for j in 0..CORNERS[k].many {
+            let look = singer(k, j)
+            let small = look.scale < 0.94
+            let place = (0.0f32, 0.0f32)
+            if small && front < 7 || back >= 9 { place = FRONT[front % 7]; front += 1 } else { place = BACK[back]; back += 1 }
+            // (A step at the back, so everyone's seen.)
+            let at = places.by_arch(place.0, 0.0, place.1).add(base)
+            let toward = std.f32.atan2(place.0 - stand.0, -(stand.1 - 3.0 - place.1)) * 0.55
+            let yaw = away - toward
+            let idle = 1.0 - sing
+            let chat = 0.5 * std.f32.sin(c.time * 0.31 + look.seed * 20.0)
+            let m = Mood { t: c.time, sing, full, look: chat, near: 0.7 * idle * (if c.singing >= 0.0 && song < SONG { 0.0 } else { 1.0 }) }
+            let pose: Option<figure.Pose> = if ready && crowd.due(at, cam, r.frame) { .Some(singing_pose(crowd.rig, m, look.seed, j == 0, look.scale)) } else { .None }
+            a.hold(at, yaw, look, j == 0, m, pose, crowd.rig, night)
+            crowd.act(r, cam, at, yaw, people.Outfit { sings: sing > 0.3, ..look }, move pose)
+        }
+    }
+    // The street stops to listen.
+    if c.singing >= 0.0 {
+        let many: u64 = if phone { 3 } else { 4 + std.num.min(n * 2, 8).to_u64() }
+        for k in 0..std.num.min(many, 12) {
+            let l = LISTENERS[k]
+            let look = people.Outfit { bag: 0, hold: if k % 5 == 3 { 1 } else { 0 }, ..people.Outfit.of(7001 + k.to_u32() * 31) }
+            let from: f32 = if l[0] < 0.0 { -24.0 } else { 24.0 }
+            let came = (song - l[2] + 4.0) * 1.3
+            let long = std.f32.abs(from - l[0])
+            if came <= 0.0 { crowd.act(r, cam, v3(0.0, -90.0, 0.0), 0.0, look, .None); continue }
+            let to_go = std.f32.max(long - came, 0.0)
+            let x = l[0] + (if l[0] < 0.0 { -to_go } else { to_go })
+            let at = places.by_arch(x, 0.0, l[1] - 1.2 * std.f32.min(to_go / 8.0, 1.0)).add(base)
+            let faces = places.ARCH_YAW + std.f32.atan2(-l[0] * 0.9, 9.0)
+            let walks = places.ARCH_YAW + (if l[0] < 0.0 { 1.5707963 } else { -1.5707963 })
+            let yaw = walks + turn(walks, faces) * std.f32.smoothstep(0.9, 0.0, to_go)
+            let pose: Option<figure.Pose> = .None
+            if ready && crowd.due(at, cam, r.frame) {
+                if to_go > 0.05 { pose = .Some(crowd.rig.pose_at(figure.WALK, std.f32.rem_euclid(-to_go / (1.402 * look.scale), 1.0))) }
+                else {
+                    let q = people.standing(crowd.rig, c.time + look.seed * 30.0)
+                    crowd.rig.twist(mut q, figure.SPINE, math.Quat.from_rotation_z(0.026 * std.f32.sin(c.time * 1.12 + look.seed)))
+                    let beat = 0.045 + 0.10 * std.f32.abs(std.f32.sin(c.time * 5.2 + look.seed * 9.0))
+                    let warm = v3(0.045, 1.13, 0.255)
+                    if look.hold == 0 { market.hand(crowd.rig, mut q, true, warm.lerp(v3(beat, 1.32, 0.30), clap), 0.9 * clap) }
+                    market.hand(crowd.rig, mut q, false, v3(-0.045, 1.13, 0.255).lerp(v3(-beat, 1.34, 0.30), clap), 0.9 * clap)
+                    market.head(crowd.rig, mut q, 0.10 * std.f32.sin(c.time * 0.4 + look.seed * 9.0), -0.04)
+                    pose = .Some(q)
+                }
+            }
+            crowd.act(r, cam, at, yaw, look, move pose)
+        }
+    }
+    // Candlelight: more of it with every lantern, and when one sings along.
+    if night > 0.02 {
+        let flicker = 1.0 + 0.05 * std.f32.sin(c.time * 11.0) + 0.04 * std.f32.sin(c.time * 17.3)
+        let k = night * flicker * (0.35 + 0.12 * n.to_f32() + 0.55 * c.joined)
+        for side in [-1.0f32, 1.0] {
+            if n == 0 { break }
+            let p = places.by_arch(side * 1.9, 1.35, -4.0).add(base)
+            r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: 8.0, color: v3(1.9, 0.98, 0.38).scale(k) })
+        }
+        // (Bea's own, on the side one sees her from.)
+        let (ys, yc) = std.f32.sin_cos(yaw)
+        let p = at.add(v3(ys * 0.75 + yc * 0.35, 1.25, yc * 0.75 - ys * 0.35))
+        r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: 5.0, color: v3(1.15, 0.60, 0.23).scale(night * flicker) })
+    }
+}

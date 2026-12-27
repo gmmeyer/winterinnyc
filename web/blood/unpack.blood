@@ -18,10 +18,37 @@ priv fn is_solid(kind: u32) -> bool {
         kind == engine.KIND_WATERFRONT || kind == engine.KIND_PLACES
 }
 
+/// Buildings the city's data has wrong and the game models itself: middle, half length and depth, and the length's direction.
+/// (Washington Square Arch comes as a brick house: places_arch.blood.)
+const CUTS: [[f32; 6]; 1] = [[-980.13, 2972.19, 9.95, 4.25, 0.84377, 0.53671]]
+/// Draws such a building's corners together in one point, so nothing is left of it.
+priv fn cut(table: [f32], mut vertices: Vec<u32>, tx: f32, tz: f32) {
+    for b in CUTS {
+        for c in 0..table.len() / 16 {
+            let t = c * 16
+            if table[t].to_bits() != engine.KIND_BUILDINGS { continue }
+            let q = table[t + 7]
+            let (x, z) = (b[0] - tx, b[1] - tz)
+            if x < table[t + 8] - 12.0 || x > table[t + 11] + 12.0 || z < table[t + 10] - 12.0 || z > table[t + 13] + 12.0 { continue }
+            let first = table[t + 2].to_bits().to_u64()
+            let end = if c + 1 < table.len() / 16 { table[t + 18].to_bits().to_u64() } else { vertices.len() / 6 }
+            for v in first..end {
+                let dx = table[t + 4] + (vertices[v * 6] & 65535).to_f32() * q - x
+                let dz = table[t + 6] + (vertices[v * 6 + 1] & 65535).to_f32() * q - z
+                if std.f32.abs(dx * b[4] + dz * b[5]) < b[2] && std.f32.abs(dz * b[4] - dx * b[5]) < b[3] {
+                    // (y too: down at the chunk's foot, where nobody walks into it.)
+                    vertices[v * 6] = std.f32.max((x - table[t + 4]) / q, 0.0).to_u32() & 65535
+                    vertices[v * 6 + 1] = (vertices[v * 6 + 1] & 0xffff0000) | (std.f32.max((z - table[t + 6]) / q, 0.0).to_u32() & 65535)
+                }
+            }
+        }
+    }
+}
+
 /// data: the planes; table: 16 floats per chunk (kind, first index, base vertex, index count as bits; origin,
-/// quantum, bounds, cell).
+/// quantum, bounds, cell). x, z: the tile's corner in the world.
 @export("unpack_new")
-pub fn unpack_new(data: [u8], table: [f32], nv: u32, ni: u32, with_solid: u32) -> u64 {
+pub fn unpack_new(data: [u8], table: [f32], nv: u32, ni: u32, with_solid: u32, x: f32, z: f32) -> u64 {
     let n = nv.to_u64()
     let vertices: Vec<u32> = Vec.with_capacity<u32>(n * 6)
     for v in 0..n {
@@ -33,6 +60,7 @@ pub fn unpack_new(data: [u8], table: [f32], nv: u32, ni: u32, with_solid: u32) -
         vertices.push(z | (normal << 16))
         for k in 0..4 { vertices.push(u32_at(data, n * 8 + (n * k + v) * 4)) }
     }
+    cut(table, mut vertices, x, z)
     let solid: Vec<u32> = []
     if with_solid != 0 { sort_solid(data, table, vertices, n, ni.to_u64(), mut solid) }
     std.hot.box_new<Unpacked>(Unpacked { vertices, solid })

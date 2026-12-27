@@ -10,7 +10,7 @@ const ready = (async () => {
 let started: Promise<void> | undefined
 
 self.onmessage = async (e: MessageEvent) => {
-  const { id, url, base, solid } = e.data
+  const { id, url, base, solid, at: place } = e.data
   ;(self as any).BASE = base
   try {
     await (started ??= ready())
@@ -39,7 +39,7 @@ self.onmessage = async (e: MessageEvent) => {
       return p
     }
     const planesAt = put(planes), tableBytes = new Uint8Array(table.buffer), tableAt = put(tableBytes)
-    const handle: bigint = engine.unpack_new(planesAt, planes.length, tableAt, table.length, head.nv, head.ni, solid ? 1 : 0)
+    const handle: bigint = engine.unpack_new(planesAt, planes.length, tableAt, table.length, head.nv, head.ni, solid ? 1 : 0, place[0], place[1])
     engine.blood_free(planesAt, Math.max(planes.length, 16)); engine.blood_free(tableAt, Math.max(tableBytes.length, 16))
     const take = (which: number) => {
       const n = engine.unpack_len(handle, which) >>> 0, p = engine.blood_alloc(Math.max(n, 16), 16) >>> 0

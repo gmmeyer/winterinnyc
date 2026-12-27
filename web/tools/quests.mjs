@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Plays the quests in real Chrome as a visitor would, once by keys and once by thumbs, and (leave) stops halfway, reloads and
 // goes on. Checks every step and takes pictures. The parts run side by side, a browser each; about a minute.
-//   node tools/quests.mjs OUTDIR [keys] [touch] [leave] [skate] [skate-touch] [skate-leave] [lights-keys] [lights-touch] [lights-leave]
-// (needs WINTER_CITY in a git worktree, as shot.mjs does). keys, touch, leave: the market; skate: the rinks; lights-: the big tree (quests_lighting.mjs).
+//   node tools/quests.mjs OUTDIR [keys] [touch] [leave] [skate] [skate-touch] [skate-leave] [lights-keys] [lights-touch] [lights-leave] [carols-keys] [carols-touch] [carols-leave]
+// (needs WINTER_CITY in a git worktree, as shot.mjs does). keys, touch, leave: the market; skate: the rinks; lights-: the big tree (quests_lighting.mjs); carols-: the choir (quests_carols.mjs).
 // Env: TIME=17 WEATHER=snow (what the pictures show), VIEW=third, UPRIGHT=1 (the phone held so).
 // The player walks by real keys or touches; only the turning (keys) is handed to the engine as so much mouse.
 import puppeteer from 'puppeteer-core'
@@ -11,8 +11,9 @@ import { createServer } from 'node:net'
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { lighting } from './quests_lighting.mjs'
+import { carols } from './quests_carols.mjs'
 const [out = '/tmp/winter-quests', ...asked] = process.argv.slice(2)
-const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'lights-keys', 'lights-touch', 'lights-leave']
+const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'lights-keys', 'lights-touch', 'lights-leave', 'carols-keys', 'carols-touch', 'carols-leave']
 mkdirSync(out, { recursive: true })
 const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
 // URL= uses a server that's already running.
@@ -144,6 +145,13 @@ async function visit({ touch, viewport }, name) {
       await sleep(600)
     },
     async leave() { await (touch ? page.tap('#goal-leave') : page.keyboard.press('KeyX')) },
+    /** Holds what sip taps; call what it returns to let go. */
+    async hold() {
+      if (!touch) { await page.keyboard.down('KeyQ'); return () => page.keyboard.up('KeyQ') }
+      const b = await (await page.$('#use')).boundingBox()
+      await fingers('touchStart', [[b.x + b.width / 2, b.y + b.height / 2, 3]])
+      return () => fingers('touchEnd', [])
+    },
     async sip() { await (touch ? page.tap('#use') : page.keyboard.press('KeyQ')) },
   }
   return me
@@ -353,6 +361,7 @@ Object.assign(SCREENS, { skate: SCREENS.keys, 'skate-touch': SCREENS.touch, 'ska
 await Promise.all(parts.map(async part => {
   try {
     if (part.startsWith('lights-')) await lighting(await visit(SCREENS[part.slice(7)], part), part, check)
+    else if (part.startsWith('carols-')) await carols(await visit(SCREENS[part.slice(7)], part), part, check)
     else await (part.startsWith('skate') ? skating : market)(await visit(SCREENS[part], part), part)
   } catch (e) { failed++; console.log(`FAIL ${part}: stopped at ${e.message}`) }
 }))

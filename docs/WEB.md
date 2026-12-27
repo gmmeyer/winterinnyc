@@ -115,10 +115,20 @@ instead). Places at a rink are told from its gate, so all three work alike. `Peo
 round and never into; `People.skates` is how near the camera they get skates. Sounds: `tools/winter/skating_sounds.py`.
 `blood test` holds the ice's unit tests, `node tools/move.mjs skating` plays all three rinks at 30 and 144 frames a second.
 
+The choir (`carols.blood`, `carols_stage.blood`) has a recording for each corner, sung again and again to whoever comes near (`Heard.once`).
+At the arch `choir_few` (the middle of a recording) and `choir_room` (its sides, with echo) start in the same frame, or not yet: how
+loud the second is makes the choir small or full. `Outfit.sings` opens someone's mouth.
+
 The page's side is `host/quests.ts`, `quests.css` and `handwriting.ts` (the note's letters). The engine sends it `prompt=`, `use=`,
 `goal=`, `say=who|text`, `note=`, `keep=` and `quest=` lines; saved progress comes back as file 700 before the first frame.
 `winter.quests()` in the console says what's shown. `node tools/quests.mjs OUTDIR` plays every quest (or name parts: `keys`, `lights-touch`, ...) from
 start to end by keys and by touch, and stops halfway, reloads and goes on; add a part for yours.
+
+## A landmark of our own
+
+`places_arch.blood` is Washington Square Arch, which the city's data has as a brick house. `CUTS` in `unpack.blood` takes such a building
+out of its tiles, near and far, as they're unpacked (drawing and collision both); add a line there for another. `places.by_arch(x, y, z)`
+is a point beside it.
 
 ## Street furniture
 

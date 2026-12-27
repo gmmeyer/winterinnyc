@@ -72,6 +72,7 @@ fn landmark(mut b: Batch, world: engine.World, k: u64, at: math.Vec3, phone: boo
             let washington = k == WASHINGTON_SQUARE_SITE
             tree_at(mut b, at, if washington { 13.72 } else { 12.8 }, if washington { 3.425 } else { 3.2 }, false, 0.52)
             b.lamp(at.add(v3(0.0, 2.0, 2.6)), 11.5, v3(5.3, 2.7, 1.1))
+            if washington { arch_solid(mut b) }
             b.used = true
         }
     }

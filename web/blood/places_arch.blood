@@ -1,0 +1,233 @@
+/// Washington Square Arch (Stanford White, 1892): Tuckahoe marble, 23.5 m high, its opening 9.1 m wide and 14.3 m to the crown.
+/// The city's data has a brick house in its outline (from OSM), which unpack.blood takes out.
+///
+/// The model's x runs along the arch, +z faces the park; Fifth Avenue is behind it.
+namespace places
+
+const ARCH_X: f64 = -980.13
+const ARCH_Z: f64 = 2972.19
+const ARCH_Y: f32 = 8.02
+/// As the tiles say a yaw: the park side faces (sin, cos).
+pub const ARCH_YAW: f32 = -0.56654
+const ARCH_FAR: f32 = 1500.0
+const MARBLE: [f32; 4] = [0.865, 0.845, 0.795, 1.0]
+const MARBLE_DARK: [f32; 4] = [0.73, 0.705, 0.655, 1.0]
+/// Half the opening, and where its curve begins.
+const OPEN: f32 = 4.57
+const SPRING: f32 = 9.73
+
+/// A point by the arch: x along it, z from its middle toward the park, y above the pavement.
+pub fn by_arch(x: f32, y: f32, z: f32) -> math.Vec3 { at_offset(v3(ARCH_X.to_f32(), ARCH_Y, ARCH_Z.to_f32()), x, y, z, ARCH_YAW) }
+
+fn slab(mut m: engine.Mesh, x: f32, half: f32, y0: f32, y1: f32, deep: f32) { m.box(v3(x - half, y0, -deep), v3(x + half, y1, deep), MARBLE, MASONRY) }
+/// A raised frame on a face that looks along z (side: 1 the park's, -1 the avenue's).
+fn frame(mut m: engine.Mesh, x: f32, y0: f32, y1: f32, half: f32, z: f32, side: f32, wide: f32) {
+    let d: f32 = 0.09
+    let (za, zb) = if side > 0.0 { (z, z + d) } else { (-z - d, -z) }
+    m.box(v3(x - half, y0, za), v3(x + half, y0 + wide, zb), MARBLE, MASONRY)
+    m.box(v3(x - half, y1 - wide, za), v3(x + half, y1, zb), MARBLE, MASONRY)
+    m.box(v3(x - half, y0 + wide, za), v3(x - half + wide, y1 - wide, zb), MARBLE, MASONRY)
+    m.box(v3(x + half - wide, y0 + wide, za), v3(x + half, y1 - wide, zb), MARBLE, MASONRY)
+}
+/// A band round the curve of the opening: from radius r0 to r1, standing out to z.
+fn ring(mut m: engine.Mesh, r0: f32, r1: f32, from: f32, to: f32, steps: u32) {
+    for side in [-1.0f32, 1.0] {
+        for k in 0..steps {
+            let (s0, c0) = std.f32.sin_cos(k.to_f32() / steps.to_f32() * 3.1415927)
+            let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() / steps.to_f32() * 3.1415927)
+            let (za, zb) = (from * side, to * side)
+            let (a, b, c, d) = (v3(c0 * r0, SPRING + s0 * r0, zb), v3(c0 * r1, SPRING + s0 * r1, zb), v3(c1 * r1, SPRING + s1 * r1, zb), v3(c1 * r0, SPRING + s1 * r0, zb))
+            if side > 0.0 { m.quad(a, b, c, d, MARBLE, MASONRY) } else { m.quad(d, c, b, a, MARBLE, MASONRY) }
+            let (oa, ob) = (v3(c0 * r1, SPRING + s0 * r1, za), v3(c1 * r1, SPRING + s1 * r1, za))
+            if side > 0.0 { m.quad(b, oa, ob, c, MARBLE, MASONRY) } else { m.quad(c, ob, oa, b, MARBLE, MASONRY) }
+        }
+    }
+}
+@derive(Copy)
+struct Stone { x: f32, y: f32, z: f32, k: f32 }
+fn Stone.at(o: Stone, x: f32, y: f32, z: f32) -> math.Vec3 { v3(o.x + x * o.k, o.y + y * o.k, o.z - z * o.k) }
+/// A figure in stone, standing on y and leaning on nothing: general or statesman by his hat.
+fn statue(mut m: engine.Mesh, x: f32, y: f32, z: f32, tall: f32, sides: u32, hat: bool) {
+    let k = tall / 1.85
+    let o = Stone { x, y, z, k }
+    for s in [-1.0f32, 1.0] {
+        m.tube(o.at(s * 0.13, 0.0, 0.05 * s), o.at(s * 0.10, 0.95, 0.0), 0.085 * k, 0.12 * k, sides, MARBLE, MASONRY)
+        orb(mut m, o.at(s * 0.13, 0.05, 0.10 + 0.05 * s), v3(0.075, 0.06, 0.16).scale(k), sides, 5, MARBLE, MASONRY)
+        // Shoulder to elbow to hand: before him, on the hilt or the book.
+        m.tube(o.at(s * 0.23, 1.45, 0.0), o.at(s * 0.30, 1.16, 0.03), 0.075 * k, 0.062 * k, sides, MARBLE, MASONRY)
+        m.tube(o.at(s * 0.30, 1.16, 0.03), o.at(s * 0.06, 1.06, 0.24), 0.060 * k, 0.045 * k, sides, MARBLE, MASONRY)
+        orb(mut m, o.at(s * 0.21, 1.46, 0.0), v3(0.10, 0.09, 0.10).scale(k), sides, 5, MARBLE, MASONRY)
+    }
+    // The coat, its skirts and the cloak behind.
+    m.tube(o.at(0.0, 0.62, -0.02), o.at(0.0, 1.05, 0.0), 0.255 * k, 0.185 * k, sides, MARBLE, MASONRY)
+    m.tube(o.at(0.0, 1.05, 0.0), o.at(0.0, 1.50, 0.0), 0.185 * k, 0.215 * k, sides, MARBLE, MASONRY)
+    m.tube(o.at(0.0, 0.10, -0.17), o.at(0.0, 1.48, -0.09), 0.27 * k, 0.17 * k, sides, MARBLE_DARK, MASONRY)
+    orb(mut m, o.at(0.0, 1.50, 0.0), v3(0.20, 0.08, 0.13).scale(k), sides, 5, MARBLE, MASONRY)
+    m.tube(o.at(0.0, 1.50, 0.0), o.at(0.0, 1.62, 0.01), 0.065 * k, 0.06 * k, sides, MARBLE, MASONRY)
+    orb(mut m, o.at(0.0, 1.70, 0.02), v3(0.082, 0.115, 0.10).scale(k), sides, 7, MARBLE, MASONRY)
+    if hat {
+        m.tube(o.at(0.0, 0.04, 0.24), o.at(0.0, 1.07, 0.24), 0.018 * k, 0.026 * k, 6, MARBLE, MASONRY)
+        m.box(o.at(-0.25, 1.755, 0.10), o.at(0.25, 1.79, -0.10), MARBLE, MASONRY)
+        orb(mut m, o.at(0.0, 1.80, 0.0), v3(0.15, 0.07, 0.10).scale(k), sides, 5, MARBLE, MASONRY)
+    } else { m.box(o.at(-0.12, 1.02, 0.30), o.at(0.12, 1.20, 0.23), MARBLE, MASONRY) }
+}
+fn arch_mesh(near: bool) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let steps: u32 = if near { 40 } else { 16 }
+    let (w, d) = (9.18f32, 3.10f32)
+    let mid = (OPEN + w) * 0.5
+    let half = (w - OPEN) * 0.5
+    for s in [-1.0f32, 1.0] {
+        let x = s * mid
+        // The pier's foot, in three steps, and the pier.
+        slab(mut m, x, half + 0.42, -1.4, 0.55, d + 0.48)
+        slab(mut m, x, half + 0.26, 0.55, 1.75, d + 0.32)
+        slab(mut m, x, half + 0.36, 1.75, 1.98, d + 0.42)
+        slab(mut m, x, half, 1.98, SPRING, d)
+        slab(mut m, x, half + 0.10, SPRING - 0.62, SPRING - 0.40, d + 0.12)
+        slab(mut m, x, half + 0.20, SPRING - 0.40, SPRING - 0.05, d + 0.22)
+        // Beside the curve and over it, down to the pier.
+        for k in 0..steps {
+            let (s0, c0) = std.f32.sin_cos(k.to_f32() / steps.to_f32() * 1.5707963)
+            let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() / steps.to_f32() * 1.5707963)
+            let (xa, ya, xb, yb) = (OPEN * c0, SPRING + OPEN * s0, OPEN * c1, SPRING + OPEN * s1)
+            for z in [-d, d] {
+                // (A strip across at the lower end, up to the outer edge.)
+                let (p, q, u, v) = (v3(s * xa, ya, z), v3(s * w, ya, z), v3(s * w, yb, z), v3(s * xb, yb, z))
+                if (s > 0.0) == (z > 0.0) { m.quad(p, q, u, v, MARBLE, MASONRY) } else { m.quad(v, u, q, p, MARBLE, MASONRY) }
+            }
+            // The vault, with its coffers' ribs.
+            let (a, b, c, e) = (v3(s * xa, ya, d), v3(s * xa, ya, -d), v3(s * xb, yb, -d), v3(s * xb, yb, d))
+            if s > 0.0 { m.quad(a, b, c, e, MARBLE_DARK, MASONRY) } else { m.quad(e, c, b, a, MARBLE_DARK, MASONRY) }
+        }
+        m.quad(v3(s * w, SPRING - 0.1, d * s), v3(s * w, SPRING - 0.1, -d * s), v3(s * w, 16.3, -d * s), v3(s * w, 16.3, d * s), MARBLE, MASONRY)
+        // Tall panels on both faces, and on the ends.
+        for side in [-1.0f32, 1.0] {
+            frame(mut m, x, if side > 0.0 { 2.7 } else { 7.6 }, 8.6, half - 0.42, d, side, 0.16)
+            if side > 0.0 {
+                frame(mut m, x, 3.05, 8.25, half - 0.76, d, side, 0.07)
+                if near {
+                    // Arms and laurels in low relief.
+                    for k in 0..14u32 {
+                        let (sn, cs) = std.f32.sin_cos(k.to_f32() * 0.4487990)
+                        orb(mut m, v3(x + cs * 0.52, 6.6 + sn * 0.62, d), v3(0.17, 0.17, 0.10), 7, 4, MARBLE, MASONRY)
+                    }
+                    orb(mut m, v3(x, 6.6, d), v3(0.30, 0.38, 0.12), 12, 6, MARBLE, MASONRY)
+                    m.tube(v3(x - 0.55, 3.5, d), v3(x + 0.55, 5.6, d), 0.07, 0.07, 7, MARBLE, MASONRY)
+                    m.tube(v3(x + 0.55, 3.5, d), v3(x - 0.55, 5.6, d), 0.07, 0.07, 7, MARBLE, MASONRY)
+                    m.tube(v3(x, 3.4, d), v3(x, 5.8, d), 0.09, 0.06, 7, MARBLE, MASONRY)
+                }
+            }
+        }
+        // Washington, twice, on Fifth Avenue's side: in war to the east, in peace to the west.
+        slab_at(mut m, x, 0.82, 1.98, 3.55, -d - 0.62, 0.62)
+        slab_at(mut m, x, 0.95, 3.55, 3.78, -d - 0.62, 0.74)
+        statue(mut m, x, 3.78, -d - 0.62, 3.55, if near { 14 } else { 7 }, s > 0.0)
+        // A laurel wreath in each corner over the curve, where the Victories fly.
+        for side in [-1.0f32, 1.0] {
+            for k in 0..if near { 16u32 } else { 8u32 } {
+                let (sn, cs) = std.f32.sin_cos(k.to_f32() * (if near { 0.392699 } else { 0.785398 }))
+                orb(mut m, v3(s * 7.15 + cs * 0.92, 14.35 + sn * 0.92, side * d), v3(0.24, 0.24, 0.13), 7, 4, MARBLE, MASONRY)
+            }
+            // Wings.
+            for k in 0..5u32 { m.tube(v3(s * 6.6, 13.5 + 0.1 * k.to_f32(), side * d), v3(s * (3.7 + 0.42 * k.to_f32()), 15.75 - 0.12 * k.to_f32(), side * d), 0.13, 0.05, 6, MARBLE, MASONRY) }
+        }
+    }
+    ring(mut m, OPEN, OPEN + 0.95, d, d + 0.16, steps * 2)
+    ring(mut m, OPEN + 0.72, OPEN + 0.98, d, d + 0.27, steps * 2)
+    if near {
+        // Ribs of the coffers under the vault.
+        for k in 1..18u32 {
+            let (s, c) = std.f32.sin_cos(k.to_f32() / 18.0 * 3.1415927)
+            m.tube(v3(c * OPEN, SPRING + s * OPEN, -d), v3(c * OPEN, SPRING + s * OPEN, d), 0.085, 0.085, 6, MARBLE, MASONRY)
+        }
+        for j in 0..6u32 {
+            let z = (j.to_f32() / 5.0 - 0.5) * 2.0 * (d - 0.10)
+            for k in 0..36u32 {
+                let (s0, c0) = std.f32.sin_cos(k.to_f32() / 36.0 * 3.1415927)
+                let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() / 36.0 * 3.1415927)
+                m.tube(v3(c0 * OPEN, SPRING + s0 * OPEN, z), v3(c1 * OPEN, SPRING + s1 * OPEN, z), 0.085, 0.085, 6, MARBLE, MASONRY)
+            }
+        }
+    }
+    // Over the crown, solid, with the keystone and its eagle.
+    m.box(v3(-w, SPRING + OPEN, -d), v3(w, 16.2, d), MARBLE, MASONRY)
+    for side in [-1.0f32, 1.0] {
+        let z = side * (d + 0.22)
+        box_at(mut m, v3(0.0, 15.15, z), v3(1.05, 1.95, 0.50), MARBLE, MASONRY)
+        orb(mut m, v3(0.0, 15.35, side * (d + 0.55)), v3(0.30, 0.52, 0.24), 12, 7, MARBLE, MASONRY)
+        orb(mut m, v3(0.10, 15.98, side * (d + 0.62)), v3(0.15, 0.17, 0.20), 9, 6, MARBLE, MASONRY)
+        for s in [-1.0f32, 1.0] { for k in 0..4u32 { m.tube(v3(s * 0.18, 15.7 - 0.10 * k.to_f32(), side * (d + 0.48)), v3(s * (0.95 - 0.10 * k.to_f32()), 15.35 - 0.24 * k.to_f32(), side * (d + 0.42)), 0.10, 0.04, 6, MARBLE, MASONRY) } }
+    }
+    // Architrave, frieze with its stars, cornice, attic.
+    slab(mut m, 0.0, w + 0.14, 16.2, 16.55, d + 0.14)
+    slab(mut m, 0.0, w + 0.24, 16.55, 16.95, d + 0.24)
+    slab(mut m, 0.0, w + 0.06, 16.95, 18.15, d + 0.06)
+    slab(mut m, 0.0, w + 0.30, 18.15, 18.40, d + 0.30)
+    slab(mut m, 0.0, w + 0.78, 18.72, 18.95, d + 0.78)
+    slab(mut m, 0.0, w + 0.92, 18.95, 19.15, d + 0.92)
+    slab(mut m, 0.0, w + 0.40, 18.40, 18.72, d + 0.40)
+    if near {
+        for side in [-1.0f32, 1.0] {
+            let z = side * (d + 0.06)
+            for k in 0..17u32 {
+                // Stars, and a W between each two.
+                let x = (k.to_f32() - 8.0) * 1.10
+                if k % 2 == 0 {
+                    for j in 0..5u32 {
+                        let (sn, cs) = std.f32.sin_cos(j.to_f32() * 1.2566371 + 1.5707963)
+                        m.tube(v3(x, 17.55, z), v3(x + cs * 0.36, 17.55 + sn * 0.36, z), 0.11, 0.015, 5, MARBLE, MASONRY)
+                    }
+                } else {
+                    let points: [(f32, f32); 5] = [(-0.27, 0.27), (-0.13, -0.27), (0.0, 0.12), (0.13, -0.27), (0.27, 0.27)]
+                    for j in 0..4u64 { m.tube(v3(x + points[j].0 * side, 17.55 + points[j].1, z), v3(x + points[j + 1].0 * side, 17.55 + points[j + 1].1, z), 0.045, 0.045, 5, MARBLE, MASONRY) }
+                }
+            }
+            for k in 0..46u32 { box_at(mut m, v3((k.to_f32() - 22.5) * 0.43, 18.56, side * (d + 0.52)), v3(0.22, 0.31, 0.30), MARBLE, MASONRY) }
+        }
+        for s in [-1.0f32, 1.0] { for k in 0..16u32 { box_at(mut m, v3(s * (w + 0.52), 18.56, (k.to_f32() - 7.5) * 0.43), v3(0.30, 0.31, 0.22), MARBLE, MASONRY) } }
+    }
+    slab(mut m, 0.0, w - 0.02, 19.15, 19.75, d + 0.04)
+    slab(mut m, 0.0, w - 0.28, 19.75, 22.35, d - 0.20)
+    for side in [-1.0f32, 1.0] {
+        frame(mut m, 0.0, 19.95, 22.15, 4.75, d - 0.20, side, 0.15)
+        for s in [-1.0f32, 1.0] {
+            frame(mut m, s * 6.95, 19.95, 22.15, 1.75, d - 0.20, side, 0.13)
+            slab_at(mut m, s * 5.0, 0.22, 19.75, 22.35, side * (d - 0.16), 0.12)
+        }
+    }
+    slab(mut m, 0.0, w - 0.04, 22.35, 22.62, d + 0.04)
+    slab(mut m, 0.0, w + 0.22, 22.62, 22.86, d + 0.30)
+    slab(mut m, 0.0, w - 0.30, 22.86, 23.50, d - 0.22)
+    m
+}
+fn slab_at(mut m: engine.Mesh, x: f32, half: f32, y0: f32, y1: f32, z: f32, deep: f32) { m.box(v3(x - half, y0, z - deep), v3(x + half, y1, z + deep), MARBLE, MASONRY) }
+
+/// Its two piers, for whoever walks into them (with the site's tree).
+fn arch_solid(mut b: Batch) {
+    for s in [-1.0f32, 1.0] {
+        let p = by_arch(s * (OPEN + 9.18) * 0.5, 0.0, 0.0)
+        b.solid.push(player.Obstacle { x: p.x.to_f64(), z: p.z.to_f64(), half_x: 2.72, half_z: 3.58, yaw: ARCH_YAW, low: ARCH_Y - 1.5, high: ARCH_Y + SPRING })
+        let q = by_arch(s * (OPEN + 9.18) * 0.5, 0.0, -3.72)
+        b.solid.push(player.Obstacle { x: q.x.to_f64(), z: q.z.to_f64(), half_x: 0.95, half_z: 0.72, yaw: ARCH_YAW, low: ARCH_Y - 1.5, high: ARCH_Y + 7.0 })
+        // Lamps in the pavement throw light up its faces and into the vault.
+        for side in [-1.0f32, 1.0] { b.lamps.push(engine.Lamp { dir: arch_way(-s * 0.10, 0.93, -side * 0.36), cone: 0.35, soft: 0.6, ..arch_lamp(s * 6.9, 0.6, side * 8.6, 30.0, v3(1.0, 0.80, 0.55).scale(30.0)) }) }
+        b.lamps.push(arch_lamp(s * 3.7, 2.2, 0.0, 15.0, v3(1.0, 0.76, 0.48).scale(4.6)))
+    }
+}
+fn arch_way(x: f32, y: f32, z: f32) -> math.Vec3 { by_arch(x, y, z).sub(by_arch(0.0, 0.0, 0.0)) }
+fn arch_lamp(x: f32, y: f32, z: f32, reach: f32, color: math.Vec3) -> engine.Lamp {
+    let p = by_arch(x, y, z)
+    engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach, color }
+}
+/// It's seen from far down Fifth Avenue, so it doesn't wait for the site's other things.
+fn Places.arch_update(mut p: Places, mut r: engine.Renderer, cam: engine.Camera) needs { engine.Host } {
+    if p.arch != NO_SET || away(ARCH_X, ARCH_Z, cam) > (ARCH_FAR * ARCH_FAR).to_f64() { return }
+    if p.material.surface == 0 { p.material = r.material("places_material", .{ two_sided: true }) }
+    let levels: Vec<engine.Level> = []
+    for near in [true, false] { levels.push(engine.Level { far: if near { 160.0 } else { ARCH_FAR }, parts: [engine.Part { mesh: engine.upload(arch_mesh(near)), material: p.material }] }) }
+    p.arch = r.set_new(engine.SetSpec { levels, center: v3(0.0, 11.5, 0.0), radius: 15.5, shadow_far: 260.0 })
+    let out: Vec<f32> = []
+    engine.Inst.standing(by_arch(0.0, 0.0, 0.0), ARCH_YAW).push_to(mut out)
+    r.set_block(p.arch, 0, out)
+}

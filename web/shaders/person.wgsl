@@ -72,7 +72,7 @@ fn spot(q: vec2f, radii: vec2f) -> f32 {
 
 // Coordinates in mm. Both eyes have a soft lid shadow, a narrow almond
 // opening and a dark upper line. Whites stay shaded under the brow.
-fn complexion(p: vec3f, skin: vec3f, hair: vec3f, seed: f32, beard: bool) -> vec3f {
+fn complexion(p: vec3f, skin: vec3f, hair: vec3f, seed: f32, beard: bool, sings: bool) -> vec3f {
   let q = vec2f(abs(p.x),p.y-1.685)*1000.0;
   let e = q - vec2f(31,0);
   let age = smoothstep(0.76,0.88,seed);
@@ -97,6 +97,14 @@ fn complexion(p: vec3f, skin: vec3f, hair: vec3f, seed: f32, beard: bool) -> vec
   c = mix(c,skin*vec3f(0.94,0.63,0.68), 0.86*spot(lip,vec2f(21,6)));
   c *= 1.0-0.53*spot(lip,vec2f(22,1.6));
   c *= 1.0-0.16*spot(q-vec2f(0,-85),vec2f(15,3));
+  if (sings) {
+    // Open for a long vowel, then the next; nobody's quite with the others.
+    let t = F.cam.w * 2.24 + seed * 1.7;
+    let o = 3.0 + 7.5 * smoothstep(-0.75, 0.5, sin(t) + 0.45 * sin(t * 2.0 + seed * 6.0));
+    let at = vec2f(q.x / (17.0 - 0.45 * o), (m + 0.55 * o) / o);
+    c = mix(c, skin*vec3f(0.80,0.42,0.44), smoothstep(1.45, 1.15, length(at)));
+    c = mix(c, vec3f(.085,.022,.024), smoothstep(1.05, 0.85, length(at)));
+  }
   if (beard) {
     let mask = smoothstep(-51.0,-75.0,q.y-0.017*q.x*q.x) * (1.0-spot(lip,vec2f(28,14)));
     c = mix(c, hair, mask*0.85);
@@ -133,7 +141,7 @@ fn surface(v: V) -> Surface {
   var grain = .09;
   var n = normalize(v.normal);
   switch tag {
-    case 0u: { c = complexion(p,skin,hair,seed,(flags & 1024u)!=0u); rough=.56; grain=.024; }
+    case 0u: { c = complexion(p,skin,hair,seed,(flags & 1024u)!=0u,(flags & 8192u)!=0u); rough=.56; grain=.024; }
     case 31u: { c=skin*.85; }
     case 1u: { c=skin*vec3f(.99,.84,.84)*(1.0-.27*spot(p.yz-vec2f(1.66,.0),vec2f(.016,.009))); }
     case 2u,3u,30u: {

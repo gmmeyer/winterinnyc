@@ -1,0 +1,456 @@
+/// Carols: Bea's choir is scattered over the city, each few singing on a corner of their own. One finds them by ear and by what
+/// others heard; whoever is found comes to Washington Square Arch, and there they sing in the evening, the fuller the more
+/// there are. The player has a place in the front row, and may sing (hold Q).
+///
+/// The singing is real (CREDITS.md, "Carols"): a recording for every corner, and for the arch one split in two that start
+/// together: `choir_few`, its middle, and `choir_room`, everything around it. carols_stage.blood draws it all.
+namespace carols
+
+const GROUPS: u64 = 6
+const FAR: f32 = 110.0
+/// Before the first note, the song, and what comes after (s).
+const INTRO: f32 = 5.2
+const SONG: f32 = 80.0
+const AFTER: f32 = 12.0
+/// By the arch (places_arch.blood: x along it, z toward the park): Bea, and the player's place in the front row.
+const BEA: (f32, f32) = (1.7, -7.6)
+const MINE: (f32, f32) = (-0.5, -2.7)
+
+/// Some of the choir on a corner. x, z: their middle; yaw: which way they face, as the tiles say it. long: their carol (s).
+struct Group { x: f64, z: f64, yaw: f32, y: f32, many: u32, sound: str, long: f32, who: str, note: str, heard: str, hello: str, more: str, comes: str }
+const CORNERS: [Group; 6] = [
+    Group { x: 3368.2, z: -5548.0, yaw: 0.612, y: 9.5, many: 3, sound: "choir_deck", long: 21.2, who: "Opal", note: "Harlem, Lenox Ave and 125th St"
+        heard: "Somebody is decking the halls up in Harlem, on Lenox Avenue at 125th Street."
+        hello: "You stopped! Most people only slow down.", more: "Bea wants us downtown? We've been here since Tuesday. We thought she'd come to us."
+        comes: "Let us finish this one, baby. Then we'll take the train." }
+    Group { x: 559.2, z: -2172.0, yaw: 0.529, y: 27.0, many: 3, sound: "choir_torch", long: 34.8, who: "Theo", note: "Upper West Side, Columbus and 72nd St"
+        heard: "There's a father with two small ones on Columbus Avenue, at 72nd Street. The small ones are better."
+        hello: "Dad says he's a bass. He's a dad.", more: "Is it the real choir? With the lanterns? Dad. DAD. We have to go."
+        comes: "We'll bring our own cocoa. I'm not allowed to carry it." }
+    Group { x: 367.1, z: 509.2, yaw: 2.389, y: 23.0, many: 2, sound: "choir_rejoice", long: 29.6, who: "Marguerite", note: "The library, Fifth Ave and 42nd St"
+        heard: "Go by the big library, Fifth Avenue and 42nd Street. You'll have to listen round the taxis."
+        hello: "We only have our lunch hour. We've been having it since noon.", more: "The arch! I knew it was something with a curve. We've been standing by a library."
+        comes: "I'll tell the office it's a meeting. It is a meeting." }
+    Group { x: -1619.6, z: 2659.8, yaw: 1.405, y: 9.5, many: 3, sound: "choir_bells", long: 22.9, who: "Felix", note: "The Village, Bleecker and W 10th St"
+        heard: "You can nearly hear them from the arch: Bleecker Street, at West 10th. All ding, those three, and no dong."
+        hello: "Careful, it's the one with the very long Gloria. Nobody has got out of it yet.", more: "Bea's been ten minutes away this whole time? Don't tell her which way we went."
+        comes: "We'll walk over. We'll be out of breath, but that's the song." }
+    Group { x: -308.4, z: 4177.5, yaw: 0.405, y: 12.5, many: 2, sound: "choir_sheep", long: 27.0, who: "Mr. Adler", note: "Lower East Side, Orchard and Rivington"
+        heard: "I heard a tailor and his grandson on Orchard Street, where it meets Rivington. They do the echoes themselves."
+        hello: "He sings it loud, I sing it soft. That's the whole arrangement.", more: "With sixteen, somebody else could be the echo. I could sit down in the echo."
+        comes: "Tell Bea we're coming. Tell her I hemmed the robes." }
+    Group { x: -2144.8, z: 5664.4, yaw: 2.603, y: 9.0, many: 3, sound: "choir_midwinter", long: 27.8, who: "Ruth", note: "Downtown, Broad St at Wall St"
+        heard: "Way downtown, on Broad Street by Wall Street, there are three who sing very quietly. It's a good street to be quiet in."
+        hello: "Everyone here is in such a hurry. So we picked the slowest one.", more: "I thought they'd gone on without us. It's a long way down here, you know."
+        comes: "Go ahead. We'll be the ones coming up Broadway with a lantern." }
+]
+const COUNTED: [str; 7] = ["None", "One", "Two", "Three", "Four", "Five", "Six"]
+
+@derive(Copy)
+struct Sounds { on: bool = false, few: u32 = 0, room: u32 = 0, clap: u32 = 0 }
+
+pub struct Carols {
+    /// Bit k: who is coming to the arch, and whose corner one has been told of.
+    found: u32
+    known: u32
+    /// How many times all of them have sung, and the most who have (0..6 groups).
+    whole: u32
+    most: u32
+    /// Seconds since Bea raised her hands (-1: nobody sings), and how many groups are in it.
+    singing: f32
+    with: u32
+    waiting: bool
+    /// The songbook's page isn't with the page yet (after a reload).
+    unwritten: bool
+    asked: bool
+    /// The camera is on it; the player stands in the row; and how much they sing along, 0..1.
+    film: bool
+    held: bool
+    joined: f32
+    walked: f32
+    /// Two voices of one recording.
+    few: u32
+    room: u32
+    told: f32
+    /// The corner one is near, whether they've been spoken to there, and who's staying for the rest of a song though they've said yes.
+    here: u64
+    spoken: bool
+    staying: u64
+    floor: Option<f32>
+    songs: [u32; 6]
+    voice: quests.Heard
+    turned: f32
+    sounds: Sounds
+    night: f32
+    time: f32
+    ground: f32
+    pose: Option<figure.Pose>
+    models: Option<Models>
+}
+pub fn Carols.new() -> Carols {
+    Carols { found: 0, known: 0, whole: 0, most: 0, singing: -1.0, with: 0, waiting: false, unwritten: false, asked: false, film: false, held: false, joined: 0.0, walked: 0.0, few: 0, room: 0, told: 0.0
+        here: GROUPS, spoken: false, staying: GROUPS, floor: .None, songs: [0; 6], voice: quests.Heard {}, turned: 0.0, sounds: Sounds {}, night: 0.0, time: 0.0, ground: 0.0, pose: .None, models: .None }
+}
+pub fn Carols.card() -> quests.Card {
+    quests.Card { id: "carols", name: "The scattered choir", place: "Washington Square Arch", about: "Six corners, one carol. Follow your ears", x: -973.90, z: 2963.71, yaw: 140.0 }
+}
+fn has(bits: u32, k: u64) -> bool { (bits >> k.to_u32()) & 1 == 1 }
+fn count(bits: u32) -> u32 {
+    let n: u32 = 0
+    for k in 0..GROUPS { if has(bits, k) { n += 1 } }
+    n
+}
+/// How many people that is, the player not counted.
+fn voices(bits: u32) -> u32 {
+    let n: u32 = 0
+    for k in 0..GROUPS { if has(bits, k) { n += CORNERS[k].many } }
+    n
+}
+fn arch(at: (f32, f32)) -> (f64, f64) {
+    let p = places.by_arch(at.0, 0.0, at.1)
+    (p.x.to_f64(), p.z.to_f64())
+}
+
+// ---- Progress ----
+
+pub fn Carols.progress(c: Carols) -> str {
+    if c.whole > 0 { return "All of them sang" }
+    let n = count(c.found)
+    if n == 0 { "" } else { "${COUNTED[n.to_u64()]} of six coming to the arch" }
+}
+/// The third number is how many times the whole choir has sung: 1 or more, it's been done.
+fn Carols.keep(c: Carols, mut s: quests.Stage) needs { engine.Host } {
+    s.keep("carols", [1, c.found, c.whole, c.most, if s.active == quests.CAROLS { 1 } else { 0 }, c.known])
+}
+pub fn Carols.load(mut c: Carols, mut s: quests.Stage, kept: [u32]) {
+    if kept.len() < 6 || kept[0] != 1 { return }
+    c.found = kept[1] & 63
+    c.whole = kept[2]
+    c.most = std.num.min(kept[3], 6)
+    c.known = kept[5] & 63
+    if kept[4] == 1 {
+        s.active = quests.CAROLS
+        c.unwritten = true
+    }
+}
+pub fn Carols.leave(mut c: Carols, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    c.hush(1.5)
+    c.asked = false
+    c.keep(mut s)
+    let _ = me
+}
+/// The song stops, wherever it is.
+fn Carols.hush(mut c: Carols, fade: f32) needs { engine.Host } {
+    if c.few != 0 { engine.Host.sound_stop(c.few, fade) }
+    if c.room != 0 { engine.Host.sound_stop(c.room, fade) }
+    c.few = 0
+    c.room = 0
+    c.singing = -1.0
+    c.waiting = false
+    c.film = false
+    c.held = false
+}
+/// The page at the back of the songbook: where they've been heard, those found struck out.
+fn Carols.write(c: Carols, s: quests.Stage, open: f32) needs { engine.Host } {
+    let lines: Vec<str> = []
+    let struck: u32 = 0
+    for k in 0..GROUPS {
+        if !has(c.known | c.found, k) { continue }
+        if has(c.found, k) { struck |= 1u32 << lines.len().to_u32() }
+        lines.push(CORNERS[k].note.clone())
+    }
+    if lines.len() > 0 { s.note(lines.view_of(), struck, "Bea", open) }
+}
+/// Somebody tells where they heard another: the nearest corner nobody has told of, else the nearest still out there.
+fn Carols.hint(mut c: Carols, mut s: quests.Stage, who: str, me: player.Player) needs { engine.Host } {
+    let best = GROUPS
+    let least: f32 = 1000000.0
+    for k in 0..GROUPS {
+        if has(c.found, k) { continue }
+        let d = quests.away(me, CORNERS[k].x, CORNERS[k].z) + (if has(c.known, k) { 100000.0 } else { 0.0 })
+        if d < least { least = d; best = k }
+    }
+    if best == GROUPS { return }
+    c.known |= 1u32 << best.to_u32()
+    s.say(who, CORNERS[best].heard)
+}
+
+// ---- The rules ----
+
+pub fn Carols.update(mut c: Carols, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    c.time = s.time.to_f32()
+    let on = s.active == quests.CAROLS
+    let free = on || s.active == quests.NONE
+    c.corner(mut s, me, world, on, free)
+    c.by_arch(mut s, mut me, world, on, free)
+    if c.unwritten { c.unwritten = false; c.write(s, 0.0) }
+    if on && c.singing < 0.0 && !c.waiting {
+        let n = count(c.found)
+        s.goal(if n == 0 { "Bea's choir is all over town. Listen for singing" } else if n < 6 { "Listen for singing: ${COUNTED[n.to_u64()].clone()} of six found" } else { "Everyone's at Washington Square Arch. Go and sing" })
+    } else if on { s.hide_goal = true }
+}
+
+fn Carols.corner(mut c: Carols, mut s: quests.Stage, me: player.Player, world: engine.World, on: bool, free: bool) needs { engine.Host } {
+    let near = GROUPS
+    for k in 0..GROUPS { if quests.away(me, CORNERS[k].x, CORNERS[k].z) < FAR { near = k } }
+    if near != c.here {
+        c.voice.stop(0.8)
+        c.here = near
+        c.spoken = false
+        c.staying = GROUPS
+        c.floor = .None
+    }
+    if near == GROUPS { return }
+    let g = CORNERS[near]
+    let away = quests.away(me, g.x, g.z)
+    if c.songs[near] == 0 { c.songs[near] = s.sound(g.sound) }
+    if c.floor is .None {
+        if world.terrain_under(g.x, g.y, g.z, 12.0) is .Some(f) { c.floor = .Some(f.y) }
+        return
+    }
+    if has(c.found, near) && c.staying != near { return }
+    // Again and again, with a breath between; softer while somebody talks to them.
+    let talking = c.spoken && away < 6.0 && !(has(c.found, near) && s.quiet())
+    c.turned += ((if talking { 1.0f32 } else { 0.0 }) - c.turned) * (1.0 - std.f32.exp(-s.dt * 3.0))
+    c.voice.once(s, c.songs[near], 0.95 * (1.0 - 0.80 * c.turned), g.x, g.z, 24.0)
+    if c.voice.at > g.long + 3.0 { c.voice.stop(0.1) }
+    if has(c.found, near) {
+        // They'll be along; not while one watches.
+        if away > 62.0 { c.staying = GROUPS; c.voice.stop(2.0) }
+        return
+    }
+    if !free { return }
+    if !quests.at(me, g.x, g.z, 3.7) {
+        if away > 9.0 { c.spoken = false }
+        return
+    }
+    if !c.spoken {
+        if s.prompt("Talk to the singers") {
+            s.hush()
+            c.spoken = true
+            s.say(g.who, g.hello)
+            if on || c.known != 0 { s.say(g.who, g.more) } else { s.say(g.who, "There's a choir, you know, or there will be. Bea said to meet at Washington Square Arch. She never said when.") }
+        }
+    } else if s.prompt("Ask them to come and sing at the arch") {
+        s.hush()
+        c.found |= 1u32 << near.to_u32()
+        c.staying = near
+        s.say(g.who, g.comes)
+        if count(c.found) == 6 { s.say(g.who, "Then that's all of us. Go on, tell Bea!") } else { c.hint(mut s, g.who, me) }
+        if !on { s.begin(quests.CAROLS) }
+        c.write(s, 6.0)
+        c.keep(mut s)
+    }
+}
+
+fn Carols.by_arch(mut c: Carols, mut s: quests.Stage, mut me: player.Player, world: engine.World, on: bool, free: bool) needs { engine.Host } {
+    let (mx, mz) = arch((0.0, -4.0))
+    let away = quests.away(me, mx, mz)
+    if away > FAR {
+        if c.singing >= 0.0 || c.waiting { c.hush(2.0) }
+        c.asked = false
+        return
+    }
+    if c.ground == 0.0 {
+        if world.terrain_under(mx, 9.6, mz, 6.0) is .Some(f) { c.ground = f.y }
+        return
+    }
+    if !c.sounds.on && c.found != 0 { c.sounds = Sounds { on: true, few: s.sound("choir_few"), room: s.sound("choir_room"), clap: s.sound("lighting_cheer") } }
+    if c.waiting && c.night > 0.45 {
+        c.waiting = false
+        c.begin_song(me)
+    }
+    if c.singing >= 0.0 {
+        c.song(mut s, mut me, world, on, away)
+        return
+    }
+    if !free || c.waiting { return }
+    let (x, z) = arch(BEA)
+    if !quests.at(me, x, z, 3.4) {
+        if quests.away(me, x, z) > 9.0 { c.asked = false }
+        return
+    }
+    let n = count(c.found)
+    if !c.asked {
+        if s.prompt(if on || n > 0 { "Talk to Bea" } else { "Talk to the woman with the lantern" }) {
+            s.hush()
+            c.asked = true
+            if n == 0 {
+                s.say("Bea", if on { "Any luck? Follow your ears. They can't help themselves, they'll be singing." } else { "Did you see a choir go by? Sixteen of them. I told them to meet me at the arch." })
+                if !on { s.say("Bea", "I never said which evening. Now they're out on corners all over town, singing without me.") }
+            } else if n < 6 {
+                s.say("Bea", if n == 1 { "You found some! ${COUNTED[1]} corner down. Listen to them, warming up like kettles." } else { "Look at them all! ${voices(c.found)} already. We could sing tonight, or wait for the rest." })
+                c.hint(mut s, "Bea", me)
+                c.write(s, 0.0)
+                if on { c.keep(mut s) }
+            } else { s.say("Bea", if c.whole > 0 { "They keep asking when you're coming back. Shall we?" } else { "Sixteen. I counted twice. Oh, I could cry, but it would freeze." }) }
+        }
+    } else if n == 0 {
+        if s.prompt(if on { "Ask where to look" } else { "Offer to find them" }) {
+            s.hush()
+            if !on { s.begin(quests.CAROLS) }
+            c.hint(mut s, "Bea", me)
+            c.write(s, 7.0)
+            c.keep(mut s)
+        }
+    } else if s.prompt(if c.night > 0.45 { "Take a songbook and sing" } else { "Wait for evening, and sing" }) {
+        s.hush()
+        if !on { s.begin(quests.CAROLS) }
+        c.keep(mut s)
+        if c.night > 0.45 { c.begin_song(me) }
+        else {
+            c.waiting = true
+            s.clock(17.35)
+            s.say("Bea", "Then we'll wait for the lamps. It isn't long, this time of year.")
+        }
+    }
+}
+
+fn Carols.begin_song(mut c: Carols, me: player.Player) {
+    c.singing = 0.0
+    c.with = c.found
+    c.held = true
+    c.film = true
+    c.walked = 0.0
+    c.joined = 0.0
+    c.asked = false
+    let _ = me
+}
+fn passed(was: f32, now: f32, at: f32) -> bool { was < at && now >= at }
+fn turn(from: f32, to: f32) -> f32 { std.f32.rem_euclid(to - from + 3.1415927, 6.2831853) - 3.1415927 }
+
+/// How full it sounds: the recording's middle, and everything round it, for so many groups and a player who sings along or not.
+fn blend(n: u32, joined: f32) -> (f32, f32) {
+    let u = (n.to_f32() - 1.0) / 5.0
+    ((0.52 + 0.33 * u) * (1.0 + 0.14 * joined), (0.92 * u * u.max(0.25) + 0.10 * joined) * (0.80 + 0.32 * joined))
+}
+
+fn Carols.song(mut c: Carols, mut s: quests.Stage, mut me: player.Player, world: engine.World, on: bool, away: f32) needs { engine.Host } {
+    let was = c.singing
+    c.singing += s.dt
+    let now = c.singing
+    let n = count(c.with)
+    let all = n == 6
+    if passed(was, now, 0.1) { s.say("Bea", if all { "Everybody here? Everybody's here. Silent Night, then." } else { "Books open. Silent Night, and mind the high ones." }) }
+    // Both halves in the same frame, or neither yet: they're one recording.
+    if now >= INTRO && now < INTRO + SONG - 4.0 && c.few == 0 && c.told >= 0.0 {
+        let (few, room) = blend(n, 0.0)
+        c.few = engine.Host.sound_play(c.sounds.few, few, 1.0, 0.0, 0)
+        c.room = engine.Host.sound_play(c.sounds.room, room, 1.0, 0.0, 0)
+        if c.few == 0 || c.room == 0 {
+            if c.few != 0 { engine.Host.sound_stop(c.few, 0.0) }
+            if c.room != 0 { engine.Host.sound_stop(c.room, 0.0) }
+            c.few = 0
+            c.room = 0
+            // (Not decoded yet: Bea holds her hands up a little longer. With no sound at all it goes on in silence.)
+            if c.told < 5.0 { c.told += s.dt; c.singing = INTRO } else { c.told = -1.0 }
+        } else { c.told = 0.0 }
+    }
+    let song = c.singing - INTRO
+    let sings = song >= 0.0 && song < SONG
+    if sings && away < 14.0 && song < SONG - 2.0 { let _ = s.can_use("Hold to sing") }
+    let want: f32 = if sings && s.using && away < 14.0 { 1.0 } else { 0.0 }
+    c.joined += (want - c.joined) * (1.0 - std.f32.exp(-s.dt * (if want > 0.5 { 1.6 } else { 0.9 })))
+    if c.few != 0 && c.told >= 0.0 {
+        c.told += s.dt
+        if c.told > 0.08 {
+            c.told = 0.0
+            let (few, room) = blend(n, c.joined)
+            let (x, z) = arch((0.0, -2.0))
+            let (near, pan) = s.sounding(x, z, 30.0)
+            // In among them it's all round; from across the street it comes from over there.
+            let k = if c.film { 1.0 } else { std.f32.min(near * 1.15, 1.0) }
+            let side = if c.film { 0.0 } else { pan * std.f32.smoothstep(5.0, 25.0, away) }
+            engine.Host.sound_set(c.few, few * k, 1.0, side)
+            engine.Host.sound_set(c.room, room * k, 1.0, side)
+        }
+    }
+    s.snow(0.45 * std.f32.smoothstep(6.0, 24.0, song) * (1.0 - std.f32.smoothstep(SONG + 6.0, SONG + AFTER + 8.0, song)))
+    c.stand(mut s, mut me, world)
+    c.watch(mut s, me)
+    if passed(was - INTRO, song, SONG - 0.6) { let _ = s.play_here(c.sounds.clap, 0.16 + 0.05 * n.to_f32(), 1.0) }
+    if passed(was - INTRO, song, SONG + 1.6) {
+        c.few = 0
+        c.room = 0
+        c.most = std.num.max(c.most, n)
+        if all { c.whole += 1 }
+        s.say("Bea", if all { "There. That's what I meant. That's what I meant all along." } else if n == 1 { "It's a small choir. But did you hear the arch? It was listening." } else { "${COUNTED[n.to_u64()].clone()} corners' worth, and it already comes back off the stone." })
+        s.say("Bea", if all { "Keep the songbook. Your place in the front row is yours." } else { "Bring me the rest, and you won't be able to feel your feet. In a good way." })
+        c.keep(mut s)
+    }
+    if song > SONG + AFTER || song > SONG + 2.0 && s.moving {
+        if c.held { me.let_go() }
+        c.hush(0.5)
+        if on && all { s.end() }
+        c.keep(mut s)
+    }
+}
+
+/// The player walks to their place and stands in it, for as long as they like.
+fn Carols.stand(mut c: Carols, mut s: quests.Stage, mut me: player.Player, world: engine.World) {
+    if !c.held { return }
+    if s.moving && c.singing > 2.5 {
+        c.held = false
+        c.film = false
+        me.let_go()
+        return
+    }
+    let (x, z) = arch(MINE)
+    let (dx, dz) = ((x - me.x).to_f32(), (z - me.z).to_f32())
+    let d = std.f32.hypot(dx, dz)
+    let step = std.f32.min(d, s.dt * std.f32.clamp(d * 2.2, 0.35, 2.0))
+    let k = if d > 0.001 { step / d } else { 0.0 }
+    c.walked += step
+    let goal = if d > 0.5 { std.f32.atan2(-dx, -dz) } else { places.ARCH_YAW }
+    let (nx, nz) = (me.x + (dx * k).to_f64(), me.z + (dz * k).to_f64())
+    let y = if world.terrain_under(nx, me.y.to_f32() + 0.6, nz, 2.0) is .Some(f) { f.y.to_f64() } else { me.y }
+    me.lead(player.Lead { x: nx, y, z: nz, yaw: me.body_yaw + turn(me.body_yaw, goal) * (1.0 - std.f32.exp(-s.dt * 5.0)), vx: dx * k / std.f32.max(s.dt, 0.001), vz: dz * k / std.f32.max(s.dt, 0.001), surface: player.PAVEMENT }, c.pose.clone())
+}
+
+/// Where the camera is during the song: from, at (by the arch), when (s into the song).
+const VIEWS: [[f32; 7]; 9] = [
+    [-6.0, -2.2, 1.62, -13.4, 0.35, 6.2, 0.0]
+    [8.0, -3.2, 1.60, -10.2, 0.1, 4.0, -1.5]
+    [19.0, -3.7, 1.62, -6.4, -0.5, 1.75, -2.2]
+    [31.0, 0.2, 1.62, -5.5, -0.35, 1.62, -2.2]
+    [42.0, 3.2, 1.70, -6.2, -0.6, 1.75, -2.2]
+    [53.0, 3.4, 2.10, -11.2, 0.1, 3.6, -1.8]
+    [65.0, 0.9, 3.10, -15.8, 0.6, 6.4, 0.0]
+    [80.0, 0.8, 5.40, -21.0, 0.8, 8.8, 0.0]
+    [96.0, 0.8, 5.90, -22.2, 0.8, 9.2, 0.0]
+]
+fn Carols.watch(c: Carols, mut s: quests.Stage, me: player.Player) {
+    if !c.film { return }
+    let t = c.singing - INTRO
+    let k: u64 = 0
+    while k < 7 && t > VIEWS[k + 1][0] { k += 1 }
+    let (a, b) = (VIEWS[k], VIEWS[k + 1])
+    let before = if k > 0 { VIEWS[k - 1] } else { a }
+    let after = if k < 7 { VIEWS[k + 2] } else { b }
+    let u = std.f32.clamp((t - a[0]) / (b[0] - a[0]), 0.0, 1.0)
+    let v: [f32; 7] = [0.0; 7]
+    for j in 1..7u64 {
+        // A smooth curve through all of them, at an even pace.
+        let long = b[0] - a[0]
+        let m0 = if k > 0 { (b[j] - before[j]) / (b[0] - before[0]) * long } else { 0.0 }
+        let m1 = if k < 7 { (after[j] - a[j]) / (after[0] - a[0]) * long } else { 0.0 }
+        let (u2, u3) = (u * u, u * u * u)
+        v[j] = (2.0 * u3 - 3.0 * u2 + 1.0) * a[j] + (u3 - 2.0 * u2 + u) * m0 + (3.0 * u2 - 2.0 * u3) * b[j] + (u3 - u2) * m1
+    }
+    let from = places.by_arch(v[1], v[2], v[3])
+    let to = places.by_arch(v[4], v[5], v[6])
+    let d = to.sub(from)
+    let _ = me
+    s.film(quests.Shot { x: from.x.to_f64(), y: from.y.to_f64(), z: from.z.to_f64(), yaw: std.f32.atan2(-d.x, -d.z), pitch: std.f32.atan2(d.y, std.f32.hypot(d.x, d.z)), fov: 1.02 })
+}
+
+test "fuller with every corner found" {
+    for n in 1..6u32 {
+        let (a, b) = blend(n, 0.0)
+        let (c, d) = blend(n + 1, 0.0)
+        assert(c > a && d > b)
+        let (e, f) = blend(n, 1.0)
+        assert(e > a && f > b)
+    }
+    assert(voices(63) == 16)
+}

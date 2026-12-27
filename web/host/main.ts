@@ -41,7 +41,7 @@ async function start() {
 
   // Tiles: a few workers, nearest first (the engine asks in order).
   const workers = Array.from({ length: phone ? 2 : Math.min(6, navigator.hardwareConcurrency >> 1 || 2) }, () => ({ worker: new TileWorker(), busy: 0 }))
-  const queue: { id: number; url: string; solid: boolean }[] = []
+  const queue: { id: number; url: string; solid: boolean; at: number[] }[] = []
   const arrived: any[] = []
   const pump = () => {
     for (const w of workers) while (w.busy < 2 && queue.length) { w.busy++; w.worker.postMessage({ ...queue.shift()!, base }) }
@@ -79,7 +79,7 @@ async function start() {
     host_image_load: (texture: number, layer: number, p: number, n: number) => gpu.imageLoad(texture, layer, base + str(p, n)),
     host_submit: (p: number, n: number) => gpu.submit(u32(p, n)),
     host_tile_load: (id: number, lod: number, i: number, j: number, solid: number) => {
-      queue.push({ id, url: `${base}city/${LODS[lod]}/${i}_${j}.bin`, solid: !!solid }); pump()
+      queue.push({ id, url: `${base}city/${LODS[lod]}/${i}_${j}.bin`, solid: !!solid, at: [i * [500, 1000, 4000][lod], j * [500, 1000, 4000][lod]] }); pump()
     },
     // The page: lines of "key=value" the HUD shows (ui.ts).
     host_page: (p: number, n: number) => page(str(p, n)),
