@@ -404,6 +404,8 @@ struct Citizen {
     wait: bool = false, turns: u32 = 0
     /// Since a snowball hit them, counting down (people_snow.blood).
     hit: f32 = 0.0
+    /// Since they began to wave back, counting down (people_wave.blood), and toward where.
+    wave: f32 = 0.0, wave_to: f32 = 0.0
 }
 /// Centers at shoe height, including seated people. Player collision can
 /// filter the result by elevation and use a soft radius around 0.5 m.
@@ -936,6 +938,7 @@ pub fn People.update(mut p: People, mut r: engine.Renderer, world: engine.World,
         let a = Citizen { ..p.folk[k] }
         p.move_one(mut a, world, cam, dt, r.frame)
         a.shake_off(dt)
+        a.wave = std.f32.max(a.wave - dt, 0.0)
         p.folk[k] = a
     }
     if refresh || r.frame % 12 == 0 { p.assign(limit) }
@@ -950,6 +953,7 @@ pub fn People.update(mut p: People, mut r: engine.Renderer, world: engine.World,
             if a.fresh || (r.frame + slot) % period == 0 {
                 let pose = posture(p.rig, a, p.time)
                 a.brushing(p.rig, mut pose, p.time)
+                a.waving(p.rig, mut pose)
                 let joints = p.rig.joints(pose)
                 p.skins.put(p.rig, slot, joints)
                 if a.distance < 64.0 && fog.len() < 512 {

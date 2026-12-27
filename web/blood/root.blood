@@ -136,6 +136,13 @@ fn Game.hear(mut g: Game, cam: engine.Camera, dt: f32) needs { engine.Host } {
     }, dt)
 }
 
+/// What the album watches for, that only we know.
+fn Game.notice(mut g: Game, docked: bool) needs { engine.Host } {
+    let f = album.Seen { hour: g.hour, kind: g.weather_kind, falling: g.weather.falling, wet: g.weather.wet, docked, train: g.sounds.train, away: g.quests.stage.room is .Some(_) }
+    g.sounds.train = false
+    g.quests.notice(g.me, g.world, mut g.people, g.traffic, f)
+}
+
 @export("game_frame")
 pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
@@ -176,10 +183,12 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     g.quests.sky(mut g.hour, mut g.weather, dt)
     g.quests.build(mut g.world)
     g.me.update(g.world, g.input, g.weather, things.view_of(), g.fov, dt)
+    let docked = g.me.docking == 2
     if g.me.docking == 1 { let _ = g.props.dock(mut g.renderer, g.me.x, g.me.z, false) }
     else if g.me.docking == 2 && g.props.dock(mut g.renderer, g.me.ride.x, g.me.ride.z, true) { g.me.owned = false }
     g.me.docking = 0
     g.quests.film(mut g.me, dt)
+    if !g.alone { g.notice(docked) }
     if std.mem.take(mut g.quests.stage.hour) is .Some(h) { g.hour = h }
     if !g.me.fly && !g.me.on_bike && !g.me.led.on && !g.alone { g.people.bump(g.world, mut g.me.x, g.me.y, mut g.me.z, dt) }
     let cam = g.me.cam
@@ -208,6 +217,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     g.renderer.indoors = inside
     light.exposure *= 1.0 - g.quests.stage.dark
     g.me.draw(mut g.renderer, g.world, mut g.people, light.night, dt)
+    g.quests.album.draw(g.renderer, mut g.me, dt)
     g.quests.draw(mut g.renderer, g.world, mut g.people, g.me, mut g.places, light.night, dt)
     if inside { g.people.only_cast(mut g.renderer) } else { g.streets(cam, light, dt) }
     g.renderer.draw(g.world, cam, g.hour, light, weather, dt)

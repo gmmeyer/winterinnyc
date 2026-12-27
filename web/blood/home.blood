@@ -69,7 +69,7 @@ fn earned(k: u64, n: [u32]) -> bool {
 }
 
 struct Models { firs: Vec<Vec<quests.Thing>>, strings: Vec<Vec<quests.Thing>>, fir: engine.Material, room: engine.Material, stuff: engine.Material
-    stand: quests.Thing, cross: quests.Thing, needle: quests.Thing, dot: quests.Thing, ornaments: Vec<quests.Thing>, window: quests.Thing, inside: Vec<Inside>, phone: bool }
+    stand: quests.Thing, cross: quests.Thing, needle: quests.Thing, dot: quests.Thing, ornaments: Vec<quests.Thing>, window: quests.Thing, inside: Vec<Inside>, keeps: Vec<Keeps>, phone: bool }
 struct Inside { shell: quests.Thing, furniture: quests.Thing, door: quests.Thing }
 @derive(Copy)
 struct Sounds { on: bool = false, net: u32 = 0, rustle: u32 = 0, coins: u32 = 0, door: u32 = 0, click: u32 = 0, hang: u32 = 0, bells: u32 = 0, fire: u32 = 0, knock: u32 = 0 }
@@ -113,6 +113,8 @@ pub struct Home {
     carrying: bool
     models: Option<Models>
     sounds: Sounds
+    /// Which paper snowflakes hang in the windows (home_album.blood).
+    flakes: [bool; 8]
     fire_voice: u32
     /// The ground at the stand, by whole meters along it, at the curb and by the houses.
     ground: Vec<f32>
@@ -129,7 +131,7 @@ pub struct Home {
 pub fn Home.new() -> Home {
     let none = Held { at: math.Vec3.ZERO, turn: math.Quat.IDENTITY }
     Home { step: LOOKING, tree: 0, held: SHOULDER, lies: (0.0, 0.0, 0.0, 0.0), hung: [0; 15], earned: [false; 6], told: 0, eves: 0, seller: Seller {}, showing: NOTHING, rising: -1.0, stringing: -1.0
-        item: NOTHING, hanging: 9.0, spot: (0.5, 0.0), seen: NOTHING, inside: false, going: 0, dark: 0.0, eve: -1.0, guests: false, film: false, hush: 0.0, carrying: false, models: .None, sounds: Sounds {}, fire_voice: 0
+        item: NOTHING, hanging: 9.0, spot: (0.5, 0.0), seen: NOTHING, inside: false, going: 0, dark: 0.0, eve: -1.0, guests: false, film: false, hush: 0.0, carrying: false, models: .None, sounds: Sounds {}, flakes: [false; 8], fire_voice: 0
         ground: [], needles: [], next: 0, was: none, last: none, kind: 99, blend: 1.0, look: 0, time: 0.0, clock: 0.0 }
 }
 pub fn Home.card() -> quests.Card {
@@ -192,6 +194,7 @@ pub fn Home.load(mut h: Home, mut s: quests.Stage, n: [u32]) {
     }
 }
 fn Home.read(mut h: Home, s: quests.Stage) {
+    h.flakes = album.small_done(s)
     for k in 0..KEEPSAKES { if !h.earned[k] { h.earned[k] = earned(k, s.kept(keepsake(k).id).view_of()) } }
 }
 fn pack(high: f32, a: f32) -> u32 { 1 + (std.f32.clamp(high, 0.0, 1.0) * 200.0).to_u32() + 256 * (std.f32.rem_euclid(a, TAU) / TAU * 255.0).to_u32() }
@@ -519,6 +522,7 @@ fn Home.in_parlor(mut h: Home, mut s: quests.Stage, mut me: player.Player, on: b
         }
         return
     }
+    if (h.step != CARRYING || h.held != SHOULDER) && h.item == NOTHING { h.by_album(mut s, me, here) }
     let by_tree = here.distance(tree)
     if h.step == CARRYING {
         if h.held == SHOULDER && on && by_tree < 2.6 && s.prompt("Stand the tree up") {
@@ -578,6 +582,12 @@ fn Home.in_parlor(mut h: Home, mut s: quests.Stage, mut me: player.Player, on: b
     }
     // What hangs in front of one's nose.
     h.look_at(mut s, me, by_tree)
+}
+/// At one of the windows, looking out.
+fn Home.at_window(h: Home, me: player.Player) -> bool {
+    let (x, z) = HOUSE.local(me.x, me.z)
+    let _ = h
+    x > 1.5 && z > -2.1 && faces(me, v3(x, 0.0, z), v3(x, 0.0, 3.0)) > 0.75
 }
 /// How squarely the player looks at a place of the house's, 1 straight at it.
 fn faces(me: player.Player, here: math.Vec3, to: math.Vec3) -> f32 { std.f32.cos(me.yaw - HOUSE.yaw - facing(here, to)) }

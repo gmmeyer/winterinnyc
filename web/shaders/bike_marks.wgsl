@@ -21,8 +21,8 @@ struct M { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) li
     return o;
   }
   let p = m.p + m.d * age - vec3f(0, 4.9 * age * age, 0); let rel = (p - F.cam.xyz) - F.cam_frac.xyz; let away = length(rel);
-  let center = F.view_proj * vec4f(rel, 1); let want = -m.size / max(center.w, 0.1) / F.lens.z; let least = 0.8 / F.size.y; let size = max(want, least);
-  o.at = center + vec4f(q * size * vec2f(F.size.y / F.size.x, 1) * center.w, 0, 0); o.drop = 1.0; o.world = p;
+  let center = F.view_proj * vec4f(rel, 1); let want = -select(m.size, m.size + 1.0, m.size < -1.0) / max(center.w, 0.1) / F.lens.z; let least = 0.8 / F.size.y; let size = max(want, least);
+  o.at = center + vec4f(q * size * vec2f(F.size.y / F.size.x, 1) * center.w, 0, 0); o.drop = select(1.0, 2.0, m.size < -1.0); o.world = p;
   let light = ambient_from(vec3f(0, 1, 0)) * 0.6 + F.sun_color.rgb * 0.45 * sun_through(rel, vec3f(0, 1, 0), away, 0.5, false);
   o.light = vec4f(light, smoothstep(0.75, 0.35, age) * min(want / least, 1.0) * smoothstep(0.35, 0.8, away));
   return o;
@@ -30,7 +30,8 @@ struct M { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) li
 @fragment fn fs(i: M) -> @location(0) vec4f {
   if (i.drop > 0.5) {
     let d = length(i.uv); if (d > 1.0) { discard; }
-    let a = (1.0 - d * d * d) * 0.92 * i.light.a; return vec4f(i.light.rgb * vec3f(0.55, 0.56, 0.58) * a, a);
+    let a = (1.0 - d * d * d) * 0.92 * i.light.a; // (What a car throws up is the street's own, and dirty: its size has 1 added.)
+    return vec4f(i.light.rgb * mix(vec3f(0.55, 0.56, 0.58), vec3f(0.19, 0.17, 0.15), i.drop - 1.0) * a, a);
   }
   // Pressed snow is the same snow, darker. A shoe's print is a sole and a heel; a wheel's track runs on.
   let shoe = i.drop < -0.5; let ragged = 0.7 + 0.3 * noise(i.world.xz * 40.0);

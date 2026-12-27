@@ -412,7 +412,8 @@ const PANES: [(f32, f32, f32, f32); 2] = [(1.80, 2.72, -0.52, 2.10), (3.70, 4.62
 // ---- What's solid ----
 
 /// Boxes in the way, in the house's space: lo x, z, hi x, z, height.
-const FURNITURE: [[f32; 5]; 7] = [
+const FURNITURE: [[f32; 5]; 8] = [
+    [TABLE_X - TABLE_HALF_X, TABLE_Z - TABLE_HALF_Z, TABLE_X + TABLE_HALF_X, TABLE_Z + TABLE_HALF_Z, 0.45],
     [-0.97, -5.35, -0.10, -3.15, 0.75], [CHAIR_X - 0.42, CHAIR_Z - 0.42, CHAIR_X + 0.42, CHAIR_Z + 0.42, 0.85],
     [X1 - 0.86, FIRE_Z - 0.8, X1, FIRE_Z + 0.8, 1.2], [0.72, Z0, 2.98, Z0 + 0.34, 2.1], [BOX_X - 0.24, BOX_Z - 0.18, BOX_X + 0.24, BOX_Z + 0.18, 0.5],
     [LAMPS[0].x - 0.13, LAMPS[0].z - 0.13, LAMPS[0].x + 0.13, LAMPS[0].z + 0.13, 1.6], [LAMPS[1].x - 0.2, LAMPS[1].z - 0.2, LAMPS[1].x + 0.2, LAMPS[1].z + 0.2, 1.3]

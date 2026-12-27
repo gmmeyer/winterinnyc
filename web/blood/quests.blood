@@ -21,6 +21,8 @@ pub const HOME: u64 = 3
 pub const SNOWBALLS: u64 = 4
 pub const LIGHTING: u64 = 5
 pub const CAROLS: u64 = 6
+/// From here on they're small ones: on the list, under "Small things", once one has met them (that is, once they've kept something).
+const SMALL: u64 = 7
 const COUNT: u64 = 7
 
 /// What the page's list says of a quest. id: a short word, never changed (progress is saved under it). x, z, yaw (degrees, as
@@ -100,12 +102,17 @@ pub struct Stage {
     pub cue: Option<(f32, f32)>
     clock: f32
     listed: bool
+    /// How often something was kept, the day by the visitor's calendar (since 1970), and whether the album in the parlor was opened.
+    keeps: u32
+    today: u32
+    pub read: bool
+    pub stamps: u32
     /// What they make of the sky (quests_more.blood): the hour to run on to (-1: none), and snow.
     hour_to: f32
     snowing: f32
 }
 pub fn Stage.new() -> Stage {
-    Stage { active: NONE, time: 0.0, dt: 0.0, riding: false, using: false, ahead: 0.0, aside: 0.0, hurry: false, alone: false, eve: 0.0, indoors: false, use_key: false, duck_ask: false, ducked: false, duck_for: 0.0, duck_shown: false, aimed: -1.0, aim_shown: -1, pressed: false, used: false, ask: "", ask_use: "", shown: "", shown_use: "", goal: "", goal_shown: ""
+    Stage { keeps: 0, today: 0, read: false, stamps: 0, active: NONE, time: 0.0, dt: 0.0, riding: false, using: false, ahead: 0.0, aside: 0.0, hurry: false, alone: false, eve: 0.0, indoors: false, use_key: false, duck_ask: false, ducked: false, duck_for: 0.0, duck_shown: false, aimed: -1.0, aim_shown: -1, pressed: false, used: false, ask: "", ask_use: "", shown: "", shown_use: "", goal: "", goal_shown: ""
         hide_goal: false, lines: [], left: 0.0, told: false, fresh: false, moving: false, shot: Shot { x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, shot_for: 0.0, shot_k: 0.0, saved: [], ear: engine.Camera {}, room: .None, dark: 0.0, hour: .None, cue: .None, clock: 12.0, listed: false, hour_to: -1.0, snowing: 0.0 }
 }
 
@@ -190,6 +197,7 @@ pub fn Stage.keep(mut s: Stage, id: str, numbers: [u32]) needs { engine.Host } {
     }
     engine.Host.page(all)
     s.listed = false
+    s.keeps += 1
 }
 fn Stage.kept(s: Stage, id: str) -> Vec<u32> {
     for k in s.saved { if k.id == id { return k.numbers.clone() } }
@@ -257,8 +265,9 @@ pub struct Quests {
     snowballs: snowballs.Snowballs
     lighting: lighting.Lighting
     carols: carols.Carols
+    album: album.Album
 }
-pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new(), show: show.Show.new(), snowballs: snowballs.Snowballs.new(), home: home.Home.new(), lighting: lighting.Lighting.new(), carols: carols.Carols.new() } }
+pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new(), show: show.Show.new(), snowballs: snowballs.Snowballs.new(), home: home.Home.new(), lighting: lighting.Lighting.new(), carols: carols.Carols.new(), album: album.Album.new() } }
 
 fn Quests.card(k: u64) -> Card {
     // A line per quest.
@@ -316,6 +325,9 @@ pub fn Quests.kept(mut q: Quests, data: [u8]) {
     q.lighting.load(mut q.stage, was.view_of())
     let was = q.stage.kept("carols")
     q.carols.load(mut q.stage, was.view_of())
+    let was = q.stage.kept("album")
+    let strolls = q.stage.kept("strolls")
+    q.album.load(mut q.stage, was.view_of(), strolls.view_of())
 }
 
 /// Before the player moves: E and Q go to whoever has asked for them.
@@ -345,6 +357,7 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     let active = q.stage.active
     for s in input.settings {
         if s.code == 6 { q.leave(s.x.to_u64(), mut me) }
+        if s.code == 7 { q.stage.today = s.x.to_u32() }
         if s.code == 20 { q.stage.cue = .Some((s.x, s.y)) }
     }
     if input.hit('X') && active != NONE { q.leave(active, mut me) }
@@ -368,9 +381,21 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
         q.stage.listed = true
         for k in 0..COUNT {
             let c = if k == HOME { q.home.card_now() } else { Quests.card(k) }
-            engine.Host.page("quest=$k|${c.name}|${c.place}|${c.about}|${c.x}|${c.z}|${c.yaw}|${if q.stage.active == k { 1u32 } else { 0u32 }}|${q.progress(k)}")
+            engine.Host.page("quest=$k|${c.name}|${c.place}|${c.about}|${c.x}|${c.z}|${c.yaw}|${if q.stage.active == k { 1u32 } else { 0u32 }}|${q.progress(k)}|${if k < SMALL { 0u32 } else if q.stage.kept(c.id).len() > 0 { 1u32 } else { 2u32 }}")
         }
     }
+}
+/// After the player has moved: is it worth a stamp? (album.blood)
+pub fn Quests.notice(mut q: Quests, me: player.Player, world: engine.World, mut crowd: people.People, cars: traffic.Traffic, move f: album.Seen) needs { engine.Host } {
+    f.cocoa = q.market.cocoa > 0.0 || q.snowballs.cocoa > 0.0
+    f.fell = q.skating.skater.down >= 0.0
+    f.hit = q.snowballs.got
+    f.lamp = q.snowballs.rang
+    q.snowballs.got = false
+    q.snowballs.rang = false
+    f.parlor = q.home.inside
+    f.window = f.parlor && q.home.at_window(me)
+    q.album.update(mut q.stage, me, world, mut crowd, cars, f)
 }
 /// After it has: the camera, if a quest has taken it.
 pub fn Quests.film(mut q: Quests, mut me: player.Player, dt: f32) {

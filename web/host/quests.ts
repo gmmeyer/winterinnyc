@@ -4,7 +4,7 @@ import { saveQuests } from './prefs'
 import { strike, write } from './handwriting'
 import type { Spot } from './where'
 
-type Quest = { name: string; place: string; about: string; x: number; z: number; yaw: number; active: boolean; progress: string }
+type Quest = { name: string; place: string; about: string; x: number; z: number; yaw: number; active: boolean; progress: string; kind: number }
 type Setup = {
   hud: HTMLElement; send: (kind: number, code: number, x: number, y: number) => void
   playing: () => boolean; go: (spot: Spot) => void; leave: (quest: number) => void
@@ -32,7 +32,7 @@ export function makeQuests({ hud, send, playing, go, leave }: Setup) {
   const note = make('button', 'note', hud)
   say.setAttribute('aria-live', 'polite'); prompt.setAttribute('aria-live', 'polite')
   aim.hidden = duck.hidden = goalBox.hidden = say.hidden = prompt.hidden = use.hidden = note.hidden = true
-  const list = document.querySelector<HTMLElement>('#quests')!
+  const list = document.querySelector<HTMLElement>('#quests')!, small = document.querySelector<HTMLElement>('#small-quests')!
   const all: Quest[] = []
 
   // A button is its key, for as long as it's held.
@@ -100,9 +100,12 @@ export function makeQuests({ hud, send, playing, go, leave }: Setup) {
 
   // ---- The list ----
   const redraw = () => {
-    list.replaceChildren()
+    list.replaceChildren(); small.replaceChildren()
+    small.parentElement!.hidden = !all.some(q => q.kind === 1)
     all.forEach((q, k) => {
-      const row = make('div', '', list)
+      // A small one not met yet stays a surprise.
+      if (q.kind === 2) return
+      const row = make('div', '', q.kind ? small : list)
       row.className = 'quest'
       const words = make('div', '', row, '<b></b><span></span><i></i>')
       words.children[0].textContent = q.name
@@ -156,7 +159,7 @@ export function makeQuests({ hud, send, playing, go, leave }: Setup) {
           break
         case 'keep': saveQuests(value); break
         case 'quest':
-          all[Number(f[0])] = { name: f[1], place: f[2], about: f[3], x: Number(f[4]), z: Number(f[5]), yaw: Number(f[6]), active: f[7] === '1', progress: f[8] ?? '' }
+          all[Number(f[0])] = { name: f[1], place: f[2], about: f[3], x: Number(f[4]), z: Number(f[5]), yaw: Number(f[6]), active: f[7] === '1', progress: f[8] ?? '', kind: Number(f[9] ?? 0) }
           redraw()
           break
       }

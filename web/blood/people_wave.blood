@@ -1,0 +1,47 @@
+/// A bell rung at somebody: the nearest one ahead looks up and waves.
+namespace people
+
+/// How long a wave takes (s).
+const WAVE: f32 = 3.0
+
+/// A bell was rung at (x, y, z), facing yaw. Whether anyone took it as meant for them.
+pub fn People.rung(mut p: People, x: f64, y: f64, z: f64, yaw: f32) -> bool {
+    let (s, c) = std.f32.sin_cos(yaw)
+    let best: Option<u64> = .None
+    let least: f32 = 16.0
+    for k in 0..p.folk.len() {
+        let a = p.folk[k]
+        // (A figure drawn from the shared poses can't.)
+        if a.action == SIT || a.action == SKATE || a.slot == 0 || a.wave > 0.0 || a.hit > SNOWY - BRUSH { continue }
+        let (dx, dz) = ((a.pos.x - x).to_f32(), (a.pos.z - z).to_f32())
+        let d = std.f32.hypot(dx, dz)
+        if d < 0.8 || std.f32.abs(a.pos.y - y.to_f32()) > 3.0 { continue }
+        let ahead = (-s * dx - c * dz) / d
+        // Straight ahead counts for more than near.
+        let cost = d * (1.6 - ahead * 0.6)
+        if ahead > 0.6 && cost < least {
+            least = cost
+            best = .Some(k)
+        }
+    }
+    let .Some(k) = best else { return false }
+    p.folk[k].wave = WAVE
+    p.folk[k].wave_to = std.f32.atan2((x - p.folk[k].pos.x).to_f32(), (z - p.folk[k].pos.z).to_f32())
+    true
+}
+fn Citizen.waving(a: Citizen, r: figure.Rig, mut pose: figure.Pose) {
+    if a.wave <= 0.0 { return }
+    let t = WAVE - a.wave
+    let k = std.f32.smoothstep(0.1, 0.55, t) * (1.0 - std.f32.smoothstep(WAVE - 0.6, WAVE, t))
+    // As far round as a neck and shoulders go.
+    let round = std.f32.clamp(std.f32.rem_euclid(a.wave_to - a.yaw + 3.1415927, 6.2831853) - 3.1415927, -1.5, 1.5)
+    r.twist(mut pose, figure.CHEST, math.Quat.from_rotation_y(round * 0.35 * k))
+    r.twist(mut pose, figure.HEAD, math.Quat.from_rotation_y(round * 0.6 * k))
+    // The hand with nothing in it: the right one, but for a suitcase's.
+    let left = a.look.bag == 2 && a.look.hold == 0
+    let s: f32 = if left { 1.0 } else { -1.0 }
+    let arm = if left { figure.ARM_L } else { figure.ARM_R }
+    let shoulder = r.joint(pose, arm).p
+    let to = shoulder.add(math.Vec3.new(s * (0.24 + 0.09 * std.f32.sin(t * 10.0)), 0.40, 0.16))
+    r.reach(mut pose, arm, r.joint(pose, arm + 2).p.lerp(to, k), math.Vec3.new(s, -0.6, -0.2))
+}
