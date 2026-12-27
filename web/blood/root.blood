@@ -7,6 +7,7 @@ struct Game {
     input: engine.Input
     me: walker.Walker
     lamps: lamps.Lamps
+    props: props.Props
     hour: f32
     weather_kind: u32
     weather: engine.Weather
@@ -24,9 +25,11 @@ pub fn game_new(options: [f32], tiles: [i32]) -> u64 needs { engine.Host } {
     let rad: f32 = 0.017453293
     let me = if fly { walker.Walker.new(options[5].to_f64(), options[6].to_f64(), options[7].to_f64(), options[8] * rad, options[9] * rad, true) }
         else { walker.Walker.new(-127.0, 0.0, 1445.0, 4.0 * rad, 0.03, false) }
+    let renderer = engine.Renderer.new(tier, options[1], options[2].to_u32(), options[3].to_u32())
+    let furniture = props.Props.new(mut renderer)
     std.hot.box_new<Game>(Game {
         world: engine.World.new(tiles, tier.reach)
-        renderer: engine.Renderer.new(tier, options[1], options[2].to_u32(), options[3].to_u32())
+        renderer, props: furniture
         input: engine.Input.new(), me, lamps: lamps.Lamps.new(), hour: options[10], weather_kind
         weather: engine.Weather.of(weather_kind)
         fov: (if options[14] > 1.0 { options[14] } else { 62.0 }) * rad
@@ -53,7 +56,10 @@ pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
     defer { std.hot.box_put<Game>(handle, move g) }
     let t = engine.TileInfo.of(g.world.tiles[id.to_u64()])
-    if kind == engine.KIND_PROPS { g.lamps.tile(id, t, data) }
+    if kind == engine.KIND_PROPS {
+        g.lamps.tile(id, t, data)
+        g.props.tile(mut g.renderer, g.world, id, t, data)
+    }
     let _ = index
 }
 @export("tile_solid")
@@ -83,10 +89,14 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     g.me.update(g.world, g.input, dt)
     let cam = g.me.camera(g.fov)
     g.world.update(cam.x, cam.z)
-    for id in g.world.gone { g.lamps.gone(id) }
+    for id in g.world.gone {
+        g.lamps.gone(id)
+        g.props.gone(mut g.renderer, id)
+    }
     g.world.gone.clear()
     let light = engine.light_at(g.hour, g.weather)
     g.lamps.shine(mut g.renderer, cam, light.night)
+    g.props.update(mut g.renderer, g.world, cam, light.night)
     g.renderer.draw(g.world, cam, g.hour, light, g.weather, dt)
     g.input.next()
 }

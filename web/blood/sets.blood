@@ -44,9 +44,10 @@ pub struct GpuMesh { pub vertices: u32, pub indices: u32, pub count: u32 }
 @derive(Copy)
 pub struct Part { pub mesh: GpuMesh, pub material: Material }
 
-/// Pipelines for a material's shader: the surfaces pass, and the shadow pass (0: casts none).
+/// Pipelines for a material's shader: the surfaces pass, the shadow pass (0: casts none), and the see-through pass
+/// after the light (0: it's solid).
 @derive(Copy)
-pub struct Material { pub surface: u32, pub shadow: u32, pub bind: u32 }
+pub struct Material { pub surface: u32, pub shadow: u32, pub bind: u32, pub glass: u32 = 0 }
 
 /// Up to a distance (m, from the camera; the quality setting stretches it), these parts. Every level of a set has
 /// the same number of parts.
@@ -164,15 +165,15 @@ pub fn Set.cull(s: Set, mut c: Cmd) {
     c.bind(1, s.cull_bind)
     c.dispatch((s.count + 63) / 64, 1, 1)
 }
-/// view: 0 the camera, 1.. the shadow cascades.
-pub fn Set.draw(s: Set, mut c: Cmd, view_n: u32) {
+/// view: 0 the camera, 1.. the shadow cascades. glass: its see-through parts instead.
+pub fn Set.draw(s: Set, mut c: Cmd, view_n: u32, glass: bool = false) {
     if s.count == 0 { return }
     let levels = s.spec.levels.len().to_u32()
     for l in 0..levels {
         let share = view_n * levels + l
         for p in 0..s.parts {
             let part = s.spec.levels[l.to_u64()].parts[p.to_u64()]
-            let pipeline = if view_n == 0 { part.material.surface } else { part.material.shadow }
+            let pipeline = if glass { part.material.glass } else if view_n == 0 { part.material.surface } else { part.material.shadow }
             if pipeline == 0 || part.mesh.count == 0 { continue }
             c.pipeline(pipeline)
             c.bind_at(1, s.draw_bind, share * s.cap * 4)

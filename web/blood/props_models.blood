@@ -1,0 +1,1244 @@
+/// The street furniture itself, in meters, standing on the origin with its front toward +z (the street) and its
+/// right toward -x. `l` is the level of detail: 0 from a step away .. 2 from down the block.
+namespace props
+
+priv fn by(l: u64, near: u32, mid: u32, far: u32) -> u32 { match l { 0 => near, 1 => mid, _ => far } }
+priv fn round_by(l: u64, bevel: f32) -> f32 { if l == 0 { bevel } else { 0.0 } }
+
+/// New York's hydrant: a barrel between bolted flanges, a domed bonnet with a five-sided nut, two hose nozzles and
+/// the pumper's toward the street. Black, its bonnet and caps silver, or as the instance says.
+fn hydrant(l: u64) -> Kit {
+    let k = Kit.new()
+    let n = by(l, 24, 12, 6)
+    let o = v3(0.0, 0.0, 0.0)
+    k.open(0.8)
+    k.tinted(IRON, 1.0)
+    if l == 2 {
+        k.turned(o, [v2(0.14, 0.0), v2(0.11, 0.06), v2(0.11, 0.5)], n, false)
+        k.paint(IRON, 0.66, 0.67, 0.68)
+        k.turned(o, [v2(0.14, 0.5), v2(0.13, 0.58), v2(0.04, 0.7), v2(0.0, 0.74)], n, false)
+        k.box(v3(-0.18, 0.35, -0.045), v3(0.18, 0.44, 0.045), 0.0)
+        k.box(v3(-0.06, 0.28, 0.0), v3(0.06, 0.41, 0.18), 0.0)
+        k.snow_round(o, [v3(0.13, 0.57, 0.0), v3(0.09, 0.62, 0.08), v3(0.0, 0.7, 0.09)], n)
+        return k
+    }
+    k.turned(o, [v2(0.165, 0.0), v2(0.165, 0.028), v2(0.158, 0.034), v2(0.118, 0.04), v2(0.112, 0.07), v2(0.108, 0.1), v2(0.106, 0.44), v2(0.112, 0.462),
+        v2(0.15, 0.468), v2(0.15, 0.494)], n, false)
+    k.paint(IRON, 0.66, 0.67, 0.68)
+    k.turned(o, [v2(0.15, 0.497), v2(0.15, 0.522), v2(0.144, 0.528), v2(0.126, 0.532), v2(0.122, 0.56), v2(0.108, 0.6), v2(0.082, 0.635), v2(0.046, 0.655),
+        v2(0.046, 0.672), v2(0.03, 0.676)], n, false)
+    k.turned(o, [v2(0.029, 0.672), v2(0.024, 0.735), v2(0.02, 0.74), v2(0.0, 0.74)], 5, true)
+    if l == 0 {
+        for q in 0..8u32 {
+            let (s, c) = std.f32.sin_cos((q.to_f32() + 0.5) * 0.7853982)
+            k.turned(v3(s * 0.134, 0.034, c * 0.134), [v2(0.013, 0.0), v2(0.013, 0.012), v2(0.0, 0.014)], 6, true)
+            k.turned(v3(s * 0.135, 0.522, c * 0.135), [v2(0.011, 0.0), v2(0.011, 0.012), v2(0.0, 0.014)], 6, true)
+        }
+    }
+    // The nozzles: a neck in the barrel's paint, a silver cap with its own nut.
+    for q in 0..3u32 {
+        let yaw: f32 = match q { 0 => 0.0, 1 => 1.5707963, _ => -1.5707963 }
+        let r: f32 = if q == 0 { 0.066 } else { 0.046 }
+        k.place(v3(0.0, if q == 0 { 0.345 } else { 0.395 }, 0.0), yaw)
+        k.tip(1.5707963)
+        k.tinted(IRON, 1.0)
+        k.turned(o, [v2(r, 0.09), v2(r, 0.142)], n, false)
+        k.paint(IRON, 0.66, 0.67, 0.68)
+        k.turned(o, [v2(r + 0.013, 0.14), v2(r + 0.014, 0.172), v2(r * 0.75, 0.186), v2(0.018, 0.19), v2(0.016, 0.218), v2(0.0, 0.219)], n, false)
+    }
+    k.home()
+    if l == 0 {
+        for q in 0..2u32 {
+            let s: f32 = if q == 0 { 1.0 } else { -1.0 }
+            k.paint(IRON, 0.2, 0.2, 0.21)
+            k.pipe([v3(s * 0.16, 0.35, 0.02), v3(s * 0.15, 0.27, 0.035), v3(s * 0.125, 0.25, 0.045), v3(s * 0.105, 0.3, 0.05)], 0.005, 0.005, 5, false)
+        }
+    }
+    k.snow_round(o, [v3(0.152, 0.528, 0.0), v3(0.152, 0.532, 0.028), v3(0.135, 0.545, 0.055), v3(0.105, 0.602, 0.062), v3(0.07, 0.642, 0.075), v3(0.03, 0.735, 0.03), v3(0.0, 0.74, 0.045)], n)
+    for q in 0..2u32 {
+        let s: f32 = if q == 0 { 1.0 } else { -1.0 }
+        k.snow_line([v3(s * 0.105, 0.434, 0.0), v3(s * 0.14, 0.45, 0.0), v3(s * 0.182, 0.448, 0.0)], 0.036, 0.035, 5)
+    }
+    k.snow_line([v3(0.0, 0.405, 0.1), v3(0.0, 0.42, 0.14), v3(0.0, 0.415, 0.184)], 0.05, 0.04, 5)
+    k
+}
+
+/// A CityBench: a bent sheet of drilled steel for a seat and a back, on three frames that rise into armrests.
+fn bench(l: u64) -> Kit {
+    let k = Kit.new()
+    let sheet = [v2(0.255, 0.405), v2(0.262, 0.44), v2(0.235, 0.458), v2(0.05, 0.446), v2(-0.17, 0.434), v2(-0.215, 0.446), v2(-0.24, 0.49), v2(-0.3, 0.8), v2(-0.312, 0.842), v2(-0.335, 0.846)]
+    k.open(0.75)
+    k.paint(HOLES, 0.62, 0.64, 0.66)
+    for q in 0..sheet.len() - 1 {
+        if l == 2 && q != 3 && q != 6 { continue }
+        let a = if l == 2 && q == 3 { v2(0.25, 0.45) } else { sheet[q] }
+        let b = if l == 2 && q == 3 { v2(-0.22, 0.44) } else { sheet[q + 1] }
+        k.panel(v3(-0.9, a.y, a.x), v3(1.8, 0.0, 0.0), v3(0.0, b.y - a.y, b.x - a.x))
+        // Its back, a sheet's thickness behind.
+        let n = v2(b.y - a.y, a.x - b.x).normalize_or_zero()
+        k.panel(v3(0.9, a.y - 0.006, a.x + 0.004 * n.x), v3(-1.8, 0.0, 0.0), v3(0.0, b.y - a.y, b.x - a.x))
+    }
+    k.paint(STAINLESS, 0.6, 0.61, 0.63)
+    for q in 0..3u32 {
+        let x = (q.to_f32() - 1.0) * 0.86
+        if l == 2 {
+            k.box(v3(x - 0.02, 0.0, -0.22), v3(x + 0.02, 0.44, 0.2), 0.0)
+            continue
+        }
+        let n = by(l, 10, 6, 4)
+        k.pipe([v3(x, 0.0, 0.2), v3(x, 0.38, 0.2), v3(x, 0.6, 0.215), v3(x, 0.65, 0.19), v3(x, 0.668, 0.14), v3(x, 0.668, -0.18), v3(x, 0.66, -0.255)], 0.02, 0.02, n, false)
+        k.pipe([v3(x, 0.0, -0.22), v3(x, 0.4, -0.2)], 0.02, 0.02, n, false)
+        k.box(v3(x - 0.012, 0.385, -0.21), v3(x + 0.012, 0.425, 0.2), 0.0)
+        k.box(v3(x - 0.05, 0.0, 0.15), v3(x + 0.05, 0.012, 0.25), 0.0)
+        k.box(v3(x - 0.05, 0.0, -0.27), v3(x + 0.05, 0.012, -0.17), 0.0)
+        k.snow_line([v3(x, 0.686, 0.15), v3(x, 0.687, 0.0), v3(x, 0.68, -0.22)], 0.024, 0.045, by(l, 6, 4, 2))
+    }
+    // Sat on here and there: two drifts, and a line along the back.
+    k.snow(v3(-0.83, 0.449, -0.2), -0.05, 0.2, 0.085, by(l, 12, 8, 2), by(l, 8, 6, 2))
+    k.snow(v3(0.04, 0.449, -0.2), 0.83, 0.23, 0.11, by(l, 12, 8, 2), by(l, 8, 6, 2))
+    k.snow_line([v3(-0.9, 0.845, -0.322), v3(-0.4, 0.846, -0.322), v3(0.2, 0.846, -0.322), v3(0.9, 0.845, -0.322)], 0.03, 0.05, by(l, 6, 4, 2))
+    k
+}
+
+/// The city's wire basket's solid parts: hoops, ribs and what's in it. Its mesh is `basket_wire`.
+fn basket(l: u64) -> Kit {
+    let k = Kit.new()
+    let o = v3(0.0, 0.0, 0.0)
+    let n = by(l, 28, 14, 8)
+    k.open(0.75)
+    k.paint(IRON, 0.16, 0.34, 0.22)
+    if l < 2 {
+        for q in 0..4u32 {
+            let y: f32 = match q { 0 => 0.012, 1 => 0.4, 2 => 0.8, _ => 0.888 }
+            let r = 0.23 + y / 0.9 * 0.07
+            let ring = circle(v3(0.0, y, 0.0), v3(r, 0.0, 0.0), v3(0.0, 0.0, r), n)
+            k.pipe(ring.view_of(), if q == 3 { 0.012 } else { 0.008 }, if q == 3 { 0.012 } else { 0.008 }, by(l, 6, 4, 3), true)
+        }
+        k.turned(o, [v2(0.226, 0.03), v2(0.0, 0.031)], n, false)
+    }
+    // A clear liner, slumped, full of cups and paper under the snow.
+    k.paint(RUBBER, 0.1, 0.1, 0.11)
+    k.turned(o, [v2(0.2, 0.03), v2(0.235, 0.35), v2(0.27, 0.7), v2(0.285, 0.8)], n, false)
+    if l == 0 {
+        k.paint(RUBBER, 0.13, 0.13, 0.14)
+        k.turned(o, [v2(0.312, 0.8), v2(0.318, 0.86), v2(0.306, 0.905), v2(0.29, 0.895), v2(0.28, 0.74)], n, false)
+        for q in 0..5u32 {
+            let (s, c) = std.f32.sin_cos(q.to_f32() * 1.31 + 0.4)
+            k.paint(PAINT, 0.88, 0.85, 0.78)
+            if q % 2 == 1 { k.paint(PAINT, 0.62, 0.3, 0.2) }
+            k.place(v3(s * 0.13, 0.75, c * 0.13), q.to_f32() * 2.1)
+            k.tip(0.5 + q.to_f32() * 0.17)
+            k.turned(o, [v2(0.026, 0.0), v2(0.038, 0.11), v2(0.04, 0.115), v2(0.0, 0.116)], 10, false)
+        }
+        k.home()
+    }
+    k.snow_round(o, [v3(0.27, 0.74, 0.0), v3(0.255, 0.745, 0.05), v3(0.18, 0.75, 0.1), v3(0.08, 0.75, 0.145), v3(0.0, 0.75, 0.15)], n)
+    let rim = circle(v3(0.0, 0.9, 0.0), v3(0.302, 0.0, 0.0), v3(0.0, 0.0, 0.302), n)
+    rim.push(rim[0])
+    k.snow_line(rim.view_of(), 0.018, 0.03, by(l, 5, 3, 2))
+    k
+}
+/// The basket's wires: real ones up close, a pattern with holes farther off (props_holes.wgsl).
+fn basket_wire(l: u64) -> Kit {
+    let k = Kit.new()
+    k.open(0.7)
+    k.paint(IRON, 0.16, 0.34, 0.22)
+    if l > 0 {
+        k.extra(1.0)
+        k.turned(v3(0.0, 0.0, 0.0), [v2(0.23, 0.0), v2(0.3, 0.9)], by(l, 0, 16, 8), false)
+        return k
+    }
+    let wires: u32 = 26
+    for q in 0..wires * 2 {
+        let points: Vec<math.Vec3> = []
+        let hand: f32 = if q % 2 == 0 { 1.0 } else { -1.0 }
+        for s in 0..=6u32 {
+            let y = s.to_f32() / 6.0 * 0.885
+            let r = 0.231 + y / 0.9 * 0.07
+            let (sa, ca) = std.f32.sin_cos((q / 2).to_f32() / wires.to_f32() * 6.2831853 + hand * s.to_f32() / 6.0 * 1.45)
+            points.push(v3(sa * r, y, ca * r))
+        }
+        k.pipe(points.view_of(), 0.0026, 0.0026, 3, false)
+    }
+    k
+}
+
+/// A solar compactor: a stout cabinet, its hopper toward the sidewalk, its roof one slanted panel.
+fn compactor(l: u64) -> Kit {
+    let k = Kit.new()
+    let b = round_by(l, 0.025)
+    k.open(0.8)
+    k.tinted(PAINT, 1.0)
+    k.box(v3(-0.33, 0.06, -0.3), v3(0.33, 1.03, 0.31), b)
+    k.paint(RUBBER, 0.07, 0.07, 0.08)
+    k.box(v3(-0.3, 0.0, -0.27), v3(0.3, 0.07, 0.28), 0.0)
+    k.tinted(PAINT, 0.9)
+    k.frame(v3(0.0, 1.03, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, 0.974, 0.225), v3(0.0, -0.225, 0.974))
+    k.box(v3(-0.335, 0.05, -0.31), v3(0.335, 0.11, 0.31), b)
+    k.paint(SOLAR, 0.05, 0.06, 0.1)
+    k.face(v3(-0.3, 0.112, 0.28), v3(0.6, 0.0, 0.0), v3(0.0, 0.0, -0.56), [0.0, 0.0, 4.0, 4.0])
+    k.home()
+    k.tinted(PAINT, 0.9)
+    k.box(v3(-0.33, 1.0, -0.3), v3(0.33, 1.06, 0.0), 0.0)
+    // The hopper: a hood, a drawer front and its handle; under it, the door with a lock.
+    k.paint(PAINT, 0.1, 0.11, 0.12)
+    k.panel(v3(0.24, 0.72, -0.302), v3(-0.48, 0.0, 0.0), v3(0.0, 0.26, 0.0))
+    k.tinted(PAINT, 0.8)
+    k.box(v3(-0.235, 0.725, -0.33), v3(0.235, 0.9, -0.295), b * 0.4)
+    k.paint(STAINLESS, 0.62, 0.63, 0.65)
+    if l < 2 { k.pipe([v3(0.17, 0.87, -0.325), v3(0.17, 0.885, -0.37), v3(-0.17, 0.885, -0.37), v3(-0.17, 0.87, -0.325)], 0.011, 0.011, by(l, 8, 5, 3), false) }
+    k.paint(PICTURE, 0.9, 0.9, 0.9)
+    k.face(v3(-0.25, 0.3, 0.3115), v3(0.5, 0.0, 0.0), v3(0.0, 0.5, 0.0), art(1792.0, 0.0, 256.0, 256.0))
+    k.face(v3(0.2, 0.16, -0.3015), v3(-0.4, 0.0, 0.0), v3(0.0, 0.4, 0.0), art(1792.0, 0.0, 256.0, 256.0))
+    k.snow(v3(-0.33, 1.065, -0.39), 0.33, -0.12, 0.12, by(l, 10, 6, 2), by(l, 8, 6, 2))
+    k.frame(v3(0.0, 1.145, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, 0.974, 0.225), v3(0.0, -0.225, 0.974))
+    k.snow(v3(-0.33, 0.0, -0.3), 0.33, 0.29, 0.07, by(l, 10, 6, 2), by(l, 10, 6, 2))
+    k
+}
+/// A rectangle of the props' picture (pixels of 2048) as uv: left, bottom, right, top.
+pub fn art(x: f32, y: f32, w: f32, h: f32) -> [f32; 4] {
+    [(x + 1.0) / 2048.0, (y + h - 1.0) / 2048.0, (x + w - 1.0) / 2048.0, (y + 1.0) / 2048.0]
+}
+
+/// The CityRack: a cast hoop with a bar across it.
+fn rack_hoop(l: u64) -> Kit {
+    let k = Kit.new()
+    let n = by(l, 36, 18, 10)
+    let o = v3(0.0, 0.47, 0.0)
+    k.open(0.8)
+    k.paint(GALV, 0.62, 0.63, 0.64)
+    let ring = circle(o, v3(0.4, 0.0, 0.0), v3(0.0, 0.4, 0.0), n)
+    k.pipe(ring.view_of(), 0.026, 0.026, by(l, 10, 6, 3), true)
+    k.rod(v3(-0.4, 0.47, 0.0), v3(0.4, 0.47, 0.0), 0.02, by(l, 10, 6, 3))
+    k.turned(v3(0.0, 0.0, 0.0), [v2(0.09, 0.0), v2(0.09, 0.012), v2(0.045, 0.02), v2(0.034, 0.08)], by(l, 14, 8, 4), false)
+    let top: Vec<math.Vec3> = []
+    let steps = by(l, 12, 6, 3)
+    for q in 0..=steps {
+        let (s, c) = std.f32.sin_cos((q.to_f32() / steps.to_f32() - 0.5) * 1.9)
+        top.push(v3(s * 0.42, 0.47 + c * 0.42, 0.0))
+    }
+    k.snow_line(top.view_of(), 0.027, 0.045, by(l, 6, 4, 2))
+    k.snow_line([v3(-0.36, 0.487, 0.0), v3(-0.1, 0.488, 0.0), v3(0.36, 0.487, 0.0)], 0.021, 0.032, by(l, 6, 4, 2))
+    k
+}
+/// An upside-down U of square tube.
+fn rack_u(l: u64) -> Kit {
+    let k = Kit.new()
+    k.open(0.8)
+    k.paint(GALV, 0.6, 0.61, 0.62)
+    let n = by(l, 10, 6, 3)
+    if l == 2 {
+        k.pipe([v3(-0.5, 0.0, 0.0), v3(-0.48, 0.82, 0.0), v3(0.48, 0.82, 0.0), v3(0.5, 0.0, 0.0)], 0.028, 0.028, n, false)
+    } else {
+        let bend: Vec<math.Vec3> = [v3(-0.5, 0.0, 0.0)]
+        for side in 0..2u32 {
+            for q in 0..=5u32 {
+                let a = q.to_f32() / 5.0 * 1.5707963
+                let (s, c) = std.f32.sin_cos(a)
+                bend.push(if side == 0 { v3(-0.36 - c * 0.14, 0.7 + s * 0.14, 0.0) } else { v3(0.36 + s * 0.14, 0.7 + c * 0.14, 0.0) })
+            }
+        }
+        bend.push(v3(0.5, 0.0, 0.0))
+        k.pipe(bend.view_of(), 0.026, 0.026, n, false)
+        for s in 0..2u32 {
+            let x: f32 = if s == 0 { -0.5 } else { 0.5 }
+            k.box(v3(x - 0.075, 0.0, -0.05), v3(x + 0.075, 0.012, 0.05), 0.0)
+        }
+    }
+    k.snow_line([v3(-0.43, 0.835, 0.0), v3(-0.35, 0.862, 0.0), v3(0.0, 0.864, 0.0), v3(0.35, 0.862, 0.0), v3(0.43, 0.835, 0.0)], 0.027, 0.05, by(l, 6, 4, 2))
+    k
+}
+
+/// A Muni-Meter: a gray cabinet on a pedestal, its screen and keys toward the sidewalk (-z), under its blue sign.
+fn meter(l: u64) -> Kit {
+    let k = Kit.new()
+    let b = round_by(l, 0.018)
+    k.open(0.8)
+    k.paint(PAINT, 0.36, 0.39, 0.41)
+    k.box(v3(-0.13, 0.0, -0.1), v3(0.13, 0.05, 0.1), b * 0.5)
+    k.box(v3(-0.1, 0.05, -0.08), v3(0.1, 0.72, 0.08), b)
+    k.paint(PAINT, 0.44, 0.47, 0.49)
+    k.box(v3(-0.165, 0.7, -0.115), v3(0.165, 1.3, 0.12), b)
+    k.paint(PICTURE, 1.0, 1.0, 1.0)
+    k.extra(0.25)
+    k.face(v3(0.142, 0.79, -0.1165), v3(-0.284, 0.0, 0.0), v3(0.0, 0.44, 0.0), art(1536.0, 0.0, 256.0, 384.0))
+    // A hood over the face, and the sign on its stalk, which faces along the street.
+    k.paint(PAINT, 0.3, 0.32, 0.34)
+    k.box(v3(-0.18, 1.29, -0.18), v3(0.18, 1.325, 0.135), b * 0.6)
+    k.paint(STAINLESS, 0.6, 0.6, 0.62)
+    if l < 2 { k.rod(v3(0.0, 1.32, 0.0), v3(0.0, 1.4, 0.0), 0.022, by(l, 10, 6, 4)) }
+    k.paint(PAINT, 0.09, 0.2, 0.5)
+    k.box(v3(-0.012, 1.36, -0.16), v3(0.012, 1.62, 0.16), 0.0)
+    k.paint(PICTURE, 1.0, 1.0, 1.0)
+    k.face(v3(0.0125, 1.362, 0.158), v3(0.0, 0.0, -0.316), v3(0.0, 0.256, 0.0), art(1792.0, 640.0, 256.0, 208.0))
+    k.face(v3(-0.0125, 1.362, -0.158), v3(0.0, 0.0, 0.316), v3(0.0, 0.256, 0.0), art(1792.0, 640.0, 256.0, 208.0))
+    k.snow(v3(-0.18, 1.325, -0.18), 0.18, 0.135, 0.075, by(l, 8, 6, 2), by(l, 8, 6, 2))
+    k.snow_line([v3(0.0, 1.62, -0.16), v3(0.0, 1.62, 0.0), v3(0.0, 1.62, 0.16)], 0.016, 0.04, by(l, 6, 4, 2))
+    k
+}
+
+/// LinkNYC's first kiosk: a slim aluminum slab, a tall screen on each side, a tablet and phone toward the street.
+fn link(l: u64) -> Kit {
+    let k = Kit.new()
+    let b = round_by(l, 0.035)
+    k.open(0.8)
+    k.paint(STAINLESS, 0.5, 0.52, 0.55)
+    k.box(v3(-0.14, 0.02, -0.45), v3(0.14, 2.9, 0.45), b)
+    k.paint(PAINT, 0.12, 0.13, 0.14)
+    k.box(v3(-0.16, 0.0, -0.47), v3(0.16, 0.05, 0.47), 0.0)
+    for q in 0..2u32 {
+        k.place(v3(0.0, 0.0, 0.0), if q == 0 { 1.5707963 } else { -1.5707963 })
+        k.paint(SCREEN, 0.02, 0.02, 0.025)
+        k.box(v3(-0.4, 0.95, 0.12), v3(0.4, 2.72, 0.146), round_by(l, 0.006))
+        k.paint(AD, 1.0, 1.0, 1.0)
+        k.extra(q.to_f32() + 1.0)
+        k.face(v3(-0.355, 1.03, 0.1475), v3(0.71, 0.0, 0.0), v3(0.0, 1.24, 0.0), [0.0, 0.0, 1.0, 1.0])
+    }
+    k.home()
+    k.paint(SCREEN, 0.03, 0.03, 0.035)
+    k.box(v3(-0.105, 0.72, 0.44), v3(0.105, 1.62, 0.458), 0.0)
+    k.paint(PICTURE, 1.0, 1.0, 1.0)
+    k.extra(1.0)
+    k.face(v3(-0.075, 1.24, 0.459), v3(0.15, 0.0, 0.0), v3(0.0, 0.21, 0.0), art(1792.0, 848.0, 128.0, 176.0))
+    if l == 0 {
+        k.paint(STAINLESS, 0.7, 0.7, 0.72)
+        for q in 0..12u32 { k.box(v3(-0.066 + (q % 3).to_f32() * 0.046, 0.98 + (q / 3).to_f32() * 0.042, 0.456), v3(-0.028 + (q % 3).to_f32() * 0.046, 1.012 + (q / 3).to_f32() * 0.042, 0.463), 0.003) }
+        k.paint(PAINT, 0.7, 0.12, 0.1)
+        k.place(v3(0.0, 0.88, 0.456), 0.0)
+        k.tip(1.5707963)
+        k.turned(v3(0.0, 0.0, 0.0), [v2(0.03, 0.0), v2(0.028, 0.012), v2(0.0, 0.015)], 18, false)
+        k.home()
+    }
+    k.snow(v3(-0.14, 2.9, -0.45), 0.14, 0.45, 0.11, by(l, 8, 6, 2), by(l, 14, 8, 2))
+    k
+}
+/// Link5G: the kiosk's screens in the foot of a 9 m mast full of antennas.
+fn link_5g(l: u64) -> Kit {
+    let k = Kit.new()
+    let n = by(l, 32, 16, 8)
+    let o = v3(0.0, 0.0, 0.0)
+    k.open(0.85)
+    k.paint(PAINT, 0.42, 0.44, 0.46)
+    k.turned(o, [v2(0.33, 0.0), v2(0.33, 0.05), v2(0.3, 0.06), v2(0.3, 2.8), v2(0.25, 2.92), v2(0.2, 2.95), v2(0.2, 5.4)], n, false)
+    k.paint(HOLES, 0.46, 0.48, 0.5)
+    k.turned(o, [v2(0.225, 5.4), v2(0.225, 8.94), v2(0.21, 9.0), v2(0.0, 9.0)], n, false)
+    k.paint(PAINT, 0.3, 0.31, 0.33)
+    for q in 0..3u32 { k.turned(v3(0.0, 5.38 + q.to_f32() * 1.2, 0.0), [v2(0.2, 0.0), v2(0.235, 0.0), v2(0.235, 0.05), v2(0.2, 0.05)], n, false) }
+    for q in 0..2u32 {
+        k.place(o, if q == 0 { 1.5707963 } else { -1.5707963 })
+        k.paint(SCREEN, 0.02, 0.02, 0.025)
+        k.box(v3(-0.25, 0.85, 0.2), v3(0.25, 2.55, 0.305), round_by(l, 0.008))
+        k.paint(AD, 1.0, 1.0, 1.0)
+        k.extra(q.to_f32() + 1.0)
+        k.face(v3(-0.225, 1.1, 0.3065), v3(0.45, 0.0, 0.0), v3(0.0, 0.79, 0.0), [0.0, 0.0, 1.0, 1.0])
+    }
+    k.home()
+    k.snow_round(o, [v3(0.21, 9.0, 0.0), v3(0.19, 9.0, 0.07), v3(0.1, 9.0, 0.1), v3(0.0, 9.0, 0.11)], n)
+    k.snow_round(o, [v3(0.27, 2.87, 0.0), v3(0.25, 2.92, 0.03), v3(0.205, 2.95, 0.06)], n)
+    k
+}
+
+/// The city's bus shelter: a steel frame under a flat roof with a lit ceiling, a bench, an ad case at one end. Its
+/// panes are `shelter_glass`.
+fn shelter(l: u64) -> Kit {
+    let k = Kit.new()
+    let b = round_by(l, 0.02)
+    k.paint(STAINLESS, 0.5, 0.52, 0.54)
+    k.box(v3(-2.2, 2.44, -0.85), v3(2.2, 2.6, 0.85), b)
+    k.open(0.5)
+    k.paint(PAINT, 0.8, 0.82, 0.83)
+    k.panel(v3(-2.1, 2.438, -0.75), v3(4.2, 0.0, 0.0), v3(0.0, 0.0, 1.5))
+    k.paint(LIT, 0.86, 0.93, 1.0)
+    k.extra(0.75)
+    k.box(v3(-1.7, 2.41, -0.12), v3(1.7, 2.436, 0.02), 0.0)
+    k.paint(STAINLESS, 0.52, 0.54, 0.56)
+    for q in 0..4u32 {
+        let x = -2.1 + q.to_f32() * 1.3467
+        k.box(v3(x - 0.035, 0.0, -0.8), v3(x + 0.035, 2.45, -0.73), round_by(l, 0.008))
+        if l == 0 { k.box(v3(x - 0.08, 0.0, -0.84), v3(x + 0.08, 0.015, -0.69), 0.0) }
+    }
+    k.box(v3(-2.1, 0.12, -0.785), v3(1.94, 0.17, -0.745), 0.0)
+    k.box(v3(-2.1, 2.3, -0.785), v3(1.94, 2.35, -0.745), 0.0)
+    k.box(v3(-2.135, 0.0, 0.27), v3(-2.065, 2.45, 0.33), round_by(l, 0.008))
+    k.box(v3(-2.12, 0.12, -0.75), v3(-2.08, 0.17, 0.3), 0.0)
+    k.box(v3(-2.12, 2.3, -0.75), v3(-2.08, 2.35, 0.3), 0.0)
+    // The ad case: a deep frame round a lit poster on each side.
+    k.open(0.7)
+    k.paint(PAINT, 0.2, 0.21, 0.23)
+    k.box(v3(1.9, 0.12, -0.72), v3(2.1, 2.4, 0.66), b)
+    k.box(v3(1.94, 0.0, -0.6), v3(2.06, 0.14, 0.54), 0.0)
+    for q in 0..2u32 {
+        k.place(v3(2.0, 0.0, -0.03), if q == 0 { 1.5707963 } else { -1.5707963 })
+        k.paint(AD, 1.0, 1.0, 1.0)
+        k.extra(q.to_f32() + 4.0)
+        k.face(v3(-0.575, 0.26, 0.1012), v3(1.15, 0.0, 0.0), v3(0.0, 1.98, 0.0), [0.0, 0.0, 1.0, 1.0])
+        if l == 0 {
+            k.paint(STAINLESS, 0.4, 0.41, 0.43)
+            k.box(v3(-0.61, 0.225, 0.095), v3(0.61, 0.26, 0.112), 0.004)
+            k.box(v3(-0.61, 2.24, 0.095), v3(0.61, 2.275, 0.112), 0.004)
+            k.box(v3(-0.61, 0.26, 0.095), v3(-0.575, 2.24, 0.112), 0.004)
+            k.box(v3(0.575, 0.26, 0.095), v3(0.61, 2.24, 0.112), 0.004)
+        }
+    }
+    k.home()
+    // The bench: three seats of slats on brackets.
+    k.open(0.35)
+    k.paint(WOOD, 0.5, 0.36, 0.24)
+    for q in 0..by(l, 5, 3, 1) {
+        let w: f32 = match l { 0 => 0.055, 1 => 0.1, _ => 0.34 }
+        let z = -0.7 + q.to_f32() * (w + 0.014)
+        k.box(v3(-1.5, 0.44, z), v3(0.9, 0.475, z + w), round_by(l, 0.006))
+    }
+    k.paint(STAINLESS, 0.5, 0.52, 0.54)
+    for q in 0..3u32 {
+        let x = -1.4 + q.to_f32() * 1.1
+        k.box(v3(x - 0.02, 0.0, -0.72), v3(x + 0.02, 0.44, -0.66), 0.0)
+        k.box(v3(x - 0.02, 0.4, -0.72), v3(x + 0.02, 0.44, -0.36), 0.0)
+        if l == 0 && q > 0 { k.pipe([v3(x - 0.5, 0.47, -0.68), v3(x - 0.5, 0.64, -0.67), v3(x - 0.5, 0.66, -0.6), v3(x - 0.5, 0.66, -0.42), v3(x - 0.5, 0.47, -0.4)], 0.012, 0.012, 8, false) }
+    }
+    k.open(1.0)
+    k.snow(v3(-2.2, 2.6, -0.85), 2.2, 0.85, 0.19, by(l, 28, 14, 4), by(l, 14, 8, 2))
+    k
+}
+fn shelter_glass(l: u64) -> Kit {
+    let k = Kit.new()
+    k.paint(GLASS, 0.72, 0.8, 0.8)
+    let _ = l
+    for q in 0..3u32 { k.panel(v3(-2.06 + q.to_f32() * 1.3467, 0.17, -0.765), v3(1.27, 0.0, 0.0), v3(0.0, 2.13, 0.0)) }
+    k.panel(v3(-2.1, 0.17, 0.27), v3(0.0, 0.0, -1.0), v3(0.0, 2.13, 0.0))
+    k
+}
+
+/// A subway stair: a granite curb round a hole (whose steps props.wgsl draws, there being ground under it), iron
+/// railings on three sides, a globe on a post each side of the way down (+x), and the sign over the far end.
+fn stair(l: u64) -> Kit {
+    let k = Kit.new()
+    let n = by(l, 14, 8, 5)
+    k.open(1.0)
+    k.paint(STAIRS, 0.5, 0.5, 0.5)
+    k.panel(v3(-2.0, 0.045, 0.8), v3(4.1, 0.0, 0.0), v3(0.0, 0.0, -1.6))
+    k.open(0.85)
+    k.paint(STONE, 0.5, 0.49, 0.47)
+    let b = round_by(l, 0.015)
+    k.box(v3(-2.15, 0.0, 0.8), v3(2.1, 0.17, 0.98), b)
+    k.box(v3(-2.15, 0.0, -0.98), v3(2.1, 0.17, -0.8), b)
+    k.box(v3(-2.15, 0.0, -0.8), v3(-1.98, 0.17, 0.8), b)
+    k.tinted(IRON, 1.0)
+    // The three railings: posts with balls, a top and a bottom rail, square pickets.
+    for side in 0..3u32 {
+        let len: f32 = if side == 2 { 1.78 } else { 4.0 }
+        k.place(match side { 0 => v3(-2.06, 0.17, 0.89), 1 => v3(-2.06, 0.17, -0.89), _ => v3(-2.06, 0.17, 0.89) }, if side == 2 { 1.5707963 } else { 0.0 })
+        k.box(v3(0.0, 0.9, -0.022), v3(len, 0.945, 0.022), round_by(l, 0.01))
+        k.box(v3(0.0, 0.08, -0.015), v3(len, 0.115, 0.015), 0.0)
+        if l == 0 { k.box(v3(0.0, 0.74, -0.012), v3(len, 0.765, 0.012), 0.0) }
+        let gap: f32 = match l { 0 => 0.125, 1 => 0.125, _ => 0.25 }
+        let half: f32 = if l == 2 { 0.012 } else { 0.008 }
+        for q in 1..(len / gap).to_u32() {
+            let x = q.to_f32() * gap
+            if l == 0 { k.box(v3(x - half, 0.115, -half), v3(x + half, 0.9, half), 0.0) }
+            else {
+                k.panel(v3(x - half, 0.1, 0.004), v3(half * 2.0, 0.0, 0.0), v3(0.0, 0.8, 0.0))
+                k.panel(v3(x + half, 0.1, -0.004), v3(-half * 2.0, 0.0, 0.0), v3(0.0, 0.8, 0.0))
+                k.panel(v3(x, 0.1, half), v3(0.0, 0.0, -half * 2.0), v3(0.0, 0.8, 0.0))
+            }
+            if l == 0 && q % 2 == 0 { k.ball(v3(x, 0.83, 0.0), 0.028, 8) }
+        }
+        let posts: u32 = if side == 2 { 0 } else { 3 }
+        for q in 0..posts {
+            let x = q.to_f32() * 1.5
+            k.box(v3(x - 0.035, 0.0, -0.035), v3(x + 0.035, 1.0, 0.035), round_by(l, 0.008))
+            if l < 2 { k.ball(v3(x, 1.045, 0.0), 0.05, n) }
+            k.snow_round(v3(x, 0.0, 0.0), [v3(0.045, 1.06, 0.0), v3(0.035, 1.075, 0.03), v3(0.0, 1.09, 0.045)], n)
+        }
+        k.snow_line([v3(0.04, 0.945, 0.0), v3(len * 0.33, 0.946, 0.0), v3(len * 0.66, 0.946, 0.0), v3(len, 0.945, 0.0)], 0.026, 0.05, by(l, 6, 4, 2))
+    }
+    k.home()
+    k.snow_line([v3(-2.1, 0.172, 0.94), v3(-0.6, 0.172, 0.93), v3(0.8, 0.172, 0.935), v3(2.05, 0.172, 0.94)], 0.05, 0.06, by(l, 6, 4, 2))
+    k.snow_line([v3(-2.1, 0.172, -0.94), v3(-0.6, 0.172, -0.93), v3(0.8, 0.172, -0.935), v3(2.05, 0.172, -0.94)], 0.05, 0.06, by(l, 6, 4, 2))
+    // The lamps.
+    for q in 0..2u32 {
+        let o = v3(2.06, 0.0, if q == 0 { 0.89 } else { -0.89 })
+        k.tinted(IRON, 1.0)
+        k.turned(o, [v2(0.13, 0.0), v2(0.13, 0.2), v2(0.1, 0.24), v2(0.09, 0.5), v2(0.062, 0.56), v2(0.05, 0.62), v2(0.045, 1.9), v2(0.062, 1.93), v2(0.062, 1.96), v2(0.04, 1.99),
+            v2(0.045, 2.08), v2(0.105, 2.13), v2(0.11, 2.16)], n, false)
+        k.paint(GLOBE, 1.0, 1.0, 1.0)
+        k.ball(o.add(v3(0.0, 2.31, 0.0)), if l == 2 { 0.22 } else { 0.19 }, by(l, 28, 16, 8))
+        if l < 2 { k.snow_round(o, [v3(0.12, 2.457, 0.0), v3(0.1, 2.47, 0.035), v3(0.05, 2.494, 0.05), v3(0.0, 2.5, 0.055)], n) }
+    }
+    // The sign, over the railing at the far end, read from both ways.
+    k.paint(PAINT, 0.04, 0.04, 0.045)
+    k.box(v3(-2.08, 1.35, -0.85), v3(-2.04, 1.65, 0.85), 0.0)
+    if l < 2 {
+        k.tinted(IRON, 1.0)
+        k.box(v3(-2.085, 1.0, -0.8), v3(-2.035, 1.36, -0.75), 0.0)
+        k.box(v3(-2.085, 1.0, 0.75), v3(-2.035, 1.36, 0.8), 0.0)
+    }
+    k.paint(PICTURE, 1.0, 1.0, 1.0)
+    k.extra(0.3)
+    k.face(v3(-2.038, 1.355, 0.85), v3(0.0, 0.0, -1.7), v3(0.0, 0.29, 0.0), art(768.0, 1344.0, 768.0, 128.0))
+    k.face(v3(-2.082, 1.355, -0.85), v3(0.0, 0.0, 1.7), v3(0.0, 0.29, 0.0), art(768.0, 1344.0, 768.0, 128.0))
+    k.snow_line([v3(-2.06, 1.65, 0.84), v3(-2.06, 1.651, 0.0), v3(-2.06, 1.65, -0.84)], 0.024, 0.05, by(l, 6, 4, 2))
+    k
+}
+/// A street elevator to the subway: steel corners and a lid round glass.
+fn elevator(l: u64) -> Kit {
+    let k = Kit.new()
+    let b = round_by(l, 0.02)
+    k.paint(STAINLESS, 0.48, 0.5, 0.52)
+    k.box(v3(-1.2, 2.75, -0.9), v3(1.2, 3.0, 0.9), b)
+    k.open(0.6)
+    for q in 0..4u32 {
+        let x: f32 = if q % 2 == 0 { -1.08 } else { 1.0 }
+        let z: f32 = if q < 2 { -0.8 } else { 0.72 }
+        k.box(v3(x, 0.0, z), v3(x + 0.08, 2.76, z + 0.08), round_by(l, 0.01))
+    }
+    k.box(v3(-1.08, 0.0, -0.8), v3(1.08, 0.16, 0.8), 0.0)
+    k.box(v3(-1.07, 1.05, 0.74), v3(1.07, 1.1, 0.79), 0.0)
+    k.box(v3(-1.07, 1.05, -0.79), v3(1.07, 1.1, -0.74), 0.0)
+    // The doors, and the car's shaft behind them.
+    k.paint(STAINLESS, 0.62, 0.63, 0.65)
+    k.box(v3(1.02, 0.16, -0.5), v3(1.06, 2.3, -0.005), 0.0)
+    k.box(v3(1.02, 0.16, 0.005), v3(1.06, 2.3, 0.5), 0.0)
+    k.paint(PAINT, 0.2, 0.21, 0.22)
+    k.box(v3(-0.75, 0.16, -0.62), v3(0.8, 0.2, 0.62), 0.0)
+    k.box(v3(-0.8, 0.16, -0.05), v3(-0.72, 2.75, 0.05), 0.0)
+    k.paint(LIT, 0.9, 0.95, 1.0)
+    k.extra(0.6)
+    k.box(v3(-0.6, 2.7, -0.4), v3(0.6, 2.749, 0.4), 0.0)
+    k.open(1.0)
+    k.snow(v3(-1.2, 3.0, -0.9), 1.2, 0.9, 0.17, by(l, 18, 10, 4), by(l, 14, 8, 2))
+    k
+}
+fn elevator_glass(l: u64) -> Kit {
+    let k = Kit.new()
+    let _ = l
+    k.paint(GLASS, 0.72, 0.8, 0.8)
+    k.panel(v3(-1.0, 0.16, 0.765), v3(2.0, 0.0, 0.0), v3(0.0, 2.6, 0.0))
+    k.panel(v3(1.0, 0.16, -0.765), v3(-2.0, 0.0, 0.0), v3(0.0, 2.6, 0.0))
+    k.panel(v3(-1.045, 0.16, -0.72), v3(0.0, 0.0, 1.44), v3(0.0, 2.6, 0.0))
+    k
+}
+
+/// A signal head hanging under `top` (its middle's top), facing +z: three sections, each lens in a visor.
+priv fn Kit.head(mut k: Kit, top: math.Vec3, l: u64) {
+    let n = by(l, 24, 12, 6)
+    k.home()
+    if l < 2 {
+        k.paint(PAINT, 0.05, 0.05, 0.055)
+        k.box(top.add(v3(-0.24, -1.12, -0.012)), top.add(v3(0.24, 0.05, 0.0)), 0.0)
+    }
+    for q in 0..3u32 {
+        let y = -0.19 - q.to_f32() * 0.35
+        k.paint(PAINT, 0.78, 0.55, 0.06)
+        k.box(top.add(v3(-0.17, y - 0.165, -0.14)), top.add(v3(0.17, y + 0.165, 0.06)), round_by(l, 0.03))
+        k.place(top.add(v3(0.0, y, 0.06)), 0.0)
+        k.tip(1.5707963)
+        k.paint(SIGNAL, 1.0, 1.0, 1.0)
+        k.extra(q.to_f32())
+        let r: f32 = if l == 2 { 0.16 } else { 0.142 }
+        k.turned(v3(0.0, 0.0, 0.0), [v2(r, 0.004), v2(r * 0.7, 0.018), v2(0.0, 0.026)], n, false)
+        k.home()
+        if l == 2 { continue }
+        // The visor: most of a tube, open below.
+        k.paint(PAINT, 0.045, 0.045, 0.05)
+        let c = top.add(v3(0.0, y, 0.055))
+        let steps = by(l, 14, 8, 0)
+        for s in 0..steps {
+            let a = 5.1 * s.to_f32() / steps.to_f32() - 0.98
+            let b = 5.1 * (s + 1).to_f32() / steps.to_f32() - 0.98
+            let (sa, ca) = std.f32.sin_cos(a)
+            let (sb, cb) = std.f32.sin_cos(b)
+            let da = 0.12 + 0.12 * std.f32.max(sa + 0.35, 0.0)
+            let db = 0.12 + 0.12 * std.f32.max(sb + 0.35, 0.0)
+            let out = [v3(ca, sa, 0.0), v3(cb, sb, 0.0)]
+            for face in 0..2u32 {
+                let f: f32 = if face == 0 { 1.0 } else { -1.0 }
+                let r2: f32 = if face == 0 { 0.156 } else { 0.151 }
+                let p0 = k.put(c.add(out[0].scale(r2)), out[0].scale(f), 0.0, 0.0)
+                let p1 = k.put(c.add(out[1].scale(r2)), out[1].scale(f), 0.0, 0.0)
+                let p2 = k.put(c.add(out[1].scale(r2)).add(v3(0.0, 0.0, db)), out[1].scale(f), 0.0, 0.0)
+                let p3 = k.put(c.add(out[0].scale(r2)).add(v3(0.0, 0.0, da)), out[0].scale(f), 0.0, 0.0)
+                k.four(p0, p1, p2, p3)
+            }
+        }
+        k.snow_line([c.add(v3(0.0, 0.156, 0.01)), c.add(v3(0.0, 0.157, 0.1)), c.add(v3(0.0, 0.157, 0.24))], 0.06, 0.035, by(l, 6, 4, 2))
+    }
+    k.snow(top.add(v3(-0.17, -0.025, -0.14)), top.x + 0.17, top.z + 0.06, 0.08, by(l, 8, 6, 2), by(l, 6, 6, 2))
+}
+/// The heads every signal has: one on the pole, and the walk sign across the road (-x).
+priv fn Kit.signal_heads(mut k: Kit, l: u64) {
+    k.open(0.8)
+    k.head(v3(-0.26, 4.01, 0.02), l)
+    k.paint(GALV, 0.5, 0.51, 0.52)
+    if l < 2 {
+        k.rod(v3(0.0, 3.86, 0.0), v3(-0.2, 3.86, -0.04), 0.022, 8)
+        k.rod(v3(0.0, 3.02, 0.0), v3(-0.2, 3.02, -0.04), 0.022, 8)
+        k.rod(v3(0.0, 2.5, 0.0), v3(-0.2, 2.5, 0.0), 0.022, 8)
+    }
+    k.paint(PAINT, 0.05, 0.05, 0.055)
+    k.box(v3(-0.36, 2.2, -0.22), v3(-0.14, 2.64, 0.22), round_by(l, 0.02))
+    if l < 2 {
+        k.box(v3(-0.46, 2.63, -0.22), v3(-0.36, 2.645, 0.22), 0.0)
+        k.box(v3(-0.44, 2.24, 0.205), v3(-0.36, 2.64, 0.22), 0.0)
+        k.box(v3(-0.44, 2.24, -0.22), v3(-0.36, 2.64, -0.205), 0.0)
+    }
+    k.paint(WALK, 1.0, 1.0, 1.0)
+    k.face(v3(-0.3615, 2.24, -0.19), v3(0.0, 0.0, 0.38), v3(0.0, 0.38, 0.0), [0.0, 0.0, 1.0, 1.0])
+    k.snow(v3(-0.46, 2.643, -0.22), -0.14, 0.22, 0.07, by(l, 8, 6, 2), by(l, 8, 6, 2))
+}
+/// A corner's signal: an octagonal pole, a mast arm held by two rods over the road to its right, and the heads.
+fn signal(l: u64) -> Kit {
+    let k = Kit.new()
+    let o = v3(0.0, 0.0, 0.0)
+    k.open(0.85)
+    k.paint(GALV, 0.5, 0.51, 0.52)
+    let n = by(l, 8, 8, 5)
+    k.turned(o, [v2(0.2, 0.0), v2(0.2, 0.03), v2(0.165, 0.05), v2(0.15, 0.5), v2(0.105, 0.56), v2(0.075, 6.12), v2(0.085, 6.13), v2(0.06, 6.19), v2(0.0, 6.2)], n, true)
+    let arm = [v3(-0.05, 5.62, 0.0), v3(-0.6, 5.74, 0.0), v3(-2.0, 5.88, 0.0), v3(-3.4, 5.94, 0.0), v3(-4.6, 5.95, 0.0)]
+    k.pipe(arm, 0.062, 0.038, by(l, 12, 8, 4), false)
+    if l < 2 {
+        k.rod(v3(-0.03, 6.08, 0.0), v3(-2.3, 5.94, 0.0), 0.011, 5)
+        k.box(v3(-0.13, 5.5, -0.09), v3(0.1, 5.74, 0.09), round_by(l, 0.01))
+        k.rod(v3(-4.1, 5.95, 0.0), v3(-4.1, 5.8, 0.0), 0.024, 8)
+        k.paint(GALV, 0.42, 0.43, 0.44)
+        k.box(v3(-0.06, 0.18, 0.13), v3(0.06, 0.4, 0.16), round_by(l, 0.006))
+    }
+    k.snow_line([v3(-0.1, 5.7, 0.0), v3(-0.6, 5.803, 0.0), v3(-2.0, 5.93, 0.0), v3(-3.4, 5.98, 0.0), v3(-4.6, 5.985, 0.0)], 0.04, 0.045, by(l, 6, 4, 2))
+    k.snow_round(o, [v3(0.08, 6.13, 0.0), v3(0.06, 6.18, 0.04), v3(0.0, 6.2, 0.07)], n)
+    k.head(v3(-4.1, 5.85, 0.02), l)
+    k.signal_heads(l)
+    k
+}
+fn signal_heads(l: u64) -> Kit {
+    let k = Kit.new()
+    k.signal_heads(l)
+    k
+}
+
+/// The 9 m cobra-head: an octagonal steel pole, an arm curving 2.6 m over the street, a flat luminaire. Its lens is
+/// where lamps.blood puts the light. A light on a utility pole has no pole of its own (props.wgsl folds data.w 9).
+fn cobra(l: u64) -> Kit {
+    let k = Kit.new()
+    let o = v3(0.0, 0.0, 0.0)
+    k.paint(GALV, 0.52, 0.53, 0.54)
+    k.extra(9.0)
+    let n = by(l, 8, 8, 4)
+    if l < 2 {
+        k.turned(o, [v2(0.2, 0.0), v2(0.2, 0.03), v2(0.17, 0.05), v2(0.155, 0.62), v2(0.11, 0.7), v2(0.062, 8.9), v2(0.07, 8.92), v2(0.045, 8.99), v2(0.0, 9.0)], n, true)
+        k.box(v3(-0.06, 0.2, 0.13), v3(0.06, 0.48, 0.158), round_by(l, 0.006))
+    } else { k.turned(o, [v2(0.15, 0.0), v2(0.06, 9.0)], n, true) }
+    k.paint(GALV, 0.52, 0.53, 0.54)
+    let arm = [v3(0.0, 7.7, 0.04), v3(0.0, 8.15, 0.3), v3(0.0, 8.5, 0.75), v3(0.0, 8.72, 1.3), v3(0.0, 8.81, 1.85), v3(0.0, 8.825, 2.3)]
+    k.pipe(arm, 0.045, 0.03, by(l, 10, 6, 3), false)
+    if l < 2 {
+        k.rod(v3(0.0, 8.6, 0.05), v3(0.0, 8.64, 1.0), 0.016, 6)
+        k.turned(v3(0.0, 7.62, 0.0), [v2(0.1, 0.0), v2(0.1, 0.16)], n, true)
+        k.turned(v3(0.0, 8.52, 0.0), [v2(0.09, 0.0), v2(0.09, 0.14)], n, true)
+    }
+    k.paint(PAINT, 0.5, 0.51, 0.52)
+    k.box(v3(-0.14, 8.77, 2.2), v3(0.14, 8.86, 2.86), round_by(l, 0.03))
+    if l < 2 {
+        k.box(v3(-0.05, 8.75, 2.05), v3(0.05, 8.87, 2.3), round_by(l, 0.02))
+        k.paint(RUBBER, 0.08, 0.08, 0.09)
+        k.turned(v3(0.0, 8.86, 2.4), [v2(0.035, 0.0), v2(0.035, 0.05), v2(0.0, 0.055)], by(l, 12, 6, 4), false)
+    }
+    k.paint(LENS, 1.0, 0.8, 0.56)
+    let w: f32 = if l == 2 { 0.17 } else { 0.115 }
+    k.box(v3(-w, 8.735, 2.4 - w * 0.4), v3(w, 8.768, 2.8 + w * 0.4), 0.0)
+    k.snow(v3(-0.14, 8.855, 2.2), 0.14, 2.86, 0.075, by(l, 6, 6, 2), by(l, 10, 6, 2))
+    k.snow_line([v3(0.0, 8.53, 0.76), v3(0.0, 8.755, 1.3), v3(0.0, 8.845, 1.85), v3(0.0, 8.86, 2.2)], 0.03, 0.04, by(l, 6, 4, 2))
+    k
+}
+/// The historic post: fluted cast iron on a stepped base, a glass lantern under a cap.
+fn post_top(l: u64) -> Kit {
+    let k = Kit.new()
+    let o = v3(0.0, 0.0, 0.0)
+    let n = by(l, 24, 12, 6)
+    k.paint(IRON, 0.09, 0.12, 0.1)
+    k.turned(o, [v2(0.22, 0.0), v2(0.22, 0.12), v2(0.19, 0.15)], 8, true)
+    k.turned(o, [v2(0.19, 0.15), v2(0.175, 0.2), v2(0.16, 0.55), v2(0.17, 0.6), v2(0.12, 0.66), v2(0.1, 0.8), v2(0.11, 0.84), v2(0.08, 0.88)], n, false)
+    k.turned(o, [v2(0.075, 0.88), v2(0.05, 3.3)], by(l, 16, 10, 5), true)
+    k.turned(o, [v2(0.07, 3.28), v2(0.08, 3.33), v2(0.055, 3.38), v2(0.06, 3.5), v2(0.13, 3.6), v2(0.15, 3.66), v2(0.15, 3.7)], n, false)
+    k.paint(LENS, 1.0, 0.7, 0.4)
+    k.extra(1.0)
+    k.turned(o, [v2(0.13, 3.7), v2(0.185, 3.84), v2(0.2, 3.98), v2(0.185, 4.1), v2(0.15, 4.17)], n, false)
+    k.paint(IRON, 0.09, 0.12, 0.1)
+    k.turned(o, [v2(0.2, 4.15), v2(0.2, 4.18), v2(0.14, 4.25), v2(0.05, 4.29), v2(0.03, 4.32), v2(0.035, 4.35), v2(0.0, 4.4)], n, false)
+    if l == 0 {
+        for q in 0..6u32 {
+            let (s, c) = std.f32.sin_cos(q.to_f32() * 1.0471976)
+            k.pipe([v3(s * 0.135, 3.7, c * 0.135), v3(s * 0.19, 3.84, c * 0.19), v3(s * 0.205, 3.98, c * 0.205), v3(s * 0.19, 4.1, c * 0.19), v3(s * 0.155, 4.17, c * 0.155)], 0.007, 0.007, 5, false)
+        }
+    }
+    k.snow_round(o, [v3(0.205, 4.18, 0.0), v3(0.195, 4.185, 0.045), v3(0.13, 4.255, 0.065), v3(0.05, 4.29, 0.08), v3(0.0, 4.36, 0.05)], n)
+    k
+}
+
+/// A newsstand: a steel box under a deep green roof, its counter and racks toward the sidewalk (-z), an ad toward
+/// the street. The end windows are `newsstand_glass`.
+fn newsstand(l: u64) -> Kit {
+    let k = Kit.new()
+    let b = round_by(l, 0.02)
+    k.open(0.8)
+    k.paint(STAINLESS, 0.46, 0.48, 0.5)
+    k.box(v3(-1.5, 0.0, -0.8), v3(1.5, 0.95, 0.8), b)
+    k.box(v3(-1.5, 0.0, 0.7), v3(1.5, 2.45, 0.8), b)
+    for q in 0..4u32 {
+        let x: f32 = match q { 0 => -1.5, 1 => 1.42, 2 => -0.5, _ => 0.42 }
+        k.box(v3(x, 0.9, -0.8), v3(x + 0.08, 2.45, -0.72), 0.0)
+    }
+    k.paint(PAINT, 0.09, 0.29, 0.18)
+    k.box(v3(-1.64, 2.42, -1.25), v3(1.64, 2.7, 0.94), b)
+    k.paint(PICTURE, 1.0, 1.0, 1.0)
+    k.extra(0.5)
+    k.face(v3(1.5, 2.44, -1.2525), v3(-3.0, 0.0, 0.0), v3(0.0, 0.25, 0.0), art(0.0, 1792.0, 1024.0, 96.0))
+    k.face(v3(-1.3, 2.46, 0.9425), v3(2.6, 0.0, 0.0), v3(0.0, 0.21, 0.0), art(0.0, 1792.0, 1024.0, 96.0))
+    k.open(0.4)
+    k.paint(LIT, 1.0, 0.84, 0.6)
+    k.extra(0.7)
+    k.box(v3(-1.3, 2.39, -0.95), v3(1.3, 2.42, -0.86), 0.0)
+    k.box(v3(-1.2, 2.39, -0.1), v3(1.2, 2.42, 0.1), 0.0)
+    // What's for sale: magazines along the counter's front, shelves at the back, a rack at each end.
+    k.paint(PICTURE, 0.9, 0.9, 0.9)
+    k.extra(0.35)
+    k.face(v3(1.42, 0.12, -0.815), v3(-2.84, 0.0, 0.0), v3(0.0, 0.8, 0.0), art(0.0, 1344.0, 768.0, 270.0))
+    k.face(v3(1.45, 1.0, 0.69), v3(-2.9, 0.0, 0.0), v3(0.0, 1.38, 0.0), art(768.0, 1472.0, 768.0, 320.0))
+    k.face(v3(1.35, 0.99, -0.62), v3(-2.7, 0.0, 0.0), v3(0.0, 0.26, 0.24), art(0.0, 1432.0, 768.0, 90.0))
+    for q in 0..2u32 {
+        k.place(v3(0.0, 0.0, 0.0), if q == 0 { 1.5707963 } else { -1.5707963 })
+        k.face(v3(-0.72, 0.12, 1.504), v3(1.44, 0.0, 0.0), v3(0.0, 0.8, 0.0), art(0.0, 1430.0, 420.0, 270.0))
+    }
+    k.home()
+    k.paint(STAINLESS, 0.6, 0.61, 0.63)
+    k.box(v3(-1.5, 0.93, -0.92), v3(1.5, 0.98, -0.5), round_by(l, 0.01))
+    k.open(0.8)
+    k.paint(AD, 1.0, 1.0, 1.0)
+    k.extra(7.0)
+    k.face(v3(-1.2, 0.35, 0.8025), v3(1.1, 0.0, 0.0), v3(0.0, 1.9, 0.0), [0.0, 0.0, 1.0, 1.0])
+    k.extra(8.0)
+    k.face(v3(0.1, 0.35, 0.8025), v3(1.1, 0.0, 0.0), v3(0.0, 1.9, 0.0), [0.0, 0.0, 1.0, 1.0])
+    k.open(1.0)
+    k.snow(v3(-1.64, 2.7, -1.25), 1.64, 0.94, 0.2, by(l, 22, 12, 4), by(l, 16, 8, 2))
+    k
+}
+fn newsstand_glass(l: u64) -> Kit {
+    let k = Kit.new()
+    let _ = l
+    k.paint(GLASS, 0.72, 0.8, 0.8)
+    k.panel(v3(1.47, 0.95, 0.7), v3(0.0, 0.0, -1.44), v3(0.0, 1.5, 0.0))
+    k.panel(v3(-1.47, 0.95, -0.74), v3(0.0, 0.0, 1.44), v3(0.0, 1.5, 0.0))
+    k
+}
+
+/// Three meters of sidewalk shed, 3.6 out from the wall (z 0) and 3.3 to its deck: pipe legs on planks, a steel beam,
+/// joists, the deck, its painted parapet, a caged lamp and wires under it.
+fn shed(l: u64) -> Kit {
+    let k = Kit.new()
+    let n = by(l, 12, 8, 4)
+    k.open(0.35)
+    k.paint(GALV, 0.45, 0.45, 0.45)
+    for q in 0..2u32 {
+        let z: f32 = if q == 0 { 0.18 } else { 3.38 }
+        let x: f32 = -1.4
+        k.rod(v3(x, 0.05, z), v3(x, 2.86, z), 0.045, n)
+        if l < 2 {
+            k.box(v3(x - 0.1, 0.045, z - 0.1), v3(x + 0.1, 0.06, z + 0.1), 0.0)
+            k.turned(v3(x, 0.3, z), [v2(0.045, 0.0), v2(0.062, 0.01), v2(0.062, 0.07), v2(0.045, 0.08)], n, false)
+            k.rod(v3(x + 0.03, 2.05, z), v3(x + 0.8, 2.82, z), 0.022, by(l, 8, 5, 4))
+            k.rod(v3(x + 2.97, 2.05, z), v3(x + 2.2, 2.82, z), 0.022, by(l, 8, 5, 4))
+        }
+        k.tinted(PAINT, 0.8)
+        // An I-beam over the legs.
+        k.box(v3(-1.5, 2.86, z - 0.07), v3(1.5, 2.875, z + 0.07), 0.0)
+        k.box(v3(-1.5, 2.87, z - 0.012), v3(1.5, 3.04, z + 0.012), 0.0)
+        k.box(v3(-1.5, 3.035, z - 0.07), v3(1.5, 3.05, z + 0.07), 0.0)
+        k.paint(WOOD, 0.44, 0.36, 0.27)
+        k.box(v3(x - 0.3, 0.0, z - 0.13), v3(x + 0.3, 0.045, z + 0.13), 0.0)
+        k.paint(GALV, 0.45, 0.45, 0.45)
+    }
+    // Joists and the deck.
+    k.paint(WOOD, 0.5, 0.42, 0.32)
+    for q in 0..by(l, 6, 4, 0) {
+        let x = -1.25 + q.to_f32() * (if l == 0 { 0.5f32 } else { 0.83 })
+        k.box(v3(x - 0.02, 3.05, 0.02), v3(x + 0.02, 3.2, 3.55), 0.0)
+    }
+    k.paint(PLYWOOD, 0.56, 0.47, 0.35)
+    k.box(v3(-1.5, 3.2, 0.0), v3(1.5, 3.24, 3.6), 0.0)
+    // The parapet, painted outside, bare and braced inside.
+    k.open(0.85)
+    k.tinted(PLYWOOD, 1.0)
+    k.extra(1.0)
+    k.box(v3(-1.5, 3.0, 3.55), v3(1.5, 4.25, 3.585), 0.0)
+    k.tinted(PAINT, 0.85)
+    k.box(v3(-1.5, 4.23, 3.5), v3(1.5, 4.27, 3.62), 0.0)
+    k.box(v3(-1.5, 2.96, 3.55), v3(1.5, 3.02, 3.61), 0.0)
+    if l < 2 {
+        for q in 0..3u32 { k.box(v3(-1.45 + q.to_f32() * 1.2, 3.24, 3.47), v3(-1.36 + q.to_f32() * 1.2, 4.23, 3.55), 0.0) }
+        k.paint(PICTURE, 0.9, 0.9, 0.9)
+        k.face(v3(0.62, 3.3, 3.588), v3(0.56, 0.0, 0.0), v3(0.0, 0.35, 0.0), art(512.0, 1888.0, 256.0, 160.0))
+    }
+    // The lamp in its cage, its wire looped along the joists.
+    k.open(0.35)
+    k.paint(LIT, 0.92, 0.96, 1.0)
+    k.extra(1.2)
+    k.turned(v3(0.0, 2.9, 1.7), [v2(0.0, -0.02), v2(0.05, 0.0), v2(0.06, 0.06), v2(0.05, 0.13)], n, false)
+    if l == 0 {
+        k.paint(GALV, 0.4, 0.4, 0.4)
+        k.turned(v3(0.0, 3.03, 1.7), [v2(0.075, 0.0), v2(0.075, 0.03), v2(0.04, 0.06), v2(0.04, 0.15)], 14, false)
+        for q in 0..6u32 {
+            let (s, c) = std.f32.sin_cos(q.to_f32() * 1.0471976)
+            k.pipe([v3(s * 0.075, 3.03, 1.7 + c * 0.075), v3(s * 0.08, 2.92, 1.7 + c * 0.08), v3(s * 0.05, 2.865, 1.7 + c * 0.05), v3(0.0, 2.85, 1.7)], 0.0035, 0.0035, 4, false)
+        }
+        k.paint(RUBBER, 0.85, 0.62, 0.1)
+        k.pipe([v3(-1.5, 3.12, 1.62), v3(-1.0, 3.03, 1.62), v3(-0.5, 3.04, 1.63), v3(0.0, 3.13, 1.66), v3(0.5, 3.03, 1.63), v3(1.0, 3.04, 1.62), v3(1.5, 3.12, 1.62)], 0.007, 0.007, 5, false)
+    }
+    k.open(1.0)
+    k.snow(v3(-1.52, 3.24, 0.0), 1.52, 3.55, 0.2, by(l, 14, 8, 2), by(l, 14, 8, 2))
+    k.snow_line([v3(-1.5, 4.27, 3.56), v3(-0.5, 4.271, 3.56), v3(0.5, 4.271, 3.56), v3(1.5, 4.27, 3.56)], 0.062, 0.09, by(l, 6, 4, 2))
+    k
+}
+
+/// Four bike share docks on their plate (0.8 m apart); the bikes are a set of their own.
+fn docks(l: u64) -> Kit {
+    let k = Kit.new()
+    k.open(0.8)
+    k.paint(GALV, 0.36, 0.37, 0.38)
+    k.box(v3(-1.6, 0.0, -0.32), v3(1.6, 0.045, 0.36), round_by(l, 0.012))
+    for q in 0..4u32 {
+        let x = (q.to_f32() - 1.5) * 0.8
+        k.paint(PAINT, 0.48, 0.5, 0.52)
+        k.box(v3(x - 0.09, 0.04, -0.16), v3(x + 0.09, 0.74, 0.03), round_by(l, 0.03))
+        k.paint(PAINT, 0.09, 0.25, 0.55)
+        k.frame(v3(x, 0.74, -0.065), v3(1.0, 0.0, 0.0), v3(0.0, 0.94, 0.342), v3(0.0, -0.342, 0.94))
+        k.box(v3(-0.092, -0.06, -0.12), v3(0.092, 0.09, 0.1), round_by(l, 0.025))
+        k.home()
+        if l < 2 {
+            k.paint(RUBBER, 0.05, 0.05, 0.055)
+            k.box(v3(x - 0.045, 0.5, 0.025), v3(x + 0.045, 0.68, 0.05), 0.0)
+            k.paint(LIT, 0.25, 1.0, 0.4)
+            k.extra(1.6)
+            k.box(v3(x + 0.05, 0.66, 0.026), v3(x + 0.072, 0.682, 0.036), 0.0)
+        }
+        k.snow(v3(x - 0.09, 0.8, -0.19), x + 0.09, 0.02, 0.075, by(l, 8, 6, 2), by(l, 8, 6, 2))
+    }
+    k.snow(v3(-1.6, 0.045, -0.32), 1.6, -0.17, 0.06, by(l, 20, 8, 3), by(l, 6, 4, 2))
+    k
+}
+/// The docks' station: a pillar with its map and a screen, a solar panel on a mast.
+fn dock_kiosk(l: u64) -> Kit {
+    let k = Kit.new()
+    let b = round_by(l, 0.025)
+    k.open(0.85)
+    k.paint(GALV, 0.36, 0.37, 0.38)
+    k.box(v3(-0.5, 0.0, -0.32), v3(0.5, 0.045, 0.36), 0.0)
+    k.paint(PAINT, 0.48, 0.5, 0.52)
+    k.box(v3(-0.3, 0.04, -0.13), v3(0.3, 1.95, 0.13), b)
+    k.paint(PICTURE, 1.0, 1.0, 1.0)
+    k.extra(0.25)
+    k.face(v3(-0.27, 0.8, 0.1315), v3(0.54, 0.0, 0.0), v3(0.0, 1.1, 0.0), art(1536.0, 512.0, 256.0, 512.0))
+    k.face(v3(0.27, 0.8, -0.1315), v3(-0.54, 0.0, 0.0), v3(0.0, 1.1, 0.0), art(1536.0, 512.0, 256.0, 512.0))
+    k.paint(PAINT, 0.42, 0.44, 0.46)
+    k.rod(v3(0.0, 1.95, 0.0), v3(0.0, 2.22, 0.0), 0.03, by(l, 10, 6, 4))
+    k.place(v3(0.0, 2.24, 0.0), 0.0)
+    k.tip(0.3)
+    k.box(v3(-0.34, -0.02, -0.26), v3(0.34, 0.015, 0.26), 0.0)
+    k.paint(SOLAR, 0.05, 0.06, 0.1)
+    k.face(v3(-0.32, 0.0165, 0.24), v3(0.64, 0.0, 0.0), v3(0.0, 0.0, -0.48), [0.0, 0.0, 4.0, 3.0])
+    k.snow(v3(-0.34, 0.017, -0.26), 0.34, 0.2, 0.07, by(l, 10, 6, 2), by(l, 10, 6, 2))
+    k.home()
+    k.snow(v3(-0.3, 1.95, -0.13), 0.3, 0.13, 0.07, by(l, 10, 6, 2), by(l, 6, 6, 2))
+    k
+}
+
+/// A bike share bike, its front wheel (at the origin's side, z 0.32) in the dock and its tail toward +z.
+fn bike(l: u64) -> Kit {
+    let k = Kit.new()
+    k.open(0.75)
+    let n = by(l, 10, 6, 3)
+    let axles = [v3(0.0, 0.33, 0.32), v3(0.0, 0.33, 1.38)]
+    for a in axles {
+        k.paint(RUBBER, 0.045, 0.045, 0.05)
+        let tire = circle(a, v3(0.0, 0.0, 0.302), v3(0.0, 0.302, 0.0), by(l, 32, 16, 9))
+        k.pipe(tire.view_of(), 0.025, 0.025, by(l, 9, 5, 3), true)
+        k.paint(STAINLESS, 0.55, 0.56, 0.58)
+        if l < 2 {
+            let rim = circle(a, v3(0.0, 0.0, 0.272), v3(0.0, 0.272, 0.0), by(l, 32, 16, 9))
+            k.pipe(rim.view_of(), 0.012, 0.012, by(l, 5, 3, 3), true)
+            k.rod(a.add(v3(-0.055, 0.0, 0.0)), a.add(v3(0.055, 0.0, 0.0)), 0.026, n)
+            for q in 0..by(l, 18, 8, 0) {
+                let (s, c) = std.f32.sin_cos(q.to_f32() / by(l, 18, 8, 1).to_f32() * 6.2831853)
+                let side: f32 = if q % 2 == 0 { 0.03 } else { -0.03 }
+                k.rod(a.add(v3(side, s * 0.02, c * 0.02)), a.add(v3(0.0, s * 0.268, c * 0.268)), 0.0016, 3)
+            }
+        }
+        // A mudguard over the tire.
+        let guard: Vec<math.Vec3> = []
+        for q in 0..=by(l, 12, 6, 3) {
+            let (s, c) = std.f32.sin_cos(0.35 + q.to_f32() / by(l, 12, 6, 3).to_f32() * 2.5)
+            guard.push(a.add(v3(0.0, s * 0.345, c * 0.345)))
+        }
+        k.tinted(PAINT, 1.0)
+        k.pipe(guard.view_of(), 0.03, 0.03, by(l, 6, 4, 3), false)
+        k.snow_line(guard.view_of()[1..guard.len() - 1], 0.03, 0.055, by(l, 6, 4, 2))
+    }
+    // The step-through frame: one fat tube down from the head and back to the hub, the seat's post, the stays.
+    k.tinted(PAINT, 1.0)
+    k.pipe([v3(0.0, 0.88, 0.5), v3(0.0, 0.7, 0.56), v3(0.0, 0.42, 0.72), v3(0.0, 0.33, 0.86), v3(0.0, 0.32, 1.0)], 0.036, 0.042, by(l, 14, 8, 4), false)
+    k.pipe([v3(0.0, 0.3, 0.95), v3(0.0, 0.72, 1.08)], 0.027, 0.024, n, false)
+    k.pipe([v3(0.0, 0.94, 0.48), v3(0.0, 0.78, 0.53)], 0.03, 0.03, n, false)
+    for q in 0..2u32 {
+        let x: f32 = if q == 0 { -0.055 } else { 0.055 }
+        k.pipe([v3(x * 0.6, 0.8, 0.5), v3(x, 0.66, 0.46), v3(x, 0.33, 0.32)], 0.016, 0.012, n, false)
+        if l < 2 {
+            k.rod(v3(x * 0.6, 0.32, 0.98), v3(x, 0.33, 1.38), 0.014, n)
+            k.rod(v3(x * 0.4, 0.62, 1.06), v3(x, 0.33, 1.38), 0.01, n)
+        }
+    }
+    // Chain case, cranks and pedals.
+    if l < 2 {
+        k.paint(RUBBER, 0.07, 0.07, 0.075)
+        k.box(v3(0.05, 0.25, 0.86), v3(0.075, 0.37, 1.42), round_by(l, 0.012))
+        k.paint(STAINLESS, 0.5, 0.51, 0.52)
+        k.rod(v3(-0.09, 0.31, 0.95), v3(0.1, 0.31, 0.95), 0.012, n)
+        k.rod(v3(0.095, 0.31, 0.95), v3(0.1, 0.18, 0.86), 0.011, n)
+        k.rod(v3(-0.088, 0.31, 0.95), v3(-0.095, 0.44, 1.04), 0.011, n)
+        k.paint(RUBBER, 0.06, 0.06, 0.065)
+        k.box(v3(0.1, 0.165, 0.82), v3(0.19, 0.192, 0.9), 0.0)
+        k.box(v3(-0.19, 0.427, 1.0), v3(-0.1, 0.454, 1.08), 0.0)
+    }
+    // Stem, bars and grips; the front rack with its strap; the seat; lights.
+    k.paint(STAINLESS, 0.5, 0.51, 0.52)
+    k.pipe([v3(0.0, 0.9, 0.49), v3(0.0, 1.06, 0.44)], 0.018, 0.018, n, false)
+    k.paint(RUBBER, 0.06, 0.06, 0.065)
+    k.pipe([v3(-0.3, 1.05, 0.62), v3(-0.24, 1.07, 0.52), v3(-0.1, 1.07, 0.44), v3(0.1, 1.07, 0.44), v3(0.24, 1.07, 0.52), v3(0.3, 1.05, 0.62)], 0.014, 0.016, n, false)
+    k.tinted(PAINT, 1.0)
+    k.frame(v3(0.0, 0.8, 0.27), v3(1.0, 0.0, 0.0), v3(0.0, 0.985, -0.17), v3(0.0, 0.17, 0.985))
+    k.box(v3(-0.17, 0.0, -0.17), v3(0.17, 0.02, 0.17), round_by(l, 0.006))
+    k.box(v3(-0.18, 0.0, 0.16), v3(0.18, 0.24, 0.185), round_by(l, 0.01))
+    k.box(v3(-0.18, 0.0, -0.17), v3(-0.165, 0.12, 0.17), 0.0)
+    k.box(v3(0.165, 0.0, -0.17), v3(0.18, 0.12, 0.17), 0.0)
+    k.snow(v3(-0.165, 0.02, -0.17), 0.165, 0.16, 0.12, by(l, 8, 6, 2), by(l, 8, 6, 2))
+    k.home()
+    k.paint(STAINLESS, 0.6, 0.61, 0.62)
+    if l < 2 { k.rod(v3(0.0, 0.7, 1.075), v3(0.0, 0.86, 1.12), 0.014, n) }
+    k.paint(RUBBER, 0.05, 0.05, 0.055)
+    k.box(v3(-0.085, 0.865, 1.1), v3(0.085, 0.92, 1.26), round_by(l, 0.03))
+    k.box(v3(-0.035, 0.87, 0.98), v3(0.035, 0.915, 1.12), round_by(l, 0.02))
+    k.snow(v3(-0.085, 0.918, 1.06), 0.085, 1.26, 0.075, by(l, 8, 6, 2), by(l, 8, 6, 2))
+    k.snow_line([v3(-0.26, 1.08, 0.55), v3(-0.1, 1.084, 0.44), v3(0.1, 1.084, 0.44), v3(0.26, 1.08, 0.55)], 0.015, 0.025, by(l, 5, 3, 2))
+    k
+}
+
+/// A bistro table with three slatted folding chairs round it.
+fn table(l: u64) -> Kit {
+    let k = Kit.new()
+    let n = by(l, 28, 14, 8)
+    let o = v3(0.0, 0.0, 0.0)
+    k.open(0.8)
+    k.tinted(PAINT, 1.0)
+    k.turned(o, [v2(0.0, 0.7), v2(0.37, 0.705), v2(0.385, 0.712), v2(0.385, 0.732), v2(0.375, 0.738), v2(0.0, 0.738)], n, false)
+    k.turned(o, [v2(0.26, 0.0), v2(0.25, 0.018), v2(0.05, 0.04), v2(0.032, 0.09), v2(0.028, 0.7)], by(l, 18, 10, 5), false)
+    k.snow_round(o, [v3(0.385, 0.734, 0.0), v3(0.38, 0.738, 0.06), v3(0.34, 0.738, 0.1), v3(0.2, 0.738, 0.125), v3(0.0, 0.738, 0.13)], n)
+    for q in 0..3u32 {
+        let yaw = (q.to_f32() + 0.15) * 2.0943951
+        let (s, c) = std.f32.sin_cos(yaw)
+        k.tinted(PAINT, 0.95)
+        k.place(v3(s * 0.68, 0.0, c * 0.68), yaw)
+        if l == 2 {
+            k.box(v3(-0.2, 0.44, -0.2), v3(0.2, 0.46, 0.2), 0.0)
+            k.box(v3(-0.2, 0.6, 0.22), v3(0.2, 0.86, 0.24), 0.0)
+            k.box(v3(-0.2, 0.0, -0.02), v3(-0.18, 0.6, 0.02), 0.0)
+            k.box(v3(0.18, 0.0, -0.02), v3(0.2, 0.6, 0.02), 0.0)
+        } else {
+            for side in 0..2u32 {
+                let x: f32 = if side == 0 { -0.195 } else { 0.195 }
+                k.pipe([v3(x, 0.0, -0.2), v3(x, 0.45, 0.13), v3(x, 0.62, 0.22), v3(x, 0.86, 0.26)], 0.01, 0.01, by(l, 6, 4, 3), false)
+                k.pipe([v3(x * 0.9, 0.0, 0.24), v3(x * 0.9, 0.45, -0.17)], 0.01, 0.01, by(l, 6, 4, 3), false)
+            }
+            for r in 0..by(l, 7, 4, 1) {
+                let w: f32 = if l == 0 { 0.04 } else { 0.08 }
+                let z = -0.19 + r.to_f32() * (if l == 0 { 0.054f32 } else { 0.1 })
+                k.box(v3(-0.2, 0.45, z), v3(0.2, 0.462, z + w), 0.0)
+            }
+            for r in 0..2u32 {
+                let y = 0.66 + r.to_f32() * 0.12
+                k.box(v3(-0.2, y, 0.222 + r.to_f32() * 0.02), v3(0.2, y + 0.07, 0.234 + r.to_f32() * 0.02), 0.0)
+            }
+        }
+        k.snow(v3(-0.2, 0.461, -0.2), 0.2, 0.2, 0.1, by(l, 8, 6, 2), by(l, 8, 6, 2))
+        k.snow_line([v3(-0.2, 0.85, 0.25), v3(0.0, 0.852, 0.25), v3(0.2, 0.85, 0.25)], 0.018, 0.035, by(l, 5, 3, 2))
+    }
+    k
+}
+/// A cafe umbrella, furled and strapped for the winter.
+fn umbrella(l: u64) -> Kit {
+    let k = Kit.new()
+    let o = v3(0.0, 0.0, 0.0)
+    k.open(0.9)
+    k.paint(STAINLESS, 0.6, 0.61, 0.62)
+    k.turned(o, [v2(0.02, 0.7), v2(0.02, 2.5), v2(0.03, 2.51), v2(0.0, 2.57)], by(l, 10, 6, 4), false)
+    k.tinted(CANVAS, 1.0)
+    k.turned(o, [v2(0.03, 1.05), v2(0.1, 1.08), v2(0.125, 1.3), v2(0.1, 1.62), v2(0.07, 1.66), v2(0.1, 1.72), v2(0.1, 2.0), v2(0.05, 2.42), v2(0.022, 2.46)], by(l, 14, 9, 5), l == 0)
+    k.paint(CANVAS, 0.12, 0.12, 0.13)
+    k.turned(o, [v2(0.076, 1.64), v2(0.08, 1.645), v2(0.08, 1.675), v2(0.076, 1.68)], by(l, 14, 9, 5), false)
+    k.snow_round(o, [v3(0.085, 2.1, 0.0), v3(0.07, 2.27, 0.03), v3(0.04, 2.44, 0.06), v3(0.0, 2.56, 0.05)], by(l, 14, 9, 5))
+    k
+}
+/// Winter greens in a planter: boughs standing out of a mound.
+priv fn Kit.greens(mut k: Kit, wide: f32, deep: f32, y: f32, l: u64) {
+    k.paint(GREENS, 0.09, 0.17, 0.1)
+    let count = by(l, 64, 26, 10)
+    for q in 0..count {
+        let a = q.to_f32() * 2.399963
+        let r = std.f32.sqrt((q.to_f32() + 0.5) / count.to_f32())
+        let (s, c) = std.f32.sin_cos(a)
+        let o = v3(s * r * wide, y - 0.02, c * r * deep)
+        let tall = (0.42 - 0.2 * r) * (0.75 + 0.5 * std.f32.fract(q.to_f32() * 0.618))
+        let lean = v3(s * r * 0.75, 1.0, c * r * 0.75).normalize_or_zero()
+        let w: f32 = match l { 0 => 0.07, 1 => 0.11, _ => 0.2 }
+        k.pipe([o, o.add(lean.scale(tall * 0.35)), o.add(lean.scale(tall))], w * 0.8, 0.004, by(l, 5, 4, 3), false)
+        if q % 3 == 0 { k.snow_line([o.add(lean.scale(tall * 0.4)).add(v3(-0.05, 0.02, 0.0)), o.add(lean.scale(tall * 0.55)), o.add(lean.scale(tall * 0.4)).add(v3(0.05, 0.02, 0.01))], 0.045, 0.05, by(l, 4, 3, 2)) }
+    }
+}
+fn planter_box(l: u64) -> Kit {
+    let k = Kit.new()
+    let b = round_by(l, 0.02)
+    k.open(0.8)
+    k.tinted(STONE, 1.0)
+    k.box(v3(-0.9, 0.0, 0.32), v3(0.9, 0.62, 0.4), b)
+    k.box(v3(-0.9, 0.0, -0.4), v3(0.9, 0.62, -0.32), b)
+    k.box(v3(-0.9, 0.0, -0.33), v3(-0.82, 0.62, 0.33), b)
+    k.box(v3(0.82, 0.0, -0.33), v3(0.9, 0.62, 0.33), b)
+    k.paint(STONE, 0.12, 0.09, 0.07)
+    k.panel(v3(-0.83, 0.54, 0.33), v3(1.66, 0.0, 0.0), v3(0.0, 0.0, -0.66))
+    k.greens(0.72, 0.24, 0.54, l)
+    k.snow(v3(-0.82, 0.541, -0.32), 0.82, 0.32, 0.1, by(l, 14, 8, 2), by(l, 8, 6, 2))
+    k.snow_line([v3(-0.88, 0.62, 0.36), v3(0.0, 0.621, 0.36), v3(0.88, 0.62, 0.36)], 0.04, 0.05, by(l, 6, 4, 2))
+    k.snow_line([v3(-0.88, 0.62, -0.36), v3(0.0, 0.621, -0.36), v3(0.88, 0.62, -0.36)], 0.04, 0.05, by(l, 6, 4, 2))
+    k
+}
+fn planter_tub(l: u64) -> Kit {
+    let k = Kit.new()
+    let n = by(l, 32, 16, 8)
+    let o = v3(0.0, 0.0, 0.0)
+    k.open(0.8)
+    k.tinted(STONE, 1.0)
+    k.turned(o, [v2(0.47, 0.0), v2(0.5, 0.03), v2(0.59, 0.5), v2(0.64, 0.54), v2(0.65, 0.6), v2(0.63, 0.625), v2(0.57, 0.625), v2(0.55, 0.52)], n, false)
+    k.paint(STONE, 0.12, 0.09, 0.07)
+    k.turned(o, [v2(0.56, 0.54), v2(0.0, 0.56)], n, false)
+    k.greens(0.46, 0.46, 0.56, l)
+    k.snow_round(o, [v3(0.56, 0.54, 0.0), v3(0.52, 0.545, 0.06), v3(0.3, 0.55, 0.11), v3(0.0, 0.56, 0.12)], n)
+    let rim = circle(v3(0.0, 0.625, 0.0), v3(0.6, 0.0, 0.0), v3(0.0, 0.0, 0.6), n)
+    rim.push(rim[0])
+    k.snow_line(rim.view_of(), 0.035, 0.05, by(l, 6, 4, 2))
+    k
+}
+
+/// A plaza's food kiosk: a painted booth, its window, counter and menus toward +z under the roof's overhang.
+fn food_kiosk(l: u64) -> Kit {
+    let k = Kit.new()
+    let b = round_by(l, 0.02)
+    k.open(0.8)
+    k.tinted(PAINT, 1.0)
+    k.box(v3(-1.3, 0.0, -0.9), v3(1.3, 1.0, 0.9), b)
+    k.box(v3(-1.3, 0.95, -0.9), v3(1.3, 2.62, -0.82), 0.0)
+    k.box(v3(-1.3, 0.95, -0.9), v3(-1.22, 2.62, 0.9), b)
+    k.box(v3(1.22, 0.95, -0.9), v3(1.3, 2.62, 0.9), b)
+    k.box(v3(-1.3, 0.95, 0.82), v3(-0.72, 2.62, 0.9), b)
+    k.box(v3(0.72, 0.95, 0.82), v3(1.3, 2.62, 0.9), b)
+    k.box(v3(-0.75, 2.15, 0.82), v3(0.75, 2.62, 0.9), 0.0)
+    k.paint(PAINT, 0.88, 0.86, 0.8)
+    k.box(v3(-1.31, 0.3, -0.91), v3(1.31, 0.42, 0.91), 0.0)
+    k.tinted(PAINT, 0.7)
+    k.box(v3(-1.42, 2.6, -1.0), v3(1.42, 2.88, 1.5), b)
+    k.paint(PICTURE, 1.0, 1.0, 1.0)
+    k.extra(0.5)
+    k.face(v3(-1.25, 1.2, 0.904), v3(0.48, 0.0, 0.0), v3(0.0, 0.72, 0.0), art(1792.0, 256.0, 256.0, 384.0))
+    k.face(v3(0.77, 1.2, 0.904), v3(0.48, 0.0, 0.0), v3(0.0, 0.72, 0.0), art(1792.0, 256.0, 256.0, 384.0))
+    k.face(v3(-1.2, 1.05, -0.815), v3(2.4, 0.0, 0.0), v3(0.0, 1.2, 0.0), art(768.0, 1472.0, 768.0, 320.0))
+    k.open(0.4)
+    k.paint(LIT, 1.0, 0.84, 0.58)
+    k.extra(0.7)
+    k.box(v3(-1.0, 2.57, 1.1), v3(1.0, 2.599, 1.2), 0.0)
+    k.box(v3(-0.9, 2.55, -0.05), v3(0.9, 2.6, 0.05), 0.0)
+    k.paint(STAINLESS, 0.62, 0.63, 0.65)
+    k.box(v3(-0.85, 1.0, 0.6), v3(0.85, 1.05, 1.2), round_by(l, 0.012))
+    if l == 0 {
+        k.paint(LIT, 1.0, 0.72, 0.36)
+        k.extra(1.0)
+        for q in 0..12u32 { k.ball(v3(-1.35 + q.to_f32() * 0.2455, 2.53 - 0.03 * std.f32.fract(q.to_f32() * 0.5), 1.48), 0.022, 8) }
+        k.paint(RUBBER, 0.05, 0.05, 0.05)
+        k.rod(v3(-1.4, 2.57, 1.48), v3(1.4, 2.57, 1.48), 0.005, 4)
+    }
+    k.open(1.0)
+    k.snow(v3(-1.42, 2.88, -1.0), 1.42, 1.5, 0.2, by(l, 20, 10, 4), by(l, 16, 8, 2))
+    k
+}
+
+/// A wooden utility pole (built 10 m tall), its crossarm along z. Parts only some have carry data.w 7 (the third
+/// wire's pin) and 8 (the transformer), which props.wgsl folds away by the instance.
+fn pole(l: u64) -> Kit {
+    let k = Kit.new()
+    let n = by(l, 14, 8, 5)
+    let top = v3(0.0, 10.0, 0.0)
+    k.paint(WOOD, 0.3, 0.24, 0.19)
+    k.turned(v3(0.0, 0.0, 0.0), [v2(0.165, 0.0), v2(0.115, 10.0), v2(0.0, 10.02)], n, false)
+    k.paint(WOOD, 0.36, 0.3, 0.24)
+    k.box(top.add(v3(-0.05, -0.47, -1.2)), top.add(v3(0.05, -0.36, 1.2)), round_by(l, 0.008))
+    k.paint(GALV, 0.5, 0.51, 0.52)
+    for q in 0..2u32 {
+        let z: f32 = if q == 0 { 1.0 } else { -1.0 }
+        if l < 2 { k.rod(top.add(v3(0.0, -1.2, 0.1 * z)), top.add(v3(0.0, -0.47, 0.62 * z)), 0.014, 6) }
+        k.paint(PAINT, 0.4, 0.42, 0.44)
+        k.turned(top.add(v3(0.0, 0.0, 0.95 * z)), [v2(0.02, -0.36), v2(0.02, -0.3), v2(0.06, -0.29), v2(0.05, -0.25), v2(0.06, -0.24), v2(0.03, -0.19), v2(0.0, -0.18)], n, false)
+        k.paint(GALV, 0.5, 0.51, 0.52)
+    }
+    k.box(top.add(v3(-0.04, -1.75, 0.1)), top.add(v3(0.04, -1.45, 0.19)), 0.0)
+    k.box(top.add(v3(-0.06, -4.18, 0.1)), top.add(v3(0.06, -4.02, 0.19)), 0.0)
+    k.paint(PAINT, 0.4, 0.42, 0.44)
+    k.extra(7.0)
+    k.turned(top, [v2(0.025, 0.0), v2(0.06, 0.05), v2(0.05, 0.09), v2(0.06, 0.1), v2(0.0, 0.18)], n, false)
+    k.paint(PAINT, 0.5, 0.52, 0.53)
+    k.extra(8.0)
+    k.turned(top.add(v3(0.0, 0.0, -0.42)), [v2(0.0, -3.0), v2(0.23, -2.98), v2(0.24, -2.9), v2(0.24, -2.15), v2(0.25, -2.14), v2(0.25, -2.1), v2(0.0, -2.02)], by(l, 20, 12, 6), false)
+    k.box(top.add(v3(-0.07, -2.75, -0.2)), top.add(v3(0.07, -2.3, -0.1)), 0.0)
+    k.snow_round(top.add(v3(0.0, 0.0, -0.42)), [v3(0.25, -2.1, 0.0), v3(0.22, -2.09, 0.08), v3(0.0, -2.02, 0.12)], n)
+    k.snow_line([top.add(v3(0.0, -0.36, -1.18)), top.add(v3(0.0, -0.359, 0.0)), top.add(v3(0.0, -0.36, 1.18))], 0.05, 0.05, by(l, 6, 4, 2))
+    k
+}
+/// Six overhead wires, as (across the wire, across the wire, along it 0..1); props_wire.wgsl hangs them.
+fn wires(l: u64) -> Kit {
+    let k = Kit.new()
+    let steps = by(l, 14, 10, 6)
+    let n = by(l, 6, 4, 3)
+    for w in 0..6u32 {
+        k.color = [1.0, 1.0, 1.0, 1.0]
+        k.data = [w.to_f32(), 0.0, 1.0, 0.0]
+        let first = k.m.count()
+        for s in 0..=steps {
+            for q in 0..=n {
+                let (sa, ca) = std.f32.sin_cos(q.to_f32() / n.to_f32() * 6.2831853)
+                let _ = k.put(v3(sa, ca, s.to_f32() / steps.to_f32()), v3(sa, ca, 0.0), 0.0, 0.0)
+            }
+        }
+        for s in 0..steps {
+            for q in 0..n {
+                let i = first + s * (n + 1) + q
+                k.four(i, i + 1, i + n + 2, i + n + 1)
+            }
+        }
+    }
+    k
+}
+
+/// A roof's water tower, built 8 m tall with a tank 4.4 m across: legs and bracing, timbers, the tank with its
+/// hoops, a cone of a roof, a ladder and its pipe.
+fn tower(l: u64) -> Kit {
+    let k = Kit.new()
+    let n = by(l, 40, 20, 10)
+    let o = v3(0.0, 0.0, 0.0)
+    let r: f32 = 2.2
+    k.open(0.7)
+    k.paint(IRON, 0.23, 0.18, 0.16)
+    for q in 0..6u32 {
+        let (s, c) = std.f32.sin_cos((q.to_f32() + 0.5) * 1.0471976)
+        let (s2, c2) = std.f32.sin_cos((q.to_f32() + 1.5) * 1.0471976)
+        let foot = v3(s * 1.95, 0.0, c * 1.95)
+        let head = v3(s * 1.72, 2.55, c * 1.72)
+        let foot2 = v3(s2 * 1.95, 0.0, c2 * 1.95)
+        let head2 = v3(s2 * 1.72, 2.55, c2 * 1.72)
+        if l == 0 {
+            // An H of steel, on a plate.
+            let yaw = (q.to_f32() + 0.5) * 1.0471976
+            let (sy, cy) = std.f32.sin_cos(yaw)
+            k.frame(foot, v3(cy, 0.0, -sy), head.sub(foot).normalize_or_zero(), v3(sy, 0.0, cy))
+            k.box(v3(-0.09, 0.0, -0.09), v3(0.09, 2.56, -0.075), 0.0)
+            k.box(v3(-0.09, 0.0, 0.075), v3(0.09, 2.56, 0.09), 0.0)
+            k.box(v3(-0.008, 0.0, -0.08), v3(0.008, 2.56, 0.08), 0.0)
+            k.home()
+            k.box(foot.add(v3(-0.18, 0.0, -0.18)), foot.add(v3(0.18, 0.03, 0.18)), 0.0)
+        } else { k.rod(foot, head, 0.085, 4) }
+        if l < 2 {
+            k.rod(foot.lerp(head, 0.06), foot2.lerp(head2, 0.94), 0.016, 5)
+            k.rod(foot2.lerp(head2, 0.06), foot.lerp(head, 0.94), 0.016, 5)
+            k.rod(foot.lerp(head, 0.5), foot2.lerp(head2, 0.5), 0.03, 5)
+        }
+    }
+    // Two girders, then timbers across them.
+    k.box(v3(-2.0, 2.52, -1.1), v3(2.0, 2.72, -0.95), 0.0)
+    k.box(v3(-2.0, 2.52, 0.95), v3(2.0, 2.72, 1.1), 0.0)
+    k.paint(WOOD, 0.36, 0.3, 0.25)
+    for q in 0..by(l, 9, 5, 0) {
+        let x = -1.9 + q.to_f32() * (if l == 0 { 0.475f32 } else { 0.95 })
+        let half = std.f32.sqrt(std.f32.max(2.25 * 2.25 - x * x, 0.2))
+        k.box(v3(x - 0.075, 2.72, -half), v3(x + 0.075, 2.95, half), 0.0)
+    }
+    k.open(0.85)
+    k.tinted(STAVES, 1.0)
+    k.turned(o, [v2(0.0, 2.95), v2(r - 0.02, 2.95), v2(r, 2.97), v2(r * 0.985, 6.45)], n, false)
+    if l < 2 {
+        // Hoops, closer together toward the foot, where the water pushes hardest.
+        k.paint(IRON, 0.16, 0.15, 0.15)
+        for q in 0..10u32 {
+            let t = q.to_f32() / 9.0
+            let y = 3.08 + 3.2 * std.f32.pow(t, 1.45)
+            let at = r * (1.0 - 0.015 * (y - 2.97) / 3.48)
+            let ring = circle(v3(0.0, y, 0.0), v3(at + 0.008, 0.0, 0.0), v3(0.0, 0.0, at + 0.008), n)
+            k.pipe(ring.view_of(), 0.014, 0.014, by(l, 5, 3, 3), true)
+        }
+    }
+    k.paint(WOOD, 0.24, 0.21, 0.19)
+    k.turned(o, [v2(r - 0.1, 6.4), v2(r + 0.12, 6.4), v2(r + 0.13, 6.44), v2(0.32, 7.62), v2(0.0, 7.64)], n, false)
+    k.paint(IRON, 0.3, 0.3, 0.31)
+    k.turned(o, [v2(0.26, 7.6), v2(0.26, 7.76), v2(0.3, 7.77), v2(0.0, 7.98)], by(l, 14, 8, 5), false)
+    // The riser in its box, and the ladder.
+    if l < 2 {
+        k.paint(WOOD, 0.4, 0.36, 0.31)
+        k.box(v3(-0.2, 0.0, -0.2), v3(0.2, 2.96, 0.2), 0.0)
+        k.paint(GALV, 0.42, 0.42, 0.43)
+        for q in 0..2u32 {
+            let x: f32 = if q == 0 { -0.21 } else { 0.21 }
+            k.rod(v3(x, 0.0, r + 0.16), v3(x, 6.6, r + 0.16), 0.02, by(l, 6, 4, 3))
+            k.pipe([v3(x, 6.6, r + 0.16), v3(x, 6.75, r - 0.05), v3(x, 7.55, 0.5)], 0.02, 0.02, by(l, 6, 4, 3), false)
+        }
+        for q in 0..by(l, 22, 11, 0) { k.rod(v3(-0.21, 0.3 + q.to_f32() * 6.3 / by(l, 22, 11, 1).to_f32(), r + 0.16), v3(0.21, 0.3 + q.to_f32() * 6.3 / by(l, 22, 11, 1).to_f32(), r + 0.16), 0.012, 4) }
+    }
+    k.open(1.0)
+    k.snow_round(o, [v3(r + 0.14, 6.44, 0.0), v3(r + 0.1, 6.46, 0.1), v3(r * 0.8, 6.77, 0.17), v3(r * 0.45, 7.18, 0.19), v3(0.42, 7.57, 0.17), v3(0.27, 7.66, 0.05)], n)
+    k.snow_round(o, [v3(0.31, 7.77, 0.0), v3(0.26, 7.8, 0.07), v3(0.0, 7.97, 0.1)], by(l, 14, 8, 5))
+    k
+}
+
+/// Three meters of icicles hanging from an edge at the origin's height, along x.
+fn icicles(l: u64) -> Kit {
+    let k = Kit.new()
+    k.open(0.8)
+    k.paint(ICE, 0.78, 0.86, 0.92)
+    for q in 0..by(l, 34, 18, 9) {
+        let t = std.f32.fract(q.to_f32() * 0.61803 + 0.21)
+        let size = std.f32.fract(q.to_f32() * 0.7548 + 0.37)
+        let long = 0.05 + 0.4 * size * size * size + 0.08 * std.f32.fract(q.to_f32() * 0.33)
+        let x = (t - 0.5) * 2.96
+        let r = 0.006 + long * 0.034
+        k.pipe([v3(x, 0.02, 0.0), v3(x + 0.002, -long * 0.3, 0.002), v3(x + 0.004, -long, 0.004)], r, 0.0015, by(l, 7, 4, 3), false)
+    }
+    k
+}
+/// A gooseneck lamp over a shop's board, reaching out from the wall (z 0) and down.
+fn gooseneck(l: u64) -> Kit {
+    let k = Kit.new()
+    let n = by(l, 14, 8, 5)
+    k.open(0.8)
+    k.paint(PAINT, 0.05, 0.055, 0.06)
+    k.pipe([v3(0.0, 0.0, 0.0), v3(0.0, 0.16, 0.05), v3(0.0, 0.26, 0.2), v3(0.0, 0.26, 0.42), v3(0.0, 0.17, 0.54), v3(0.0, 0.09, 0.56)], 0.011, 0.011, by(l, 8, 5, 3), false)
+    k.place(v3(0.0, 0.09, 0.56), 0.0)
+    k.tip(0.35)
+    k.turned(v3(0.0, 0.0, 0.0), [v2(0.135, -0.1), v2(0.14, -0.095), v2(0.09, -0.03), v2(0.04, 0.0), v2(0.03, 0.03), v2(0.0, 0.035)], n, false)
+    k.turned(v3(0.0, 0.0, 0.0), [v2(0.0, -0.02), v2(0.08, -0.035), v2(0.13, -0.098)], n, false)
+    k.paint(LIT, 1.0, 0.82, 0.55)
+    k.extra(1.2)
+    k.ball(v3(0.0, -0.065, 0.0), 0.04, n)
+    k.home()
+    k.snow_round(v3(0.0, 0.09, 0.56), [v3(0.12, -0.05, 0.0), v3(0.09, -0.015, 0.035), v3(0.035, 0.015, 0.045), v3(0.0, 0.03, 0.04)], n)
+    k
+}

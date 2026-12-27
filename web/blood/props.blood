@@ -1,0 +1,361 @@
+/// Street furniture: everything that stands on sidewalks and roofs but trees and cars. The tiles say where
+/// (scripts/world/city_tile_decoder.gd lists the types and their numbers); props_models.blood and props_signs.blood
+/// build the models, props*.wgsl paint them. Phones get fewer kinds, and none of the finest models.
+namespace props
+
+/// Sets, in `Props.sets`.
+const HYDRANT: u64 = 0
+const BENCH: u64 = 1
+const BASKET: u64 = 2
+const COMPACTOR: u64 = 3
+const HOOP: u64 = 4
+const RACK: u64 = 5
+const METER: u64 = 6
+const LINK: u64 = 7
+const LINK_5G: u64 = 8
+const SHELTER: u64 = 9
+const STAIR: u64 = 10
+const ELEVATOR: u64 = 11
+const SIGNAL_POLE: u64 = 12
+const SIGNAL_HEADS: u64 = 13
+const COBRA: u64 = 14
+const POST_TOP: u64 = 15
+const NEWSSTAND: u64 = 16
+const SHED: u64 = 17
+const DOCKS: u64 = 18
+const DOCK_KIOSK: u64 = 19
+const BIKE: u64 = 20
+const TABLE: u64 = 21
+const UMBRELLA: u64 = 22
+const PLANTER_BOX: u64 = 23
+const PLANTER_TUB: u64 = 24
+const FOOD: u64 = 25
+const POLE: u64 = 26
+const WIRES: u64 = 27
+const TOWER: u64 = 28
+const ICICLES: u64 = 29
+const GOOSENECK: u64 = 30
+/// Then the signs: shops' five kinds, three awnings, three street blades; and towers across town.
+const SHOP: u64 = 31
+const AWNING: u64 = 36
+const STREET: u64 = 39
+const FAR_TOWER: u64 = 42
+const KINDS: u64 = 43
+const NO_SET: u64 = 1000000
+
+/// How far (m) each level of a kind shows, and its shadow.
+priv fn reach_of(kind: u64) -> [f32; 4] {
+    match kind {
+        COBRA | POST_TOP => [16.0, 60.0, 420.0, 120.0]
+        SIGNAL_POLE | SIGNAL_HEADS | POLE => [16.0, 60.0, 330.0, 110.0]
+        LINK | LINK_5G => [14.0, 55.0, 320.0, 100.0]
+        SHELTER | NEWSSTAND | FOOD | ELEVATOR | STAIR => [16.0, 60.0, 350.0, 110.0]
+        SHED => [14.0, 50.0, 450.0, 190.0]
+        DOCKS | DOCK_KIOSK => [12.0, 40.0, 220.0, 54.0]
+        BIKE => [8.0, 30.0, 180.0, 54.0]
+        WIRES => [30.0, 100.0, 290.0, 0.0]
+        TOWER => [40.0, 150.0, 1400.0, 700.0]
+        FAR_TOWER => [3200.0, 3200.0, 3200.0, 700.0]
+        ICICLES => [12.0, 40.0, 110.0, 0.0]
+        GOOSENECK => [12.0, 40.0, 130.0, 0.0]
+        BENCH | COMPACTOR | PLANTER_BOX | PLANTER_TUB | UMBRELLA => [11.0, 38.0, 170.0, 54.0]
+        36 | 37 | 38 => [18.0, 70.0, 380.0, 100.0]
+        31 | 32 | 33 | 34 | 35 => [18.0, 70.0, 320.0, 54.0]
+        39 | 40 | 41 => [18.0, 60.0, 260.0, 54.0]
+        _ => [9.0, 34.0, 140.0, 50.0]
+    }
+}
+/// What a phone leaves out.
+priv fn light_enough(kind: u64) -> bool {
+    match kind { HOOP | RACK | BIKE | TABLE | UMBRELLA | PLANTER_BOX | PLANTER_TUB | ICICLES | GOOSENECK | METER | WIRES => false, _ => true }
+}
+priv fn model(kind: u64, l: u64) -> Kit {
+    match kind {
+        HYDRANT => hydrant(l), BENCH => bench(l), BASKET => basket(l), COMPACTOR => compactor(l), HOOP => rack_hoop(l), RACK => rack_u(l)
+        METER => meter(l), LINK => link(l), LINK_5G => link_5g(l), SHELTER => shelter(l), STAIR => stair(l), ELEVATOR => elevator(l)
+        SIGNAL_POLE => signal(l), SIGNAL_HEADS => signal_heads(l), COBRA => cobra(l), POST_TOP => post_top(l), NEWSSTAND => newsstand(l)
+        SHED => shed(l), DOCKS => docks(l), DOCK_KIOSK => dock_kiosk(l), BIKE => bike(l), TABLE => table(l), UMBRELLA => umbrella(l)
+        PLANTER_BOX => planter_box(l), PLANTER_TUB => planter_tub(l), FOOD => food_kiosk(l), POLE => pole(l), WIRES => wires(l)
+        TOWER => tower(l), ICICLES => icicles(l), GOOSENECK => gooseneck(l), _ => tower(3)
+    }
+}
+priv fn sign_model(kind: u64, l: u64) -> engine.Mesh {
+    if kind >= STREET { street_sign((kind - STREET).to_u32(), l) } else if kind >= AWNING { awning((kind - AWNING).to_u32(), l) } else { shop_sign((kind - SHOP).to_u32(), l) }
+}
+
+/// A mid tile's towers, in quarters, each shown while the near tile that has them too isn't.
+struct Quarter { id: u32, key: u64, near: u32, shown: bool, data: Vec<f32> }
+/// Small lamps of a tile's shelters, stands and sheds.
+struct Glow { id: u32, x: f64, z: f64, at: Vec<engine.Lamp> }
+
+pub struct Props {
+    sets: Vec<u64>
+    quarters: Vec<Quarter>
+    glows: Vec<Glow>
+}
+
+pub fn Props.new(mut r: engine.Renderer) -> Props needs { engine.Host } {
+    let phone = r.tier.level == 0
+    let usage = "'usage':'TEXTURE_BINDING COPY_DST RENDER_ATTACHMENT'"
+    let names = engine.Host.texture_new("{'size':[1024,2048],'format':'r8unorm','mips':9,$usage}")
+    let glyphs = engine.Host.texture_new("{'size':[1024,432],'format':'r8unorm','mips':5,$usage}")
+    let streets = engine.Host.texture_new("{'size':[2048,133],'format':'rgba8unorm',$usage}")
+    let size: u32 = if phone { 1024 } else { 2048 }
+    let art = engine.Host.texture_new("{'size':[$size,$size],'format':'rgba8unorm-srgb','mips':9,$usage}")
+    engine.Host.image_load(names, 0, "props/sign_names.webp")
+    engine.Host.image_load(glyphs, 0, "props/street_glyphs.webp")
+    engine.Host.image_load(streets, 0, "props/street_names.webp")
+    engine.Host.image_load(art, 0, "props/props_art_$size.webp")
+    let layout = engine.Host.layout_new("[{'at':'f'},{'at':'f'},{'at':'f'},{'at':'f'}]")
+    let bind = engine.Host.bind_new(layout, [0, engine.TEX, engine.Host.view_new(names, ""), 0, 1, engine.TEX, engine.Host.view_new(glyphs, ""), 0,
+        2, engine.TEX, engine.Host.view_new(streets, ""), 0, 3, engine.TEX, engine.Host.view_new(art, ""), 0])
+    let paint = r.material("props", engine.MaterialOptions { layout, bind })
+    let wire = r.material("props", engine.MaterialOptions { layout, bind, holes: true, two_sided: true, extra: "props_holes" })
+    let glass = r.glass_material("props_glass", engine.MaterialOptions {})
+    let strung = r.material("props_wire", engine.MaterialOptions { shadow: false })
+    let sign = r.material("props_sign", engine.MaterialOptions { layout, bind, two_sided: true })
+    let cut = r.material("props_sign", engine.MaterialOptions { layout, bind, holes: true })
+    let sets: Vec<u64> = []
+    for _k in 0..KINDS { sets.push(NO_SET) }
+    for kind in 0..KINDS {
+        if phone && !light_enough(kind) { continue }
+        let far = reach_of(kind)
+        let levels: Vec<engine.Level> = []
+        let center = v3(0.0, 0.5, 0.0)
+        let radius: f32 = 0.0
+        let is_sign = kind >= SHOP && kind < FAR_TOWER
+        for l in 0..3u64 {
+            // Phones start at the middle model; the towers across town have one.
+            if (phone && l == 0) || (kind == FAR_TOWER && l > 0) { continue }
+            let parts: Vec<engine.Part> = []
+            if is_sign {
+                parts.push(engine.Part { mesh: engine.upload(sign_model(kind, l)), material: if kind == SHOP + 2 { cut } else { sign } })
+                // A share of the sign's size, with room for what's in meters.
+                radius = 0.95
+                if kind == SHOP + 3 || kind >= AWNING && kind < STREET { center = v3(0.0, 0.5, 0.4) }
+            } else {
+                let k = model(kind, l)
+                parts.push(engine.Part { mesh: engine.upload(k.m), material: if kind == WIRES { strung } else { paint } })
+                match kind {
+                    BASKET => parts.push(engine.Part { mesh: engine.upload(basket_wire(l).m), material: wire })
+                    SHELTER => parts.push(engine.Part { mesh: engine.upload(shelter_glass(l).m), material: glass })
+                    ELEVATOR => parts.push(engine.Part { mesh: engine.upload(elevator_glass(l).m), material: glass })
+                    NEWSSTAND => parts.push(engine.Part { mesh: engine.upload(newsstand_glass(l).m), material: glass })
+                    _ => {}
+                }
+                if radius == 0.0 {
+                    let (c, size) = k.ball_round()
+                    center = c
+                    radius = size + 0.1
+                    if kind == WIRES {
+                        center = v3(0.0, 0.9, 0.5)
+                        radius = 0.8
+                    }
+                }
+            }
+            levels.push(engine.Level { far: far[l], parts })
+        }
+        sets[kind] = r.set_new(engine.SetSpec { levels, center, radius, shadow_far: far[3] })
+    }
+    Props { sets, quarters: [], glows: [] }
+}
+/// The ball round a model.
+fn Kit.ball_round(k: Kit) -> (math.Vec3, f32) {
+    let lo = v3(1000.0, 1000.0, 1000.0)
+    let hi = v3(-1000.0, -1000.0, -1000.0)
+    for p in k.pos {
+        lo = v3(std.f32.min(lo.x, p.x), std.f32.min(lo.y, p.y), std.f32.min(lo.z, p.z))
+        hi = v3(std.f32.max(hi.x, p.x), std.f32.max(hi.y, p.y), std.f32.max(hi.z, p.z))
+    }
+    (lo.lerp(hi, 0.5), lo.distance(hi) * 0.5)
+}
+
+/// A number 0..1 from a prop's seed.
+priv fn salted(seed: f32, salt: f32) -> f32 { std.f32.fract(std.f32.sin(seed * 78.233 + salt * 12.9898) * 43758.547) }
+priv fn choose(x: f32, list: [[f32; 3]]) -> [f32; 3] { list[std.num.min((x * list.len().to_f32()).to_u64(), list.len() - 1)] }
+
+pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) {
+    if t.lod == 1 { g.mid_tile(world, id, t, data) }
+    if t.lod != 0 { return }
+    let out: Vec<Vec<f32>> = []
+    for _k in 0..KINDS { out.push([]) }
+    let glow: Vec<engine.Lamp> = []
+    let ox = t.x.to_f32()
+    let oz = t.z.to_f32()
+    let phone = r.tier.level == 0
+    for q in 0..data.len() / 10 {
+        let p = data[q * 10..q * 10 + 10]
+        let pos = v3(ox + p[0], p[1], oz + p[2])
+        let height = p[3]
+        let width = p[4]
+        let yaw = p[5]
+        let variant = std.f32.round(p[6]).to_i32()
+        let extra = p[7]
+        let seed = std.f32.clamp(p[9], 0.0, 0.9999)
+        let (s, c) = std.f32.sin_cos(yaw)
+        let front = v3(s, 0.0, c)
+        let right = v3(c, 0.0, -s)
+        let it = engine.Inst { seed, ..engine.Inst.standing(pos, yaw) }
+        let pick = salted(seed, 1.0)
+        match std.f32.round(p[8]).to_i32() {
+            3 => stand(mut out[TOWER], tower_of(it, height, width, variant))
+            4 => if variant == 0 {
+                stand(mut out[COBRA], engine.Inst { size: v3(1.0, height / 9.0, width / 2.6), data: [0.5, 0.5, 0.5, extra], ..it })
+            } else { stand(mut out[POST_TOP], engine.Inst { size: v3(1.0, height / 4.4, 1.0), ..it }) }
+            5 => {
+                let paint: [f32; 3] = if pick < 0.72 { [0.075, 0.075, 0.08] } else if pick < 0.86 { [0.10, 0.20, 0.13] } else if pick < 0.95 { [0.42, 0.09, 0.06] } else { [0.62, 0.45, 0.08] }
+                stand(mut out[HYDRANT], tinted(it, paint, 0.0))
+            }
+            6 => {
+                stand(mut out[SHELTER], it)
+                if salted(seed, 2.0) < 0.6 { stand(mut out[ICICLES], engine.Inst { pos: pos.add(front.scale(0.83)).add(v3(0.0, 2.45, 0.0)), size: v3(1.44, 0.7, 1.0), ..it }) }
+                glow.push(small_lamp(t, p, v3(0.0, 2.35, 0.0), math.Vec3.new(1.5, 1.75, 2.0), 6.5))
+            }
+            7 => {
+                if variant == 1 { stand(mut out[LINK_5G], it) } else { stand(mut out[LINK], it) }
+                for side in 0..2u32 { glow.push(small_lamp(t, p, right.scale(if side == 0 { 0.75 } else { -0.75 }).add(v3(0.0, 1.7, 0.0)), math.Vec3.new(0.5, 0.55, 0.7), 4.0)) }
+            }
+            8 => stand(mut out[BENCH], engine.Inst { size: v3(width / 1.8, 1.0, 1.0), ..it })
+            9 => if variant == 2 {
+                stand(mut out[ELEVATOR], it)
+                glow.push(small_lamp(t, p, v3(0.0, 2.5, 0.0), math.Vec3.new(1.6, 1.9, 2.1), 6.0))
+            } else {
+                stand(mut out[STAIR], tinted(it, [0.05, 0.15, 0.10], std.f32.rem_euclid(yaw, 6.2831853) + if variant == 1 { 10.0 } else { 0.0 }))
+                for side in 0..2u32 {
+                    glow.push(small_lamp(t, p, right.scale(2.06).add(front.scale(if side == 0 { 0.89 } else { -0.89 })).add(v3(0.0, 2.31, 0.0)),
+                        if variant == 1 { math.Vec3.new(1.2, 0.35, 0.25) } else { math.Vec3.new(0.7, 1.2, 0.8) }, 5.0))
+                }
+            }
+            10 => {
+                let lit = tinted(it, [0.5, 0.5, 0.5], extra)
+                if variant == 1 { stand(mut out[SIGNAL_HEADS], lit) } else { stand(mut out[SIGNAL_POLE], lit) }
+            }
+            11 => if variant == 1 {
+                stand(mut out[COMPACTOR], tinted(it, choose(pick, [[0.12, 0.26, 0.17], [0.13, 0.14, 0.15], [0.16, 0.30, 0.42]]), 0.0))
+            } else { stand(mut out[BASKET], it) }
+            12 => if variant == 1 { stand(mut out[RACK], engine.Inst { size: v3(std.f32.clamp(width, 0.6, 1.6), 1.0, 1.0), ..it }) } else { stand(mut out[HOOP], it) }
+            13 => stand(mut out[METER], it)
+            14 => {
+                stand(mut out[NEWSSTAND], it)
+                glow.push(small_lamp(t, p, front.scale(-1.1).add(v3(0.0, 2.2, 0.0)), math.Vec3.new(3.2, 2.5, 1.6), 7.0))
+            }
+            17 => {
+                let kind = std.num.clamp(variant, 0, 4).to_u64()
+                let name = std.f32.floor(extra + 0.01)
+                stand(mut out[SHOP + kind], engine.Inst { size: v3(width, height, width), data: [name + 64.0 * kind.to_f32(), width, height, 0.0], ..it })
+                if kind == 0 && seed < 0.5 && !phone {
+                    let n = std.f32.max(std.f32.round(width / 1.5), 1.0)
+                    for k in 0..n.to_u32() {
+                        let x = ((k.to_f32() + 0.5) / n - 0.5) * width
+                        stand(mut out[GOOSENECK], engine.Inst { pos: pos.add(right.scale(x)).add(v3(0.0, height, 0.0)), ..it })
+                    }
+                }
+            }
+            18 => {
+                let kind = std.num.clamp(variant, 0, 2).to_u64()
+                let name = std.f32.floor(extra + 0.01)
+                let reach = std.f32.max(std.f32.fract(extra + 0.01) * 2.0, 0.3)
+                stand(mut out[AWNING + kind], engine.Inst { size: v3(width, height, reach), data: [name + 64.0 * (5.0 + kind.to_f32()), width, height, reach], ..it })
+            }
+            19 => {
+                let paint = choose(p[6] / 4.0 + 0.01, [[0.13, 0.30, 0.20], [0.80, 0.80, 0.78], [0.12, 0.12, 0.13], [0.13, 0.25, 0.44]])
+                let deep = std.f32.max(extra, 1.0)
+                stand(mut out[SHED], tinted(engine.Inst { size: v3(width / 3.0, height / 3.3, deep / 3.6), ..it }, paint, 0.0))
+                if salted(seed, 2.0) < 0.4 { stand(mut out[ICICLES], engine.Inst { pos: pos.add(front.scale(deep - 0.02)).add(v3(0.0, height * 0.9, 0.0)), size: v3(width / 3.0, 1.0, 1.0), ..it }) }
+                glow.push(small_lamp(t, p, front.scale(deep * 0.47).add(v3(0.0, height * 0.84, 0.0)), math.Vec3.new(2.6, 2.7, 2.6), 7.0))
+            }
+            20 => if variant == 1 { stand(mut out[DOCK_KIOSK], it) } else {
+                stand(mut out[DOCKS], it)
+                for k in 0..4u32 {
+                    if salted(seed, 3.0 + k.to_f32()) > 0.45 + 0.5 * salted(seed, 9.0) { continue }
+                    let own = salted(seed, 20.0 + k.to_f32())
+                    let paint: [f32; 3] = if own < 0.18 { [0.55, 0.57, 0.60] } else { [0.03, 0.16, 0.48] }
+                    stand(mut out[BIKE], tinted(engine.Inst { seed: own, ..engine.Inst.standing(pos.add(right.scale((k.to_f32() - 1.5) * 0.8)), yaw + (own - 0.5) * 0.05) }, paint, 0.0))
+                }
+            }
+            21 => {
+                stand(mut out[TABLE], tinted(it, choose(pick, [[0.10, 0.28, 0.17], [0.60, 0.13, 0.10], [0.14, 0.15, 0.16]]), 0.0))
+                if variant == 1 { stand(mut out[UMBRELLA], tinted(it, choose(salted(seed, 2.0), [[0.45, 0.08, 0.08], [0.10, 0.25, 0.17], [0.10, 0.15, 0.32]]), 0.0)) }
+            }
+            22 => {
+                let paint = choose(pick, [[0.60, 0.59, 0.56], [0.38, 0.38, 0.38], [0.52, 0.36, 0.27]])
+                if variant == 1 { stand(mut out[PLANTER_TUB], tinted(it, paint, 0.0)) } else { stand(mut out[PLANTER_BOX], tinted(engine.Inst { size: v3(width / 1.8, 1.0, 1.0), ..it }, paint, 0.0)) }
+            }
+            23 => {
+                stand(mut out[FOOD], tinted(it, choose(pick, [[0.42, 0.10, 0.08], [0.11, 0.26, 0.20], [0.12, 0.19, 0.33]]), 0.0))
+                glow.push(small_lamp(t, p, front.scale(1.7).add(v3(0.0, 2.4, 0.0)), math.Vec3.new(3.4, 2.5, 1.5), 7.5))
+            }
+            24 => stand(mut out[POLE], engine.Inst { size: v3(1.0, height / 10.0, 1.0), data: [0.5, 0.5, 0.5, variant.to_f32()], ..it })
+            25 => stand(mut out[WIRES], engine.Inst { size: v3(1.0, std.f32.max(height, 1.0), std.f32.max(width, 0.5)), data: [variant.to_f32(), extra, height, width], ..it })
+            26 => {
+                let code = std.f32.round(p[6]).to_i32()
+                let kind = std.num.min(code % 4, 2)
+                let name = (code / 4).to_f32() * 1024.0 + std.f32.round(extra)
+                stand(mut out[STREET + kind.to_u64()], engine.Inst { size: v3(width, height, 1.0), data: [name, width, if kind == 2 { 0.5 } else { 0.36 }, 0.0], ..it })
+            }
+            _ => {}
+        }
+    }
+    let kind: u64 = 0
+    for list in move out {
+        if g.sets[kind] != NO_SET { r.set_block(g.sets[kind], id.to_u64(), move list) }
+        kind += 1
+    }
+    if glow.len() > 0 && !phone { g.glows.push(Glow { id, x: t.x, z: t.z, at: glow }) }
+}
+priv fn stand(mut out: Vec<f32>, i: engine.Inst) { i.push_to(mut out) }
+priv fn tinted(i: engine.Inst, paint: [f32; 3], own: f32) -> engine.Inst { engine.Inst { data: [paint[0], paint[1], paint[2], own], ..i } }
+priv fn tower_of(i: engine.Inst, height: f32, width: f32, variant: i32) -> engine.Inst {
+    let shade = 0.85 + 0.3 * salted(i.seed, 4.0)
+    tinted(engine.Inst { size: v3(width / 4.4, height / 8.0, width / 4.4), ..i }, [0.44 * shade, 0.37 * shade, 0.31 * shade], variant.to_f32())
+}
+priv fn small_lamp(t: engine.TileInfo, p: [f32], off: math.Vec3, color: math.Vec3, reach: f32) -> engine.Lamp {
+    engine.Lamp { x: t.x + (p[0] + off.x).to_f64(), y: (p[1] + off.y).to_f64(), z: t.z + (p[2] + off.z).to_f64(), reach, color }
+}
+
+priv fn Props.mid_tile(mut g: Props, world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) {
+    let lists: Vec<Vec<f32>> = [[], [], [], []]
+    for q in 0..data.len() / 10 {
+        let p = data[q * 10..q * 10 + 10]
+        if p[8] != 3.0 { continue }
+        let i = engine.Inst { seed: p[9], ..engine.Inst.standing(v3(t.x.to_f32() + p[0], p[1], t.z.to_f32() + p[2]), p[5]) }
+        let part: u64 = if p[0] < 500.0 { 0 } else { 1 } + if p[2] < 500.0 { 0 } else { 2 }
+        stand(mut lists[part], tower_of(i, p[3], p[4], std.f32.round(p[6]).to_i32()))
+    }
+    let part: u64 = 0
+    for data in move lists {
+        let near = world.find(0, (t.x / 500.0).to_i32() + (part % 2).to_i32(), (t.z / 500.0).to_i32() + (part / 2).to_i32())
+        if data.len() > 0 { g.quarters.push(Quarter { id, key: id.to_u64() * 4 + part, near, shown: false, data }) }
+        part += 1
+    }
+}
+
+pub fn Props.gone(mut g: Props, mut r: engine.Renderer, id: u32) {
+    for set in g.sets { if set != NO_SET && set != g.sets[FAR_TOWER] { r.set_drop(set, id.to_u64()) } }
+    for q in g.quarters { if q.id == id && q.shown { r.set_drop(g.sets[FAR_TOWER], q.key) } }
+    g.quarters.retain { q => q.id != id }
+    g.glows.retain { q => q.id != id }
+}
+
+/// Every frame, before drawing: shows far towers where the near ones aren't, and lights the small lamps at night.
+pub fn Props.update(mut g: Props, mut r: engine.Renderer, world: engine.World, cam: engine.Camera, night: f32) {
+    let far_set = g.sets[FAR_TOWER]
+    for q in mut g.quarters {
+        let mine = world.tiles[q.id.to_u64()].shown && (q.near == engine.NONE || world.tiles[q.near.to_u64()].load != .Ready)
+        if mine == q.shown { continue }
+        q.shown = mine
+        if mine { r.set_block(far_set, q.key, q.data.clone()) } else { r.set_drop(far_set, q.key) }
+    }
+    if night < 0.05 { return }
+    let far: f64 = 22.0 + 16.0 * r.tier.level.to_f64()
+    for t in g.glows {
+        if t.x > cam.x + far || t.x + 500.0 < cam.x - far || t.z > cam.z + far || t.z + 500.0 < cam.z - far { continue }
+        for lamp in t.at {
+            let dx = lamp.x - cam.x
+            let dz = lamp.z - cam.z
+            let away = std.f64.sqrt(dx * dx + dz * dz)
+            // Fades in rather than popping on.
+            if away < far { r.lamps.push(engine.Lamp { color: lamp.color.scale(night * std.f32.min((1.0 - (away / far).to_f32()) * 4.0, 1.0)), ..lamp }) }
+        }
+    }
+}
