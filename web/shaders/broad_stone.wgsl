@@ -12,7 +12,7 @@ const S_DOOR = 9u;      // bronze leaves with glass in them; uv 0..1
 const S_SNOW = 10u;     // lying snow with a shape of its own
 const S_LOUVER = 11u;
 const S_GOLD = 12u;
-const S_STEP = 13u;     // granite trodden bare down the middle; z: where that is
+const S_STEP = 13u;     // granite trodden bare down the middle; z: how far from its middle, on both sides
 const S_LIT = 14u;      // ashlar in the light of the portico's lamps (S_ASHLAR else)
 
 // Local to the Exchange: x north along Broad Street, z out into it (broad.blood has the same).
@@ -108,7 +108,7 @@ fn surface(v: V) -> Surface {
       if (F.quality.x > 0.5) { s.normal = normalize(n + (vec3f(0, 1, 0) * grain.slope.y + cross(n, vec3f(0, 1, 0)) * grain.slope.x) * 0.22 * visible(0.05, fp)); }
       if (what == S_STEP) {
         // Trodden down the middle, snow kept toward the ends and in the corners of the treads.
-        let d = abs(v.local.x - v.data.z); let edge = noise(v.world.xz * 0.9) * 1.6 + noise(v.world.xz * 4.0) * 0.7;
+        let d = abs(abs(v.local.x) - v.data.z); let edge = noise(v.world.xz * 0.9) * 1.6 + noise(v.world.xz * 4.0) * 0.7;
         let bare = 1.0 - smoothstep(2.6, 4.6, d + edge - 1.1);
         snowy *= 1.0 - bare * 0.93;
         s.color *= mix(1.0, 0.62, bare * step(0.7, ln.y)); s.rough = mix(s.rough, 0.35, bare * step(0.7, ln.y) * 0.7);
@@ -148,7 +148,7 @@ fn surface(v: V) -> Surface {
       s.kind = K_GLASS; s.glow = room * mix(1.0, 0.45, drape) * (1.0 - thin) * mix(0.10, 0.62, night);
       snowy = 0.0;
     }
-    case S_METAL: { s.metal = v.data.z; s.color = paint * mix(0.75, 1.15, noise(v.local.xy * 7.0 + v.local.z * 5.0)); warm = 0.35; }
+    case S_METAL: { s.metal = v.data.z; s.color = paint * mix(0.75, 1.15, noise(v.local.xy * 7.0 + v.local.z * 5.0)) * mix(0.35, 1.0, shut); warm = 0.35; }
     case S_LAMP: { s.color = paint; s.glow = paint * v.data.z * mix(0.12, 1.0, night); snowy = 0.0; }
     case S_FLAG: { s.color = flag_paint(v.uv, v.data.z) * mix(0.75, 1.05, shut); s.rough = 0.85; s.kind = K_LEAF; warm = 0.8; snowy = 0.0; }
     case S_GREEN: {
@@ -179,7 +179,7 @@ fn surface(v: V) -> Surface {
       light += 0.42 * smoothstep(84.0, 86.0, p.y) * smoothstep(102.0, 86.0, p.y) * max(1.0 - abs(ln.y), 0.0);
     } else {
       // Federal Hall: lamps behind the top step, between the columns.
-      light += uplit(p, ln, v.inst.y, v.inst.z, 0.0, 3.0, v.inst.w, 1.25) * smoothstep(-9.0, -5.0, p.z);
+      light += uplit(p, ln, v.inst.y, v.inst.z, 0.0, 3.0, v.inst.w, 1.25) * smoothstep(-8.6, -7.9, p.z);
     }
     s.glow += s.color * vec3f(1.0, 0.74, 0.46) * light * warm * night * 0.105 * mix(0.35, 1.0, shut);
   }

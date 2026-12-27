@@ -282,3 +282,10 @@ from Wikimedia Commons "New York Stock Exchange Broad Street facade,
 "New York Stock Exchange January 2025", "NYSE from Federal Hall",
 "New York Stock Exchange 20170311", "New York Stock Exchange Broad Street
 facade" and "Wall Street - New York Stock Exchange".
+
+Federal Hall and J. Q. A. Ward's Washington (`web/blood/broad_hall.blood`,
+`tools/winter/washington.py`) are modeled the same way. Looked at for them:
+Wikipedia, "Federal Hall", and from Wikimedia Commons "George Washington of the
+Federal Hall", "Federal-hall-national-memorial-7", "Exterior of Federal Hall",
+"Snow covered George (25546150950)", "Statue of George Washington (Wall
+Street)" and "Federal Hall NYC 29".

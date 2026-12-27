@@ -1,21 +1,24 @@
 /// Broad and Wall Streets: the Stock Exchange (broad_exchange.blood) in place of the city's plain block, the stretch before it that's
-/// closed to cars and paved in stone (broad_street.blood), and what's solid there. The spruce before the front is places' (places_exchange.blood).
+/// closed to cars and paved in stone (broad_street.blood), Federal Hall across it (broad_hall.blood), and what's solid there. The spruce before the front is places' (places_exchange.blood).
 ///
 /// The Exchange's space: x north along Broad Street, y up from the pavement before its doors, z out into the street.
 namespace broad
 
-const X: f64 = -2158.04
-const Z: f64 = 5682.68
+/// A place with a space of its own.
+@derive(Copy)
+pub struct Spot { pub x: f64, pub y: f32, pub z: f64, pub yaw: f32 }
+pub fn Spot.at(p: Spot, x: f32, y: f32, z: f32) -> math.Vec3 {
+    let (s, c) = std.f32.sin_cos(p.yaw)
+    v3(p.x.to_f32() + c * x + s * z, p.y + y, p.z.to_f32() + c * z - s * x)
+}
+const FRONT: Spot = Spot { x: -2158.04, y: 5.6, z: 5682.68, yaw: 1.11386 }
 const Y: f32 = 5.6
 pub const YAW: f32 = 1.11386
 /// A point of the Exchange's space in the world.
-pub fn at(x: f32, y: f32, z: f32) -> math.Vec3 {
-    let (s, c) = std.f32.sin_cos(YAW)
-    v3(X.to_f32() + c * x + s * z, Y + y, Z.to_f32() + c * z - s * x)
-}
+pub fn at(x: f32, y: f32, z: f32) -> math.Vec3 { FRONT.at(x, y, z) }
 fn local(x: f64, z: f64) -> (f32, f32) {
     let (s, c) = std.f32.sin_cos(YAW)
-    let (dx, dz) = ((x - X).to_f32(), (z - Z).to_f32())
+    let (dx, dz) = ((x - FRONT.x).to_f32(), (z - FRONT.z).to_f32())
     (c * dx - s * dz, s * dx + c * dz)
 }
 
@@ -55,6 +58,7 @@ const SOLID: u32 = 4000000600
 
 pub struct Broad {
     set: u64 = 0
+    federal: u64 = 0
     asked: u32 = 0
     detail: u32 = 0
     solid: bool = false
@@ -71,20 +75,33 @@ pub fn Broad.new(mut r: engine.Renderer) -> Broad needs { engine.Host } {
     let one: Vec<f32> = []
     engine.Inst.standing(at(0.0, 0.0, 0.0), YAW).push_to(mut one)
     r.set_block(set, 0, one)
-    Broad { set, material }
+    let hall = engine.upload(federal_mesh([], 2))
+    let near: Vec<engine.Level> = []
+    for far in [115.0f32, 800.0, 60000.0] { near.push(engine.Level { far, parts: [engine.Part { mesh: hall, material }] }) }
+    let federal = r.set_new(engine.SetSpec { levels: near, center: v3(0.0, 9.0, -26.0), radius: 37.0, shadow_far: 400.0, cast: 1 })
+    let two: Vec<f32> = []
+    // (Its lamps: how high, how far apart, how far out; broad_stone.wgsl.)
+    engine.Inst { data: [1.0, FLOOR + 0.1, SPACING, LINE + 0.35], ..engine.Inst.standing(HALL_AT.at(0.0, 0.0, 0.0), HALL_AT.yaw) }.push_to(mut two)
+    r.set_block(federal, 0, two)
+    Broad { set, federal, material }
 }
 pub fn Broad.file(mut b: Broad, mut r: engine.Renderer, id: u32, data: [u8]) needs { engine.Host } {
     let all = carvings(data)
     if id == FAR_FILE {
         r.set_mesh(b.set, 1, exchange_mesh(all.clone(), 1))
-        if b.detail == 0 { r.set_mesh(b.set, 0, exchange_mesh(all, 0)) }
+        r.set_mesh(b.federal, 1, federal_mesh(all.clone(), 1))
+        if b.detail == 0 {
+            r.set_mesh(b.federal, 0, federal_mesh(all.clone(), 0))
+            r.set_mesh(b.set, 0, exchange_mesh(all, 0))
+        }
     } else {
         b.detail = 1
+        r.set_mesh(b.federal, 0, federal_mesh(all.clone(), 0))
         r.set_mesh(b.set, 0, exchange_mesh(all, 0))
     }
 }
 pub fn Broad.update(mut b: Broad, mut r: engine.Renderer, mut world: engine.World, cam: engine.Camera, night: f32) needs { engine.Host } {
-    let away = std.f64.hypot(cam.x - X, cam.z - Z)
+    let away = std.f64.hypot(cam.x - FRONT.x, cam.z - FRONT.z)
     if b.asked == 0 && away < 900.0 {
         engine.Host.file_load(FAR_FILE, "broad/carved_far.bin")
         b.asked = 1
@@ -95,9 +112,10 @@ pub fn Broad.update(mut b: Broad, mut r: engine.Renderer, mut world: engine.Worl
     }
     if !b.solid && away < 400.0 {
         world.add_solid(exchange_solid())
+        world.add_solid(federal_solid())
         b.solid = true
     } else if b.solid && away > 600.0 {
-        world.solids.retain { s => s.id != SOLID }
+        world.solids.retain { s => s.id != SOLID && s.id != SOLID + 1 }
         b.solid = false
     }
     b.street.update(mut r, world, b.material, away)
@@ -109,30 +127,40 @@ fn lamps(mut r: engine.Renderer, night: f32) {
         let p = at(PORCH + (k.to_f32() - 1.0) * 11.0, 7.0, 5.0)
         r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: 19.0, color: v3(5.2, 3.3, 1.7).scale(night) })
     }
+    for s in [-1.0f32, 1.0] {
+        let p = HALL_AT.at(s * 7.0, 8.0, -1.0)
+        r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: 15.0, color: v3(4.6, 2.9, 1.5).scale(night) })
+    }
 }
 pub fn Broad.near(b: Broad, x: f64, z: f64, radius: f64, mut out: Vec<player.Obstacle>) {
     for o in b.street.solid { if std.f64.abs(o.x - x) < radius && std.f64.abs(o.z - z) < radius { out.push(o) } }
 }
 
-/// Triangles to walk on and bump into, in the world.
-struct Tris { all: Vec<([math.Vec3; 3], u32)> }
+/// Triangles to walk on and bump into, given in the space of `on`, kept in the world's.
+struct Tris { on: Spot, all: Vec<([math.Vec3; 3], u32)> }
 fn Tris.quad(mut t: Tris, a: math.Vec3, b: math.Vec3, c: math.Vec3, d: math.Vec3, what: u32) {
-    t.all.push(([a, b, c], what))
-    t.all.push(([a, c, d], what))
+    let (p, q, r, s) = (t.on.at(a.x, a.y, a.z), t.on.at(b.x, b.y, b.z), t.on.at(c.x, c.y, c.z), t.on.at(d.x, d.y, d.z))
+    t.all.push(([p, q, r], what))
+    t.all.push(([p, r, s], what))
 }
 /// Walls up from y0 to y1 round a plan.
 fn Tris.around(mut t: Tris, plan: [(f32, f32)], y0: f32, y1: f32) {
     for k in 0..plan.len() {
         let (p, q) = (plan[k], plan[(k + 1) % plan.len()])
-        t.quad(at(p.0, y0, p.1), at(q.0, y0, q.1), at(q.0, y1, q.1), at(p.0, y1, p.1), engine.KIND_BUILDINGS)
+        t.quad(v3(p.0, y0, p.1), v3(q.0, y0, q.1), v3(q.0, y1, q.1), v3(p.0, y1, p.1), engine.KIND_BUILDINGS)
     }
 }
+/// A block from under the ground up to y.
+fn Tris.box(mut t: Tris, x0: f32, x1: f32, z0: f32, z1: f32, y: f32, what: u32) {
+    for (ax, az, bx, bz) in [(x0, z1, x1, z1), (x1, z1, x1, z0), (x1, z0, x0, z0), (x0, z0, x0, z1)] { t.quad(v3(ax, -1.0, az), v3(bx, -1.0, bz), v3(bx, y, bz), v3(ax, y, az), what) }
+    t.quad(v3(x0, y, z1), v3(x1, y, z1), v3(x1, y, z0), v3(x0, y, z0), what)
+}
 fn exchange_solid() -> engine.Solid {
-    let t = Tris { all: [] }
+    let t = Tris { on: FRONT, all: [] }
     let (a, b) = (PORCH - PORCH_HALF, PORCH + PORCH_HALF)
     t.around([(-20.72, 0.0), (a, 0.0), (a, PODIUM_Z), (b, PODIUM_Z), (b, 0.0), (21.7, -43.4), (-14.9, -43.4), (-14.4, -21.4), (-20.72, -21.4)], -2.0, ROOF)
     t.around(TOWER, -2.0, EAVES)
-    t.quad(at(-20.72, ROOF, 0.0), at(b, ROOF, 0.0), at(21.7, ROOF, -43.4), at(-14.9, ROOF, -43.4), engine.KIND_BUILDINGS)
-    t.quad(at(20.7, EAVES, 0.0), at(39.0, EAVES, 0.0), at(49.2, EAVES, -39.0), at(21.7, EAVES, -44.4), engine.KIND_BUILDINGS)
-    engine.Solid.of(SOLID, X - 250.0, Z - 250.0, t.all)
+    t.quad(v3(-20.72, ROOF, 0.0), v3(b, ROOF, 0.0), v3(21.7, ROOF, -43.4), v3(-14.9, ROOF, -43.4), engine.KIND_BUILDINGS)
+    t.quad(v3(20.7, EAVES, 0.0), v3(39.0, EAVES, 0.0), v3(49.2, EAVES, -39.0), v3(21.7, EAVES, -44.4), engine.KIND_BUILDINGS)
+    engine.Solid.of(SOLID, FRONT.x - 250.0, FRONT.z - 250.0, t.all)
 }

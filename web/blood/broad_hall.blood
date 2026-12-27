@@ -1,0 +1,291 @@
+/// Federal Hall, Wall Street at the head of Broad: a Doric temple of 1842 in Tuckahoe marble, eight columns to each street, up eighteen steps
+/// one can climb, with J. Q. A. Ward's Washington on his pedestal. Meters; x to the right along Wall Street as seen from it, z out to it, y over the pavement.
+/// Its plan and height are the city's own (the tiles' building it replaces).
+namespace broad
+
+pub const HALL_AT: Spot = Spot { x: -2108.05, y: 7.4, z: 5648.3, yaw: -0.63859 }
+/// The porch's floor, the columns' tops, the frieze's foot, the cornice's top.
+const FLOOR: f32 = 3.15
+const TOP: f32 = 12.9
+const FRIEZE: f32 = 14.2
+const GABLE: f32 = 16.2
+const GABLE_RAKE: f32 = 0.25
+/// Half the width of the floor, of the beam, of the walls; columns' distance.
+const WIDE: f32 = 14.35
+const BEAM_HALF: f32 = 14.02
+const CELLA: f32 = 13.4
+const SPACING: f32 = 3.8
+/// The columns' lines, front and back, and the walls behind them.
+const LINE: f32 = -3.25
+const LINE_BACK: f32 = -53.45
+const DEPTH: f32 = 4.35
+/// The steps: where the lowest begins, how many, how deep, and how wide they run between the blocks at their ends.
+const FOOT: f32 = 3.4
+const STEPS: u32 = 18
+const TREAD: f32 = 0.33
+const RISE: f32 = 0.175
+const RUN: f32 = 12.95
+/// Washington's block, his pedestal: half widths, z from and to, heights.
+const BLOCK: [f32; 4] = [2.75, 0.9, 3.62, 1.2]
+const PEDESTAL: [f32; 4] = [1.08, 1.16, 3.08, 3.2]
+const WASHINGTON: u64 = 18
+
+const TUCKAHOE: [f32; 4] = [0.80, 0.775, 0.715, 1.0]
+const TUCKAHOE_DARK: [f32; 4] = [0.66, 0.635, 0.58, 0.6]
+const COURSES: [f32; 4] = [1.0, 0.62, 0.70, 1.0]
+/// Granite steps, trodden bare either side of him.
+const TRODDEN: [f32; 4] = [13.0, 0.66, 6.4, 1.0]
+const STATUE: [f32; 4] = [5.0, 0.36, 0.72, 0.95]
+const BRONZE_DARK: [f32; 4] = [0.235, 0.185, 0.135, 1.0]
+
+fn federal_mesh(all: Vec<Carving>, level: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let near = level == 0
+    let front = Face { x: 0.0, z: LINE, ax: 1.0, az: 0.0 }
+    let back = Face { x: 0.0, z: LINE_BACK, ax: -1.0, az: 0.0 }
+    front.porch(mut m, level, true)
+    back.porch(mut m, level, false)
+    // The plinth it all stands on, down into the rising street.
+    let (z0, z1) = (FOOT - (STEPS - 1).to_f32() * TREAD - 0.03, LINE_BACK - 0.95)
+    let plinth: [(f32, f32); 4] = [(-WIDE, z1), (-WIDE, z0), (WIDE, z0), (WIDE, z1)]
+    molding(mut m, plinth, [(0.12, -1.2), (0.12, 2.2), (0.0, 2.3), (0.0, FLOOR)], false, TUCKAHOE, COURSES)
+    // The long walls: pilasters, and two rows of windows between them.
+    let long = LINE - DEPTH - (LINE_BACK + DEPTH)
+    let right = Face.of(CELLA, LINE - DEPTH, CELLA, LINE_BACK + DEPTH)
+    let left = Face.of(-CELLA, LINE_BACK + DEPTH, -CELLA, LINE - DEPTH)
+    let bay = long / 9.0
+    let first: f32 = 2000.0
+    for f in [right, left] {
+        let across: Vec<(f32, f32)> = []
+        for k in 0..9u32 { across.push(((k.to_f32() + 0.5) * bay, 0.82)) }
+        f.windows(mut m, 0.0, long, FLOOR, TOP, Grid { across, rows: [(4.5, 3.5), (9.4, 2.1)] }, 0.42, near, first, TUCKAHOE, COURSES)
+        first += 40.0
+        for k in 0..10u32 {
+            let x = std.f32.clamp(k.to_f32() * bay, 0.62, long - 0.62)
+            f.block(mut m, x - 0.62, x + 0.62, FLOOR, TOP - 0.42, 0.0, 0.46, TUCKAHOE, COURSES, false)
+            f.block(mut m, x - 0.74, x + 0.74, TOP - 0.42, TOP, 0.0, 0.58, TUCKAHOE, SMOOTH)
+            if near { f.block(mut m, x - 0.68, x + 0.68, FLOOR, FLOOR + 0.35, 0.0, 0.52, TUCKAHOE, SMOOTH, false) }
+        }
+    }
+    // Ledges between the wall and the plinth's edge, and the beam's underside over them.
+    for s in [-1.0f32, 1.0] {
+        let (a, b) = if s < 0.0 { (-WIDE, -CELLA) } else { (CELLA, WIDE) }
+        lid(mut m, [(a, LINE_BACK + DEPTH), (a, LINE - DEPTH), (b, LINE - DEPTH), (b, LINE_BACK + DEPTH)], FLOOR, TUCKAHOE, SMOOTH)
+        let (c, d) = if s < 0.0 { (-BEAM_HALF, -CELLA) } else { (CELLA, BEAM_HALF) }
+        sheet(mut m, v3(c, TOP, LINE_BACK + DEPTH), v3(d, TOP, LINE_BACK + DEPTH), v3(d, TOP, LINE - DEPTH), v3(c, TOP, LINE - DEPTH), [0.0, 0.0, 0.6, 40.0], TUCKAHOE_DARK, SMOOTH)
+    }
+    // Architrave, frieze and cornice all round.
+    let (zf, zb) = (LINE + 0.75, LINE_BACK - 0.75)
+    let beam: [(f32, f32); 4] = [(-BEAM_HALF, zf), (BEAM_HALF, zf), (BEAM_HALF, zb), (-BEAM_HALF, zb)]
+    molding(mut m, beam, [(0.0, TOP), (0.0, 14.02), (0.10, 14.03), (0.10, FRIEZE), (0.0, 14.21), (0.0, 15.42), (0.08, 15.44), (0.08, 15.60), (0.74, 15.67), (0.74, 15.98), (0.86, 16.14), (0.86, GABLE)], true, TUCKAHOE, SMOOTH)
+    if level < 2 {
+        for k in 0..4u64 {
+            let (a, b) = (beam[k], beam[(k + 1) % 4])
+            let f = Face.of(a.0, a.1, b.0, b.1)
+            let l = std.f32.hypot(b.0 - a.0, b.1 - a.1)
+            let n = std.f32.round((l - 1.44) / (SPACING * 0.5)).to_u32()
+            for j in 0..=n {
+                let x = 0.72 + (l - 1.44) * j.to_f32() / n.to_f32()
+                if near {
+                    for t in [-0.27f32, 0.0, 0.27] { f.block(mut m, x + t - 0.095, x + t + 0.095, FRIEZE, 15.24, 0.0, 0.085, TUCKAHOE, SMOOTH, false) }
+                    f.block(mut m, x - 0.38, x + 0.38, 15.24, 15.42, 0.0, 0.095, TUCKAHOE, SMOOTH)
+                    f.block(mut m, x - 0.38, x + 0.38, 13.95, 14.03, 0.0, 0.08, TUCKAHOE, SMOOTH)
+                } else { f.wall(mut m, x - 0.34, x + 0.34, FRIEZE, 15.42, 0.05, [0.72, 0.70, 0.645, 0.75], SMOOTH) }
+                f.block(mut m, x - 0.38, x + 0.38, 15.50, 15.62, 0.0, 0.66, TUCKAHOE, SMOOTH)
+            }
+        }
+    }
+    gable(mut m, Face { x: 0.0, z: zf, ax: 1.0, az: 0.0 })
+    gable(mut m, Face { x: 0.0, z: zb, ax: -1.0, az: 0.0 })
+    // The roof's two sides, thick at the eaves.
+    let edge = BEAM_HALF + 0.86
+    let (low, ridge) = (GABLE + 0.80 - 0.86 * GABLE_RAKE, GABLE + 0.80 + BEAM_HALF * GABLE_RAKE)
+    for s in [-1.0f32, 1.0] {
+        let (a, b, c, d) = (v3(s * edge, low, zf + 0.86), v3(s * edge, low, zb - 0.86), v3(0.0, ridge, zb - 0.86), v3(0.0, ridge, zf + 0.86))
+        if s > 0.0 { sheet(mut m, a, b, c, d, [0.0, 0.0, 52.0, 14.0], TUCKAHOE_DARK, SMOOTH) } else { sheet(mut m, b, a, d, c, [0.0, 0.0, 52.0, 14.0], TUCKAHOE_DARK, SMOOTH) }
+        let (e, g) = (v3(s * edge, GABLE, zf + 0.86), v3(s * edge, GABLE, zb - 0.86))
+        if s > 0.0 { sheet(mut m, e, g, b, a, [0.0, 0.0, 52.0, 0.6], TUCKAHOE, SMOOTH) } else { sheet(mut m, g, e, a, b, [0.0, 0.0, 52.0, 0.6], TUCKAHOE, SMOOTH) }
+    }
+    steps_up(mut m, all, level)
+    if near || level == 1 {
+        let pole = v3(0.0, ridge - 0.4, zf - 1.6)
+        rod(mut m, pole, pole.add(v3(0.0, 8.0, 0.0)), 0.075, 10, [0.86, 0.86, 0.84, 1.0], PAINTED)
+        turned(mut m, pole.add(v3(0.0, 7.96, 0.0)), [(0.0, 0.0), (0.12, 0.07), (0.14, 0.15), (0.10, 0.24), (0.0, 0.28)], 12, GOLD, GILT)
+        cloth(mut m, pole.add(v3(0.09, 7.7, 0.0)), v3(0.0, 1.0, 0.0), v3(0.66, -0.74, 0.12), 2.4, 4.1, 0.0, 4.0)
+    }
+    m
+}
+/// Columns in a row before a wall with its doors, the floor and the ceiling between. x 0 in the middle, z 0 the columns' line. main: Wall Street's, with
+/// three doors.
+fn Face.porch(f: Face, mut m: engine.Mesh, level: u32, main: bool) {
+    let near = level == 0 && main
+    for k in 0..8u32 {
+        let x = (k.to_f32() - 3.5) * SPACING
+        shaft(mut m, f.at(x, FLOOR, 0.0), 8.95, 0.89, 0.69, if near { 20 } else { 0 }, true, if level == 0 { 24 } else if level == 1 { 12 } else { 6 }, TUCKAHOE, [14.0, 0.6, 0.0, 0.9])
+        if level < 2 { turned(mut m, f.at(x, 12.10, 0.0), [(0.69, 0.0), (0.72, 0.03), (0.72, 0.07), (0.80, 0.15), (0.93, 0.27), (1.00, 0.36), (0.98, 0.42)], if near { 28 } else { 12 }, TUCKAHOE, SMOOTH) }
+        f.block(mut m, x - 1.02, x + 1.02, 12.50, TOP, -1.02, 1.02, TUCKAHOE, SMOOTH)
+    }
+    let w = CELLA
+    let doors: Vec<(f32, f32, f32)> = if main { [(-7.6, 0.95, 7.4), (0.0, 1.25, 8.3), (7.6, 0.95, 7.4)] } else { [(0.0, 1.1, 7.6)] }
+    let from: f32 = -w
+    for d in doors {
+        f.wall(mut m, from, d.0 - d.1, FLOOR, TOP, -DEPTH, TUCKAHOE, COURSES)
+        f.wall(mut m, d.0 - d.1, d.0 + d.1, d.2, TOP, -DEPTH, TUCKAHOE, COURSES)
+        let g = Face { x: f.flat(0.0, -DEPTH).0, z: f.flat(0.0, -DEPTH).1, ax: f.ax, az: f.az }
+        g.door(mut m, d.0, d.1, FLOOR, d.2, 0.6, 970.0 + 2.0 * std.f32.round(d.0), near)
+        if level < 2 { g.block(mut m, d.0 - d.1 - 0.5, d.0 + d.1 + 0.5, d.2 + 0.34, d.2 + 0.62, 0.0, 0.34, TUCKAHOE, SMOOTH) }
+        from = d.0 + d.1
+    }
+    f.wall(mut m, from, w, FLOOR, TOP, -DEPTH, TUCKAHOE, COURSES)
+    let hold: [f32; 4] = [TUCKAHOE_DARK[0], TUCKAHOE_DARK[1], TUCKAHOE_DARK[2], 0.42]
+    sheet(mut m, f.at(-BEAM_HALF, TOP, -DEPTH), f.at(BEAM_HALF, TOP, -DEPTH), f.at(BEAM_HALF, TOP, 0.75), f.at(-BEAM_HALF, TOP, 0.75), [-14.0, 0.0, 14.0, 5.0], hold, SMOOTH)
+    // Little snow blows in as far as the wall.
+    sheet(mut m, f.at(-WIDE, FLOOR, 1.05), f.at(WIDE, FLOOR, 1.05), f.at(WIDE, FLOOR, -1.0), f.at(-WIDE, FLOOR, -1.0), [-14.0, 0.0, 14.0, 2.0], GRANITE, [13.0, 0.66, 6.4, 0.55])
+    sheet(mut m, f.at(-WIDE, FLOOR, -1.0), f.at(WIDE, FLOOR, -1.0), f.at(WIDE, FLOOR, -DEPTH), f.at(-WIDE, FLOOR, -DEPTH), [-14.0, 0.0, 14.0, 3.4], [GRANITE[0], GRANITE[1], GRANITE[2], 0.7], [1.0, 0.6, 0.0, 0.12])
+}
+/// A plain pediment over a beam: x 0 in its middle, z 0 the beam's face.
+fn gable(mut m: engine.Mesh, f: Face) {
+    let i = m.count()
+    for (x, y) in [(-BEAM_HALF, GABLE), (BEAM_HALF, GABLE), (0.0f32, GABLE + BEAM_HALF * GABLE_RAKE)] { let _ = m.add(engine.Vertex { p: f.at(x, y, -0.1), n: f.way(0.0, 0.0, 1.0), u: x, v: y, color: [0.76, 0.735, 0.675, 0.7], data: COURSES }) }
+    m.tri(i, i + 1, i + 2)
+    let edge = BEAM_HALF + 0.86
+    for s in [-1.0f32, 1.0] {
+        for (a, b, z) in [(-0.05f32, 0.20f32, 0.16f32), (0.20, 0.56, 0.74), (0.56, 0.80, 0.86)] {
+            let (l, r) = if s < 0.0 { (-edge, 0.0f32) } else { (0.0f32, edge) }
+            let (yl, yr) = (GABLE + GABLE_RAKE * (BEAM_HALF - std.f32.abs(l)), GABLE + GABLE_RAKE * (BEAM_HALF - std.f32.abs(r)))
+            sheet_4(mut m, f, [(l, std.f32.max(yl + a, GABLE)), (r, std.f32.max(yr + a, GABLE)), (r, yr + b), (l, yl + b)], z, TUCKAHOE, SMOOTH)
+            sheet(mut m, f.at(l, yl + a, -0.1), f.at(r, yr + a, -0.1), f.at(r, yr + a, z), f.at(l, yl + a, z), [l, 0.0, r, 1.0], TUCKAHOE_DARK, SMOOTH)
+        }
+    }
+}
+/// The great flight, the blocks at its ends, and Washington on his own.
+fn steps_up(mut m: engine.Mesh, all: Vec<Carving>, level: u32) {
+    let f = Face { x: 0.0, z: 0.0, ax: 1.0, az: 0.0 }
+    if level < 2 {
+        for k in 0..STEPS {
+            let (y, z) = (k.to_f32() * RISE, FOOT - k.to_f32() * TREAD)
+            sheet(mut m, f.at(-RUN, if k == 0 { -1.0 } else { y }, z), f.at(RUN, if k == 0 { -1.0 } else { y }, z), f.at(RUN, y + RISE, z), f.at(-RUN, y + RISE, z), [-RUN, y, RUN, y + RISE], [0.58, 0.565, 0.53, 0.66], [13.0, 0.7, 6.4, 0.0])
+            if k + 1 == STEPS { break }
+            // Lighter at the worn edge than in the corner behind.
+            let i = m.count()
+            for (x, back, shut) in [(-RUN, 0.0f32, 1.0f32), (RUN, 0.0, 1.0), (RUN, TREAD, 0.62), (-RUN, TREAD, 0.62)] { let _ = m.add(engine.Vertex { p: f.at(x, y + RISE, z - back), n: v3(0.0, 1.0, 0.0), u: x, v: z - back, color: [GRANITE[0], GRANITE[1], GRANITE[2], shut], data: TRODDEN }) }
+            m.tri(i, i + 1, i + 2)
+            m.tri(i, i + 2, i + 3)
+        }
+    } else { sheet(mut m, f.at(-RUN, 0.0, FOOT), f.at(RUN, 0.0, FOOT), f.at(RUN, FLOOR, LINE + 1.0), f.at(-RUN, FLOOR, LINE + 1.0), [-RUN, 0.0, RUN, 6.0], GRANITE, SMOOTH) }
+    for s in [-1.0f32, 1.0] {
+        let (a, b) = if s < 0.0 { (-WIDE, -RUN) } else { (RUN, WIDE) }
+        f.block(mut m, a, b, -1.0, FLOOR, LINE, 0.9, TUCKAHOE, COURSES, false)
+        f.block(mut m, a - 0.06, b + 0.06, FLOOR - 0.24, FLOOR + 0.02, LINE + 1.1, 0.98, TUCKAHOE, SMOOTH)
+        f.block(mut m, a, b, -1.0, 1.70, 0.9, FOOT, TUCKAHOE, COURSES, false)
+        f.block(mut m, a - 0.06, b + 0.06, 1.46, 1.72, 0.9, FOOT + 0.08, TUCKAHOE, SMOOTH)
+    }
+    let (w, z0, z1, h) = (BLOCK[0], BLOCK[1], BLOCK[2], BLOCK[3])
+    f.block(mut m, -w, w, -1.0, h - 0.3, z0, z1, GRANITE, [1.0, 0.6, 0.9, 1.0], false)
+    f.block(mut m, -w - 0.12, w + 0.12, h - 0.3, h, z0, z1 + 0.12, GRANITE, SMOOTH)
+    let (p, q0, q1, top) = (PEDESTAL[0], PEDESTAL[1], PEDESTAL[2], PEDESTAL[3])
+    let plan: [(f32, f32); 4] = [(-p, q1), (p, q1), (p, q0), (-p, q0)]
+    molding(mut m, plan, [(0.20, h), (0.20, h + 0.22), (0.10, h + 0.34), (0.02, h + 0.40), (0.0, h + 0.42), (0.0, top - 0.24), (0.07, top - 0.20), (0.16, top - 0.12), (0.16, top)], true, TUCKAHOE, SMOOTH)
+    lid(mut m, [(-p - 0.16, q1 + 0.16), (p + 0.16, q1 + 0.16), (p + 0.16, q0 - 0.16), (-p - 0.16, q0 - 0.16)], top, TUCKAHOE, SMOOTH)
+    if level < 2 { f.carve(mut m, all, WASHINGTON, 0.0, top + 0.02, (q0 + q1) * 0.5, v3(1.0, 1.0, 1.0), false, BRONZE_DARK, STATUE) }
+    // Iron rails up the middle of either half.
+    if level == 0 {
+        for x in [-9.7f32, 9.7] {
+            for k in 0..5u32 {
+                let j = 0.5 + k.to_f32() * 4.0
+                let foot = v3(x, (std.f32.floor(j) + 1.0) * RISE, FOOT - j * TREAD)
+                rod(mut m, foot, foot.add(v3(0.0, 0.92, 0.0)), 0.022, 6, IRON, PAINTED)
+            }
+            for up in [0.48f32, 0.92] { rod(mut m, v3(x, RISE + up, FOOT - 0.5 * TREAD), v3(x, 17.0 * RISE + up, FOOT - 16.5 * TREAD), 0.024, 6, IRON, PAINTED) }
+        }
+    }
+}
+
+/// What's solid of it: the steps and the porch to walk on, the walls, the blocks, the columns.
+fn federal_solid() -> engine.Solid {
+    let t = Tris { on: HALL_AT, all: [] }
+    let stone = engine.KIND_STRUCTURES | (21 << 8)
+    let top = FOOT - (STEPS - 1).to_f32() * TREAD
+    for k in 0..STEPS {
+        let (y, z) = (k.to_f32() * RISE, FOOT - k.to_f32() * TREAD)
+        t.quad(v3(-RUN, if k == 0 { -1.0 } else { y }, z), v3(RUN, if k == 0 { -1.0 } else { y }, z), v3(RUN, y + RISE, z), v3(-RUN, y + RISE, z), stone)
+        if k + 1 < STEPS { t.quad(v3(-RUN, y + RISE, z), v3(RUN, y + RISE, z), v3(RUN, y + RISE, z - TREAD), v3(-RUN, y + RISE, z - TREAD), stone) }
+    }
+    let back = LINE_BACK - 0.95
+    t.quad(v3(-WIDE, FLOOR, top), v3(WIDE, FLOOR, top), v3(WIDE, FLOOR, back), v3(-WIDE, FLOOR, back), stone)
+    for (ax, az, bx, bz) in [(WIDE, top, WIDE, back), (WIDE, back, -WIDE, back), (-WIDE, back, -WIDE, top)] { t.quad(v3(ax, -1.0, az), v3(bx, -1.0, bz), v3(bx, FLOOR, bz), v3(ax, FLOOR, az), stone) }
+    for s in [-1.0f32, 1.0] {
+        let (a, b) = if s < 0.0 { (-WIDE, -RUN) } else { (RUN, WIDE) }
+        t.box(a, b, LINE, 0.9, FLOOR, stone)
+        t.box(a, b, 0.9, FOOT, 1.70, stone)
+    }
+    t.box(-BLOCK[0], BLOCK[0], BLOCK[1], BLOCK[2], BLOCK[3], stone)
+    t.box(-PEDESTAL[0], PEDESTAL[0], PEDESTAL[1], PEDESTAL[2], PEDESTAL[3], stone)
+    t.around([(-CELLA, LINE - DEPTH), (CELLA, LINE - DEPTH), (CELLA, LINE_BACK + DEPTH), (-CELLA, LINE_BACK + DEPTH)], FLOOR, GABLE)
+    for z in [LINE, LINE_BACK] {
+        for k in 0..8u32 {
+            let round: Vec<(f32, f32)> = []
+            for j in 0..8u32 { let (s, c) = std.f32.sin_cos(j.to_f32() * 0.785398); round.push(((k.to_f32() - 3.5) * SPACING + s * 0.88, z + c * 0.88)) }
+            t.around(round.view_of(), FLOOR, TOP)
+        }
+    }
+    // (Not a building's roof: whoever comes back to the porch is left there, Player.place.)
+    t.quad(v3(-WIDE, GABLE, top), v3(WIDE, GABLE, top), v3(WIDE, GABLE, back), v3(-WIDE, GABLE, back), stone)
+    engine.Solid.of(SOLID + 1, HALL_AT.x - 250.0, HALL_AT.z - 250.0, t.all)
+}
+
+// ---- Those on the steps ----
+
+/// Someone there: x, the step (18: the porch), the way they face, sitting or not, taking a picture or not.
+@derive(Copy)
+struct Guest { x: f32, step: f32, yaw: f32, sits: bool = false, camera: bool = false, key: u32 }
+const GUESTS: [Guest; 9] = [
+    Guest { x: -8.3, step: 8.0, yaw: 0.10, sits: true, key: 211 }, Guest { x: -7.55, step: 8.0, yaw: -0.25, sits: true, key: 58 },
+    Guest { x: 4.6, step: 11.0, yaw: -0.15, sits: true, key: 332 }, Guest { x: 11.2, step: 13.0, yaw: -0.3, sits: true, key: 77 },
+    Guest { x: 11.9, step: 13.0, yaw: -0.5, sits: true, key: 419 }, Guest { x: -4.2, step: 18.0, yaw: -0.55, camera: true, key: 91 },
+    Guest { x: 7.4, step: 18.0, yaw: -0.9, key: 140 }, Guest { x: 1.3, step: -1.0, yaw: 3.35, camera: true, key: 14 }, Guest { x: 2.2, step: -1.0, yaw: 2.9, key: 263 }]
+
+/// Puts them there, before the crowd is sent (people_cast.blood).
+pub fn Broad.folk(b: Broad, r: engine.Renderer, world: engine.World, mut crowd: people.People, cam: engine.Camera) {
+    if !b.solid || std.f64.hypot(cam.x - HALL_AT.x, cam.z - HALL_AT.z) > 110.0 { return }
+    let t = r.time.to_f32()
+    for k in 0..(if r.tier.level == 0 { 5u64 } else { GUESTS.len() }) {
+        let g = GUESTS[k]
+        let z = if g.step < 0.0 { FOOT + 2.6 } else if g.step > 17.5 { LINE + 1.4 } else { FOOT - (g.step - 1.0) * TREAD }
+        // (Seated, the pose has its feet 45 cm under the seat.)
+        let at = HALL_AT.at(g.x, if g.step < 0.0 { 0.0 } else { g.step * RISE - (if g.sits { 0.47 } else { 0.0 }) }, z)
+        if g.step < 0.0 { at.y = ground(world, at) }
+        let look = people.Outfit { hold: if g.camera { 1 } else { 0 }, bag: if g.sits || g.camera { 0 } else { 1 }, scale: 0.95, ..people.Outfit.of(g.key) }
+        let pose: Option<figure.Pose> = .None
+        if crowd.rig.ready() && crowd.due(at, cam, r.frame) { pose = .Some(g.pose(crowd.rig, t + k.to_f32() * 7.3)) }
+        crowd.act(r, cam, at, HALL_AT.yaw + g.yaw, look, move pose)
+    }
+}
+fn Guest.pose(g: Guest, r: figure.Rig, t: f32) -> figure.Pose {
+    if g.sits {
+        let pose = r.pose(figure.SIT_TALK, t)
+        let hips = r.joint(pose, figure.HIPS).p
+        for side in 0..2u64 {
+            let s = if side == 0 { 1.0f32 } else { -1.0 }
+            // Feet two steps down, hands together over the knees.
+            r.reach(mut pose, if side == 0 { figure.LEG_L } else { figure.LEG_R }, v3(s * 0.12, 0.215, hips.z + 0.77), v3(s * 0.15, 1.0, 0.6))
+            r.reach(mut pose, if side == 0 { figure.ARM_L } else { figure.ARM_R }, v3(s * 0.05, hips.y + 0.15 + 0.008 * std.f32.sin(t * 0.7), hips.z + 0.27), v3(s * 0.9, -0.6, -0.6))
+            let foot = if side == 0 { figure.FOOT_L } else { figure.FOOT_R }
+            r.set_turn(mut pose, foot, math.Quat.from_rotation_y(s * 0.15).mul(r.rest_turn(foot)))
+        }
+        return pose
+    }
+    let pose = people.standing(r, t)
+    if g.camera {
+        // Both hands up before the face, now and then lowered to look.
+        let up = std.f32.smoothstep(0.10, 0.18, std.f32.rem_euclid(t / 11.0, 1.0)) * (1.0 - std.f32.smoothstep(0.80, 0.88, std.f32.rem_euclid(t / 11.0, 1.0)))
+        for side in 0..2u64 {
+            let s = if side == 0 { 1.0f32 } else { -1.0 }
+            let arm = if side == 0 { figure.ARM_L } else { figure.ARM_R }
+            r.reach(mut pose, arm, v3(s * 0.075, 1.18 + 0.36 * up, 0.33 + 0.03 * up), v3(s * 0.8, -1.0, -0.4))
+            if side == 0 { r.set_turn(mut pose, arm + 2, math.Quat.from_rotation_y(-1.57).mul(r.rest_turn(arm + 2))) }
+        }
+        r.set_turn(mut pose, figure.HEAD, math.Quat.from_rotation_x(0.35 - 0.50 * up).mul(r.rest_turn(figure.HEAD)))
+    } else { r.set_turn(mut pose, figure.HEAD, math.Quat.from_rotation_y(0.35 * std.f32.sin(t * 0.31)).mul(math.Quat.from_rotation_x(-0.12)).mul(r.rest_turn(figure.HEAD))) }
+    pose
+}

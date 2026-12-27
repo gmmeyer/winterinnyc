@@ -220,6 +220,10 @@ the block with others', so its `CUTS` go by the building's number too. `CLOSED` 
 plowed banks there under the ground, `places.off_the_ice` leaves parked cars out, `traffic.blood` drives none in, and `ground.wgsl` (`by_exchange`, the
 same numbers) lays them in stone.
 
+`broad_hall.blood` is Federal Hall across Wall Street, in the same sets with a space of its own (`HALL_AT`; z out to Wall Street): the temple, the
+steps and porch one can walk up, what's solid of them, and the people sitting and taking pictures there (`GUESTS`). Its bronze Washington is
+`tools/winter/washington.py`, carved with the rest; run it with a file name's start for pictures of him alone.
+
 ## Street furniture
 
 - `props.blood` places what stands on sidewalks and roofs (prop types 3 to 26 but trees), a set per kind; `props_shapes.blood` is the

@@ -143,10 +143,11 @@ fn flag(mut m: engine.Mesh, x: f32, side: f32, k: u32) {
     let tip = foot.add(way.scale(long))
     rod(mut m, foot, tip, 0.055, 10, [0.86, 0.86, 0.84, 1.0], PAINTED)
     turned(mut m, tip.add(v3(0.0, -0.02, 0.0)), [(0.0, 0.0), (0.09, 0.05), (0.11, 0.11), (0.08, 0.18), (0.0, 0.22)], 12, GOLD, GILT)
-    // The cloth: its hoist along the pole, the fly hanging down from it, gathered in folds.
-    let (hoist, fly) = if k == 1 { (2.3f32, 3.9f32) } else { (1.9f32, 3.2f32) }
+    if k == 1 { cloth(mut m, tip, way, v3(0.0, -1.0, 0.0), 2.3, 3.9, 0.0, x) } else { cloth(mut m, tip, way, v3(side * 0.03, -1.0, 0.0), 1.9, 3.2, 1.0, x) }
+}
+/// A flag's cloth: its hoist down the pole from the tip (the pole goes `way`), the fly falling `fall`, gathered in folds. whose: broad_stone.wgsl.
+fn cloth(mut m: engine.Mesh, tip: math.Vec3, way: math.Vec3, fall: math.Vec3, hoist: f32, fly: f32, whose: f32, x: f32) {
     let (nu, nv) = (22u32, 8u32)
-    let whose: f32 = if k == 1 { 0.0 } else { 1.0 }
     let point: Vec<math.Vec3> = []
     for j in 0..=nv {
         for i in 0..=nu {
@@ -155,7 +156,10 @@ fn flag(mut m: engine.Mesh, x: f32, side: f32, k: u32) {
             let from = tip.sub(way.scale(0.12 + (1.0 - v) * hoist))
             let gather = std.f32.smoothstep(0.0, 1.0, u) * 0.42
             let fold = std.f32.sin(v * 10.5 + u * 1.7 + x) * (0.05 + 0.20 * u)
-            point.push(v3(from.x + fold + side * 0.10 * u, from.y - u * fly * (1.0 - 0.06 * v), from.z + (tip.z - 0.6 - from.z) * gather + std.f32.cos(v * 10.5 + x) * 0.07 * u))
+            let down = fall.scale(u * fly * (1.0 - 0.06 * v))
+            // (On a leaning pole the lower cloth slides out toward the tip's.)
+            let slide = if way.z > 0.1 { (tip.z - 0.6 - from.z) * gather } else { fold }
+            point.push(from.add(down).add(v3(if way.z > 0.1 { fold } else { 0.0 }, 0.0, slide + std.f32.cos(v * 10.5 + x) * 0.07 * u)))
         }
     }
     for face in [1.0f32, -1.0] {

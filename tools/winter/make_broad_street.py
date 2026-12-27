@@ -11,6 +11,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sdf import Clay, V, unit, frame, person as body
+from washington import washington
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../web/public/broad")
 
@@ -376,7 +377,7 @@ def rinceau():
     c.d[[0, -1]] = np.minimum(c.d[[0, -1]], c.band)
     return c, 3000
 
-ORNAMENT = dict(capital=capital, pilaster_capital=pilaster_capital, bracket=bracket, keystone=keystone, lion=lion, swag=swag, rinceau=rinceau)
+ORNAMENT = dict(capital=capital, pilaster_capital=pilaster_capital, bracket=bracket, keystone=keystone, lion=lion, swag=swag, rinceau=rinceau, washington=washington)
 PARTS = dict(FIGURES, **ORNAMENT)
 
 # Where nobody sees behind it: only what's farther out than this is kept.
