@@ -18,6 +18,8 @@ const DOWN_THERE: f64 = -200.0
 /// The player's seat, on the aisle of the sixth row.
 const SEAT_X: f32 = -4.76
 const SEAT_Z: f32 = 9.50
+/// Where the middle of the stage is from there (Player.yaw).
+const MIDDLE: f32 = -0.31
 /// Where the usher starts down the aisle.
 const TOP_Z: f32 = 21.0
 const PACE: f32 = 1.45
@@ -171,6 +173,12 @@ pub fn Show.update(mut m: Show, mut s: quests.Stage, mut me: player.Player, worl
     }
     // In the seat.
     s.dark = 0.0
+    if m.t < 1.4 && !m.held {
+        // The seat is by the aisle, left of the middle: one settles facing the whole stage.
+        let k = 1.0 - std.f32.exp(-dt * 5.0)
+        me.yaw += (MIDDLE - me.yaw) * k
+        me.pitch += (0.04 - me.pitch) * k
+    }
     me.lead(player.Lead { x: ox + SEAT_X.to_f64(), y: y + floor_at(SEAT_Z).to_f64(), z: oz + SEAT_Z.to_f64(), yaw: 0.0, eye: -0.40, look: 2.4 }, m.body.clone())
     m.play(mut s, dt)
     let c = clock(m.clock)
@@ -271,7 +279,7 @@ fn Show.rehearse(mut m: Show, mut s: quests.Stage, mut me: player.Player, t: f32
     s.begin(quests.SHOW)
     m.hush()
     m.sit()
-    me.yaw = -0.33
+    me.yaw = MIDDLE
     me.pitch = 0.04
     m.held = view >= 100.0
     m.view = (if m.held { view - 100.0 } else { view }).to_u32()

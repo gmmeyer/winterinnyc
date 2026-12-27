@@ -90,7 +90,7 @@ pub fn tile_solid(handle: u64, id: u32, data: [f32]) {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
     defer { std.hot.box_put<Game>(handle, move g) }
     let k = id.to_u64()
-    g.world.solids.push(engine.Solid.new(id, g.world.tiles[k].x, g.world.tiles[k].z, data))
+    g.world.add_solid(engine.Solid.new(id, g.world.tiles[k].x, g.world.tiles[k].z, data))
 }
 @export("file_ready")
 pub fn file_ready(handle: u64, id: u32, data: [u8]) needs { engine.Host } {
@@ -108,6 +108,11 @@ pub fn file_ready(handle: u64, id: u32, data: [u8]) needs { engine.Host } {
 
 /// The city's moving things and lights, on a frame out of doors.
 fn Game.streets(mut g: Game, cam: engine.Camera, light: engine.Light, dt: f32) needs { engine.Host } {
+    if g.me.fly { g.people.meet(cam.x, cam.y - 1.66, cam.z, 0.0, 0.0) } else {
+        let (fx, fz) = bike.ahead(g.me.ride.yaw)
+        let reach: f32 = if g.me.on_bike { 0.5 } else { 0.0 }
+        g.people.meet(g.me.x, g.me.y, g.me.z, fx * reach, fz * reach)
+    }
     g.people.update(mut g.renderer, g.world, cam, g.hour, dt)
     g.lamps.shine(mut g.renderer, cam, light.night)
     g.cars.draw(mut g.renderer, g.traffic, cam, light.night)
@@ -207,17 +212,17 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
 }
 
 /// What the player is doing, for tools/move.mjs: x, y, z, yaw, pitch, speed, grounded, on a bike, surface, foot fall, the bike's lean, skid and grade,
-/// the camera's x, y, z, energy, bank, jolt, landed, the bike's x, y, z, its bell.
+/// the camera's x, y, z, energy, bank, jolt, landed, the bike's x, y, z, its bell, the way it faces.
 @export("game_facts")
 pub fn game_facts(handle: u64, mut out: [f32]) {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
     defer { std.hot.box_put<Game>(handle, move g) }
     let m = g.me
     let f = m.facts
-    let all: [f32; 24] = [m.x.to_f32(), m.y.to_f32(), m.z.to_f32(), m.yaw, m.pitch, f.speed, if f.grounded { 1.0 } else { 0.0 }, if m.on_bike { 1.0 } else { 0.0 }
+    let all: [f32; 25] = [m.x.to_f32(), m.y.to_f32(), m.z.to_f32(), m.yaw, m.pitch, f.speed, if f.grounded { 1.0 } else { 0.0 }, if m.on_bike { 1.0 } else { 0.0 }
         f.surface.to_f32(), f.foot_fall.to_f32(), m.ride.lean, m.ride.skid, m.ride.grade, m.cam.x.to_f32(), m.cam.y.to_f32(), m.cam.z.to_f32()
-        1.0 - f.breath, f.bank, f.jolt, f.landed, m.ride.x.to_f32(), m.ride.y.to_f32(), m.ride.z.to_f32(), if f.bell { 1.0 } else { 0.0 }]
-    for k in 0..std.num.min(out.len(), 24) { out[k] = all[k] }
+        1.0 - f.breath, f.bank, f.jolt, f.landed, m.ride.x.to_f32(), m.ride.y.to_f32(), m.ride.z.to_f32(), if f.bell { 1.0 } else { 0.0 }, m.ride.yaw]
+    for k in 0..std.num.min(out.len(), 25) { out[k] = all[k] }
 }
 
 /// How far something solid stands from a point, along the ground, up to far (for tools/move.mjs).
@@ -228,7 +233,7 @@ pub fn game_ray(handle: u64, x: f32, y: f32, z: f32, dx: f32, dz: f32, far: f32)
     g.world.ray(x.to_f64(), y, z.to_f64(), math.Vec3.new(dx, 0.0, dz), far)
 }
 
-/// The cars (what 0) or people (1) within `radius` of the player, for tools/move.mjs: x, z, yaw, half width, half length, speed
+/// The cars (what 0), people (1) or street furniture (2) within `radius` of the player, for tools/move.mjs: x, z, yaw, half width, half length, speed
 /// of each. Returns how many.
 @export("game_near")
 pub fn game_near(handle: u64, what: u32, radius: f32, mut out: [f32]) -> u32 {
@@ -240,6 +245,15 @@ pub fn game_near(handle: u64, what: u32, radius: f32, mut out: [f32]) -> u32 {
         for c in g.traffic.near(g.me.x, g.me.z, radius) {
             if (n + 1) * 6 > out.len() { break }
             put = [c.x, c.z, c.yaw, c.half_width, c.half_length, std.f32.hypot(c.vx, c.vz)]
+            for k in 0..6u64 { out[n * 6 + k] = put[k] }
+            n += 1
+        }
+    } else if what == 2 {
+        for o in g.me.near {
+            if (n + 1) * 6 > out.len() { break }
+            let (dx, dz) = ((o.x - g.me.x).to_f32(), (o.z - g.me.z).to_f32())
+            if std.f32.hypot(dx, dz) > radius + o.half_x + o.half_z { continue }
+            put = [o.x.to_f32(), o.z.to_f32(), o.yaw, o.half_x, o.half_z, 0.0]
             for k in 0..6u64 { out[n * 6 + k] = put[k] }
             n += 1
         }
