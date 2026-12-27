@@ -228,6 +228,7 @@ The fountain, the terrace, the arcade and the stairs to the Mall, at 1236.75, -1
 - The bronze is sculpted by code: `tools/bethesda/make.py` (its header has the command) writes `public/bethesda/near.bin` and `far.bin`,
   loaded within 650 m. Phones do without `near.bin`.
 - `node tools/move.mjs bethesda` walks and rides all over it.
+- `bethesda_washington.blood` is Washington Square's fountain, on the arch's line, of the same `Build` and paint (`node tools/move.mjs washington`).
 
 ## Street furniture
 

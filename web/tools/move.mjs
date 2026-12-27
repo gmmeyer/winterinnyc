@@ -398,6 +398,18 @@ const parts = {
       await p.close()
     })
   },
+  /// Washington Square's fountain: over its rim, across the snow in it, out on the other side.
+  async washington(ok) {
+    await each(rates, async fps => {
+      const [x, z] = [-1007.79, 3018.03], [dx, dz] = [-Math.sin(32.46 * Math.PI / 180), Math.cos(32.46 * Math.PI / 180)], at = d => [x + dx * d, z + dz * d]
+      const out = s => (s.x - x) * dx + (s.z - z) * dz, yaw = Math.atan2(dx, dz) * 180 / Math.PI + 11
+      const p = await open(`at=${at(15)[0]},11,${at(15)[1]},${yaw},0&walk`)
+      await p.to(...at(15), yaw, fps)
+      const r = await p.run({ fps, seconds: 21, keys: ['W'], look: yaw, walls: true, keep: 4 }), high = Math.max(...r.log.map(s => s.y))
+      ok(`${fps} fps: over the rim and across`, out(r.to) < -13 && r.walls === 0 && high > 8.9 && high < 9.1 && r.minY > 8 && r.air < 0.5, `to ${n(out(r.to))} m past the middle, highest ${n(high)} m, lowest ${n(r.minY)} m, ${n(r.air)} s in the air, through ${r.walls} walls`)
+      await p.close()
+    })
+  },
   async bike(ok) {
     await each([20, ...rates], async fps => {
       const p = await open(`at=-133.2,14,1445.5,${north},0&walk`), say = t => `${fps} fps: ${t}`

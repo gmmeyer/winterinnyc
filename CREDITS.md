@@ -253,7 +253,8 @@ Each file's Commons page is in `tools/reference/views.json` (`photo.page`).
   Jacob Wrey Mould, all in the public domain.
 - Where things stand: OpenStreetMap and the city data above. Sizes: read off photos, and NYC Parks' pages on the fountain.
 - Looked at while modelling, not copied: photos of Wikimedia Commons' categories Bethesda Fountain, Bethesda Terrace and Bethesda
-  Terrace Arcade, by their contributors under the licenses given there.
+  Terrace Arcade, and of Washington Square Park, by their contributors under the licenses given there.
+- Washington Square's fountain (`web/blood/bethesda_washington.blood`) is made the same way; its place and size are OpenStreetMap's.
 
 ## The winter web game's holiday show
 

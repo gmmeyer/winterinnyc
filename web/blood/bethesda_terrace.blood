@@ -377,7 +377,7 @@ fn hall(mut b: Build) {
     // Lamps hang from the beams.
     for q in HALL_LAMPS {
         b.box(v3(q.0 - 0.02, CEILING - 0.62, q.1 - 0.02), v3(q.0 + 0.02, CEILING - 0.1, q.1 + 0.02), IRON)
-        b.lathe(v3(q.0, CEILING - 0.94, q.1), [(0.03, 0.0), (0.10, 0.04), (0.135, 0.14), (0.10, 0.26), (0.05, 0.32), (0.02, 0.34)], 10, 0.0, Paint { color: [1.0, 0.86, 0.62], tag: T_LAMP, snow: 0.0 }, true)
+        b.lathe(v3(q.0, CEILING - 0.94, q.1), [(0.03, 0.0), (0.10, 0.04), (0.135, 0.14), (0.10, 0.26), (0.05, 0.32), (0.02, 0.34)], if b.fine { 18u32 } else { 8u32 }, 0.0, Paint { color: [1.0, 0.86, 0.62], tag: T_LAMP, snow: 0.0 }, true)
     }
 }
 /// (x, z) of the lamps under the ceiling and in the passage.

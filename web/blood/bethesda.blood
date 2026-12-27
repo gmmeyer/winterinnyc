@@ -26,6 +26,8 @@ pub struct Bethesda {
     bronze: bool = false
     triangles: Vec<([math.Vec3; 3], u32)>
     folk: Folk
+    square: Washington = Washington {}
+    painted: bool = false
 }
 pub fn Bethesda.new() -> Bethesda { Bethesda { near: [], far: [], triangles: [], folk: Folk.new() } }
 
@@ -68,10 +70,15 @@ fn standing(y: f32) -> Vec<f32> {
     engine.Inst.standing(place(v3(0.0, y, 0.0)), YAW).push_to(mut out)
     out
 }
+fn Bethesda.paint(mut b: Bethesda, mut r: engine.Renderer) needs { engine.Host } {
+    if b.painted { return }
+    b.painted = true
+    b.material = r.material_sharing("bethesda", "'city_patterns',", engine.MaterialOptions { two_sided: false })
+}
 fn Bethesda.build(mut b: Bethesda, mut r: engine.Renderer) needs { engine.Host } {
     b.built = true
     let phone = r.tier.level == 0
-    b.material = r.material_sharing("bethesda", "'city_patterns',", engine.MaterialOptions { two_sided: false })
+    b.paint(mut r)
     let pieces = Pieces { rails: [], piers: [[], [], [], []], seed: 0.0 }
     let near = terrace(!phone, mut pieces)
     let aside = Pieces { rails: [], piers: [[], [], [], []], seed: 0.0 }
@@ -102,6 +109,7 @@ fn Bethesda.build(mut b: Bethesda, mut r: engine.Renderer) needs { engine.Host }
 const MAST: (f32, f32) = (17.6, -20.6)
 
 pub fn Bethesda.update(mut b: Bethesda, mut r: engine.Renderer, mut world: engine.World, cam: engine.Camera, night: f32) needs { engine.Host } {
+    b.washington_update(mut r, mut world, cam)
     let (dx, dz) = (cam.x - unpack.BETHESDA_X, cam.z - unpack.BETHESDA_Z)
     let away = std.f64.sqrt(dx * dx + dz * dz)
     if away > FAR.to_f64() { return }
@@ -122,7 +130,7 @@ pub fn Bethesda.update(mut b: Bethesda, mut r: engine.Renderer, mut world: engin
     }
     if !b.solid && away < 420.0 {
         b.solid = true
-        world.add_solid(solid_of(b.triangles))
+        world.add_solid(solid_of(b.triangles, SOLID, unpack.BETHESDA_X, PLAZA_Y, unpack.BETHESDA_Z, YAW))
     }
     if away < 170.0 {
         // The hall's lamps are lit by day too.
@@ -142,8 +150,9 @@ pub fn Bethesda.update(mut b: Bethesda, mut r: engine.Renderer, mut world: engin
 }
 
 /// Its triangles as the world keeps a tile's (see unpack.sort_solid): counted, sorted into squares, no snowbanks.
-fn solid_of(all: Vec<([math.Vec3; 3], u32)>) -> engine.Solid {
-    let (ox, oz) = (unpack.BETHESDA_X - 250.0, unpack.BETHESDA_Z - 200.0)
+fn solid_of(all: Vec<([math.Vec3; 3], u32)>, id: u32, x: f64, y: f32, z: f64, yaw: f32) -> engine.Solid {
+    let (ox, oz) = (x - 250.0, z - 200.0)
+    let (sn, cs) = std.f32.sin_cos(-yaw)
     let words: Vec<f32> = [f32.from_bits(all.len().to_u32())]
     let squares = unpack.GRID * unpack.GRID
     let lists: Vec<Vec<u32>> = []
@@ -152,9 +161,8 @@ fn solid_of(all: Vec<([math.Vec3; 3], u32)>) -> engine.Solid {
         let lo = math.Vec2.new(1000.0, 1000.0)
         let hi = math.Vec2.new(-1000.0, -1000.0)
         for c in all[t].0 {
-            let (cs, sn) = (unpack.BETHESDA_C, unpack.BETHESDA_S)
-            let q = v3(250.0 + c.x * cs - c.z * sn, PLAZA_Y + c.y, 200.0 + c.x * sn + c.z * cs)
-            for x in [q.x, q.y, q.z] { words.push(x) }
+            let q = v3(250.0 + c.x * cs - c.z * sn, y + c.y, 200.0 + c.x * sn + c.z * cs)
+            for v in [q.x, q.y, q.z] { words.push(v) }
             lo = lo.min(math.Vec2.new(q.x, q.z))
             hi = hi.max(math.Vec2.new(q.x, q.z))
         }
@@ -169,7 +177,7 @@ fn solid_of(all: Vec<([math.Vec3; 3], u32)>) -> engine.Solid {
     words.push(f32.from_bits(n))
     for l in lists { for t in l { words.push(f32.from_bits(t)) } }
     for _k in 0..squares { words.push(0.0) }
-    engine.Solid.new(SOLID, ox, oz, words.view_of())
+    engine.Solid.new(id, ox, oz, words.view_of())
 }
 
 /// Lamp posts and benches as they stand (x, y, z, the way they face): the city's own records have them in the basin and in the stairs.
@@ -179,6 +187,11 @@ const BENCHES: [(f32, f32, f32, f32); 14] = [(-22.6, 0.0, -18.6, 90.0), (-22.6, 
 /// A tile's props with the terrace cleared of what the city's records and the woods have on it, and its own lamps and benches put there.
 pub fn furnish(t: engine.TileInfo, move data: Vec<f32>) -> Vec<f32> {
     let size = engine.TILE_SIZE[t.lod.to_u64()].to_f64()
+    if WASH_X > t.x && WASH_X < t.x + size && WASH_Z > t.z && WASH_Z < t.z + size {
+        let out: Vec<f32> = Vec.with_capacity<f32>(data.len())
+        for q in 0..data.len() / 10 { if !in_washington(t.x + data[q * 10].to_f64(), t.z + data[q * 10 + 2].to_f64(), 0.8) { for j in 0..10u64 { out.push(data[q * 10 + j]) } } }
+        return out
+    }
     if unpack.BETHESDA_X < t.x || unpack.BETHESDA_X > t.x + size || unpack.BETHESDA_Z < t.z || unpack.BETHESDA_Z > t.z + size { return data }
     let out: Vec<f32> = Vec.with_capacity<f32>(data.len())
     let (lamp, bench) = (data.len(), data.len())
