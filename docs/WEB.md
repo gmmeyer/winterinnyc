@@ -257,3 +257,6 @@ is a point beside it.
 
 `web/deploy.sh` builds and uploads the page, the packed city and the credits to https://www.winterinnyc.com (Cloudflare, only
 files; `web/wrangler.jsonc`); `--dry-run` uploads nothing. It's apart from nycheroes.party's own Worker. Only when asked.
+
+The list of places to go (`web/host/where.ts`): each puts one in sight of the thing itself. After changing it, `URL=... node tools/places.mjs OUTDIR` goes to every
+one by its button and takes a picture; look at them.
