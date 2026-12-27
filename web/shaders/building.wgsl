@@ -615,7 +615,21 @@ fn door(d: Face, stone: Surface, p: vec2f, lobby: bool) -> Surface {
   var wood = plain(mix(vec3f(0.017,0.029,0.027),vec3f(0.125,0.043,0.016),d.seed)*(1.0+panel*0.52-seam*0.72),d.n,0.38);
   var pane = plain(vec3f(0.023,0.034,0.039),d.n,0.061);
   pane.kind = K_GLASS;
-  pane.glow = vec3f(1,0.59,0.23)*(0.025+F.sun_color.w*0.215)*(0.45+0.54*sat(y/2.6));
+  // The hall behind: one ceiling lamp, its walls and floor falling off from it, an inner door. Many have a curtain.
+  let deep = 1.7+0.9*fract(d.seed*37.0);
+  let hall = vec2f(1.15,2.62);
+  let reach = vec2f((hall.x-sign(-d.eye.x)*p.x)/max(abs(d.eye.x),1e-3),select(p.y,hall.y-p.y,d.eye.y<0.0)/max(abs(d.eye.y),1e-3));
+  let far = max(0.0,min(deep,min(reach.x,reach.y)));
+  let at = vec3f(p-d.eye*far,far);
+  let bulb = at-vec3f(0,2.45,0.6*deep);
+  var lit = 0.16+1.05/(1.0+2.6*dot(bulb,bulb));
+  let end = step(deep-0.001,far);
+  let inner = abs(at.x-0.22*(fract(d.seed*91.0)-0.5));
+  lit *= 1.0-end*0.66*band(inner,-1.0,0.43,d.fp.x*2.0)*band(at.y,-1.0,2.04,d.fp.y*2.0);
+  lit *= mix(1.0,0.42,step(at.y,0.02))*(1.0-0.42*(1.0-end)*step(at.y,0.95));
+  let curtain = step(0.52,fract(d.seed*53.0))*step(y,2.2);
+  lit = mix(lit,0.36+0.09*sin(p.x*83.0)*visible(0.08,d.px)+0.20*sat(y/2.2),curtain*0.86);
+  pane.glow = vec3f(1,0.59,0.23)*(0.025+F.sun_color.w*0.215)*mix(0.72,lit*1.35,visible(0.5,d.px));
   wood = coat(wood,pane,glass);
   let handle = band(leaf,0.052,0.084,d.fp.x)*band(y,0.84,1.27,d.fp.y);
   var brass = plain(vec3f(0.69,0.41,0.12),d.n,0.23); brass.metal = 0.83;

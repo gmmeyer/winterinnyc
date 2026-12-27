@@ -49,7 +49,8 @@ fn surface(v: V) -> Surface {
     push += small.out * 0.65 * much; crack = max(crack, small.crease * much * 0.45); tone = mix(tone, small.own, 0.3 * much);
   }
   push += (vec3f(grain, coarse, solid_noise(p * 46.0 + 31.0)) - 0.5) * vec3f(0.5, 0.2, 0.5) * near_grain;
-  crack *= 1.0 - fresh * 0.7;
+  // On top the last snow has filled the creases.
+  crack *= (1.0 - fresh * 0.7) * (1.0 - 0.75 * smoothstep(0.72, 0.95, flat_n.y));
   var n = normalize(flat_n + (push - flat_n * dot(push, flat_n)) * (1.0 - 0.45 * fresh));
 
   // Spray from the wheels grays the street side, most of all low down, in the creases and in some lumps thrown up whole.

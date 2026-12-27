@@ -990,6 +990,8 @@ pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, m
         at.z = std.f64.lerp(at.z, b.z, k.to_f64())
         turn = turn.nlerp(b.turn(), k)
     }
+    // Looking back over the shoulder, one would see into the coat from where its scarf and head are left out.
+    if own && k > 0.5 && std.f32.abs(turn_to(p.shown_ride.yaw, p.yaw)) > 1.35 { return }
     body(mut crowd, pose, math.Vec3.new(at.x.to_f32(), at.y.to_f32(), at.z.to_f32()), turn, SIZE, own)
 }
 
