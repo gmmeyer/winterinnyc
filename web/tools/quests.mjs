@@ -291,6 +291,7 @@ async function skating(me, name) {
   // Off by oneself first.
   await me.turn(-0.35); await me.push('W'); await sleep(1900)
   let p = await me.at(); check(p.speed > 1.2 && p.speed < 6.3, `${name}: pushes off: ${p.speed.toFixed(1)} m/s`); await me.picture('04_skating')
+  const sounds = await me.page.evaluate(() => winter.sound.report().playing.join(' ')); check(sounds.includes('skate_glide') && sounds.includes('skate_waltz'), `${name}: blades hiss, and the waltz plays`)
   await me.push('S'); await sleep(1500); await me.push(''); p = await me.at(); check(p.speed < 0.4, `${name}: stops`)
   if (name === 'skate-leave') {
     await me.leave()
