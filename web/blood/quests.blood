@@ -15,7 +15,8 @@ namespace quests
 pub const NONE: u64 = 99
 // A line per quest: its number, which is also its place in the list.
 pub const MARKET: u64 = 0
-const COUNT: u64 = 1
+pub const SKATING: u64 = 1
+const COUNT: u64 = 2
 
 /// What the page's list says of a quest. id: a short word, never changed (progress is saved under it). x, z, yaw (degrees, as
 /// Player.yaw): where one arrives, facing what there is to do. No `|` or `=` in any text that goes to the page.
@@ -41,6 +42,12 @@ pub struct Stage {
     pub moving: bool
     /// The use key is held down.
     pub using: bool
+    /// Which way (ahead and to the right, -1..1, keys or stick) and whether in a hurry (Shift, Run).
+    pub ahead: f32
+    pub aside: f32
+    pub hurry: bool
+    /// Nobody is in the way (tools/move.mjs).
+    pub alone: bool
     pressed: bool
     used: bool
     ask: str
@@ -63,7 +70,7 @@ pub struct Stage {
     listed: bool
 }
 pub fn Stage.new() -> Stage {
-    Stage { active: NONE, time: 0.0, dt: 0.0, riding: false, using: false, pressed: false, used: false, ask: "", ask_use: "", shown: "", shown_use: "", goal: "", goal_shown: ""
+    Stage { active: NONE, time: 0.0, dt: 0.0, riding: false, using: false, ahead: 0.0, aside: 0.0, hurry: false, alone: false, pressed: false, used: false, ask: "", ask_use: "", shown: "", shown_use: "", goal: "", goal_shown: ""
         hide_goal: false, lines: [], left: 0.0, told: false, fresh: false, moving: false, shot: Shot { x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, shot_for: 0.0, shot_k: 0.0, saved: [], ear: engine.Camera {}, listed: false }
 }
 
@@ -199,21 +206,22 @@ pub struct Quests {
     pub stage: Stage
     // A line per quest.
     market: market.Market
+    skating: skating.Skating
 }
-pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new() } }
+pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new() } }
 
 fn Quests.card(k: u64) -> Card {
     // A line per quest.
-    match k { _ => market.Market.card() }
+    match k { SKATING => skating.Skating.card(), _ => market.Market.card() }
 }
 fn Quests.progress(q: Quests, k: u64) -> str {
     // A line per quest.
-    match k { _ => q.market.progress() }
+    match k { SKATING => q.skating.progress(), _ => q.market.progress() }
 }
 fn Quests.leave(mut q: Quests, k: u64, mut me: player.Player) needs { engine.Host } {
     if q.stage.active == k { q.stage.end() }
     // A line per quest.
-    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, _ => {} }
+    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, SKATING => { q.skating.leave(mut q.stage, mut me) }, _ => {} }
     q.stage.hush()
     q.stage.no_note()
     q.stage.shot_for = 0.0
@@ -246,6 +254,8 @@ pub fn Quests.kept(mut q: Quests, data: [u8]) {
     // A line per quest.
     let was = q.stage.kept("market")
     q.market.load(mut q.stage, was.view_of())
+    let was = q.stage.kept("skating")
+    q.skating.load(mut q.stage, was.view_of())
 }
 
 /// Before the player moves: E and Q go to whoever has asked for them.
@@ -258,6 +268,9 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     q.stage.pressed = act && q.stage.shown != "" && !me.on_bike
     q.stage.used = input.hit('Q') && q.stage.shown_use != ""
     q.stage.using = input.held('Q')
+    q.stage.ahead = std.f32.clamp(input.stick_y + (if input.held('W') { 1.0f32 } else { 0.0 }) - (if input.held('S') { 1.0f32 } else { 0.0 }), -1.0, 1.0)
+    q.stage.aside = std.f32.clamp(input.stick_x + (if input.held('D') { 1.0f32 } else { 0.0 }) - (if input.held('A') { 1.0f32 } else { 0.0 }), -1.0, 1.0)
+    q.stage.hurry = input.held(16)
     q.stage.moving = input.held('W') || input.held('A') || input.held('S') || input.held('D') || std.f32.abs(input.stick_x) + std.f32.abs(input.stick_y) > 0.2
     if q.stage.pressed { input.take('E') }
     else if act && !me.on_bike && !q.stage.quiet() {
@@ -271,6 +284,7 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     if input.hit('X') && active != NONE { q.leave(active, mut me) }
     // A line per quest.
     q.market.update(mut q.stage, mut me, world, places)
+    q.skating.update(mut q.stage, mut me, world)
     if active != q.stage.active && active != NONE && q.stage.active != NONE {
         let now = q.stage.active
         q.leave(active, mut me)
@@ -305,6 +319,12 @@ pub fn Quests.draw(mut q: Quests, mut r: engine.Renderer, world: engine.World, m
     crowd.begin_cast()
     // A line per quest.
     q.market.draw(mut q.stage, mut r, world, mut crowd, me, places, night)
+    q.skating.draw(mut q.stage, mut r, mut crowd, me, night)
+}
+/// What quests put in a walker's way.
+pub fn Quests.near(q: Quests, mut things: Vec<player.Obstacle>) {
+    // A line per quest with anything solid.
+    q.skating.near(mut things)
 }
 
 /// Tells the page what changed.

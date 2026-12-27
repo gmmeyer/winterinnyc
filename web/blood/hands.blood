@@ -59,6 +59,12 @@ pub struct Lead {
     pub surface: u32 = ICE
     /// How far one can look to either side of the body (radians).
     pub look: f32 = 10.0
+    /// The first person's head leans this far (radians, left positive): into a turn.
+    pub roll: f32 = 0.0
+    /// How much farther back the view from behind is (m).
+    pub far: f32 = 0.0
+    /// Skates on the feet in place of shoes (who leads draws them).
+    pub skates: bool = false
 }
 pub struct Led { pub on: bool = false, by: Lead = Lead { x: 0.0, y: 0.0, z: 0.0, yaw: 0.0 }, pose: Option<figure.Pose> = .None }
 

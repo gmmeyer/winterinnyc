@@ -21,6 +21,7 @@ fn deform(i: VIn, inst: Inst, time: f32, before: bool) -> Local {
     case 21u: { chosen = hold == 1u; }
     case 22u, 23u: { chosen = hold == 2u; }
     case 24u, 25u: { chosen = cut == 1u; }
+    case 13u, 14u, 28u: { chosen = (flags & 4096u) == 0u; }
     case 30u: { chosen = (flags & 1024u) != 0u; }
     default: {}
   }

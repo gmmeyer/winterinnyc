@@ -23,6 +23,8 @@ pub struct Outfit {
     pub seed: f32 = 0.32
     pub scale: f32 = 1.0
     pub width: f32 = 1.0
+    /// On skates, which someone else draws: no shoes.
+    pub skates: bool = false
 }
 
 @overflow(wrap)
@@ -71,6 +73,10 @@ pub struct People {
     pub cast: Vec<math.Vec3> = []
     cast_fog: Vec<f32> = []
     cast_at: u64 = 0
+    /// Whom the rinks' skaters go round and give way to: x, z, and how fast (a quest's skaters; skating.blood sets it).
+    pub on_ice: Vec<[f32; 4]> = []
+    /// How near the camera they have skates drawn for them (m; skating.blood).
+    pub skates: f32 = 0.0
 }
 pub fn People.new(r: engine.Renderer) -> People needs { engine.Host } {
     let skins = figure.Skins.new(if r.tier.level == 0 { 40 + CAST_PHONE } else { 136 + CAST })
@@ -133,7 +139,7 @@ pub fn People.dress(mut p: People, slot: u64, pos: math.Vec3, yaw: f32, outfit: 
 pub fn People.dress_turned(mut p: People, slot: u64, pos: math.Vec3, turn: math.Quat, outfit: Outfit, own: bool) {
     let i = engine.Inst { pos, turn: [turn.x, turn.y, turn.z, turn.w] }
     let flags = outfit.cut | (outfit.hat << 2) | (outfit.bag << 5) | (outfit.hold << 7) |
-        (if outfit.scarf { 512 } else { 0 }) | (if outfit.beard { 1024 } else { 0 }) | (if own { 2048 } else { 0 })
+        (if outfit.scarf { 512 } else { 0 }) | (if outfit.beard { 1024 } else { 0 }) | (if own { 2048 } else { 0 }) | (if outfit.skates { 4096 } else { 0 })
     i.data = [slot.to_f32(), flags.to_f32(), outfit.coat.to_f32(), outfit.skin.to_f32()]
     i.seed = outfit.seed
     i.scale = outfit.scale
@@ -638,23 +644,108 @@ fn People.rinks(mut p: People, world: engine.World, cam: engine.Camera, phone: b
             let key = mix(k + 411)
             let look = Outfit.of(key)
             look.bag = 0
-            p.folk.push(Citizen { pos: Point { y, ..center }, yaw: 0.0, look, key, block: 0, line: j, action: SKATE,
+            p.folk.push(Citizen { pos: Point { y: y + BLADES * look.scale, ..center }, yaw: 0.0, look, key, block: 0, line: j, action: SKATE,
                 home: 0.54 + (k % 4).to_f32() * 0.145, along: k.to_f32() * 6.283185 / n.to_f32(), speed: 2.8, phase: unit(key ^ 17) })
         }
     }
 }
-fn Citizen.skate(mut a: Citizen, dt: f32) {
+/// Round and round, counterclockwise as at any rink; past `others` on the freer side, slower, and never into them.
+fn Citizen.skate(mut a: Citizen, others: [[f32; 4]], crowd: [Citizen], dt: f32) {
     let rink = RINKS[a.line]
+    // (Which ring one keeps to; `home` is where one is now.)
+    if a.side == 0.0 { a.side = a.home }
+    let (fx, fz) = std.f32.sin_cos(a.yaw)
+    let (s, c) = std.f32.sin_cos(a.along)
+    // Meters from ring to ring, where one is, and the way out.
+    let apart = rink.long * rink.short / std.f32.hypot(rink.short * c, rink.long * s)
+    let (ox, oz) = (-fz, fx)
+    if ox * (a.pos.x - rink.x).to_f32() + oz * (a.pos.z - rink.z).to_f32() < 0.0 {
+        ox = fz
+        oz = -fx
+    }
+    // Those in the way: the nearest and farthest of them outward.
+    let low: f32 = 1000.0
+    let high: f32 = -1000.0
+    let brake: f32 = 1.0
+    for o in others {
+        let dx = o[0] - a.pos.x.to_f32()
+        let dz = o[1] - a.pos.z.to_f32()
+        let ahead = dx * fx + dz * fz
+        let out = dx * ox + dz * oz
+        let closing = std.f32.max(PACE - (o[2] * fx + o[3] * fz), 0.0)
+        if ahead < -0.7 || ahead > 2.2 + closing * 1.7 || std.f32.abs(out) > 2.3 { continue }
+        low = std.f32.min(low, out)
+        high = std.f32.max(high, out)
+        if std.f32.abs(out) < 0.95 && ahead > 0.0 { brake = std.f32.min(brake, std.f32.clamp((ahead - 1.15) / 1.7, 0.0, 1.0)) }
+    }
+    let to = a.side
+    if low < 999.0 {
+        // Stay where that's clear of them; else round them on the nearer side that has the room.
+        let outer = a.home + (high + 1.8) / apart
+        let inner = a.home + (low - 1.8) / apart
+        to = if inner >= a.home || outer <= a.home { a.home }
+            else if inner < 0.34 || outer <= 1.0 && outer - a.home < a.home - inner { outer } else { inner }
+    }
+    // Nor into the back of the next one.
+    for b in crowd {
+        if b.action != SKATE || b.line != a.line || b.key == a.key { continue }
+        let dx = (b.pos.x - a.pos.x).to_f32()
+        let dz = (b.pos.z - a.pos.z).to_f32()
+        let ahead = dx * fx + dz * fz
+        if ahead > 0.05 && ahead < 2.2 && std.f32.abs(dx * ox + dz * oz) < 0.60 && b.speed < a.speed + 0.4 { brake = std.f32.min(brake, std.f32.clamp((ahead - 0.75) / 1.3, 0.0, 1.0)) }
+    }
+    a.home = std.f32.clamp(a.home + std.f32.clamp(to - a.home, -1.6 * dt / apart, 1.6 * dt / apart), 0.34, 1.0)
+    a.speed += (PACE * brake - a.speed) * (1.0 - std.f32.exp(-dt * (if brake < 1.0 { 7.0 } else { 1.4 })))
+    let du = -s * rink.long
+    let dv = c * rink.short
+    let was = a.pos
+    a.along -= dt * a.speed / (a.home * std.f32.sqrt(du * du + dv * dv))
     let (s, c) = std.f32.sin_cos(a.along)
     let u = c * rink.long * a.home
     let v = s * rink.short * a.home
     a.pos.x = rink.x + (u * rink.dx - v * rink.dz).to_f64()
     a.pos.z = rink.z + (u * rink.dz + v * rink.dx).to_f64()
-    let du = -s * rink.long
-    let dv = c * rink.short
-    a.yaw = std.f32.atan2(du * rink.dx - dv * rink.dz, du * rink.dz + dv * rink.dx)
-    a.along += dt * a.speed / (a.home * std.f32.sqrt(du * du + dv * dv))
-    a.phase = std.f32.rem_euclid(a.phase + dt * 0.48, 1.0)
+    for o in others {
+        let near = a.pos.away(o[0].to_f64(), o[1].to_f64())
+        if near < 0.38 && near < was.away(o[0].to_f64(), o[1].to_f64()) {
+            a.pos.x = was.x
+            a.pos.z = was.z
+            a.speed = 0.0
+        }
+    }
+    a.yaw = std.f32.atan2(s * rink.long * rink.dx + c * rink.short * rink.dz, s * rink.long * rink.dz - c * rink.short * rink.dx)
+    a.phase = std.f32.rem_euclid(a.phase + dt * 0.48 * a.speed / PACE, 1.0)
+}
+/// How fast the rinks' skaters go round (m/s).
+const PACE: f32 = 2.8
+/// The rinks' skaters near a point: x, z, and how fast.
+pub fn People.skaters(p: People, x: f64, z: f64, radius: f32) -> Vec<[f32; 4]> {
+    let found: Vec<[f32; 4]> = []
+    for a in p.folk {
+        if a.action != SKATE || a.pos.away(x, z) > radius * radius { continue }
+        let (s, c) = std.f32.sin_cos(a.yaw)
+        found.push([a.pos.x.to_f32(), a.pos.z.to_f32(), s * a.speed, c * a.speed])
+    }
+    found
+}
+
+/// The blades lift a skater this much (m).
+const BLADES: f32 = 0.068
+/// The feet of the rinks' skaters near a point as `posture` will have them after `dt`: ankle, turn, size, and a number of their own.
+pub fn People.skating_feet(p: People, x: f64, z: f64, radius: f32, dt: f32) -> Vec<(math.Vec3, math.Quat, f32, u32)> {
+    let found: Vec<(math.Vec3, math.Quat, f32, u32)> = []
+    for a in p.folk {
+        if a.action != SKATE || a.pos.away(x, z) > radius * radius { continue }
+        let turn = math.Quat.from_rotation_y(a.yaw)
+        let at = a.pos.vec().add(turn.mul_vec3(math.Vec3.new(0.0, 0.0, a.speed * dt)))
+        let sw = std.f32.sin((a.phase + dt * 0.48 * a.speed / PACE) * 6.283185)
+        for s in [1.0f32, -1.0] {
+            let k = std.f32.max(0.0, sw * s)
+            let foot = math.Vec3.new(s * (0.09 + 0.25 * k), 0.106 + 0.056 * k, -0.02 - 0.32 * k)
+            found.push((at.add(turn.mul_vec3(foot.scale(a.look.scale))), turn.mul(math.Quat.from_rotation_y(0.36 * s * k)), a.look.scale, a.key))
+        }
+    }
+    found
 }
 
 /// Advance by actual distance, preserving stride phase at bends and stops.
@@ -728,7 +819,7 @@ fn dodge(mut a: Citizen, line: Segment, other: Point, radius: f32, dt: f32) {
     }
 }
 fn People.move_one(p: People, mut a: Citizen, world: engine.World, cam: engine.Camera, dt: f32, frame: u64) {
-    if a.action == SKATE { a.skate(dt) }
+    if a.action == SKATE { a.skate(p.on_ice.view_of(), p.folk.view_of(), dt) }
     else if a.pace > 0.0 {
         let lanes = p.blocks[a.block].lanes
         let line = lanes[a.line]
@@ -841,6 +932,7 @@ pub fn People.update(mut p: People, mut r: engine.Renderer, world: engine.World,
             }
         }
         p.folk[k].fresh = false
+        if a.action == SKATE && a.distance < p.skates * p.skates { a.look.skates = true }
         p.dress(slot, a.pos.vec(), a.yaw, a.look)
     }
     if fog.len() > 0 {

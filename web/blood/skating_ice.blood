@@ -1,0 +1,391 @@
+/// How an ordinary person skates: pushes from side to side with a long glide after each, edges that carve, a snowplow that at
+/// speed becomes a sideways stop, small pushes backward, a wobble until the feet remember, and a sit-down after a hard hit.
+///
+/// Nothing here knows of the player, the city or the screen: a `Skater` on a `Ring` of boards, in fixed steps, told what's
+/// wanted (`Want`) and who else is there (`Body`). Meters from the rink's middle, x east and z south; yaw as Player.yaw.
+namespace skating
+
+/// Steps a second, as the player's.
+const RATE: f32 = 120.0
+const STEP: f32 = 1.0 / RATE
+/// From the outline the boards stand on (half their width, and half a skater's).
+const ROOM: f32 = 0.41
+/// Between the middles of two people who touch.
+const TOUCH: f32 = 0.60
+/// Easy pushes settle at this (m/s), hard ones at that.
+const EASY: f32 = 3.7
+const HARD: f32 = 5.9
+const BACKWARD: f32 = 1.7
+/// Into the boards, or into someone, faster than this one sits down.
+const HARD_HIT: f32 = 4.0
+const HARD_BUMP: f32 = 3.3
+// A fall: down, sitting there, up again (s).
+const DOWN: f32 = 0.55
+const SITTING: f32 = 1.75
+const UP: f32 = 3.35
+
+@derive(Copy)
+struct Edge { ax: f32, az: f32, dx: f32, dz: f32, long: f32, nx: f32, nz: f32, at: f32 }
+/// The boards: every edge holds everyone on its inner side.
+pub struct Ring { edges: Vec<Edge> }
+
+/// From a rink's plan (places_rinks.blood). A corner that points inward (Wollman has one, 9 cm deep) is left out, so the rest
+/// is convex and inside is simply inside every edge.
+pub fn Ring.of(plan: places.RinkPlan) -> Ring {
+    let (s, c) = std.f32.sin_cos(plan.yaw)
+    let all: Vec<[f32; 2]> = []
+    for p in plan.outline { all.push([c * p[0] + s * p[1], c * p[1] - s * p[0]]) }
+    let n = all.len()
+    // Which way round it goes.
+    let area: f32 = 0.0
+    for k in 0..n {
+        let a = all[k]
+        let b = all[(k + 1) % n]
+        area += a[0] * b[1] - a[1] * b[0]
+    }
+    let kept: Vec<[f32; 2]> = []
+    for k in 0..n {
+        let a = all[(k + n - 1) % n]
+        let b = all[k]
+        let d = all[(k + 1) % n]
+        if ((b[0] - a[0]) * (d[1] - b[1]) - (b[1] - a[1]) * (d[0] - b[0])) * area > 0.0 { kept.push(b) }
+    }
+    let edges: Vec<Edge> = []
+    let m = kept.len()
+    for k in 0..m {
+        let a = kept[k]
+        let b = kept[(k + 1) % m]
+        let long = std.f32.hypot(b[0] - a[0], b[1] - a[1])
+        let dx = (b[0] - a[0]) / long
+        let dz = (b[1] - a[1]) / long
+        let (nx, nz) = if area > 0.0 { (-dz, dx) } else { (dz, -dx) }
+        edges.push(Edge { ax: a[0], az: a[1], dx, dz, long, nx, nz, at: nx * a[0] + nz * a[1] })
+    }
+    Ring { edges }
+}
+/// How far inside the outline a point is (negative: outside), and the way in from the nearest boards.
+pub fn Ring.inside(r: Ring, x: f32, z: f32) -> (f32, f32, f32) {
+    let best = (1.0e9f32, 0.0f32, 0.0f32)
+    for e in r.edges {
+        let d = e.nx * x + e.nz * z - e.at
+        if d < best.0 { best = (d, e.nx, e.nz) }
+    }
+    best
+}
+/// The nearest spot at least `room` inside.
+pub fn Ring.keep(r: Ring, mut x: f32, mut z: f32, room: f32) {
+    for _k in 0..3 {
+        for e in r.edges {
+            let by = room - (e.nx * x + e.nz * z - e.at)
+            if by > 0.0 {
+                x += e.nx * by
+                z += e.nz * by
+            }
+        }
+    }
+}
+
+/// Someone else on the ice.
+@derive(Copy)
+pub struct Body { pub x: f32, pub z: f32, pub vx: f32 = 0.0, pub vz: f32 = 0.0, pub wide: f32 = 0.6 }
+
+/// What the skater is asked to do.
+@derive(Copy)
+pub struct Want {
+    /// Push on (1), or stop and then go backward (-1).
+    pub ahead: f32 = 0.0
+    /// Carve to the left (1) or right (-1).
+    pub left: f32 = 0.0
+    pub hard: bool = false
+    /// Where the eyes are, from where the body goes (left positive): pushing on, one goes where one looks.
+    pub look: f32 = 0.0
+    /// No faster than this (with someone small by the hand).
+    pub most: f32 = 100.0
+    /// Standing, the feet follow a wide turn of the head in small steps.
+    pub shuffle: bool = false
+}
+
+@derive(Copy)
+pub struct Skater {
+    pub x: f32 = 0.0
+    pub z: f32 = 0.0
+    pub yaw: f32 = 0.0
+    /// Along the blades, backward negative; and what a bump left across them.
+    pub speed: f32 = 0.0
+    pub slip_x: f32 = 0.0
+    pub slip_z: f32 = 0.0
+    /// To the left (radians a second).
+    pub turn: f32 = 0.0
+    /// The pushes' rhythm: a cycle is one with each foot, the right pushing first.
+    pub beat: f32 = 0.0
+    // Shown, each eased: pushing, braking, turned sideways to stop (radians), going backward, a hand on the boards.
+    pub push: f32 = 0.0
+    pub brake: f32 = 0.0
+    pub skid: f32 = 0.0
+    pub back: f32 = 0.0
+    pub hold: f32 = 0.0
+    /// Into the rink from the boards nearest, and how far they are.
+    pub in_x: f32 = 0.0
+    pub in_z: f32 = 0.0
+    pub room: f32 = 10.0
+    /// How unsteady, 0..1.
+    pub wobble: f32 = 0.0
+    /// Seconds into a fall (negative: on one's feet).
+    pub down: f32 = -1.0
+    /// Skated so far (m), which steadies one.
+    pub went: f32 = 0.0
+    pub time: f32 = 0.0
+    // What happened since last asked: pushes, the hardest hit (m/s), a fall; and how far the view should come round.
+    pub pushes: u32 = 0
+    pub hit: f32 = 0.0
+    pub fell: bool = false
+    pub came_round: f32 = 0.0
+    still: f32 = 1.0
+    side: f32 = 1.0
+}
+
+fn turn_to(from: f32, to: f32) -> f32 { std.f32.rem_euclid(to - from + 3.1415927, 6.2831853) - 3.1415927 }
+fn toward(from: f32, to: f32, by: f32) -> f32 { from + std.f32.clamp(to - from, -by, by) }
+fn part(x: f32) -> f32 { x - std.f32.floor(x) }
+
+pub fn Skater.velocity(k: Skater) -> (f32, f32) {
+    let (s, c) = std.f32.sin_cos(k.yaw)
+    (-s * k.speed + k.slip_x, -c * k.speed + k.slip_z)
+}
+/// How sure one's feet are, 0..1: a couple of laps.
+pub fn Skater.skill(k: Skater) -> f32 { std.f32.smoothstep(0.0, 260.0, k.went) }
+/// Leaning into the turn (radians, left positive).
+pub fn Skater.lean(k: Skater) -> f32 { std.f32.atan(k.turn * k.speed / 9.81) }
+
+/// One step of STEP seconds.
+pub fn Skater.step(mut k: Skater, ring: Ring, others: [Body], want: Want) {
+    let dt = STEP
+    k.time += dt
+    let up = k.down < 0.0
+    let ahead = if up { std.f32.clamp(want.ahead, -1.0, 1.0) } else { 0.0 }
+    let left = if up { std.f32.clamp(want.left, -1.0, 1.0) } else { 0.0 }
+    let v = std.f32.abs(k.speed)
+    k.still = if v < 0.12 { k.still + dt } else { 0.0 }
+
+    // Pushing, along the blades.
+    let stopping = ahead < -0.1 && k.speed > 0.08 || ahead > 0.1 && k.speed < -0.08
+    let on = ahead > 0.1 && !stopping
+    // (Out of a stop one stands a moment before going backward.)
+    let backing = ahead < -0.1 && !stopping && (k.still > 0.35 || k.speed < -0.02)
+    // Ice, air, and the edges' scrape in a turn.
+    let drag = 0.070 + 0.0046 * v * v + 0.045 * std.f32.abs(k.turn * k.speed) + 0.35 * k.hold
+    let force: f32 = 0.0
+    if on || backing {
+        // The first push comes at once, whichever foot's turn it is.
+        if k.push < 0.05 { k.beat = if k.beat < 0.5 { 0.5 } else { 0.0 } }
+        let quick = std.f32.lerp(1.05, 0.66, std.f32.smoothstep(0.0, 3.0, v)) * (if want.hard && on { 1.22 } else { 1.0 })
+        let was = std.f32.floor(k.beat * 2.0)
+        if k.push < 0.05 { k.pushes += 1 }
+        k.beat += quick * dt
+        if std.f32.floor(k.beat * 2.0) != was { k.pushes += 1 }
+        k.beat = part(k.beat)
+        let f = part(k.beat * 2.0)
+        let pulse = if f < 0.6 { std.f32.sin(f / 0.6 * 3.1415927) } else { 0.0f32 }
+        let share = 0.35 + 0.65 * std.f32.abs(ahead)
+        let top = std.f32.min((if backing { BACKWARD } else if want.hard { HARD } else { EASY }) * share, want.most)
+        let legs: f32 = if backing { 0.8 } else if want.hard { 1.8 } else { 1.35 }
+        if v < top { force = (drag + std.f32.min(legs, (top - v) * 0.9)) * pulse * pulse / 0.3 }
+    }
+    k.push = toward(k.push, if on || backing { 1.0 } else { 0.0 }, dt * 3.2)
+    k.back = toward(k.back, if k.speed < -0.05 && !stopping || backing { 1.0 } else { 0.0 }, dt * 3.0)
+    let way: f32 = if backing { -1.0 } else { 1.0 }
+    k.speed += force * way * dt
+    // Stopping: a snowplow when slow; faster, both blades across.
+    k.brake = toward(k.brake, if stopping { std.f32.abs(ahead) } else { 0.0 }, dt * 5.0)
+    if left != 0.0 { k.side = std.f32.copysign(1.0, left) }
+    let across = if stopping && k.speed > 0.0 { std.f32.smoothstep(2.0, 3.4, v) * 1.2 * k.side } else { 0.0 }
+    k.skid += (across - k.skid) * (1.0 - std.f32.exp(-dt * 7.0))
+    let slow = (drag + k.brake * std.f32.lerp(1.9, 3.6, std.f32.smoothstep(1.8, 3.8, v)) + (if up { 0.0 } else { 1.5 })) * dt
+    k.speed = toward(k.speed, 0.0, slow)
+
+    // Turning: as tight as a lean of 19 degrees allows; standing, on the spot in small steps.
+    let to = left
+    let looked = false
+    if left == 0.0 && on && std.f32.abs(want.look) > 0.02 {
+        to = std.f32.clamp(want.look * 1.9, -1.0, 1.0)
+        looked = true
+    }
+    let tight = std.f32.min(2.0, 3.4 / std.f32.max(v, 0.6)) * (1.0 - 0.6 * k.brake)
+    k.turn += (to * tight - k.turn) * (1.0 - std.f32.exp(-dt * 5.5))
+    let shaky = k.wobble * std.f32.min(v, 1.0) * 0.32 * std.f32.sin(k.time * 7.3)
+    let by = (k.turn + shaky) * dt
+    if up { k.yaw += by }
+    if up && want.shuffle && v < 0.5 && ahead == 0.0 && left == 0.0 && std.f32.abs(want.look) > 1.0 { k.yaw += std.f32.copysign(2.6, want.look) * dt }
+    if !looked { k.came_round += k.turn * dt }
+
+    // Across the blades nothing slides for long.
+    let slide = std.f32.hypot(k.slip_x, k.slip_z)
+    if slide > 0.0 {
+        let left_over = std.f32.max(slide - 5.0 * dt, 0.0) / slide
+        k.slip_x *= left_over
+        k.slip_z *= left_over
+    }
+    let (vx, vz) = k.velocity()
+    k.x += vx * dt
+    k.z += vz * dt
+    k.went += std.f32.hypot(vx, vz) * dt
+
+    // Whoever is there, then the boards, which have the last word.
+    let met = false
+    let hard = false
+    let struck: f32 = 0.0
+    for _round in 0..2 {
+        for b in others {
+            let dx = k.x - b.x
+            let dz = k.z - b.z
+            let d = std.f32.hypot(dx, dz)
+            if d >= b.wide || d < 0.0001 { continue }
+            let nx = dx / d
+            let nz = dz / d
+            k.x += nx * (b.wide - d)
+            k.z += nz * (b.wide - d)
+            let into = -((vx - b.vx) * nx + (vz - b.vz) * nz)
+            if into <= 0.0 { continue }
+            met = true
+            struck = std.f32.max(struck, into)
+            // Only what one brought oneself knocks one over.
+            if into > HARD_BUMP && -(vx * nx + vz * nz) > HARD_BUMP * 0.7 { hard = true }
+            vx += nx * into * 1.05
+            vz += nz * into * 1.05
+        }
+        for e in ring.edges {
+            let by = ROOM - (e.nx * k.x + e.nz * k.z - e.at)
+            if by <= 0.0 { continue }
+            k.x += e.nx * by
+            k.z += e.nz * by
+            let into = -(vx * e.nx + vz * e.nz)
+            if into <= 0.0 { continue }
+            met = true
+            struck = std.f32.max(struck, into)
+            if into > HARD_HIT { hard = true }
+            vx += e.nx * into * 1.10
+            vz += e.nz * into * 1.10
+            // The hands turn one along them.
+            if up && ahead > 0.0 {
+                let (s, c) = std.f32.sin_cos(k.yaw)
+                let along = std.f32.copysign(1.0, -s * e.dx - c * e.dz)
+                let round = std.f32.clamp(turn_to(k.yaw, std.f32.atan2(-e.dx * along, -e.dz * along)), -2.6 * dt, 2.6 * dt)
+                k.yaw += round
+                k.came_round += round
+            }
+        }
+    }
+    ring.keep(mut k.x, mut k.z, ROOM)
+    if met {
+        let (s, c) = std.f32.sin_cos(k.yaw)
+        k.speed = -s * vx - c * vz
+        k.slip_x = vx + s * k.speed
+        k.slip_z = vz + c * k.speed
+        if struck > 0.5 { k.hit = std.f32.max(k.hit, struck) }
+        if struck > 0.8 { k.wobble = std.f32.min(k.wobble + struck * 0.24, 1.0) }
+        if hard && up {
+            k.down = 0.0
+            k.fell = true
+            k.speed *= 0.5
+            k.slip_x *= 0.4
+            k.slip_z *= 0.4
+        }
+    }
+    let (room, nx, nz) = ring.inside(k.x, k.z)
+    k.room = room
+    if room < 1.4 {
+        k.in_x = nx
+        k.in_z = nz
+    }
+    k.hold = toward(k.hold, if up && room < ROOM + 0.30 && std.f32.abs(k.speed) < 1.3 { 1.0 } else { 0.0 }, dt * 3.0)
+    // Unsteady at first, and after a bump; the boards and practice help.
+    let base = (1.0 - k.skill()) * 0.24 * std.f32.smoothstep(0.2, 1.2, v) * (1.0 - k.hold) + 0.10 * std.f32.smoothstep(5.0, 6.0, v)
+    k.wobble += (base - k.wobble) * (1.0 - std.f32.exp(-dt * (1.5 + 2.0 * k.hold)))
+    if !up {
+        k.down += dt
+        // Sitting takes room for the legs: one slides back from the boards.
+        if k.down < 1.0 && room < 1.05 {
+            k.x += nx * 1.1 * dt
+            k.z += nz * 1.1 * dt
+        }
+        // Whoever wants on gets up sooner.
+        if want.ahead != 0.0 && k.down > 1.2 && k.down < SITTING { k.down = SITTING }
+        if k.down > UP {
+            k.down = -1.0
+            k.wobble = 0.5
+        }
+    }
+}
+/// The moment between two steps.
+pub fn Skater.between(a: Skater, b: Skater, t: f32) -> Skater {
+    Skater { x: std.f32.lerp(a.x, b.x, t), z: std.f32.lerp(a.z, b.z, t), yaw: a.yaw + turn_to(a.yaw, b.yaw) * t, ..b }
+}
+
+// ---- Checks: `blood test` ----
+
+priv fn rinks() -> [places.Rink; 3] { [.Rockefeller, .Bryant, .Wollman] }
+priv fn skate(mut k: Skater, ring: Ring, want: Want, seconds: f32) {
+    for _i in 0..(seconds * RATE).to_u32() { k.step(ring, [], want) }
+}
+
+test "boards everywhere hold a skater who goes at them as hard as can be" {
+    for rink in rinks() {
+        let ring = Ring.of(rink.plan())
+        for way in 0..72 {
+            let k = Skater { yaw: way.to_f32() * 0.0872665 }
+            for i in 0..1200 {
+                k.step(ring, [], Want { ahead: 1.0, hard: true, left: if i > 900 { 1.0 } else { 0.0 } })
+                assert ring.inside(k.x, k.z).0 > ROOM - 0.002
+            }
+        }
+    }
+}
+test "easy pushes settle near 3.7 m/s, hard ones near 5.9, never over 6.3" {
+    // On ice without end.
+    let ring = Ring { edges: [] }
+    for hard in [false, true] {
+        let k = Skater {}
+        skate(mut k, ring, Want { ahead: 1.0, hard }, 25.0)
+        let (low, high) = (100.0f32, 0.0f32)
+        for _i in 0..600 {
+            k.step(ring, [], Want { ahead: 1.0, hard })
+            low = std.f32.min(low, k.speed)
+            high = std.f32.max(high, k.speed)
+        }
+        let top = if hard { HARD } else { EASY }
+        assert low > top - 0.6 && high < top + 0.4
+    }
+}
+test "a glide goes on, a stop doesn't" {
+    let ring = Ring { edges: [] }
+    let k = Skater { speed: 4.0 }
+    skate(mut k, ring, Want {}, 5.0)
+    assert k.speed > 3.2 && k.speed < 3.6
+    // From an easy pace and from the fastest: a body's length or two, not a wall and not a street.
+    for (from, least, most) in [(3.7f32, 1.4f32, 3.6f32), (5.9f32, 3.4f32, 6.5f32)] {
+        let s = Skater { speed: from }
+        let took: f32 = 0.0
+        while s.speed > 0.1 && took < 5.0 {
+            s.step(ring, [], Want { ahead: -1.0 })
+            took += STEP
+        }
+        assert took > 0.8 && took < 2.4
+        let far = std.f32.hypot(s.x, s.z)
+        assert far > least && far < most
+    }
+}
+test "nobody is skated through" {
+    let ring = Ring.of(places.Rink.Bryant.plan())
+    for way in 0..40 {
+        let a = way.to_f32() * 0.157
+        let (s, c) = std.f32.sin_cos(a)
+        // Aimed a little to one side of them, or straight at them.
+        let b = Body { x: -s * 6.0 + c * 0.1 * (way % 5).to_f32(), z: -c * 6.0, vx: if way % 2 == 0 { 1.5 } else { 0.0 } }
+        let k = Skater { yaw: a, speed: 5.5 }
+        for _i in 0..480 {
+            k.step(ring, [b], Want { ahead: 1.0, hard: true })
+            b.x += b.vx * STEP
+            assert std.f32.hypot(k.x - b.x, k.z - b.z) > 0.57 || ring.inside(k.x, k.z).0 < ROOM + 0.02
+        }
+    }
+}
