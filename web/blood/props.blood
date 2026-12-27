@@ -126,7 +126,7 @@ pub fn Props.new(mut r: engine.Renderer) -> Props needs { engine.Host } {
         let is_sign = kind >= SHOP && kind < FAR_TOWER
         for l in 0..3u64 {
             // Phones start at the middle model; the towers across town have one.
-            if (phone && l == 0) || (kind == FAR_TOWER && l > 0) { continue }
+            if kind == FAR_TOWER { if l > 0 { continue } } else if phone && l == 0 { continue }
             let parts: Vec<engine.Part> = []
             if is_sign {
                 parts.push(engine.Part { mesh: engine.upload(sign_model(kind, l)), material: if kind == SHOP + 2 { cut } else { sign } })

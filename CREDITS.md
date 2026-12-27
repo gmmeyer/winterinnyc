@@ -167,6 +167,13 @@ are shown publicly, credit them as below and keep the share-alike terms.
 
 Each file's Commons page is in `tools/reference/views.json` (`photo.page`).
 
+## The winter web game's street furniture
+
+- Models: made by code (`web/blood/props_models.blood`, `props_signs.blood`). Nothing downloaded.
+- Posters, labels and screens in `web/public/props/props_art_*.webp`: drawn by `tools/winter/make_props_art.py` with
+  invented brands, lettered in Overpass (SIL Open Font License 1.1). The sign and street name images beside them are
+  conversions of `assets/signs`.
+
 ## Engine
 
 - Godot Engine 4.7 (MIT license), https://godotengine.org.
