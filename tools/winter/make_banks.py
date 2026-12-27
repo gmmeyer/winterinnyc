@@ -150,12 +150,13 @@ def build(name):
         rows = len(PROFILE); pos = np.zeros((count, rows, 3)); uv = np.zeros((count, rows, 2))
         for r, (across, share) in enumerate(PROFILE):
             wob = (noise(w[:, 0] * 0.7 + r * 9.1, w[:, 1] * 0.7) - 0.5)
-            off = across * (0.55 + 0.5 * np.clip(size / 0.5, 0, 1.2)) + wob * 0.3
+            # (It ends in a tongue, not cut off across.)
+            off = (across * (0.55 + 0.5 * np.clip(size / 0.5, 0, 1.2)) + wob * 0.3) * (0.15 + 0.85 * np.clip(size / 0.12, 0, 1))
             off = off - parked * np.where(across > 0, across * 0.75 + 0.05, 0.12)
             q = xz + out * off[:, None]
-            drop = np.where(off > 0.02, 0.17, 0.0)
+            drop = np.where(off > 0.02, 0.17, 0.0)   # (in the street it starts a curb lower, and at its ends comes down to there)
             pos[:, r, 0], pos[:, r, 2] = q.T
-            pos[:, r, 1] = p[:, 1] - drop + (size * share * (1 + wob * 0.5) + (drop if share > 0 else 0) * min(1, max(share, 0)))
+            pos[:, r, 1] = p[:, 1] - drop + (size * share * (1 + wob * 0.5) + (drop if share > 0 else 0) * min(1, max(share, 0)) * np.clip(size / 0.12, 0, 1))
             uv[:, r, 0], uv[:, r, 1] = r / (rows - 1), size
         dt = np.gradient(pos, axis=0); dr = np.gradient(pos, axis=1); nn = np.cross(dt, dr); nn *= np.sign(nn[:, :, 1:2] + 1e-9)
         nn /= np.maximum(np.linalg.norm(nn, axis=2, keepdims=True), 1e-6)

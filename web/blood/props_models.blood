@@ -869,15 +869,11 @@ fn docks(l: u64) -> Kit {
         }
         // Snow on the head, thicker where a bike's basket doesn't keep it off.
         k.frame(v3(x, 0.8325, 0.0), v3(1.0, 0.0, 0.0), v3(0.0, 0.964, -0.265), v3(0.0, 0.265, 0.964))
-        k.snow(v3(-0.086, 0.0, -0.118), 0.086, 0.118, 0.07, by(l, 8, 6, 2), by(l, 8, 6, 2))
+        k.snow(v3(-0.086, 0.0, -0.118), 0.086, 0.118, 0.032, by(l, 8, 6, 2), by(l, 8, 6, 2))
         k.home()
     }
-    // What the shovels left on the plate: along its back edge, and thin between the wheels.
+    // What the shovels left on the plate, along its back edge.
     k.snow(v3(-1.59, 0.04, -PLATE_HALF + 0.05), 1.59, -0.21, 0.05, by(l, 24, 10, 3), by(l, 6, 4, 2))
-    for q in 0..3u32 {
-        let x = (q.to_f32() - 1.0) * 0.8
-        k.snow(v3(x - 0.24, 0.043, -0.16), x + 0.21, 0.30, 0.028, by(l, 8, 4, 2), by(l, 8, 4, 2))
-    }
     k
 }
 /// The docks' station: a pillar with its map and a screen, a solar panel on a mast.

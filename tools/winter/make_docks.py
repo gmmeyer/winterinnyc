@@ -245,6 +245,7 @@ def slices(scene, curb, mode, boxes, taken=()):
         rise = y2.reshape(n, 4) - y.reshape(n, len(body))[:, :1]
         good &= all_(np.isin(k2, (PAVEMENT, PAVERS, PARK)), 4) & (rise > 0.03).all(1) & (rise < 0.5).all(1)
         good &= all_(~touched(p, scene.lane_shapes, RULES["lane"][0]), len(body))
+        good &= all_(~touched(p, scene.path_shapes, 0.4), len(body))   # where people cross
     else:
         body = np.linspace(-CURB_SIDE + BEHIND, -CURB_SIDE - AHEAD, 8)
         good = np.ones(n, bool)
@@ -412,6 +413,7 @@ def scene_at(city, x, z, reach):
     s = street.Scene(city.round(x, z, reach), x, z, reach)
     s.walk_shapes = shapely.polygons(s.walks[:, :, [0, 2]]) if len(s.walks) else np.zeros(0, object)
     s.lane_shapes = shapely.linestrings(s.lanes[:, :, [0, 2]]) if len(s.lanes) else np.zeros(0, object)
+    s.path_shapes = shapely.linestrings(s.paths[:, :, [0, 2]]) if len(s.paths) else np.zeros(0, object)
     s.walk_tree = shapely.STRtree(shapely.polygons(s.walks[:, :, [0, 2]])) if len(s.walks) else None
     return s
 

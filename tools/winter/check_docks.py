@@ -184,7 +184,7 @@ def check_station(job):
                 bad.add("no way left to walk")
             if near.wall(way, r[1], 0.0) or any(near.things[k][0] not in (SHED, CAR) for k in near.thing_tree.query(way, predicate="intersects")):
                 bad.add("no way left to walk")
-    if near.nearest(near.paths, whole) < (0.9 if mode == SIDE else 0.0):
+    if near.nearest(near.paths, whole) <= (0.9 if mode == SIDE else 0.0):
         bad.add("people walk through it")
     return index, mode, sorted(bad)
 
