@@ -22,9 +22,9 @@ pub const VAN: u32 = 5
 pub const TAXI: u32 = 6
 pub const BOX_TRUCK: u32 = 7
 pub const BUS: u32 = 8
-pub const SIZES: [[f32; 3]; 9] = [[4.7, 1.85, 1.45], [4.2, 1.8, 1.5], [4.9, 1.95, 1.75], [5.1, 2.0, 1.8], [5.7, 2.0, 1.85],
-    [5.6, 2.05, 2.5], [4.8, 1.85, 1.5], [7.5, 2.4, 3.3], [12.2, 2.6, 3.2]]
-pub const WHEEL_RADII: [f32; 9] = [0.34, 0.32, 0.38, 0.35, 0.41, 0.36, 0.34, 0.49, 0.5]
+pub const SIZES: [[f32; 3]; 9] = [[4.9, 1.86, 1.46], [4.57, 1.87, 1.69], [5.11, 2.02, 1.93], [5.09, 1.99, 1.8], [5.73, 2.04, 1.94],
+    [5.6, 2.06, 2.55], [4.57, 1.87, 1.69], [7.5, 2.4, 3.3], [12.2, 2.6, 3.2]]
+pub const WHEEL_RADII: [f32; 9] = [0.345, 0.36, 0.41, 0.36, 0.42, 0.36, 0.36, 0.49, 0.5]
 /// How hard each model pulls away (m/s^2), snowy streets being slippery.
 const PULL: [f32; 9] = [1.8, 1.8, 1.7, 1.6, 1.6, 1.3, 1.8, 1.0, 0.9]
 
@@ -60,6 +60,8 @@ const BLINK_AHEAD: f32 = 40.0
 const STUCK_TIME: f32 = 45.0
 const SPAWN_ROOM: f32 = 8.0
 const SPAWN_END_ROOM: f32 = 4.0
+/// The lane length (m) each car new to a lane needs.
+const LANE_ROOM: f32 = 45.0
 
 /// Turns a connector makes.
 const STRAIGHT: u32 = 0
@@ -190,7 +192,7 @@ pub struct Traffic {
 }
 
 pub fn Traffic.new(tier: u32) -> Traffic {
-    let max_cars: u32 = match tier { 0 => 36, 1 => 100, 2 => 170, _ => 260 }
+    let max_cars: u32 = match tier { 0 => 34, 1 => 85, 2 => 135, _ => 190 }
     let radius: f32 = match tier { 0 => 140.0, 1 => 220.0, 2 => 280.0, _ => 360.0 }
     let slots: Vec<Vec<u32>> = []
     for _m in 0..MODELS { slots.push([]) }
@@ -999,7 +1001,8 @@ priv fn Traffic.pick_model(mut t: Traffic, lane: u32) -> u32 {
     let middle = t.paths[p].points[t.paths[p].points.len() / 2]
     if t.rand() < (if in_manhattan(middle.x, middle.z) { 0.35f32 } else { 0.03 }) { return TAXI }
     let r = t.rand()
-    if r < 0.35 { SEDAN } else if r < 0.44 { HATCHBACK } else if r < 0.74 { SUV } else if r < 0.81 { MINIVAN }
+    // The compact crossover (HATCHBACK in the tiles' numbering) is the commonest.
+    if r < 0.33 { HATCHBACK } else if r < 0.54 { SEDAN } else if r < 0.75 { SUV } else if r < 0.81 { MINIVAN }
     else if r < 0.87 { PICKUP } else if r < 0.95 { VAN } else { BOX_TRUCK }
 }
 priv fn Traffic.pick_paint(mut t: Traffic) -> u32 {
@@ -1008,6 +1011,9 @@ priv fn Traffic.pick_paint(mut t: Traffic) -> u32 {
     for n in 0..12u64 { if r < shares[n] { return n.to_u32() } }
     0
 }
+
+/// Whether this cab is a minivan rather than the usual crossover.
+pub fn taxi_van(seed: f32) -> bool { std.f32.fract(seed * 5.7) < 0.3 }
 
 /// Cabs are taxi yellow (12) and buses the MTA's white and blue (13), whatever was picked.
 pub fn own_paint(model: u32, picked: u32) -> u32 { if model == TAXI { 12 } else if model == BUS { 13 } else { picked } }
@@ -1024,6 +1030,14 @@ priv fn Traffic.room_at(t: Traffic, lane: u32, s: f32, length: f32) -> f32 {
         } else if c.s > s - length - SPAWN_ROOM - c.v * HEADWAY * 2.0 { return -1.0 }
     }
     room
+}
+
+/// Whether a lane has its share of cars already, or one waiting: more would only lengthen the queue at its light.
+priv fn Traffic.queued(t: Traffic, lane: u32) -> bool {
+    let p = lane.to_u64()
+    if t.paths[p].cars.len().to_f32() >= 1.0 + t.paths[p].length / LANE_ROOM { return true }
+    for j in t.paths[p].cars { if t.cars[j.to_u64()].v < STOPPED { return true } }
+    false
 }
 
 /// Whether a car appearing there could have the right of way at an intersection that a car giving way is crossing.
@@ -1084,7 +1098,7 @@ priv fn Traffic.spawn(mut t: Traffic, tries: u32, anywhere: bool) {
         // Fewer behind, where nobody looks.
         if away > 60.0 && t.heading.x * (at.x - t.eye.x) + t.heading.y * (at.z - t.eye.z) < -0.5 * away && t.rand() > 0.3 { continue }
         let room = t.room_at(lane, s, length)
-        if room < 0.0 { continue }
+        if room < 0.0 || t.queued(lane) { continue }
         let speed = t.paths[lane.to_u64()].speed
         if t.giving_way_ahead(lane, t.paths[lane.to_u64()].length - s, speed * 0.85 * YIELD_TIME + YIELD_DISTANCE, 0) { continue }
         t.add_car(lane, s, model, room)
@@ -1092,6 +1106,10 @@ priv fn Traffic.spawn(mut t: Traffic, tries: u32, anywhere: bool) {
 }
 
 fn Traffic.add_car(mut t: Traffic, lane: u32, s: f32, model: u32, room: f32) {
+    let cab = model == TAXI
+    let seed = t.rand()
+    let van = cab && taxi_van(seed)
+    let model = if van { MINIVAN } else { model }
     let m = model.to_u64()
     let i: u64 = 0
     while i < t.cars.len() && t.cars[i].live { i += 1 }
@@ -1101,10 +1119,10 @@ fn Traffic.add_car(mut t: Traffic, lane: u32, s: f32, model: u32, room: f32) {
     let desire = 0.66 + 0.18 * t.rand()
     let pull = PULL[m] * (0.9 + 0.2 * t.rand())
     let v = std.f32.min(t.paths[lane.to_u64()].speed * desire, std.f32.sqrt(2.0 * COMFORT_BRAKE * std.f32.max(room - JAM_GAP - 2.0, 0.0)) * 0.7)
-    let taxi_free = model == TAXI && t.rand() < 0.5
-    let paint = own_paint(model, t.pick_paint())
+    let taxi_free = cab && t.rand() < 0.5
+    let picked = own_paint(model, t.pick_paint())
+    let paint = if van { 12u32 } else { picked }
     let roll = t.rand() * 6.28
-    let seed = t.rand()
     let car = Car { live: true, path: lane, prev: NONE, next: NONE, via: NONE, in_box: NONE, s, v, length: SIZES[m][0], model, paint,
         desire, pull, brake_term: 1.0 / (2.0 * std.f32.sqrt(pull * COMFORT_BRAKE)), yaw: 0.0, pitch: 0.0, roll,
         lights: LIGHT_DRIVING | (if taxi_free { LIGHT_TAXI_SIGN } else { 0 }), turn_light: 0, going: false, wait: 0.0, stuck: 0.0,
