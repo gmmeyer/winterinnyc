@@ -102,7 +102,7 @@ async function empire(t, how) {
   await sleep(300); await aim(...THREE[0]); await sleep(1200); await me.picture('09_lady')
   q = await me.until('all three', q => mine(q).progress.startsWith('All three')); check(true, `${name}: all three found`)
   await me.offered('Step back'); await me.act(); await sleep(900)
-  for (const [x, z] of [[19.6, 12.0], [19.8, 0.5], [19.6, -11.5], [1.2, -11.5]]) await me.walk(...top(x, z), 0.8)
+  for (const [x, z] of [[19.6, 12.0], [19.8, 0.5], [19.6, -11.5], [16.4, -11.5], [1.2, -11.5]]) await me.walk(...top(x, z), 0.8)
   await t.down()
   await t.meet('Tell him')
   await sleep(3500); await me.picture('10_told')
