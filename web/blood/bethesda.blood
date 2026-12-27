@@ -115,7 +115,7 @@ pub fn Bethesda.update(mut b: Bethesda, mut r: engine.Renderer, mut world: engin
         b.bronze = true
         let levels: Vec<(f32, engine.GpuMesh)> = []
         if b.near.len() == 1 { levels.push((24.0, b.near[0])) }
-        levels.push((if r.tier.level == 0 { 30.0 } else { 75.0 }, b.far[0]))
+        levels.push((if r.tier.level == 0 { 45.0 } else { 75.0 }, b.far[0]))
         levels.push((FAR, b.far[1]))
         let set = b.one(mut r, levels, v3(0.0, 5.6, 0.0), 2.7, 200.0)
         r.set_block(set, 0, standing(POOL_Y))
