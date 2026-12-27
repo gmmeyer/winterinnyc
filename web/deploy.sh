@@ -15,6 +15,7 @@ cp ../CREDITS.md "$out/credits.txt"
 cat > "$out/_headers" <<'H'
 /*
   X-Robots-Tag: noindex
+  Strict-Transport-Security: max-age=86400
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 /city/*
