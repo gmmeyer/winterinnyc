@@ -7,6 +7,11 @@
 ///     me.draw(mut renderer, rig, weather, night, dt)           // then me.cam is the camera, me.facts what the sound needs
 namespace player
 
+/// Where the walk begins: the sidewalk of Fifth Avenue by 29th Street, looking uptown.
+pub const START_X: f64 = -121.8
+pub const START_Z: f64 = 1447.9
+pub const START_YAW: f32 = 332.0
+
 // What's underfoot.
 pub const PAVEMENT: u32 = 0
 pub const SNOW: u32 = 1
@@ -418,8 +423,8 @@ priv fn Player.place(mut p: Player, world: engine.World) {
     let there = world.ground_at(p.x, p.z)
     if there == 0 { return }
     if there == 2 {
-        p.x = -127.0
-        p.z = 1445.0
+        p.x = START_X
+        p.z = START_Z
         p.y = 0.0
         return
     }
