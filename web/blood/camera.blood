@@ -74,6 +74,17 @@ priv fn plane(p: math.Vec4) -> math.Vec4 {
     let n = std.f32.sqrt(p.x * p.x + p.y * p.y + p.z * p.z)
     math.Vec4.new(p.x / n, p.y / n, p.z / n, p.w / n)
 }
+/// Whether a box lies at least `room` (m) inside the first four planes (a shadow cascade's sides).
+pub fn box_covered(planes: [math.Vec4; 6], lo: math.Vec3, hi: math.Vec3, room: f32) -> bool {
+    for k in 0..4 {
+        let p = planes[k]
+        let x = if p.x > 0.0 { lo.x } else { hi.x }
+        let y = if p.y > 0.0 { lo.y } else { hi.y }
+        let z = if p.z > 0.0 { lo.z } else { hi.z }
+        if p.x * x + p.y * y + p.z * z + p.w < room { return false }
+    }
+    true
+}
 /// Whether a box touches the space inside the planes.
 pub fn box_inside(planes: [math.Vec4; 6], lo: math.Vec3, hi: math.Vec3) -> bool {
     for p in planes {

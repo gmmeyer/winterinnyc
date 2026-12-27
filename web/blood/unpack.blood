@@ -18,10 +18,35 @@ priv fn is_solid(kind: u32) -> bool {
         kind == engine.KIND_WATERFRONT || kind == engine.KIND_PLACES
 }
 
-/// data: the planes; table: 16 floats per chunk (kind, first index, base vertex, index count as bits; origin,
+/// Bridge decks that aren't there: near 65th Street a drive in Central Park crosses a road that the data has at the same
+/// level, so the city's builder stood a "bridge", a block of concrete, across the drive. (x, z), radius, and how high its top is. Near tiles only.
+const NO_DECKS: [[f32; 4]; 1] = [[687.8, -1497.1, 12.3, 20.5]]
+/// Folds such a deck's corners into one point, so that nothing of it is left to draw.
+priv fn drop_decks(table: [f32], mut vertices: Vec<u32>, n: u64, x: f32, z: f32) {
+    for d in NO_DECKS {
+        if d[0] < x - 20.0 || d[0] > x + 520.0 || d[1] < z - 20.0 || d[1] > z + 520.0 { continue }
+        for c in 0..table.len() / 16 {
+            let t = c * 16
+            if table[t].to_bits() != engine.KIND_STRUCTURES { continue }
+            let from = table[t + 2].to_bits().to_u64()
+            let to = if t + 16 < table.len() { table[t + 18].to_bits().to_u64() } else { n }
+            let q = table[t + 7]
+            for v in from..to {
+                let dx = x + table[t + 4] + (vertices[v * 6] & 65535).to_f32() * q - d[0]
+                let dy = table[t + 5] + (vertices[v * 6] >> 16).to_f32() * q
+                let dz = z + table[t + 6] + (vertices[v * 6 + 1] & 65535).to_f32() * q - d[1]
+                if dx * dx + dz * dz > d[2] * d[2] || dy > d[3] { continue }
+                vertices[v * 6] = 0
+                vertices[v * 6 + 1] &= 0xffff0000
+            }
+        }
+    }
+}
+
+/// data: the planes; tile (i, j); table: 16 floats per chunk (kind, first index, base vertex, index count as bits; origin,
 /// quantum, bounds, cell).
 @export("unpack_new")
-pub fn unpack_new(data: [u8], table: [f32], nv: u32, ni: u32, with_solid: u32) -> u64 {
+pub fn unpack_new(data: [u8], table: [f32], nv: u32, ni: u32, with_solid: u32, i: i32, j: i32) -> u64 {
     let n = nv.to_u64()
     let vertices: Vec<u32> = Vec.with_capacity<u32>(n * 6)
     for v in 0..n {
@@ -34,6 +59,7 @@ pub fn unpack_new(data: [u8], table: [f32], nv: u32, ni: u32, with_solid: u32) -
         for k in 0..4 { vertices.push(u32_at(data, n * 8 + (n * k + v) * 4)) }
     }
     let solid: Vec<u32> = []
+    if with_solid != 0 { drop_decks(table, mut vertices, n, i.to_f32() * 500.0, j.to_f32() * 500.0) }
     if with_solid != 0 { sort_solid(data, table, vertices, n, ni.to_u64(), mut solid) }
     std.hot.box_new<Unpacked>(Unpacked { vertices, solid })
 }

@@ -310,3 +310,43 @@ fn stage_rink(mut b: Batch, world: engine.World, rink: Rink, set: u64) -> Option
     rink_deck(mut b, world, ice, plan.outline.view_of(), plan.gate, plan.yaw)
     .Some(ice)
 }
+
+/// Whether a place on the ground is on one of the rinks' ice or within `room` m of its rim.
+pub fn on_a_rink(plans: [RinkPlan], x: f64, z: f64, room: f32) -> bool {
+    for plan in plans {
+        let dx = (x - plan.x).to_f32()
+        let dz = (z - plan.z).to_f32()
+        if dx * dx + dz * dz > 3600.0 { continue }
+        let (s, c) = std.f32.sin_cos(plan.yaw)
+        let px = c * dx - s * dz
+        let pz = s * dx + c * dz
+        let inside = false
+        for k in 0..plan.outline.len() {
+            let a = plan.outline[k]
+            let b = plan.outline[(k + 1) % plan.outline.len()]
+            if (a[1] > pz) != (b[1] > pz) && px < a[0] + (b[0] - a[0]) * (pz - a[1]) / (b[1] - a[1]) { inside = !inside }
+            let ex = b[0] - a[0]
+            let ez = b[1] - a[1]
+            let t = std.f32.clamp(((px - a[0]) * ex + (pz - a[1]) * ez) / (ex * ex + ez * ez), 0.0, 1.0)
+            let gx = px - a[0] - ex * t
+            let gz = pz - a[1] - ez * t
+            if gx * gx + gz * gz < room * room { return true }
+        }
+        if inside { return true }
+    }
+    false
+}
+/// A tile's props without those on the rinks: the city's records put lamps, trees and benches where the ice now is.
+pub fn off_the_ice(t: engine.TileInfo, data: [f32]) -> Vec<f32> {
+    let plans = [Rink.Rockefeller.plan(), Rink.Bryant.plan(), Rink.Wollman.plan()]
+    let size = engine.TILE_SIZE[t.lod.to_u64()].to_f64()
+    let near = false
+    for p in plans { if p.x > t.x - 40.0 && p.x < t.x + size + 40.0 && p.z > t.z - 40.0 && p.z < t.z + size + 40.0 { near = true } }
+    let out: Vec<f32> = Vec.with_capacity<f32>(data.len())
+    for q in 0..data.len() / 10 {
+        let p = data[q * 10..q * 10 + 10]
+        if near && on_a_rink(plans, t.x + p[0].to_f64(), t.z + p[2].to_f64(), 0.7) { continue }
+        for v in p { out.push(v) }
+    }
+    out
+}

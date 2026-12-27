@@ -290,6 +290,8 @@ fn Show.rehearse(mut m: Show, mut s: quests.Stage, mut me: player.Player, t: f32
     s.begin(quests.SHOW)
     m.hush()
     m.sit()
+    // (Down there already, or it looks as if they had gone elsewhere.)
+    me.y = DOWN_THERE
     me.yaw = MIDDLE
     me.pitch = 0.04
     m.held = view >= 100.0

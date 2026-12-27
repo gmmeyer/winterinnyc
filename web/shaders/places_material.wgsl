@@ -64,6 +64,7 @@ fn surface(v: V) -> Surface {
         c = mix(c, vec3f(0.48, 0.50, 0.40), cord * 0.78);
       }
     }
+    case 11u: { c *= 0.26; kind = K_LEAF; open = 0.35; dust_mask = 0.0; }
     case 6u: {
       let night = F.sun_color.w;
       let glitter = mix(0.86, 1.14, hash(floor(p.xz * 319.0 + p.y * 170.0)));

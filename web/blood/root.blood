@@ -73,17 +73,18 @@ pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
     defer { std.hot.box_put<Game>(handle, move g) }
     let t = engine.TileInfo.of(g.world.tiles[id.to_u64()])
     if kind == engine.KIND_PROPS {
-        g.lamps.tile(id, t, data)
-        g.me.tile(g.world, id, t, data)
-        g.cars.tile(mut g.renderer, id, t, data)
-        g.traffic.parked(id, t, data)
-        g.props.tile(mut g.renderer, g.world, id, t, data)
-        g.trees.tile(mut g.renderer, id, t, data)
-        g.sounds.tile(id, t, data)
-        g.places.tile(id, t, data)
-    }
+        let kept = places.off_the_ice(t, data)
+        g.lamps.tile(id, t, kept.view_of())
+        g.me.tile(g.world, id, t, kept.view_of())
+        g.cars.tile(mut g.renderer, id, t, kept.view_of())
+        g.traffic.parked(id, t, kept.view_of())
+        g.props.tile(mut g.renderer, g.world, id, t, kept.view_of())
+        g.trees.tile(mut g.renderer, id, t, kept.view_of())
+        g.sounds.tile(id, t, kept.view_of())
+        g.places.tile(id, t, kept.view_of())
+        g.people.tile(id, t, kind, kept.view_of(), index)
+    } else { g.people.tile(id, t, kind, data, index) }
     if kind == engine.KIND_LANES { g.traffic.lanes(id, t, data, index) }
-    g.people.tile(id, t, kind, data, index)
 }
 @export("tile_solid")
 pub fn tile_solid(handle: u64, id: u32, data: [f32]) {
@@ -168,6 +169,9 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     }
     g.quests.update(mut g.input, mut g.me, g.world, g.places, g.hour, dt)
     g.me.update(g.world, g.input, g.weather, things.view_of(), g.fov, dt)
+    if g.me.docking == 1 { let _ = g.props.dock(mut g.renderer, g.me.x, g.me.z, false) }
+    else if g.me.docking == 2 && g.props.dock(mut g.renderer, g.me.ride.x, g.me.ride.z, true) { g.me.owned = false }
+    g.me.docking = 0
     g.quests.film(mut g.me, dt)
     if std.mem.take(mut g.quests.stage.hour) is .Some(h) { g.hour = h }
     if !g.me.fly && !g.me.on_bike && !g.me.led.on && !g.alone { g.people.bump(g.world, mut g.me.x, g.me.y, mut g.me.z, dt) }

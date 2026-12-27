@@ -92,6 +92,14 @@ pub struct Props {
     sets: Vec<u64>
     quarters: Vec<Quarter>
     glows: Vec<Glow>
+    /// The near tiles' shops (props_shops.blood), and where the player was when the shader last heard of them.
+    shops: Vec<Shops>
+    shops_changed: bool
+    shops_x: f64
+    shops_z: f64
+    /// The bike share's docks in the near tiles, and those whose bike the player took or brought (props_docks.blood).
+    docks: Vec<Docks>
+    moved: Vec<Moved>
 }
 
 pub fn Props.new(mut r: engine.Renderer) -> Props needs { engine.Host } {
@@ -157,7 +165,7 @@ pub fn Props.new(mut r: engine.Renderer) -> Props needs { engine.Host } {
         }
         sets[kind] = r.set_new(engine.SetSpec { levels, center, radius, shadow_far: far[3] })
     }
-    Props { sets, quarters: [], glows: [] }
+    Props { sets, quarters: [], glows: [], shops: [], shops_changed: false, shops_x: 0.0, shops_z: 0.0, docks: [], moved: [] }
 }
 /// The ball round a model.
 fn Kit.ball_round(k: Kit) -> (math.Vec3, f32) {
@@ -180,6 +188,9 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
     let out: Vec<Vec<f32>> = []
     for _k in 0..KINDS { out.push([]) }
     let glow: Vec<engine.Lamp> = []
+    let signs: Vec<Shop> = []
+    let awnings: Vec<Shop> = []
+    let slots: Vec<Slot> = []
     let ox = t.x.to_f32()
     let oz = t.z.to_f32()
     let phone = r.tier.level == 0
@@ -240,6 +251,7 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
                 glow.push(small_lamp(t, p, front.scale(-1.1).add(v3(0.0, 2.2, 0.0)), math.Vec3.new(3.2, 2.5, 1.6), 7.0))
             }
             17 => {
+                if shop_of(t, p, false) is .Some(shop) { signs.push(shop) }
                 let kind = std.num.clamp(variant, 0, 4).to_u64()
                 let name = std.f32.floor(extra + 0.01)
                 stand(mut out[SHOP + kind], engine.Inst { size: v3(width, height, width), data: [name + 64.0 * kind.to_f32(), width, height, 0.0], ..it })
@@ -252,6 +264,7 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
                 }
             }
             18 => {
+                if shop_of(t, p, true) is .Some(shop) { awnings.push(shop) }
                 let kind = std.num.clamp(variant, 0, 2).to_u64()
                 let name = std.f32.floor(extra + 0.01)
                 let reach = std.f32.max(std.f32.fract(extra + 0.01) * 2.0, 0.3)
@@ -267,10 +280,10 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
             20 => if variant == 1 { stand(mut out[DOCK_KIOSK], it) } else if player.at_curb(world, t.x + p[0].to_f64(), p[1], t.z + p[2].to_f64(), yaw) {
                 stand(mut out[DOCKS], it)
                 for k in 0..4u32 {
-                    if salted(seed, 3.0 + k.to_f32()) > 0.45 + 0.5 * salted(seed, 9.0) { continue }
                     let own = salted(seed, 20.0 + k.to_f32())
                     let paint: [f32; 3] = if own < 0.18 { [0.55, 0.57, 0.60] } else { [0.03, 0.16, 0.48] }
-                    stand(mut out[BIKE], tinted(engine.Inst { seed: own, ..engine.Inst.standing(pos.add(right.scale((k.to_f32() - 1.5) * 0.8)), yaw + (own - 0.5) * 0.05) }, paint, 0.0))
+                    let bike = tinted(engine.Inst { seed: own, ..engine.Inst.standing(pos.add(right.scale((k.to_f32() - 1.5) * 0.8)), yaw + (own - 0.5) * 0.05) }, paint, 0.0)
+                    slots.push(Slot { bike, there: g.bike_there(bike, salted(seed, 3.0 + k.to_f32()) <= 0.45 + 0.5 * salted(seed, 9.0)) })
                 }
             }
             21 => {
@@ -296,10 +309,18 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
             _ => {}
         }
     }
+    if slots.len() > 0 {
+        out[BIKE] = bikes_in(slots)
+        g.docks.push(Docks { id, slots })
+    }
     let kind: u64 = 0
     for list in move out {
         if g.sets[kind] != NO_SET { r.set_block(g.sets[kind], id.to_u64(), move list) }
         kind += 1
+    }
+    if signs.len() > 0 {
+        g.shops.push(Shops { id, list: shops_of(move signs, awnings) })
+        g.shops_changed = true
     }
     if glow.len() > 0 && !phone { g.glows.push(Glow { id, x: t.x, z: t.z, at: glow }) }
 }
@@ -335,10 +356,13 @@ pub fn Props.gone(mut g: Props, mut r: engine.Renderer, id: u32) {
     for q in g.quarters { if q.id == id && q.shown { r.set_drop(g.sets[FAR_TOWER], q.key) } }
     g.quarters.retain { q => q.id != id }
     g.glows.retain { q => q.id != id }
+    g.shops.retain { q => q.id != id }
+    g.docks.retain { q => q.id != id }
 }
 
 /// Every frame, before drawing: shows far towers where the near ones aren't, and lights the small lamps at night.
-pub fn Props.update(mut g: Props, mut r: engine.Renderer, world: engine.World, cam: engine.Camera, night: f32) {
+pub fn Props.update(mut g: Props, mut r: engine.Renderer, world: engine.World, cam: engine.Camera, night: f32) needs { engine.Host } {
+    g.tell_shops(mut r, cam)
     let far_set = g.sets[FAR_TOWER]
     for q in mut g.quarters {
         let mine = world.tiles[q.id.to_u64()].shown && (q.near == engine.NONE || world.tiles[q.near.to_u64()].load != .Ready)

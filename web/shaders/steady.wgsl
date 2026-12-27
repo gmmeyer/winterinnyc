@@ -20,14 +20,17 @@ fn last_sharp(uv: vec2f) -> vec3f {  // Catmull-Rom in five reads
   let size = F.size.xy; let uv = i.uv; let at = (uv + F.jitter.xy * vec2f(0.5, -0.5)) * size;  // where this spot was drawn
   let mid = vec2i(floor(at));
   var sum = vec4f(0); var mean = vec3f(0); var square = vec3f(0); var nearest = 0.0; var where_near = mid;
+  let phone = F.quality.x < 0.5; var reads = 0.0;
   for (var y = -1; y <= 1; y++) { for (var x = -1; x <= 1; x++) {
+    if (phone && x * y != 0) { continue; }   // a cross will do
+    reads += 1.0;
     let q = clamp(mid + vec2i(x, y), vec2i(0), vec2i(size) - 1);
     let c = squash(min(textureLoad(now_map, q, 0).rgb, vec3f(200)));
     let d = vec2f(q) + 0.5 - at; let w = exp(-2.2 * dot(d, d));
     sum += vec4f(c, 1) * w; mean += c; square += c * c;
     let z = textureLoad(depth_map, q, 0); if (z > nearest) { nearest = z; where_near = q; }
   } }
-  let now = sum.rgb / sum.a; mean /= 9.0; let spread = sqrt(max(square / 9.0 - mean * mean, vec3f(0)));
+  let now = sum.rgb / sum.a; mean /= reads; let spread = sqrt(max(square / reads - mean * mean, vec3f(0)));
   var motion = textureLoad(motion_map, where_near, 0).xy;
   if (nearest <= 0.0) {
     let dir = rel_at(uv, 1e-6); let a = F.clean_view_proj * vec4f(dir, 1); let b = F.prev_view_proj * vec4f(dir, 1);

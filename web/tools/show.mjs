@@ -29,6 +29,7 @@ for (const shot of shots) {
   first = false
   // (Longer than the camera takes to get there.)
   await frames(Number(process.env.FRAMES ?? 115))
+  if ((await page.evaluate(() => winter.page().mode)) !== 'seat') { console.error(`${shot}: not in the hall`); process.exitCode = 1; await browser.close(); process.exit(1) }
   const path = resolve(out, `${part}_${beat}_${view}.png`)
   await page.screenshot({ path })
   if (process.env.PERF) { const r = await page.evaluate(() => winter.report()); console.log(shot, 'cpu', r.cpu, 'gpu', Object.values(r.passes).reduce((a, b) => a + b, 0).toFixed(2), JSON.stringify(r.passes), 'triangles', r.triangles) }
