@@ -49,6 +49,21 @@ pub fn People.act(mut p: People, r: engine.Renderer, cam: engine.Camera, at: mat
     }
     p.dress(slot, at, yaw, look)
 }
+/// Instead of `update`, in a room: only who has been dressed or put on stage this frame is there, no crowd.
+pub fn People.only_cast(mut p: People, mut r: engine.Renderer) needs { engine.Host } {
+    if p.set is .Some(set) && p.rig.ready() {
+        r.set_all(set, p.out)
+        p.skins.send()
+    }
+    p.cast_fog.clear()
+    p.out.clear()
+}
+/// Everybody's body and clothes, a mesh per level of detail, for a set of one's own (a theater full of them).
+pub fn People.bodies(p: People, r: engine.Renderer) -> Vec<engine.GpuMesh> {
+    let all: Vec<engine.GpuMesh> = []
+    if p.set is .Some(set) { for l in r.sets[set].spec.levels { all.push(l.parts[0].mesh) } }
+    all
+}
 /// Someone in the pose of the k-th who acted this frame (no work at all), or walking, `walk` of a stride along.
 pub fn People.act_as(mut p: People, r: engine.Renderer, at: math.Vec3, yaw: f32, look: Outfit, k: u64, walk: Option<f32>) {
     p.cast.push(at)

@@ -65,7 +65,7 @@ counts the triangles of one frame by pipeline (with `&levels` in the view, by me
   the body, in the crowd's clothes, and is the one place to swap it. E gets on a bike at a dock or one's own (which comes when there's neither), B brings it, S brakes.
 - Ask the ground through `solid.blood`: `floor_under`, `footing` (over hairline gaps), `push_out`, `ray`, `bank_over` (plowed snow).
 - The engine tells the page `state=hour,x,z,yaw,mode,weather,tiles awaited` four times a second (`root.blood`).
-  `mode` is `walk`, `bike` (the Hop button reads Bell) or `fly`.
+  `mode` is `walk`, `seat` (in a quest's room: no walking buttons), `bike` (the Hop button reads Bell) or `fly`.
 - Sound is `blood/audio.blood`: each frame it takes `audio.Facts` (where, how fast, grounded, on the bike, pedalling,
   braking, bell, hour, weather). `root.blood` fills it from `Player.facts`, which also
   has the surface underfoot, footfalls, skids, jolts and landings for finer sounds.
@@ -100,6 +100,9 @@ What a quest calls, all of it on the `Stage` it's given (`s`) or the player (`me
 | Move the body (skating) or seat it (a show) | `me.lead(player.Lead { x, y, z, yaw, vx, vz, eye, look }, pose)` every frame, `me.let_go()` |
 | Take the camera | `s.film(quests.Shot { x, y, z, yaw, pitch, fov })` every frame; it eases there and back. `s.moving`: they want to walk |
 | Sound | `let id = s.sound("market_coins")` once when near, `s.play(id, gain, x, z)`, `s.play_here(id, gain, rate)` |
+| A room of its own, away from the city | `s.room = .Some(quests.Room { light, weather })` every frame: only sets with `SetSpec.indoors` are drawn, the city is neither drawn, moved nor heard. Move the player there and back yourself, behind `s.dark` (0..1, a fade) |
+| The time of day | `s.evening()` moves the clock on to dusk, `s.hour = .Some(hour)` to any hour |
+| Things in step with music | `h.sound_at(voice)`: seconds into the file as it's heard now, -1 when it's over |
 | A model here and there | `quests.Thing.new(...)`, `.put(at, turn, scale, color)`, `.send(r)` once a frame |
 | A sound that stays in a place, louder as one nears | a `quests.Heard` per source: `.keep(s, id, gain, x, z, reach, true)` every frame, or `.once(...)`, and `.stop(fade)` |
 | Dusk, and snow | `s.clock(17.0)` once runs the day on to that hour; `s.snow(0.5)` every frame it should fall at least so hard |
@@ -127,8 +130,17 @@ loud the second is makes the choir small or full. `Outfit.sings` opens someone's
 
 The page's side is `host/quests.ts`, `quests.css` and `handwriting.ts` (the note's letters). The engine sends it `prompt=`, `use=`,
 `goal=`, `say=who|text`, `note=`, `keep=` and `quest=` lines; saved progress comes back as file 700 before the first frame.
-`winter.quests()` in the console says what's shown. `node tools/quests.mjs OUTDIR` plays every quest (or name parts: `keys`, `lights-touch`, ...) from
-start to end by keys and by touch, and stops halfway, reloads and goes on; add a part for yours.
+`winter.quests()` in the console says what's shown. `node tools/quests.mjs OUTDIR` plays every quest from start to end by keys and by touch, and stops
+halfway, reloads and goes on; name parts for less (`keys`, `skate-touch`, `lights-leave`, `carols-keys`, ...); add a part for yours. `show_keys`, `show_touch` and
+`show_leave` do the same for the show, and `show_whole` sits through all of it.
+
+**The show** (`show.blood` and `show_*.blood`): the hall is built when one goes in and is 200 m under its own door. Everything on
+stage follows from the time in the music: `show_steps.blood` says where each dancer is on which beat (with a test that nobody bumps
+into anybody), `show_pose.blood` turns that into planted feet, kicks and linked arms, `show_stage.blood` has lights, curtain and
+audience, `show_hall.blood` the building, `show_front.blood` the street side. The phone gets 18 dancers, medium 24, high 36. After changing
+a dance, look: `node tools/show.mjs OUTDIR finale.60@0 ...` takes pictures at any beat from any view (setting 20, `winter.input(8,
+20, seconds, view + 100)`, does it in the page; without the 100 the show plays on from there). Made offline: `tools/show_dancer.py`
+(`public/show/dancers.bin`) and `tools/winter/show_music.py` (`public/audio/show_music.m4a`, whose beats and `show_steps.blood`'s are one table).
 
 ## A landmark of our own
 
@@ -173,7 +185,7 @@ is a point beside it.
   that make GPU things `needs { engine.Host }`. Touch only your files, those lines, and the smallest additions to the engine you
   need (say which in your report).
 - The tiles wind triangles clockwise (Godot's way); `Mesh` and glTF counter-clockwise. Files asked for with `Host.file_load`
-  come through `file_ready` by number: each module has a hundred of its own (people 100, player 200, trees 300, props 400, cars 500, places 600, saved quests 700).
+  come through `file_ready` by number: each module has a hundred of its own (people 100, player 200, trees 300, props 400, cars 500, places 600, saved quests 700, quests' own files 800).
 - Your last level of polish is snow: `snow_amount(normal, world, exposure)` and `snow_color(world)` put it on what faces the sky.
 - Commit in your worktree's branch as you go (plain-English subject, no push). End with a short report: what works, how you checked
   it, picture paths, what's left, engine changes.

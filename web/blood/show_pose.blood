@@ -1,0 +1,327 @@
+/// How a dancer's body does what show_steps.blood says: feet planted beat by beat and never sliding, a straight back, arms
+/// round the neighbors' waists, legs swung from the hip. (How the audience sits and claps is in show_stage.blood.)
+///
+/// A foot comes down on every beat, left on the even ones, and stays where it is until the other has: where it lands is where
+/// the dancer will be in the middle of that beat, so any path across the stage walks itself. Standing still is the same walk
+/// going nowhere, with the feet left on the floor.
+namespace show
+
+/// The dancers' size against the skeleton (1.83 m): all the same, or the line isn't one.
+const SIZE: f32 = 0.945
+/// How far the shoe's heel tips the foot onto its ball (tools/show_dancer.py's HEEL).
+const HEEL: f32 = 0.36
+const THIGH: f32 = 0.400
+const SHIN: f32 = 0.4295
+/// The hips' height, standing on those heels.
+const TALL: f32 = 0.950
+/// Neighbors in the line, in the skeleton's own size.
+const NEXT: f32 = 0.656
+
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+fn rx(a: f32) -> math.Quat { math.Quat.from_rotation_x(a) }
+fn ry(a: f32) -> math.Quat { math.Quat.from_rotation_y(a) }
+fn rz(a: f32) -> math.Quat { math.Quat.from_rotation_z(a) }
+
+// ---- Arms ----
+
+/// Where a wrist is and which way the elbow points, for the left arm (the right one's x is mirrored).
+@derive(Copy)
+struct Arm { at: math.Vec3, elbow: math.Vec3 }
+const DOWN: Arm = Arm { at: math.Vec3 { x: 0.30, y: 0.93, z: 0.05 }, elbow: math.Vec3 { x: 0.6, y: 0.0, z: -1.0 } }
+const LOW: Arm = Arm { at: math.Vec3 { x: 0.43, y: 0.98, z: 0.16 }, elbow: math.Vec3 { x: 0.7, y: -0.1, z: -1.0 } }
+const ROUND: Arm = Arm { at: math.Vec3 { x: 0.13, y: 1.17, z: 0.36 }, elbow: math.Vec3 { x: 1.0, y: 0.1, z: 0.1 } }
+const WIDE: Arm = Arm { at: math.Vec3 { x: 0.70, y: 1.42, z: 0.10 }, elbow: math.Vec3 { x: 0.1, y: -0.4, z: -1.0 } }
+const CROWN: Arm = Arm { at: math.Vec3 { x: 0.17, y: 1.92, z: 0.09 }, elbow: math.Vec3 { x: 1.0, y: 0.1, z: 0.15 } }
+const VEE: Arm = Arm { at: math.Vec3 { x: 0.545, y: 1.925, z: 0.03 }, elbow: math.Vec3 { x: 1.0, y: -0.4, z: -0.3 } }
+/// The same shoulder to shoulder: hands meet the neighbors' instead of crossing their arms.
+const PEAK: Arm = Arm { at: math.Vec3 { x: 0.262, y: 1.992, z: 0.04 }, elbow: math.Vec3 { x: 1.0, y: 0.0, z: -0.6 } }
+const HIP: Arm = Arm { at: math.Vec3 { x: 0.245, y: 1.075, z: -0.03 }, elbow: math.Vec3 { x: 1.0, y: 0.0, z: -0.55 } }
+/// Behind the next one's back. One arm lies a little higher and farther back than the other, so they pass.
+const LINK_L: Arm = Arm { at: math.Vec3 { x: 0.575, y: 1.235, z: -0.185 }, elbow: math.Vec3 { x: 0.0, y: -0.7, z: -1.0 } }
+const LINK_R: Arm = Arm { at: math.Vec3 { x: 0.575, y: 1.135, z: -0.150 }, elbow: math.Vec3 { x: 0.0, y: -1.0, z: -0.5 } }
+/// Hand in hand, down and up.
+const HELD: Arm = Arm { at: math.Vec3 { x: 0.272, y: 0.945, z: 0.06 }, elbow: math.Vec3 { x: 0.5, y: 0.0, z: -1.0 } }
+const RAISED: Arm = Arm { at: math.Vec3 { x: 0.300, y: 1.900, z: 0.10 }, elbow: math.Vec3 { x: 1.0, y: 0.0, z: -0.2 } }
+/// To the middle of a ring or a star.
+const INWARD: Arm = Arm { at: math.Vec3 { x: 0.70, y: 1.50, z: 0.04 }, elbow: math.Vec3 { x: 0.0, y: -1.0, z: -0.4 } }
+
+fn Arm.to(mut a: Arm, b: Arm, k: f32) {
+    if k <= 0.0 { return }
+    // By way of an arc, not through the body.
+    let mid = 4.0 * k * (1.0 - k) * 0.10 * std.f32.min(a.at.sub(b.at).length(), 1.0)
+    a.at = a.at.lerp(b.at, k).add(v3(mid, 0.0, mid))
+    a.elbow = a.elbow.lerp(b.elbow, k)
+}
+/// Swinging with the walk, against the leg on its side.
+fn marching(side: f32, b: f32, much: f32) -> Arm {
+    let s = std.f32.sin((b + 0.5) * TAU * 0.25 + (if side > 0.0 { 0.0 } else { TAU * 0.5 }))
+    Arm { at: v3(0.29 - 0.07 * std.f32.max(s, 0.0), 0.97 + much * (0.10 * s * s + 0.10 * std.f32.max(s, 0.0)), 0.07 + 0.30 * much * s), elbow: v3(0.35, 0.0, -1.0) }
+}
+
+/// Everything about a dancer at a moment that isn't where the feet are.
+struct Carriage {
+    left: Arm
+    right: Arm
+    /// The face, against straight ahead (radians; pitch: down), and the chest's lean: ahead, to the left, turned left.
+    look: f32 = 0.0
+    nod: f32 = -0.04
+    lean: f32 = 0.0
+    tilt: f32 = 0.0
+    turn: f32 = 0.0
+    /// A bow, 0..1.
+    bow: f32 = 0.0
+    /// How high the feet come off the floor as they step (0: they don't, standing still), and how much the knees give (m).
+    lift: f32 = 0.0
+    give: f32 = 0.0
+}
+fn Carriage.both(mut c: Carriage, a: Arm, k: f32) {
+    c.left.to(a, k)
+    c.right.to(a, k)
+}
+
+fn Dance.carriage(d: Dance, i: u64, part: u64, beat: f32) -> Carriage {
+    let b = part_beat(part, beat)
+    let f = figure_at(part, b)
+    let j = d.places[f][i]
+    let c = Carriage { left: DOWN, right: DOWN }
+    match if part == OVERTURE { SNOW } else if part == CHANGE { AVENUE } else if part == CHANGE_2 { FINALE } else { part } {
+        SNOW => {
+            // Asleep under the snow; waking from the middle out.
+            let r = std.f32.abs(d.mark(i, SNOW, 0.0).x) / 10.0
+            let on = 1.2 + 2.2 * r
+            c.both(ROUND, 1.0)
+            c.left.at.y -= 0.17 * (1.0 - ease(on, on + 1.0, b))
+            c.right.at.y -= 0.17 * (1.0 - ease(on, on + 1.0, b))
+            c.nod = 0.62 * (1.0 - ease(on + 0.4, on + 3.0, b)) - 0.12 * during(on + 2.0, on + 4.0, 8.0, 9.0, b)
+            c.lean = 0.20 * (1.0 - ease(on, on + 2.6, b))
+            c.both(WIDE, ease(on + 0.6, on + 2.2, b))
+            c.both(CROWN, ease(on + 2.0, on + 4.0, b))
+            c.both(WIDE, ease(7.4, 8.6, b))
+            // Swaying with the rows: the arm they leave behind goes up.
+            if b > 8.0 && b < 25.0 {
+                let way: f32 = if j / (d.n / 3) == 1 { -1.0 } else { 1.0 }
+                let k = std.f32.rem_euclid(b - 8.0, 8.0)
+                let there = during(0.4, 2.0, 4.0, 5.4, k) * (1.0 - ease(23.0, 24.0, b))
+                let back = during(4.4, 6.0, 7.6, 8.0, k) * (1.0 - ease(23.0, 24.0, b))
+                let to = (there - back) * way
+                c.left.to(CROWN, std.f32.max(-to, 0.0))
+                c.right.to(CROWN, std.f32.max(to, 0.0))
+                c.tilt = 0.13 * to
+                c.look = 0.30 * to
+            }
+            c.both(LOW, ease(22.5, 24.0, b))
+            // The snowflakes: one hand to the middle, the other out and up.
+            if b > 26.0 && b < 42.0 {
+                let k = d.places[FLAKES][i] / 6
+                let in_ = ease(27.0, 29.0, b) * (1.0 - ease(39.5, 41.0, b))
+                if k % 2 == 0 {
+                    c.left.to(INWARD, in_)
+                    c.right.to(VEE, in_)
+                } else {
+                    c.right.to(INWARD, in_)
+                    c.left.to(VEE, in_)
+                }
+                c.look = (if k % 2 == 0 { -0.5 } else { 0.5 }) * in_
+            }
+            // The arrowhead, a turn, and up.
+            let out = (d.places[WEDGE][i] / 2).to_f32()
+            let from = 49.0 + out * 0.18
+            c.both(ROUND, during(from - 0.8, from, from + 3.4, from + 4.4, b))
+            c.both(WIDE, ease(56.5, 58.0, b))
+            c.both(VEE, ease(58.6, 60.2, b))
+            c.nod = c.nod - 0.14 * ease(59.0, 60.5, b)
+            c.lift = if b > 6.5 && b < 56.0 { 0.035 } else { 0.0 }
+            c.give = 0.012
+        }
+        AVENUE => {
+            c.left = marching(1.0, b, 1.0)
+            c.right = marching(-1.0, b, 1.0)
+            c.turn = 0.16 * std.f32.sin((b + 0.5) * TAU * 0.25) * (1.0 - ease(15.0, 17.0, b))
+            c.look = -c.turn
+            // Flicks: one hand on the hip, the other out.
+            let k = during(7.6, 8.8, 15.2, 16.4, b)
+            c.right.to(HIP, k)
+            c.left.to(WIDE, k)
+            c.tilt = -0.07 * k
+            c.look += 0.35 * during(8.0, 8.8, 11.6, 12.4, b) - 0.35 * during(12.0, 12.8, 15.4, 16.4, b)
+            if f == WHEELS {
+                let half = d.n / 2
+                let link = ease(24.4, 26.4, b) * (1.0 - ease(52.0, 53.2, b))
+                c.linked(link, j % half == 0, j % half == half - 1, WIDE)
+                c.both(ROUND, during(52.4, 53.4, 56.4, 57.4, b))
+                // A pose for the lamppost.
+                c.left.to(HIP, ease(57.0, 58.6, b))
+                c.right.to(WIDE, during(56.8, 58.4, 58.8, 59.8, b))
+                c.right.to(VEE, ease(59.2, 60.2, b))
+                c.tilt = -0.09 * ease(58.0, 60.0, b)
+                c.look = 0.22 * ease(59.0, 60.2, b)
+            }
+            c.lift = if b < 8.0 { 0.17 } else if b < 16.0 { 0.05 } else if b < 27.0 { 0.07 } else if b < 52.5 { 0.055 } else if b < 57.5 { 0.05 } else { 0.0 }
+            c.give = 0.010 + 0.012 * bounce(b)
+        }
+        FINALE => {
+            if f == STAR {
+                let last = d.n / 6 - 1
+                // Round the hub hand to hand, then behind each other's backs; the outermost shows the way.
+                c.linked(1.0 - ease(29.6, 31.0, b), false, j / 6 == last, WIDE)
+                if j / 6 == 0 { c.right.to(INWARD, 1.0 - ease(29.6, 31.0, b)) }
+                c.look = 0.0
+                c.lift = if b < STAR_TO { 0.105 } else { 0.0 }
+                c.give = 0.010 + 0.014 * bounce(b)
+            } else {
+                c.left = marching(1.0, b, 0.7)
+                c.right = marching(-1.0, b, 0.7)
+                let link = ease(46.0, 48.0, b) * (1.0 - ease(120.6, 121.5, b))
+                c.linked(link, j == 0, j == d.n - 1, HIP)
+                c.both(ROUND, during(120.4, 121.4, 121.6, 122.4, b))
+                c.both(PEAK, ease(121.5, 122.4, b))
+                c.nod = -0.05 - 0.13 * ease(121.5, 122.6, b)
+                // Marking time: heads together, right and left.
+                c.look = 0.55 * (during(49.0, 49.4, 50.8, 51.2, b) - during(51.0, 51.4, 52.8, 53.2, b))
+                c.lift = if b < 47.5 { 0.06 } else if b < 56.0 { 0.15 } else { 0.0 }
+                c.give = if b > KICKS_FROM - 1.0 && b < LAST_KICK + 1.4 { 0.004 + 0.036 * (0.5 - 0.5 * std.f32.cos((b - KICKS_FROM) * TAU * 0.5)) } else { 0.008 + 0.012 * bounce(b) }
+            }
+        }
+        _ => {
+            // Bows, hand in hand: all together, then from the middle out, then hands up.
+            let b2 = if part == OUT { 32.0 + beat } else { beat }
+            let out = d.out(i, LINE)
+            c.both(PEAK, 1.0 - ease(3.0, 4.6, b2))
+            let ends = (j == 0, j == d.n - 1)
+            let held = ease(3.4, 4.8, b2)
+            c.left.to(if ends.1 { LOW } else { HELD }, held)
+            c.right.to(if ends.0 { LOW } else { HELD }, held)
+            let up = during(23.4, 24.8, 27.4, 28.6, b2)
+            c.left.to(if ends.1 { VEE } else { RAISED }, up)
+            c.right.to(if ends.0 { VEE } else { RAISED }, up)
+            c.bow = during(8.6, 10.4, 11.8, 13.6, b2) + during(15.4 + 2.6 * out, 16.8 + 2.6 * out, 17.8 + 2.6 * out, 19.4 + 2.6 * out, b2) + during(27.6, 29.0, 30.6, 32.4, b2)
+            c.give = 0.010
+        }
+    }
+    c
+}
+/// Knees that give a little as each beat lands.
+fn bounce(b: f32) -> f32 { let u = b - std.f32.floor(b); ease(0.0, 0.22, u) * (1.0 - ease(0.25, 0.8, u)) }
+fn Carriage.linked(mut c: Carriage, k: f32, first: bool, last: bool, free: Arm) {
+    // The left arm goes to the next place in the line, which is on +x.
+    c.left.to(if last { free } else { LINK_L }, k)
+    c.right.to(if first { free } else { LINK_R }, k)
+}
+
+// ---- Feet ----
+
+/// A shoe's place: its ball on the floor (or over it), how far the heel is up (radians), and where the toes point.
+@derive(Copy)
+struct Shoe { x: f32, y: f32, z: f32, pitch: f32, yaw: f32 }
+/// Where a foot lands on beat n: under where the dancer will be half a beat on.
+fn Dance.landing(d: Dance, i: u64, part: u64, n: f32, side: f32) -> Mark {
+    let m = d.mark(i, part, std.f32.max(n + 0.5, 0.0))
+    let (s, c) = std.f32.sin_cos(m.yaw)
+    let x = side * 0.078
+    let z: f32 = 0.052
+    Mark { x: m.x + c * x + s * z, z: m.z - s * x + c * z, yaw: m.yaw + side * 0.09 }
+}
+fn Dance.shoe(d: Dance, i: u64, part: u64, beat: f32, side: f32, lift: f32) -> Shoe {
+    let b = part_beat(part, beat)
+    let n = std.f32.floor(b)
+    let u = b - n
+    let left_down = std.f32.rem_euclid(n, 2.0) < 0.5
+    if left_down == (side > 0.0) {
+        let p = d.landing(i, part, n, side)
+        return Shoe { x: p.x, y: 0.0, z: p.z, pitch: HEEL, yaw: p.yaw }
+    }
+    let a = d.landing(i, part, n - 1.0, side)
+    let p = d.landing(i, part, n + 1.0, side)
+    let far = std.f32.sqrt(way(a, p))
+    let k = ease(0.06, 0.96, u)
+    let high = std.f32.sin(k * TAU * 0.5)
+    let up = if lift > 0.0 { lift } else { std.f32.min(far * 0.12, 0.04) }
+    Shoe { x: std.f32.lerp(a.x, p.x, k), y: up * high, z: std.f32.lerp(a.z, p.z, k), pitch: HEEL + high * std.f32.min(up * 5.5, 0.62), yaw: a.yaw + short(a.yaw, p.yaw) * k }
+}
+
+/// A leg that hangs straight, raised by an angle ahead.
+fn hanging(a: f32) -> math.Vec3 { let (s, c) = std.f32.sin_cos(a); v3(0.0, -c, s) }
+
+/// Dancer i at a beat: where the feet's middle is on the stage, and the pose. (In the skeleton's own size: draw it SIZE as big.)
+fn Dance.dance(d: Dance, r: figure.Rig, i: u64, part: u64, beat: f32) -> (Mark, figure.Pose) {
+    let m = d.mark(i, part, beat)
+    let c = d.carriage(i, part, beat)
+    let b = part_beat(part, beat)
+    let kick = d.kick(i, part, b)
+    let pose = r.rest()
+    let (ys, yc) = std.f32.sin_cos(m.yaw)
+    // The shoes, as this body sees them.
+    let ankles: [math.Vec3; 2] = [v3(0.0, 0.0, 0.0), v3(0.0, 0.0, 0.0)]
+    let pitches: [f32; 2] = [HEEL, HEEL]
+    let yaws: [f32; 2] = [0.0, 0.0]
+    let hips = TALL - c.give
+    for k in 0..2u64 {
+        let side: f32 = if k == 0 { 1.0 } else { -1.0 }
+        let s = d.shoe(i, part, beat, side, c.lift)
+        let (dx, dz) = ((s.x - m.x) / SIZE, (s.z - m.z) / SIZE)
+        let (x, z) = (dx * yc - dz * ys, dx * ys + dz * yc)
+        // Left behind, the heel comes up and the foot rolls over its ball.
+        let pitch = s.pitch + std.f32.clamp(-0.06 - z, 0.0, 0.5) * 1.9
+        let yaw = short(m.yaw, s.yaw)
+        let (ps, pc) = std.f32.sin_cos(pitch)
+        let (fs, fc) = std.f32.sin_cos(yaw)
+        let back = 0.149 * pc - 0.089 * ps
+        ankles[k] = v3(x - fs * back, s.y / SIZE + 0.015 + 0.089 * pc + 0.149 * ps, z - fc * back)
+        pitches[k] = pitch
+        yaws[k] = yaw
+        // No higher than the legs can reach.
+        let (hx, hz) = (ankles[k].x - side * 0.089, ankles[k].z)
+        let free = if kick is .Some(q) { q.side == side && q.up > 0.05 } else { false }
+        if !free { hips = std.f32.min(hips, ankles[k].y - 0.015 + std.f32.sqrt(std.f32.max(0.825 * 0.825 - hx * hx - hz * hz, 0.09))) }
+    }
+    let up: f32 = if kick is .Some(q) { unit(q.up / HIGH) } else { 0.0 }
+    let kicking: f32 = if kick is .Some(q) { q.side } else { 0.0 }
+    let bow = unit(c.bow)
+    r.put_hips(mut pose, v3(0.012 * -kicking * up, hips - 0.012 * bow, -0.05 - 0.13 * bow))
+    // The pelvis tucks under a high kick; the chest stays where it was.
+    r.twist(mut pose, figure.HIPS, rz(-0.03 * kicking * up).mul(rx(-0.30 * up + 0.62 * bow)))
+    r.twist(mut pose, figure.SPINE, ry(c.turn * 0.4).mul(rz(-c.tilt * 0.3)).mul(rx(0.17 * up + c.lean * 0.3 + 0.24 * bow)))
+    r.twist(mut pose, figure.SPINE_2, ry(c.turn * 0.4).mul(rz(-c.tilt * 0.4)).mul(rx(0.10 * up + c.lean * 0.4 + 0.20 * bow)))
+    r.twist(mut pose, figure.CHEST, ry(c.turn * 0.2).mul(rz(-c.tilt * 0.3)).mul(rx(-0.02 * up + c.lean * 0.3 + 0.10 * bow)))
+    for k in 0..2u64 {
+        let side: f32 = if k == 0 { 1.0 } else { -1.0 }
+        let leg = if k == 0 { figure.LEG_L } else { figure.LEG_R }
+        let ankle = ankles[k]
+        let pole = ry(yaws[k]).mul_vec3(v3(0.0, 0.0, 1.0))
+        let foot = ry(yaws[k]).mul(rx(pitches[k]))
+        let toe = ry(yaws[k])
+        if kick is .Some(q) && q.side == side && q.up > 0.001 {
+            let hip = r.joint(pose, leg).p
+            // Bent a little on the way up, straight at the top.
+            let rise = unit(q.up / std.f32.max(HIGH, 0.1))
+            let fold = std.f32.max(q.fold * 1.75, 0.0) * unit(q.up / 1.2) + 0.34 * during(0.02, 0.30, 0.45, 0.85, rise) * (1.0 - q.fold)
+            let round = ry(side * q.across * ease(0.0, 1.1, q.up))
+            let shin = q.up - fold
+            let to = hip.add(round.mul_vec3(hanging(q.up).scale(THIGH).add(hanging(shin).scale(SHIN - 0.002))))
+            let k2 = ease(0.0, 0.42, q.up)
+            ankle = ankle.lerp(to, k2)
+            pole = pole.lerp(round.mul_vec3(hanging(q.up + TAU * 0.25)), k2)
+            // Toes pointed.
+            let point = std.f32.lerp(HEEL, 0.98, ease(0.0, 0.7, q.up))
+            foot = foot.nlerp(round.mul(rx(point - shin)), k2)
+            toe = toe.nlerp(round.mul(rx(point + 0.12 - shin)), k2)
+        }
+        r.reach(mut pose, leg, ankle, pole)
+        r.set_turn(mut pose, leg + 2, foot.mul(r.rest_turn(leg + 2)))
+        r.set_turn(mut pose, leg + 3, toe.mul(r.rest_turn(leg + 3)))
+    }
+    for k in 0..2u64 {
+        let side: f32 = if k == 0 { 1.0 } else { -1.0 }
+        let arm = if k == 0 { figure.ARM_L } else { figure.ARM_R }
+        let a = if k == 0 { c.left } else { c.right }
+        // The shoulder goes up with a raised arm.
+        r.twist(mut pose, arm - 1, rz(side * 0.24 * ease(1.45, 1.90, a.at.y)))
+        // Arms move with the chest, except those behind a neighbor, whose chest is upright too.
+        let turn = rx(0.60 * bow)
+        let hang = v3(a.at.x * side, a.at.y, a.at.z)
+        let at = if bow > 0.0 { let mid = v3(0.0, 1.0, -0.05); mid.add(turn.mul_vec3(hang.sub(mid))).lerp(hang.add(v3(0.0, -0.20 * bow, 0.24 * bow)), 0.75) } else { hang }
+        r.reach(mut pose, arm, at.add(v3(-c.tilt * 0.30, hips - TALL, 0.0)), v3(a.elbow.x * side, a.elbow.y, a.elbow.z))
+    }
+    r.set_turn(mut pose, figure.HEAD, ry(c.look).mul(rz(-c.tilt * 0.5)).mul(rx(c.nod + 0.75 * bow)).mul(r.rest_turn(figure.HEAD)))
+    (m, pose)
+}

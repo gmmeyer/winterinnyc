@@ -135,3 +135,4 @@ legend{padding:0;margin-bottom:8px}
 
 #hints i{font-style:normal}
 [data-mode=skate] .off-ice{display:none}
+[data-mode=seat] :is(#hints,#hints-touch,#stick,#buttons){display:none}

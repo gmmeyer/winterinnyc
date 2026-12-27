@@ -1,0 +1,457 @@
+/// The music hall's inside, shaped once, when somebody goes in: the stage and its gold frames, walnut walls, two balconies, the plush
+/// seats and who sits in them, the curtain and what hangs behind it. All of it our own design.
+///
+/// The hall's space is the dance's (show_steps.blood): x to the audience's right, y up from the boards, z out into the house.
+/// show_hall.wgsl says what the finishes mean.
+namespace show
+
+const PLASTER: [f32; 4] = [0.0, 0.85, 0.0, 1.0]
+const WALNUT: [f32; 4] = [1.0, 0.42, 0.0, 1.0]
+const BRASS: [f32; 4] = [2.0, 0.30, 0.85, 1.0]
+const CARPET: [f32; 4] = [3.0, 0.92, 0.0, 0.7]
+const PLUSH: [f32; 4] = [4.0, 0.88, 0.0, 0.8]
+const COVE: [f32; 4] = [5.0, 0.5, 0.0, 3.0]
+const SCONCE: [f32; 4] = [5.0, 0.5, 0.0, 6.0]
+const BOARDS: [f32; 4] = [6.0, 0.31, 0.0, 0.0]
+const LIT: [f32; 4] = [7.0, 0.5, 0.0, 1.2]
+const BLACKS: [f32; 4] = [8.0, 0.95, 0.0, 0.0]
+const BULB: [f32; 4] = [9.0, 0.4, 0.0, 5.0]
+const SCENE: [f32; 4] = [10.0, 0.7, 0.0, 0.0]
+const LEAF: [f32; 4] = [2.0, 0.34, 0.7, 0.0]
+
+const GOLD: [f32; 4] = [0.86, 0.62, 0.30, 1.0]
+const OLD_GOLD: [f32; 4] = [0.62, 0.42, 0.19, 1.0]
+const PLUM: [f32; 4] = [0.36, 0.09, 0.19, 1.0]
+const DEEP: [f32; 4] = [0.22, 0.05, 0.12, 1.0]
+const NUT: [f32; 4] = [0.44, 0.25, 0.15, 1.0]
+const IVORY: [f32; 4] = [0.86, 0.76, 0.62, 1.0]
+const OAK: [f32; 4] = [0.30, 0.205, 0.150, 1.0]
+const BLACK: [f32; 4] = [0.035, 0.033, 0.042, 1.0]
+const GLOW: [f32; 4] = [1.0, 0.73, 0.42, 1.0]
+
+/// The stage opening: half its width, and its height.
+const OPEN_X: f32 = 12.9
+const OPEN_Y: f32 = 9.3
+const LIP: f32 = 1.2
+const BACK: f32 = -13.4
+const WALL_X: f32 = 18.0
+const REAR: f32 = 33.0
+/// The front row's z, and from one row to the next.
+const ROW_1: f32 = 4.6
+const ROWS_APART: f32 = 0.98
+const SEATS_APART: f32 = 0.56
+const AISLE: f32 = 5.75
+fn floor_at(z: f32) -> f32 { -1.25 + 0.105 * std.f32.max(z - 3.0, 0.0) }
+
+fn pick(a: [f32; 4], w: f32) -> [f32; 4] { [a[0], a[1], a[2], w] }
+fn slab(mut m: engine.Mesh, x: f32, y: f32, z: f32, x2: f32, y2: f32, z2: f32, color: [f32; 4], data: [f32; 4]) {
+    m.box(v3(x, y, z), v3(x2, y2, z2), color, data)
+}
+/// The same on both sides of the middle.
+fn pair(mut m: engine.Mesh, x: f32, y: f32, z: f32, x2: f32, y2: f32, z2: f32, color: [f32; 4], data: [f32; 4]) {
+    slab(mut m, x, y, z, x2, y2, z2, color, data)
+    slab(mut m, -x2, y, z, -x, y2, z2, color, data)
+}
+/// A star of `points` rays lying in the plane of x and y, its middle raised.
+fn star(mut m: engine.Mesh, at: math.Vec3, r: f32, inner: f32, points: u32, color: [f32; 4], data: [f32; 4]) {
+    for k in 0..points * 2 {
+        let a = k.to_f32() * TAU * 0.5 / points.to_f32()
+        let b = (k + 1).to_f32() * TAU * 0.5 / points.to_f32()
+        let (sa, ca) = std.f32.sin_cos(a)
+        let (sb, cb) = std.f32.sin_cos(b)
+        let (ra, rb) = if k % 2 == 0 { (r, inner) } else { (inner, r) }
+        places.triangle(mut m, at.add(v3(0.0, 0.0, r * 0.16)), at.add(v3(sb * rb, cb * rb, 0.0)), at.add(v3(sa * ra, ca * ra, 0.0)), color, data)
+    }
+}
+
+/// The stage and the house: everything that stands still.
+fn hall_mesh(level: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    // The boards, and the apron's front.
+    m.quad(v3(-15.5, 0.0, LIP), v3(15.5, 0.0, LIP), v3(15.5, 0.0, BACK), v3(-15.5, 0.0, BACK), OAK, BOARDS)
+    slab(mut m, -OPEN_X - 4.0, -1.4, LIP - 0.02, OPEN_X + 4.0, -0.10, LIP + 0.04, NUT, WALNUT)
+    slab(mut m, -OPEN_X - 4.0, -0.12, LIP - 0.04, OPEN_X + 1.6, 0.012, LIP + 0.10, GOLD, BRASS)
+    // Footlights in small shells, their backs to the house.
+    let shells = if level == 0 { 16u32 } else { 28u32 }
+    for k in 0..shells {
+        let x = (k.to_f32() + 0.5 - shells.to_f32() * 0.5) * 23.0 / shells.to_f32()
+        for j in 0..5u32 {
+            let (s0, c0) = std.f32.sin_cos((j.to_f32() / 5.0 - 0.5) * TAU * 0.5)
+            let (s1, c1) = std.f32.sin_cos(((j + 1).to_f32() / 5.0 - 0.5) * TAU * 0.5)
+            let foot = v3(x, 0.0, LIP - 0.02)
+            places.triangle(mut m, foot, v3(x + s1 * 0.17, c1 * 0.15, LIP - 0.10), v3(x + s0 * 0.17, c0 * 0.15, LIP - 0.10), GOLD, BRASS)
+            places.triangle(mut m, foot, v3(x + s0 * 0.17, c0 * 0.15, LIP - 0.10), v3(x + s1 * 0.17, c1 * 0.15, LIP - 0.10), GLOW, [9.0, 0.4, 0.0, 1.4])
+        }
+    }
+    // Blacks: legs at the wings, borders overhead, the back wall. The back and sides close the stage off.
+    m.quad(v3(-15.5, 0.0, BACK), v3(15.5, 0.0, BACK), v3(15.5, 14.0, BACK), v3(-15.5, 14.0, BACK), BLACK, BLACKS)
+    m.quad(v3(-15.5, 0.0, LIP), v3(-15.5, 0.0, BACK), v3(-15.5, 14.0, BACK), v3(-15.5, 14.0, LIP), BLACK, BLACKS)
+    m.quad(v3(15.5, 0.0, BACK), v3(15.5, 0.0, LIP), v3(15.5, 14.0, LIP), v3(15.5, 14.0, BACK), BLACK, BLACKS)
+    m.quad(v3(-15.5, 14.0, BACK), v3(15.5, 14.0, BACK), v3(15.5, 14.0, LIP), v3(-15.5, 14.0, LIP), BLACK, BLACKS)
+    for k in 0..4u32 {
+        let z = -2.0 - k.to_f32() * 2.9
+        pair(mut m, 12.2, 0.0, z - 0.03, 15.5, 14.0, z + 0.03, BLACK, BLACKS)
+        slab(mut m, -15.5, 8.5 - 0.10 * k.to_f32(), z - 0.63, 15.5, 14.0, z - 0.57, BLACK, BLACKS)
+    }
+
+    // The frame: five steps out from the opening, gold and plum by turns, light hidden behind each.
+    for k in 0..5u32 {
+        let f = k.to_f32()
+        let x = OPEN_X + f * 0.40
+        let y = OPEN_Y + f * 0.40
+        let (z0, z1) = (-0.30 + 0.30 * f, 0.55 + 0.38 * f)
+        let gold = k % 2 == 0
+        let (color, finish) = if gold { (OLD_GOLD, BRASS) } else { (PLUM, PLASTER) }
+        pair(mut m, x, 0.0, z0, x + 0.42, y + 0.42, z1, color, finish)
+        slab(mut m, -x - 0.42, y, z0, x + 0.42, y + 0.42, z1, color, finish)
+        if k > 0 {
+            pair(mut m, x + 0.02, 0.0, z1 - 0.02, x + 0.07, y, z1 + 0.03, GLOW, COVE)
+            slab(mut m, -x, y + 0.02, z1 - 0.02, x, y + 0.07, z1 + 0.03, GLOW, COVE)
+        }
+    }
+    // The wall round it, with a pine in relief on either side and a star over the middle.
+    let face: f32 = 2.10
+    let edge = OPEN_X + 1.95
+    m.quad(v3(-WALL_X, -1.4, face), v3(-edge, -1.4, face), v3(-edge, 15.6, face), v3(-WALL_X, 15.6, face), NUT, WALNUT)
+    m.quad(v3(edge, -1.4, face), v3(WALL_X, -1.4, face), v3(WALL_X, 15.6, face), v3(edge, 15.6, face), NUT, WALNUT)
+    m.quad(v3(-edge, OPEN_Y + 1.95, face), v3(edge, OPEN_Y + 1.95, face), v3(edge, 15.6, face), v3(-edge, 15.6, face), PLUM, PLASTER)
+    for s in [-1.0f32, 1.0] {
+        for k in 0..6u32 {
+            let f = k.to_f32()
+            let (y, w) = (3.0 + f * 0.95, 1.15 - f * 0.17)
+            places.triangle(mut m, v3(s * 16.42 - w, y, face + 0.05), v3(s * 16.42 + w, y, face + 0.05), v3(s * 16.42, y + 1.55, face + 0.16), GOLD, BRASS)
+        }
+        slab(mut m, s * 16.42 - 0.10, 1.9, face, s * 16.42 + 0.10, 3.0, face + 0.08, GOLD, BRASS)
+        star(mut m, v3(s * 16.42, 9.55, face + 0.1), 0.62, 0.22, 8, GLOW, [5.0, 0.4, 0.0, 1.6])
+    }
+    star(mut m, v3(0.0, OPEN_Y + 3.05, face + 0.05), 1.05, 0.34, 8, GOLD, BRASS)
+    for k in 1..8u32 {
+        let x = k.to_f32() * 1.75
+        for s in [-1.0f32, 1.0] { star(mut m, v3(s * x, OPEN_Y + 2.95 - 0.02 * k.to_f32() * k.to_f32(), face + 0.03), 0.42 - 0.02 * k.to_f32(), 0.13, 4, OLD_GOLD, BRASS) }
+    }
+
+    // The floor slopes up to the back; aisles between the blocks of seats, little lamps along them.
+    m.quad(v3(-WALL_X, floor_at(3.0), 3.0), v3(-WALL_X, floor_at(LIP), LIP), v3(WALL_X, floor_at(LIP), LIP), v3(WALL_X, floor_at(3.0), 3.0), DEEP, CARPET)
+    m.quad(v3(-WALL_X, floor_at(REAR), REAR), v3(-WALL_X, floor_at(3.0), 3.0), v3(WALL_X, floor_at(3.0), 3.0), v3(WALL_X, floor_at(REAR), REAR), DEEP, CARPET)
+    let steps = if level == 0 { 8u32 } else { 14u32 }
+    for k in 0..steps {
+        let z = 5.0 + k.to_f32() * 26.0 / steps.to_f32()
+        for s in [-1.0f32, 1.0] { for w in [-0.62f32, 0.62] { places.box_at(mut m, v3(s * AISLE + w, floor_at(z) + 0.05, z), v3(0.03, 0.05, 0.10), GLOW, [7.0, 0.5, 0.0, 0.9]) } }
+    }
+
+    // The side walls: veneer between fluted piers, each pier with a tall lamp.
+    for s in [-1.0f32, 1.0] {
+        let (a, b) = if s < 0.0 { (REAR, face) } else { (face, REAR) }
+        m.quad(v3(s * WALL_X, -1.4, a), v3(s * WALL_X, -1.4, b), v3(s * WALL_X, 16.0, b), v3(s * WALL_X, 16.0, a), NUT, WALNUT)
+        for k in 0..6u32 {
+            let z = 4.6 + k.to_f32() * 4.6
+            let foot = floor_at(z)
+            for j in 0..5u32 {
+                let w = (j.to_f32() - 2.0) * 0.20
+                let deep = 0.34 - 0.05 * std.f32.abs(j.to_f32() - 2.0)
+                let x = s * (WALL_X - deep)
+                slab(mut m, std.f32.min(x, s * WALL_X), foot, z + w - 0.08, std.f32.max(x, s * WALL_X), 11.4 + deep * 2.0, z + w + 0.08, if j == 2 { GOLD } else { OLD_GOLD }, BRASS)
+            }
+            // A lamp like a sheaf of ice.
+            for j in 0..3u32 {
+                let w = (j.to_f32() - 1.0) * 0.13
+                places.box_at(mut m, v3(s * (WALL_X - 0.44), 2.9 + foot * 0.6 + (if j == 1 { 0.22 } else { 0.0 }), z + w), v3(0.10, 1.25, 0.085), GLOW, SCONCE)
+            }
+            places.box_at(mut m, v3(s * (WALL_X - 0.44), 2.2 + foot * 0.6, z), v3(0.20, 0.16, 0.52), GOLD, BRASS)
+        }
+        // A dado and its rail.
+        slab(mut m, std.f32.min(s * WALL_X, s * (WALL_X - 0.08)), -1.4, face, std.f32.max(s * WALL_X, s * (WALL_X - 0.08)), 0.35, 12.0, PLUM, PLASTER)
+    }
+
+    // The ceiling steps up toward the back in broad flat steps, light spilling from under each.
+    let from: f32 = face
+    for k in 0..4u32 {
+        let f = k.to_f32()
+        let y = 12.9 + 0.85 * f
+        let to = [8.0f32, 14.5, 22.0, 33.0][k.to_u64()]
+        m.quad(v3(-WALL_X, y, from), v3(WALL_X, y, from), v3(WALL_X, y, to), v3(-WALL_X, y, to), IVORY, PLASTER)
+        m.quad(v3(WALL_X, y, to), v3(-WALL_X, y, to), v3(-WALL_X, y + 0.85, to), v3(WALL_X, y + 0.85, to), GOLD, BRASS)
+        slab(mut m, -WALL_X, y - 0.06, to - 0.14, WALL_X, y + 0.03, to, GOLD, BRASS)
+        slab(mut m, -WALL_X, y + 0.05, to + 0.01, WALL_X, y + 0.13, to + 0.10, GLOW, [5.0, 0.5, 0.0, 4.5])
+        from = to
+    }
+    // Hanging in the middle: a great paper-thin snowflake of brass and glass rods.
+    let hub = v3(0.0, 12.3, 13.6)
+    for k in 0..12u32 {
+        let a = k.to_f32() * TAU / 12.0
+        let long: f32 = if k % 2 == 0 { 2.5 } else { 1.7 }
+        let (s, c) = std.f32.sin_cos(a)
+        let end = hub.add(v3(s * long, -0.10, c * long))
+        m.tube(hub, end, 0.045, 0.02, 5, GOLD, BRASS)
+        for j in 1..5u32 {
+            let r = long * (0.25 + 0.17 * j.to_f32())
+            let mid = hub.add(v3(s * r, -0.08, c * r))
+            for t in [-1.0f32, 1.0] {
+                let (s2, c2) = std.f32.sin_cos(a + t * 0.95)
+                let w = 0.42 - 0.06 * j.to_f32()
+                m.tube(mid, mid.add(v3(s2 * w, 0.10, c2 * w)), 0.030, 0.012, 4, GLOW, [5.0, 0.3, 0.0, 4.0])
+            }
+        }
+        places.round_light(mut m, end, 0.09, GLOW, SCONCE)
+    }
+    places.round_light(mut m, hub, 0.26, GLOW, [5.0, 0.3, 0.0, 3.5])
+    m.tube(hub, v3(0.0, 13.8, 13.6), 0.03, 0.03, 5, GOLD, BRASS)
+
+    // Two balconies, their fronts bowed, ribbed in gold.
+    for b in 0..2u64 {
+        let cuts: u32 = if level == 0 { 14 } else { 28 }
+        let low = BALCONY[b].1
+        for k in 0..cuts {
+            let x0 = -WALL_X + 2.0 * WALL_X * k.to_f32() / cuts.to_f32()
+            let x1 = -WALL_X + 2.0 * WALL_X * (k + 1).to_f32() / cuts.to_f32()
+            let (z0, z1) = (balcony_front(b, x0), balcony_front(b, x1))
+            // Under it, the rolled front, its rail, and the floor inside.
+            m.quad(v3(x0, low, z0), v3(x1, low, z1), v3(x1, low - 0.25, REAR), v3(x0, low - 0.25, REAR), IVORY, PLASTER)
+            m.quad(v3(x1, low, z1), v3(x0, low, z0), v3(x0, low + 0.42, z0 - 0.22), v3(x1, low + 0.42, z1 - 0.22), OLD_GOLD, BRASS)
+            m.quad(v3(x1, low + 0.42, z1 - 0.22), v3(x0, low + 0.42, z0 - 0.22), v3(x0, low + 0.98, z0 - 0.10), v3(x1, low + 0.98, z1 - 0.10), PLUM, PLASTER)
+            m.quad(v3(x0, low + 0.98, z0 - 0.10), v3(x0, low + 0.98, z0 + 0.12), v3(x1, low + 0.98, z1 + 0.12), v3(x1, low + 0.98, z1 - 0.10), GOLD, BRASS)
+            m.quad(v3(x0, low + 0.98, z0 + 0.12), v3(x0, low + 0.10, z0 + 0.12), v3(x1, low + 0.10, z1 + 0.12), v3(x1, low + 0.98, z1 + 0.12), PLUM, PLASTER)
+            m.quad(v3(x0, low + 0.10 + 0.40 * (REAR - z0), REAR), v3(x0, low + 0.10, z0 + 0.1), v3(x1, low + 0.10, z1 + 0.1), v3(x1, low + 0.10 + 0.40 * (REAR - z1), REAR), DEEP, CARPET)
+            m.quad(v3(x1, low - 0.03, z1 - 0.02), v3(x0, low - 0.03, z0 - 0.02), v3(x0, low + 0.03, z0 - 0.03), v3(x1, low + 0.03, z1 - 0.03), GLOW, [5.0, 0.5, 0.0, 3.0])
+            let (xm, zm) = ((x0 + x1) * 0.5, (z0 + z1) * 0.5)
+            slab(mut m, xm - 0.05, low + 0.40, zm - 0.27, xm + 0.05, low + 0.96, zm - 0.10, GOLD, BRASS)
+            places.round_light(mut m, v3(xm, low + 0.70, zm - 0.30), 0.06, GLOW, [5.0, 0.4, 0.0, 4.0])
+        }
+    }
+    // The back, with its doors.
+    m.quad(v3(WALL_X, -1.4, REAR), v3(-WALL_X, -1.4, REAR), v3(-WALL_X, 17.0, REAR), v3(WALL_X, 17.0, REAR), NUT, WALNUT)
+    for x in [-AISLE, 0.0, AISLE] {
+        slab(mut m, x - 1.05, floor_at(REAR), REAR - 0.12, x + 1.05, floor_at(REAR) + 2.5, REAR, PLUM, PLUSH)
+        slab(mut m, x - 0.03, floor_at(REAR), REAR - 0.15, x + 0.03, floor_at(REAR) + 2.5, REAR, GOLD, BRASS)
+        slab(mut m, x - 1.15, floor_at(REAR) + 2.5, REAR - 0.18, x + 1.15, floor_at(REAR) + 2.62, REAR, GOLD, BRASS)
+        slab(mut m, x - 0.32, floor_at(REAR) + 2.72, REAR - 0.10, x + 0.32, floor_at(REAR) + 2.92, REAR - 0.02, [0.75, 0.10, 0.06, 1.0], [7.0, 0.5, 0.0, 0.8])
+    }
+    m
+}
+/// (z of its front at the middle, y of its underside there)
+const BALCONY: [(f32, f32); 2] = [(18.5, 3.9), (23.5, 8.0)]
+fn balcony_front(b: u64, x: f32) -> f32 { BALCONY[b].0 - 1.9 * (x / WALL_X) * (x / WALL_X) }
+
+/// Keeps the front light, which comes through the opening like a projector's, off the house. Only ever casts shadows.
+fn shade_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let y: f32 = 18.0
+    slab(mut m, -40.0, y, LIGHT_TO, 40.0, y + 0.1, 90.0, BLACK, BLACKS)
+    slab(mut m, -40.0, y, -30.0, -OPEN_X - 0.2, y + 0.1, LIGHT_TO, BLACK, BLACKS)
+    slab(mut m, OPEN_X + 0.2, y, -30.0, 40.0, y + 0.1, LIGHT_TO, BLACK, BLACKS)
+    m
+}
+/// Toward the front light, and where its beam's edge crosses the shade so that it ends at the apron.
+const FRONT_LIGHT: math.Vec3 = math.Vec3 { x: 0.0, y: 0.545, z: 0.838 }
+const LIGHT_TO: f32 = 28.9
+
+/// One seat, on the floor at the origin, facing the stage (-z).
+fn seat_mesh(level: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    slab(mut m, -0.235, 0.36, -0.24, 0.235, 0.46, 0.22, PLUM, PLUSH)
+    // The back leans; its top is rounded off with a chamfer.
+    let (y0, y1, y2) = (0.34f32, 0.86f32, 0.95f32)
+    let lean = v3(0.0, 0.0, 0.13)
+    let (a, b) = (v3(-0.245, y0, 0.20), v3(0.245, y0, 0.20))
+    let (c, d) = (v3(0.245, y1, 0.20).add(lean), v3(-0.245, y1, 0.20).add(lean))
+    let (e, f) = (v3(0.17, y2, 0.225).add(lean), v3(-0.17, y2, 0.225).add(lean))
+    let thick = v3(0.0, 0.0, 0.085)
+    m.quad(b, a, d, c, PLUM, PLUSH)
+    m.quad(c, d, f, e, PLUM, PLUSH)
+    m.quad(a.add(thick), b.add(thick), c.add(thick), d.add(thick), DEEP, PLUSH)
+    m.quad(d.add(thick), c.add(thick), e.add(thick), f.add(thick), DEEP, PLUSH)
+    m.quad(f, f.add(thick), e.add(thick), e, PLUM, PLUSH)
+    m.quad(d, d.add(thick), f.add(thick), f, PLUM, PLUSH)
+    m.quad(e, e.add(thick), c.add(thick), c, PLUM, PLUSH)
+    if level > 0 {
+        slab(mut m, 0.245, 0.0, -0.20, 0.285, 0.60, 0.26, DEEP, PLASTER)
+        slab(mut m, 0.235, 0.60, -0.21, 0.295, 0.63, 0.22, NUT, [0.0, 0.4, 0.0, 1.0])
+    }
+    m
+}
+
+/// Half the curtain and the other half: a grid the shader pleats.
+fn curtain_mesh(level: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let across: u32 = if level == 0 { 150 } else { 300 }
+    let up: u32 = 8
+    let dye: [f32; 4] = [1.0, 1.0, 1.0, 1.0]
+    for s in [-1.0f32, 1.0] {
+        let first = m.count()
+        for j in 0..=up {
+            for i in 0..=across {
+                let (u, w) = (i.to_f32() / across.to_f32(), j.to_f32() / up.to_f32())
+                let _ = m.add(engine.Vertex { p: v3(s * (13.3 - 13.2 * u), 0.03 + w * w * 10.1, 0.0), n: v3(0.0, 0.0, 1.0), u, v: w, color: dye, data: PLUSH })
+            }
+        }
+        for j in 0..up {
+            for i in 0..across {
+                let a = first + j * (across + 1) + i
+                let b = a + across + 1
+                if s < 0.0 {
+                    m.tri(a, a + 1, b + 1)
+                    m.tri(a, b + 1, b)
+                } else {
+                    m.tri(a, b + 1, a + 1)
+                    m.tri(a, b, b + 1)
+                }
+            }
+        }
+    }
+    m
+}
+/// The swags that stay up.
+fn valance_mesh(level: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let cuts: u32 = if level == 0 { 9 } else { 18 }
+    for k in 0..7u32 {
+        let x0 = (k.to_f32() - 3.5) * 3.75
+        for i in 0..cuts {
+            let (u0, u1) = (i.to_f32() / cuts.to_f32(), (i + 1).to_f32() / cuts.to_f32())
+            let hang = 4.0 * u0 * (1.0 - u0)
+            let hang1 = 4.0 * u1 * (1.0 - u1)
+            let last = v3(0.0, 0.0, 0.0)
+            let last1 = v3(0.0, 0.0, 0.0)
+            for j in 0..8u32 {
+                let w = j.to_f32() / 7.0
+                let z = -0.02 + 0.10 * (if j % 2 == 0 { 0.0 } else { 1.0 }) + 0.12 * w
+                let a = v3(x0 + 3.75 * u0, 9.8 - 0.70 * w - 0.95 * w * hang, z + 0.12 * hang)
+                let b = v3(x0 + 3.75 * u1, 9.8 - 0.70 * w - 0.95 * w * hang1, z + 0.12 * hang1)
+                if j > 0 { m.quad(a, b, last1, last, if j == 7 { GOLD } else { PLUM }, if j == 7 { LEAF } else { PLUSH }) }
+                last = a
+                last1 = b
+            }
+        }
+    }
+    m
+}
+
+// ---- What the scenes hang and stand on the stage ----
+
+fn backdrop_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let white: [f32; 4] = [1.0, 1.0, 1.0, 1.0]
+    m.quad(v3(-14.5, 0.0, -12.9), v3(14.5, 0.0, -12.9), v3(14.5, 10.4, -12.9), v3(-14.5, 10.4, -12.9), white, PLASTER)
+    m
+}
+fn fir(mut m: engine.Mesh, at: math.Vec3, tall: f32, sides: u32) {
+    let green: [f32; 4] = [0.10, 0.25, 0.24, 1.0]
+    let snow: [f32; 4] = [0.80, 0.88, 0.96, 1.0]
+    m.tube(at, at.add(v3(0.0, tall * 0.2, 0.0)), tall * 0.030, tall * 0.026, 6, [0.30, 0.20, 0.15, 1.0], SCENE)
+    for k in 0..5u32 {
+        let f = k.to_f32()
+        let y = tall * (0.12 + 0.165 * f)
+        let r = tall * (0.235 - 0.040 * f)
+        let h = tall * 0.255
+        m.tube(at.add(v3(0.0, y, 0.0)), at.add(v3(0.0, y + h, 0.0)), r, 0.01, sides, green, SCENE)
+        // Snow lying on the upper half of each tier.
+        m.tube(at.add(v3(0.0, y + h * 0.42, 0.0)), at.add(v3(0.0, y + h * 1.03, 0.0)), r * 0.60, 0.01, sides, snow, SCENE)
+    }
+}
+/// The first scene: firs in the wings, drifts, three great snowflakes overhead.
+fn wood_mesh(level: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let sides: u32 = if level == 0 { 7 } else { 14 }
+    for s in [-1.0f32, 1.0] {
+        fir(mut m, v3(s * 11.7, 0.0, -11.6), 6.4, sides)
+        fir(mut m, v3(s * 9.6, 0.0, -12.2), 4.6, sides)
+        fir(mut m, v3(s * 12.4, 0.0, -8.6), 5.2, sides)
+        fir(mut m, v3(s * 12.3, 0.0, -5.7), 3.9, sides)
+        fir(mut m, v3(s * 7.4, 0.0, -12.4), 3.0, sides)
+    }
+    for k in 0..9u32 {
+        let x = (k.to_f32() - 4.0) * 3.1
+        places.orb(mut m, v3(x, -0.12, -12.35 + 0.15 * (k % 2).to_f32()), v3(2.3, 0.62 + 0.18 * (k % 3).to_f32(), 0.42), sides, 5, [0.80, 0.88, 0.97, 1.0], SCENE)
+    }
+    let ice: [f32; 4] = [0.62, 0.82, 1.0, 0.0]
+    for (x, y, z, r) in [(-6.4f32, 6.5f32, -9.2f32, 0.95f32), (0.0, 7.0, -10.4, 1.25), (6.4, 6.2, -8.0, 0.8)] {
+        let hub = v3(x, y, z)
+        for k in 0..6u32 {
+            let a = k.to_f32() * TAU / 6.0
+            let (sa, ca) = std.f32.sin_cos(a)
+            m.tube(hub, hub.add(v3(sa * r, ca * r, 0.0)), 0.028, 0.020, 4, ice, [9.0, 0.4, 0.0, 1.5])
+            for j in 1..4u32 {
+                let q = r * (0.22 + 0.21 * j.to_f32())
+                for t in [-1.0f32, 1.0] {
+                    let (s2, c2) = std.f32.sin_cos(a + t * 1.05)
+                    let w = r * (0.32 - 0.05 * j.to_f32())
+                    m.tube(hub.add(v3(sa * q, ca * q, 0.0)), hub.add(v3(sa * q + s2 * w, ca * q + c2 * w, 0.0)), 0.020, 0.012, 4, ice, [9.0, 0.4, 0.0, 1.5])
+                }
+            }
+        }
+        m.tube(hub.add(v3(0.0, r, 0.0)), v3(x, 14.0, z), 0.006, 0.006, 3, BLACK, BLACKS)
+    }
+    m
+}
+/// The second: lampposts down a snowy avenue, and a lit doorway either side.
+fn avenue_mesh(level: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let sides: u32 = if level == 0 { 6 } else { 10 }
+    let iron: [f32; 4] = [0.10, 0.13, 0.14, 1.0]
+    let warm: [f32; 4] = [1.0, 0.74, 0.42, 0.0]
+    for s in [-1.0f32, 1.0] {
+        for (x, z) in [(11.6f32, -4.4f32), (11.0, -7.7), (10.4, -11.2)] {
+            let at = v3(s * x, 0.0, z)
+            m.tube(at, at.add(v3(0.0, 0.5, 0.0)), 0.19, 0.12, sides, iron, SCENE)
+            m.tube(at.add(v3(0.0, 0.5, 0.0)), at.add(v3(0.0, 3.5, 0.0)), 0.065, 0.045, sides, iron, SCENE)
+            m.tube(at.add(v3(-0.42, 3.35, 0.0)), at.add(v3(0.42, 3.35, 0.0)), 0.030, 0.030, 5, iron, SCENE)
+            for t in [-0.42f32, 0.0, 0.42] {
+                let up: f32 = if t == 0.0 { 3.82 } else { 3.62 }
+                places.orb(mut m, at.add(v3(t, up, 0.0)), v3(0.17, 0.19, 0.17), sides, 6, warm, [7.0, 0.4, 0.0, 2.2])
+            }
+            // A wreath with a red bow.
+            for k in 0..12u32 {
+                let a = k.to_f32() * TAU / 12.0
+                let b = (k + 1).to_f32() * TAU / 12.0
+                let (sa, ca) = std.f32.sin_cos(a)
+                let (sb, cb) = std.f32.sin_cos(b)
+                m.tube(at.add(v3(sa * 0.27, 2.7 + ca * 0.27, 0.10)), at.add(v3(sb * 0.27, 2.7 + cb * 0.27, 0.10)), 0.07, 0.07, 5, [0.10, 0.30, 0.17, 1.0], SCENE)
+            }
+            places.box_at(mut m, at.add(v3(0.0, 2.42, 0.17)), v3(0.26, 0.12, 0.05), [0.72, 0.07, 0.09, 1.0], SCENE)
+            // Snow piled at its foot.
+            places.orb(mut m, at.add(v3(0.0, -0.03, 0.0)), v3(0.62, 0.17, 0.5), sides, 4, [0.82, 0.88, 0.96, 1.0], SCENE)
+        }
+    }
+    m
+}
+/// The last: arches of running bulbs one behind another, and over the middle a great star.
+fn gold_mesh(level: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let gap: f32 = if level == 0 { 0.62 } else { 0.40 }
+    for a in 0..3u32 {
+        let z = -5.2 - a.to_f32() * 3.0
+        let half = 11.9 - 1.1 * a.to_f32()
+        let top = 8.0 - 0.45 * a.to_f32()
+        // Straight sides, then three steps in to the top.
+        let path: [math.Vec3; 6] = [v3(half, 0.0, z), v3(half, top - 2.4, z), v3(half - 1.6, top - 1.6, z), v3(half - 3.6, top - 0.8, z), v3(half - 6.2, top - 0.25, z), v3(0.0, top, z)]
+        for s in [-1.0f32, 1.0] {
+            let count: u32 = 0
+            for k in 0..5u64 {
+                let p = v3(path[k].x * s, path[k].y, z)
+                let q = v3(path[k + 1].x * s, path[k + 1].y, z)
+                m.tube(p.add(v3(0.0, 0.0, -0.08)), q.add(v3(0.0, 0.0, -0.08)), 0.17, 0.17, 6, OLD_GOLD, LEAF)
+                let n = (q.sub(p).length() / gap).to_u32() + 1
+                for j in 0..n {
+                    let at = p.lerp(q, j.to_f32() / n.to_f32()).add(v3(0.0, 0.0, 0.11))
+                    let bulb = pick(GLOW, (count % 8).to_f32() / 8.0)
+                    if level == 0 { places.lightpoint(mut m, at, 0.055, bulb, BULB) } else { places.orb(mut m, at, v3(0.052, 0.052, 0.052), 6, 4, bulb, BULB) }
+                    count += 1
+                }
+            }
+        }
+    }
+    let mid = v3(0.0, 5.6, -11.9)
+    star(mut m, mid, 2.5, 0.95, 8, GOLD, LEAF)
+    for k in 0..16u32 {
+        let a = k.to_f32() * TAU / 16.0
+        let (s, c) = std.f32.sin_cos(a)
+        let long: f32 = if k % 2 == 0 { 2.35 } else { 0.90 }
+        for j in 1..(if k % 2 == 0 { 9u32 } else { 4u32 }) {
+            let r = long * j.to_f32() / (if k % 2 == 0 { 8.0 } else { 3.0 })
+            places.lightpoint(mut m, mid.add(v3(s * r, c * r, 0.46 * (1.0 - r / 2.5) + 0.06)), 0.05, pick(GLOW, (j % 8).to_f32() / 8.0), BULB)
+        }
+    }
+    m.tube(mid.add(v3(-0.8, 2.2, 0.0)), v3(-0.8, 14.0, -11.9), 0.008, 0.008, 3, BLACK, BLACKS)
+    m.tube(mid.add(v3(0.8, 2.2, 0.0)), v3(0.8, 14.0, -11.9), 0.008, 0.008, 3, BLACK, BLACKS)
+    m
+}

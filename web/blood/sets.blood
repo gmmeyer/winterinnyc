@@ -71,6 +71,8 @@ pub struct SetSpec {
     pub coarse: u32 = 2
     /// No finer level than this casts shadows.
     pub cast: u32 = 0
+    /// Drawn also, or only, while `Renderer.indoors` (the city isn't).
+    pub indoors: bool = false
 }
 
 struct Block { key: u64, data: Vec<f32> }

@@ -328,6 +328,11 @@ priv fn Audio.mix(mut a: Audio) needs { engine.Host } {
     }
 }
 
+/// In a room with its doors shut: the city's sounds fade.
+pub fn Audio.shut_out(mut a: Audio) needs { engine.Host } {
+    for l in mut a.loops { l.gain = 0.0 }
+    a.mix()
+}
 pub fn Audio.update(mut a: Audio, f: Facts, dt: f32) needs { engine.Host } {
     let park = in_park(f.x, f.z)
     a.feet(f)

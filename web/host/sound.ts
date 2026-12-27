@@ -8,7 +8,7 @@ export class Sound {
   private urls: string[] = ['']
   private loops: number[] = [0]
   private data: (AudioBuffer | Promise<AudioBuffer> | undefined)[] = []
-  private voices = new Map<number, { name: string; source: AudioBufferSourceNode; gain: GainNode; pan: StereoPannerNode }>()
+  private voices = new Map<number, { name: string; source: AudioBufferSourceNode; gain: GainNode; pan: StereoPannerNode; since: number }>()
   private next = 1
   volume = 0.8
   constructor(private base: string) {
@@ -50,7 +50,7 @@ export class Sound {
     if (loop) g.gain.setTargetAtTime(gain, this.context.currentTime, 0.2)
     source.connect(g).connect(p).connect(this.master!)
     const voice = this.next++
-    this.voices.set(voice, { name: this.urls[id].replace(/^audio\/|\.m4a$/g, ''), source, gain: g, pan: p })
+    this.voices.set(voice, { name: this.urls[id].replace(/^audio\/|\.m4a$/g, ''), source, gain: g, pan: p, since: this.context.currentTime })
     source.onended = () => this.voices.delete(voice)
     source.start(0, loop ? start + Math.random() * length : 0)
     return voice
@@ -59,6 +59,11 @@ export class Sound {
     const v = this.voices.get(voice); if (!v) return
     const t = this.context!.currentTime
     v.gain.gain.setTargetAtTime(gain, t, 0.05); v.source.playbackRate.setTargetAtTime(rate, t, 0.05); v.pan.pan.setTargetAtTime(pan, t, 0.05)
+  }
+  // Where a voice (played at its own rate) is in its file, as it reaches the ear: what's danced to it follows this.
+  at(voice: number) {
+    const v = this.voices.get(voice); if (!v) return -1
+    return Math.max(0, this.context!.currentTime - v.since - (this.context!.outputLatency || 0))
   }
   stop(voice: number, fade: number) {
     const v = this.voices.get(voice); if (!v) return
