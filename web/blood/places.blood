@@ -82,6 +82,7 @@ pub struct Places {
     /// Where the camera was when the small buildings close by were last laid out.
     small_x: f64 = 0.0
     small_z: f64 = 0.0
+    gracie: Gracie
 }
 pub fn Places.new() -> Places {
     let sets: Vec<u64> = []
@@ -90,7 +91,7 @@ pub fn Places.new() -> Places {
     for _k in 0..SET_COUNT { sets.push(NO_SET) }
     for _k in 0..SITES.len() { active.push(false); batches.push(Batch.new()) }
     batches.push(Batch.new())
-    Places { sets, active, batches, posts: [] }
+    Places { sets, active, batches, posts: [], gracie: Gracie.new() }
 }
 
 fn ground(world: engine.World, x: f64, z: f64, ceiling: f32) -> Option<math.Vec3> {
@@ -200,6 +201,7 @@ fn Places.ensure(mut p: Places, mut r: engine.Renderer, set: u64) needs { engine
 
 pub fn Places.update(mut p: Places, mut r: engine.Renderer, mut world: engine.World, cam: engine.Camera, night: f32, dt: f32) needs { engine.Host } {
     p.arch_update(mut r, cam)
+    p.gracie_update(mut r, mut world, cam, night)
     p.phase -= dt
     if p.phase <= 0.0 {
         p.phase = 0.20

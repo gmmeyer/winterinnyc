@@ -20,10 +20,12 @@ priv fn is_solid(kind: u32) -> bool {
 
 /// Buildings the city's data has wrong and the game models itself: middle, half length and depth, the length's direction, and between which
 /// numbers (uv2.y, modulo 64) theirs is, for one that shares its walls with others.
-/// (Washington Square Arch comes as a brick house: places_arch.blood. The Stock Exchange of 1903 and its tower, and Federal Hall: broad.blood.)
-const CUTS: [[f32; 8]; 4] = [[-980.13, 2972.19, 9.95, 4.25, 0.84377, 0.53671, -1.0, 65.0],
+/// (Washington Square Arch comes as a brick house: places_arch.blood. The Stock Exchange of 1903 and its tower, and Federal Hall: broad.blood.
+/// Gracie Mansion as a block, and one before its wing's door: places_gracie.blood.)
+const CUTS: [[f32; 8]; 6] = [[-980.13, 2972.19, 9.95, 4.25, 0.84377, 0.53671, -1.0, 65.0],
     [-2177.56, 5672.53, 24.0, 24.5, 0.44107, -0.89747, 33.5, 35.1], [-2162.35, 5641.57, 17.0, 24.5, 0.44107, -0.89747, 46.2, 46.9],
-    [-2091.45, 5625.93, 14.7, 28.2, 0.8031, 0.5959, -1.0, 65.0]]
+    [-2091.45, 5625.93, 14.7, 28.2, 0.8031, 0.5959, -1.0, 65.0],
+    [3581.68, -2009.33, 14.0, 20.4, -0.36930, -0.92930, -1.0, 65.0], [3562.69, -2020.83, 6.6, 1.9, 0.91360, -0.40670, -1.0, 65.0]]
 /// Draws such a building's corners together in one point, so nothing is left of it.
 priv fn cut(table: [f32], mut vertices: Vec<u32>, tx: f32, tz: f32) {
     for b in CUTS {
@@ -32,7 +34,8 @@ priv fn cut(table: [f32], mut vertices: Vec<u32>, tx: f32, tz: f32) {
             if table[t].to_bits() != engine.KIND_BUILDINGS { continue }
             let q = table[t + 7]
             let (x, z) = (b[0] - tx, b[1] - tz)
-            if x < table[t + 8] - 12.0 || x > table[t + 11] + 12.0 || z < table[t + 10] - 12.0 || z > table[t + 13] + 12.0 { continue }
+            let reach = b[2] + b[3]
+            if x < table[t + 8] - reach || x > table[t + 11] + reach || z < table[t + 10] - reach || z > table[t + 13] + reach { continue }
             let first = table[t + 2].to_bits().to_u64()
             let end = if c + 1 < table.len() / 16 { table[t + 18].to_bits().to_u64() } else { vertices.len() / 6 }
             for v in first..end {

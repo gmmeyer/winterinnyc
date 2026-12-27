@@ -247,6 +247,11 @@ same numbers) lays them in stone.
 steps and porch one can walk up, what's solid of them, and the people sitting and taking pictures there (`GUESTS`). Its bronze Washington is
 `tools/winter/washington.py`, carved with the rest; run it with a file name's start for pictures of him alone.
 
+`places_gracie*.blood` are Gracie Mansion in Carl Schurz Park: the house, its parts (`Face`, `board`, `window`, `rail`), and its grounds with the
+`Solid` one walks on (`World.add_solid`). All are laid out on the house's own plan (`by_gracie`, `on_gracie`). `gracie.wgsl` paints by the tag in a
+vertex's data. `CUTS` takes out the city's block there and a second one before the wing's door; `in_gracies_way` keeps the tiles' trees and lamps off
+the house, the drive and the view of the front.
+
 ## Street furniture
 
 - `props.blood` places what stands on sidewalks and roofs (prop types 3 to 26 but trees), a set per kind; `props_shapes.blood` is the
