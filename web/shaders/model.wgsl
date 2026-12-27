@@ -20,6 +20,7 @@ struct VIn {
   @location(4) data: vec4f, @location(5) joints: vec4u, @location(6) weights: vec4f,
 }
 struct Local { p: vec3f, n: vec3f }
+var<private> drawn_cascade: u32;   // which the shadow pass is drawing
 struct V {
   @builtin(position) at: vec4f,
   @location(0) world: vec3f, @location(1) rel: vec3f, @location(2) normal: vec3f,

@@ -28,16 +28,18 @@ fn surface(v: V) -> Surface {
   if (green) {
     s.color = needle_color(row) * (0.45 + 0.8 * v.data.w) * (0.6 + 0.6 * twig.b);
     // It lies in pads on the boughs' tops, patchy, thicker toward the ends.
-    let pads = noise(v.world.xz * 3.7 + v.world.y * 2.3) * 0.65 + noise(v.world.xz * 11.0 + v.world.y * 7.0) * 0.35;
+    let w = v.world * vec3f(2.3, 5.0, 2.3);
+    let pads = (noise(w.xy) + noise(w.zy + 7.0) + noise(w.xz + 13.0)) * 0.25 + noise(w.xy * 2.9 + w.z) * 0.25;
     let top = turned(v.inst.w, normalize(v.local_normal)).y;
-    snow = smoothstep(0.30, 0.55, pads + 0.25 * v.data.w + storm * 0.3 - 0.10) * max(smoothstep(0.25, 0.7, abs(top)), 0.28) * load;
-    snow *= select(1.0, 0.35, card.y < -0.3);   // from below, needles
+    let lies = smoothstep(0.2, 0.7, abs(top)) * select(1.0, 0.0, card.y < -0.3);
+    let ragged = pads + (twig.b - 0.8) * 0.35 + 0.18 * v.data.w + storm * 0.3 + (lies - 1.0) * 0.24;
+    snow = mix(smoothstep(0.3, 0.8, ragged) * 0.8, smoothstep(0.50, 0.60, ragged), visible(0.12, pixel)) * load;
   } else {
     s.color = twig_color(row) * (0.55 + 0.6 * twig.b);
-    snow = mix(0.10 + 0.4 * storm, 1.0, fine) * mix(1.0, tree_snow(round, v.world), fine) * load;
+    snow = mix(0.05 + 0.4 * storm, 1.0, fine) * mix(1.0, tree_snow(round, v.world), fine) * load;
   }
   s.color = mix(s.color, snow_color(v.world), snow);
-  s.color *= mix(0.55, 0.85, v.data.w);
+  s.color *= mix(0.5, 0.78, v.data.w);
   if (snow > 0.6) { s.kind = K_SNOW; }
   return s;
 }

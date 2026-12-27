@@ -4,7 +4,7 @@
 // + 32 a clump from far tiles + 64 a tree not among the clumps' woods; height; trunk's thickness over the usual; yaw.
 struct Trees {
   near: f32, mesh: f32, woods: f32, lone: f32,   // where levels end (m): full meshes, light meshes, cards in woods, and alone
-  clumps: f32, far: f32, pad: vec2f,             // near tiles' clumps, far ones'
+  clumps: f32, far: f32, casting: f32, pad: f32,   // near tiles' clumps, far ones'; nearer than casting, branches cast the shadows
   rows: array<vec4f, 10>,                        // impostors' frames: width over the crown's, bottom, top over the height
 }
 @group(2) @binding(0) var<uniform> T: Trees;

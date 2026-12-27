@@ -4,7 +4,8 @@ struct Set {
   count: u32, cap: u32, lods: u32, parts: u32,
   center: vec4f,           // of the model's bounding sphere (before size), radius
   far: vec4f,              // each level's farthest distance (m)
-  views: u32, shadow_far: f32, detail: f32, fade: f32,   // fade: see SetSpec
+  views: u32, shadow_far: f32, detail: f32, fade: f32,   // fade, coarse: see SetSpec
+  coarse: u32, pad0: u32, pad1: u32, pad2: u32,
 }
 struct Inst { pos: vec3f, scale: f32, turn: vec4f, size: vec3f, seed: f32, data: vec4f }
 @group(1) @binding(0) var<uniform> views: Views;
@@ -36,7 +37,7 @@ fn show(k: u32, view: u32, level: u32) {
     var inside = true;
     for (var p = 0u; p < 6u; p++) { inside = inside && dot(views.planes[view][p].xyz, rel) + views.planes[view][p].w > -radius; }
     if (!inside) { continue; }
-    let l = select(level, min(level + 1u, S.lods - 1u), view > 2u);
+    let l = select(level, min(level + 1u, S.lods - 1u), view >= S.coarse);
     show(k, view, l);
     if (view == 0u && level + 1u < S.lods && away > S.far[level] * (1.0 - S.fade)) { show(k, view, level + 1u); }
   }
