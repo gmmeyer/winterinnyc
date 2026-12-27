@@ -23,7 +23,7 @@ STEP = 1.1
 PROFILE = [(1.25, -0.06), (0.8, 0.34), (0.35, 0.86), (-0.05, 1.0), (-0.45, 0.72), (-0.95, -0.06)]
 CARS, HYDRANTS, SHELTERS, SIGNALS, STAIRS, RACKS, DOCKS = 15, 5, 6, 10, 9, 12, 20
 # Round a rack the snow is at most this high (m), as far as this from its middle, and back to what it was over the next so many.
-RACK_SNOW, RACK_ROOM, RACK_SLOPE = 0.13, 0.9, 1.6
+RACK_SNOW, RACK_ROOM, RACK_SLOPE = 0.13, 1.4, 1.4
 # And no snow so near a row of docks' middle line (its posts to its bikes' tails), or its ends.
 DOCK_ROOM, DOCK_SLOPE = 0.7, 1.6
 
@@ -55,19 +55,20 @@ def laid(name):
     if not os.path.exists(path): return None
     with np.load(path) as z: return z["props"] if "props" in z else None
 
-def docks_round(i, j):
-    """Points (n, 2) along the rows of docks of a tile and its neighbors, in the tile's own meters."""
-    out = [np.zeros((0, 2))]
+def stands_round(i, j):
+    """Points (n, 2) along the rows of docks of a tile and its neighbors, and the racks' middles, in the tile's own meters."""
+    out, racks = [np.zeros((0, 2))], [np.zeros((0, 2))]
     for di in (-1, 0, 1):
         for dj in (-1, 0, 1):
             p = laid(f"{i + di}_{j + dj}")
             if p is None: continue
-            p = p[np.floor(p[:, 8] + 0.5) == DOCKS].astype(float)
+            kinds = np.floor(p[:, 8] + 0.5); racks.append(p[kinds == RACKS][:, [0, 2]].astype(float) + (di * 500.0, dj * 500.0))
+            p = p[kinds == DOCKS].astype(float)
             s, c = np.sin(p[:, 5]), np.cos(p[:, 5]); half = np.where(p[:, 6] < 0.5, 1.6, 0.5)
             for along in (-1.0, -0.6, -0.2, 0.2, 0.6, 1.0):
                 for ahead in (0.0, 0.7, 1.4):
                     out.append(np.stack([p[:, 0] + c * half * along + s * ahead + di * 500.0, p[:, 2] - s * half * along + c * ahead + dj * 500.0], 1))
-    return np.concatenate(out)
+    return np.concatenate(out), np.concatenate(racks)
 
 def nearest(p, q):
     """Distance from each of p (n, 2) to the closest of q (m, 2)."""
@@ -114,7 +115,7 @@ def build(name):
         if prop is None: return np.zeros((0, 2))
         return prop[0][np.floor(prop[3][:, 0] + 0.5) == kind][:, [0, 2]]
     cars = props(CARS); clear = np.concatenate([props(HYDRANTS), props(STAIRS)]); shelters = props(SHELTERS)
-    racks = props(RACKS); docks = docks_round(i, j)
+    docks, racks = stands_round(i, j)
     walks = np.zeros((0, 2))
     if mark is not None:
         mk = np.floor(mark[3][:, 0] + 0.02).astype(int); t = mark[4].reshape(-1, 3); t = t[mk[t[:, 0]] == 13]

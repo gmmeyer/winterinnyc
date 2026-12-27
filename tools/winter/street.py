@@ -271,8 +271,13 @@ class Scene:
         props = np.concatenate([t.props for t in tiles])
         self.props = props[(np.abs(props[:, 0] - x) < reach) & (np.abs(props[:, 2] - z) < reach)]
         self.ground_tree = shapely.STRtree(shapely.polygons(self.ground[:, :, [0, 2]]))
+        # A wall seen from above is a line, a slab a triangle.
         q = self.walls[:, :, [0, 2]]
-        self.wall_tree = shapely.STRtree(shapely.linestrings(np.concatenate([q, q[:, :1]], 1)))
+        u, v = q[:, 1] - q[:, 0], q[:, 2] - q[:, 0]
+        flat = np.abs(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]) > 0.01
+        self.wall_shapes = shapely.linestrings(np.concatenate([q, q[:, :1]], 1))
+        self.wall_shapes[flat] = shapely.polygons(q[flat])
+        self.wall_tree = shapely.STRtree(self.wall_shapes)
 
     def floor(self, points):
         """(kind, height) of the ground under points (n, 2); kind -1 where there's none, the highest where there are two."""

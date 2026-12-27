@@ -39,7 +39,7 @@ RACK_CURB = 0.50                                # a rack's middle from the curb
 # How far (m) from a station's rows everything else keeps: in the street, on a sidewalk; and from a rack.
 RULES = {
     "corner": (3.0, 3.0, 1.5), "crosswalk": (1.5, 1.5, 1.0), "lane": (1.3, 0.0, 0.0), "wall": (0.5, 0.5, 0.35),
-    "path": (0.0, 0.0, 0.9), "station": (2.0, 2.0, 1.0), "car": (0.6, 0.0, 0.0), "rack": (0.5, 1.0, 0.7),
+    "path": (0.0, 0.0, 0.9), "station": (2.0, 2.0, 1.0), "car": (0.6, 0.0, 0.1), "rack": (0.5, 1.0, 0.7),
     TREES[0]: (0.35, 0.5, 0.45), TREES[1]: (0.35, 0.5, 0.45), TREES[2]: (0.35, 0.5, 0.45),
     LAMP: (0.35, 0.5, 0.45), HYDRANT: (3.0, 1.5, 1.0), SHELTER: (9.0, 2.5, 1.0), LINK: (0.5, 1.0, 0.8), BENCH: (0.5, 1.0, 0.6),
     STAIRS: (1.0, 1.8, 1.0), SIGNAL: (0.5, 1.0, 0.6), BASKET: (0.3, 0.6, 0.4), METER: (0.4, 0.8, 0.6), NEWSSTAND: (1.5, 1.8, 0.8),
@@ -53,6 +53,7 @@ FLAT = 0.035           # how far the ground under a section may be from one plan
 NEAR, FAR = 60.0, 130.0
 RACK_FAR = 18.0
 STEP = 0.25            # along the curbs
+SPARE = 0.04           # between a plate and a curb that bulges toward it (m)
 
 
 def grid(x, z, along, side):
@@ -105,9 +106,8 @@ def keep_distance(points, spots):
 
 # ---- The stations as they are ----
 
-def stations(docks):
-    """Groups dock sections and kiosks (n, 10; world positions) into stations: sections in one line, 3.2 m apart, and the
-    kiosk at the end. Returns [(sections' rows, kiosk's row or -1)] in the order of their places."""
+def lines(docks):
+    """Which dock sections and kiosks (n, 10; world positions) stand in one line, 3.2 m apart, the kiosk at the end: lists of rows."""
     is_kiosk = np.round(docks[:, 6]) == 1
     right, _ = street.frame(docks[:, 5])
     at = docks[:, [0, 2]]
@@ -135,8 +135,15 @@ def stations(docks):
     groups = {}
     for k in range(len(docks)):
         groups.setdefault(root(k), []).append(k)
-    out = []
-    for g in groups.values():
+    return list(groups.values())
+
+
+def stations(docks):
+    """Groups dock sections and kiosks into the city's stations: [(sections' rows, kiosk's row or -1)] in the order of their places."""
+    is_kiosk = np.round(docks[:, 6]) == 1
+    right, _ = street.frame(docks[:, 5])
+    at, out = docks[:, [0, 2]], []
+    for g in lines(docks):
         sections = [k for k in g if not is_kiosk[k]]
         kiosks = [k for k in g if is_kiosk[k]]
         out.append((sections, kiosks[0] if kiosks else -1))
@@ -184,6 +191,7 @@ class Curb:
         n = max(int(self.long / STEP), 1) + 1
         self.s = np.arange(n) * STEP
         self.at = np.stack([np.interp(self.s, d, xz[:, k]) for k in (0, 1)], 1)
+        self.y = np.interp(self.s, d, points[:, 1])
         ahead = np.stack([np.interp(self.s + 1.0, d, xz[:, k]) for k in (0, 1)], 1)
         back = np.stack([np.interp(self.s - 1.0, d, xz[:, k]) for k in (0, 1)], 1)
         t = ahead - back
@@ -243,10 +251,10 @@ def slices(scene, curb, mode, boxes, taken=()):
         p = make(body)
         kind, y = scene.floor(p)
         good &= all_(np.isin(kind, (PAVEMENT, PAVERS)), len(body))
-        way = make(np.linspace(-CURB_SIDE - AHEAD, -CURB_SIDE - AHEAD - WALK, 6))
+        way = make(np.linspace(-CURB_SIDE - AHEAD, -CURB_SIDE - AHEAD - WALK, 12))
         k2, y2 = scene.floor(way)
-        good &= all_(np.isin(k2, (PAVEMENT, PAVERS)), 6) & all_(~scene.walled(way, y2, 0.05, 0.1), 6)
-        good &= all_(~near_boxes(way, boxes[(boxes[:, 5] != SHED) & (boxes[:, 5] != CAR)], 0.05), 6)
+        good &= all_(np.isin(k2, (PAVEMENT, PAVERS)), 12) & all_(~scene.walled(way, y2, 0.15, 0.1), 12)
+        good &= all_(~near_boxes(way, boxes[(boxes[:, 5] != SHED) & (boxes[:, 5] != CAR)], 0.15), 12)
         good &= all_(keep_distance(p, CARTS) > 0.5, len(body))
     good &= all_(~scene.walled(p, y, RULES["wall"][mode]), len(body))
     good &= all_(keep_distance(p, KEEP) > 0.0, len(body))
@@ -288,7 +296,7 @@ def plane(scene, x, z, yaw, half, behind=BEHIND, ahead=AHEAD):
     """The ground under a rectangle as a plane in its own frame: (height at its place, slope to the right, slope to the front,
     the farthest any of it is from that)."""
     right, front = street.frame(yaw)
-    u, v = (g.ravel() for g in np.meshgrid(np.linspace(-half, half, 7), np.linspace(-behind, ahead, 5)))
+    u, v = (g.ravel() for g in np.meshgrid(np.linspace(-half, half, 9), np.linspace(-behind, ahead, 6)))
     p = np.array([x, z]) + u[:, None] * right + v[:, None] * front
     _, y = scene.floor(p)
     if not np.isfinite(y).all():
@@ -305,7 +313,7 @@ def lay(scene, row, n, kiosk):
     for k in range(n + (1 if kiosk else 0)):
         off, half = (start + SECTION * (k + 0.5), SECTION / 2) if k < n else (start + SECTION * n + KIOSK_AT, 0.5)
         x, z = row["x"] + right[0] * off, row["z"] + right[1] * off
-        found = plane(scene, x, z, row["yaw"], half) if k < n else plane(scene, x, z, row["yaw"], half, 0.42, 0.42)
+        found = plane(scene, x, z, row["yaw"], half, BEHIND + SPARE) if k < n else plane(scene, x, z, row["yaw"], half, BEHIND + SPARE, 0.42)
         if found is None:
             return None
         y, along, ahead, rough = found
@@ -425,42 +433,50 @@ def racks(job):
     out, laid = [], []
     x, z = (i + 0.5) * SIZE, (j + 0.5) * SIZE
     scene = scene_at(city, x, z, SIZE / 2 + 40)
-    boxes = street.boxes(scene.props[~np.isin(scene.props[:, 8], (RACK, DOCK, CAR))])
-    room = np.array([RULES[int(k)][FOR_RACK] for k in boxes[:, 5]])
+    boxes = street.boxes(scene.props[~np.isin(scene.props[:, 8], (RACK, DOCK))])
+    room = np.array([RULES["car" if k == CAR else int(k)][FOR_RACK] for k in boxes[:, 5]])
     curbs = [Curb(scene, p, o, np.array([x, z]), 1e9) for p, o in street.chains(scene.curbs, scene.outs)]
     curbs = [c for c in curbs if c.long > 3.0]
     of = np.concatenate([np.full(len(c.s), k) for k, c in enumerate(curbs)]) if curbs else np.zeros(0, int)
     spots = np.concatenate([c.at - c.out * RACK_CURB for c in curbs]) if curbs else np.zeros((0, 2))
     ways = np.concatenate([c.out for c in curbs]) if curbs else np.zeros((0, 2))
+    tops = np.concatenate([c.y for c in curbs]) if curbs else np.zeros(0)
     calm = np.concatenate([c.calm for c in curbs]) if curbs else np.zeros(0, bool)
     tree = shapely.STRtree(shapely.points(spots))
+    curb_shapes = shapely.linestrings(scene.curbs[:, :, [0, 2]]) if len(scene.curbs) else np.zeros(0, object)
+    curb_tree = shapely.STRtree(curb_shapes)
     laid_tree = shapely.STRtree(blocked) if len(blocked) else None
 
     def fits(p, yaw, half, by_curb):
         """The height a rack stands at, or None."""
         right, front = street.frame(yaw)
-        along = np.linspace(-half, half, 5)
-        at = np.concatenate([p + along[:, None] * right, p + along[:, None] * right - front * 0.35 * by_curb, p + along[:, None] * right + front * 0.2])
+        along = np.linspace(-half, half, 9)
+        at = np.concatenate([p + along[:, None] * right, p + along[:, None] * right - front * (0.35 if by_curb else 0.2), p + along[:, None] * right + front * 0.2])
         kind, y = scene.floor(at)
         if not np.isin(kind, (PAVEMENT, PAVERS)).all():
             return None
-        m = np.stack([np.ones(5), along], 1)
-        fit = np.linalg.lstsq(m, y[:5], rcond=None)[0]
-        if np.abs(m @ fit - y[:5]).max() > 0.02 or abs(fit[1]) > 0.15:
+        m = np.stack([np.ones(9), along], 1)
+        fit = np.linalg.lstsq(m, y[:9], rcond=None)[0]
+        if by_curb:
+            # As far from the curb at both ends.
+            ends = [shapely.distance(curb_shapes[curb_tree.query(shapely.Point(q), predicate="dwithin", distance=2.0)], shapely.Point(q)) for q in at[[0, 8]]]
+            if not all(len(e) and abs(e.min() - RACK_CURB) < 0.07 for e in ends):
+                return None
+        if np.abs(m @ fit - y[:9]).max() > 0.02 or abs(fit[1]) > 0.15:
             return None
-        if scene.walled(at, y, RULES["wall"][FOR_RACK], 0.1).any() or keep_distance(at[:5], KEEP).min() < 0 or keep_distance(at[:5], CARTS).min() < 0:
+        if scene.walled(at, y, RULES["wall"][FOR_RACK], 0.1).any() or keep_distance(at[:9], KEEP).min() < 0 or keep_distance(at[:9], CARTS).min() < 0:
             return None
         close = np.hypot(boxes[:, 0] - p[0], boxes[:, 1] - p[1]) < 12
-        if close.any() and (street.box_distance(at[:5], boxes[close]) < room[close][None]).any():
+        if close.any() and (street.box_distance(at[:9], boxes[close]) < room[close][None]).any():
             return None
-        if scene.walk_tree is not None and len(scene.walk_tree.query(shapely.points(at[:5]), predicate="dwithin", distance=RULES["crosswalk"][FOR_RACK])[0]):
+        if scene.walk_tree is not None and len(scene.walk_tree.query(shapely.points(at[:9]), predicate="dwithin", distance=RULES["crosswalk"][FOR_RACK])[0]):
             return None
-        if laid_tree is not None and len(laid_tree.query(shapely.points(at[:5]), predicate="dwithin", distance=RULES["station"][FOR_RACK])[0]):
+        if laid_tree is not None and len(laid_tree.query(shapely.points(at[:9]), predicate="dwithin", distance=RULES["station"][FOR_RACK])[0]):
             return None
         for q in laid:
             if abs(q[0] - p[0]) + abs(q[1] - p[1]) < 5:
                 # End to end along the curb a bike's length has to fit past each; side by side they want elbow room.
-                if street.box_distance(at[:5], np.array([[q[0], q[1], q[2], q[3], 0.05, 0]])).min() < RULES["rack"][FOR_RACK]:
+                if street.box_distance(at[:9], np.array([[q[0], q[1], q[2], q[3], 0.05, 0]])).min() < RULES["rack"][FOR_RACK]:
                     return None
         return float(fit[0]), float(fit[1])
 
@@ -469,12 +485,13 @@ def racks(job):
         r = rows[q]
         p, half = r[[0, 2]], 0.45 if round(r[6]) == 0 else 0.6
         near = tree.query(shapely.points(p), predicate="dwithin", distance=RACK_FAR) if len(spots) else np.zeros(0, int)
+        by_curb = len(near) and np.hypot(*(spots[near] - p).T).min() < 2.2
         near = near[calm[near]]
         away = np.hypot(*(spots[near] - p).T)
         near, away = near[np.argsort(away, kind="stable")], np.sort(away)
         new = None
         # On a plaza or deep in a sidewalk, where nobody's in the way, it stays.
-        if (not len(away) or away[0] > 2.2):
+        if not by_curb:
             stand = fits(p, r[5], half, 0)
             if stand is not None and (not len(scene.paths) or street.segment_distance(p[None], scene.paths)[0] > RULES["path"][FOR_RACK] + 0.6):
                 new = (p[0], p[1], r[5], *stand)
@@ -483,7 +500,8 @@ def racks(job):
                 break
             yaw = math.atan2(ways[k][0], ways[k][1])
             stand = fits(spots[k], yaw, half, 1)
-            if stand is not None and street.segment_distance(spots[k][None], scene.paths)[0] > RULES["path"][FOR_RACK]:
+            # (Here and there a curb stands well over the sidewalk behind it, and its snow would bury a rack.)
+            if stand is not None and abs(tops[k] - stand[0]) < 0.08 and street.segment_distance(spots[k][None], scene.paths)[0] > RULES["path"][FOR_RACK]:
                 new = (spots[k][0], spots[k][1], yaw, *stand)
         if new is None:
             out.append((int(r[10]), None))
