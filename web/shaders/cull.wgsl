@@ -5,7 +5,7 @@ struct Set {
   center: vec4f,           // of the model's bounding sphere (before size), radius
   far: vec4f,              // each level's farthest distance (m)
   views: u32, shadow_far: f32, detail: f32, fade: f32,   // fade, coarse: see SetSpec
-  coarse: u32, pad0: u32, pad1: u32, pad2: u32,
+  coarse: u32, args_at: u32, pad1: u32, pad2: u32,
 }
 struct Inst { pos: vec3f, scale: f32, turn: vec4f, size: vec3f, seed: f32, data: vec4f }
 @group(1) @binding(0) var<uniform> views: Views;
@@ -16,9 +16,9 @@ struct Inst { pos: vec3f, scale: f32, turn: vec4f, size: vec3f, seed: f32, data:
 fn rotate(q: vec4f, v: vec3f) -> vec3f { return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v); }
 fn show(k: u32, view: u32, level: u32) {
   let region = view * S.lods + level;
-  let slot = atomicAdd(&args[region * S.parts * 5u + 1u], 1u);
+  let slot = atomicAdd(&args[S.args_at + region * S.parts * 5u + 1u], 1u);
   seen[region * S.cap + slot] = k;
-  for (var part = 1u; part < S.parts; part++) { atomicAdd(&args[(region * S.parts + part) * 5u + 1u], 1u); }
+  for (var part = 1u; part < S.parts; part++) { atomicAdd(&args[S.args_at + (region * S.parts + part) * 5u + 1u], 1u); }
 }
 @compute @workgroup_size(64) fn cull(@builtin(global_invocation_id) id: vec3u, @builtin(num_workgroups) groups: vec3u) {
   let k = id.x;

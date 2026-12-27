@@ -41,17 +41,6 @@ fn shop(glass: bool, detail: u32) -> engine.Mesh {
     for level in 0..2 {
         let y = 1.03 + level.to_f32() * 0.35
         box_at(mut m, v3(0.0, y, -0.72), v3(2.64, 0.05, 0.41), TIMBER, WOOD)
-        for j in 0..count {
-            let x = -1.19 + 2.38 * j.to_f32() / (count - 1).to_f32()
-            let h = 0.12 + 0.20 * rand(j * 3 + level.to_u32())
-            let color: [f32; 4] = if j % 3 == 0 { BRASS } else { [0.76, 0.70, 0.52, 0.0] }
-            box_at(mut m, v3(x, y + h * 0.5, -0.70 + rand(j) * 0.19), v3(0.12 + rand(j + 1) * 0.10, h, 0.19), color, PAINT)
-            if detail > 0 && j % 2 == 1 {
-                let p = v3(x, 0.978, 0.90)
-                box_at(mut m, p.add(v3(0.0, 0.057, 0.0)), v3(0.17, 0.11, 0.14), CREAM, WOOD)
-                round_light(mut m, p.add(v3(0.0, 0.12, 0.0)), 0.035, color, PAINT)
-            }
-        }
     }
     if glass {
         for x in [-0.93f32, 0.0, 0.93] { box_at(mut m, v3(x, 1.60, 1.045), v3(0.048, 1.28, 0.049), frame, PAINT) }
@@ -59,8 +48,6 @@ fn shop(glass: bool, detail: u32) -> engine.Mesh {
             box_at(mut m, v3(x, 1.61, 0.04), v3(0.049, 1.29, 0.048), frame, PAINT)
         }
         box_at(mut m, v3(0.0, 1.66, 1.052), v3(width, 0.050, 0.049), frame, PAINT)
-        box_at(mut m, v3(0.0, 2.42, 1.16), v3(0.99, 0.20, 0.06), GREEN, PAINT)
-        sign(mut m, "WINTER SHOP", v3(0.0, 2.42, 1.197), 0.082, CREAM, PAINT)
     }
     m
 }
