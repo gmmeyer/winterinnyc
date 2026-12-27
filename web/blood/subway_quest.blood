@@ -1,5 +1,5 @@
 /// The lady with the cake (a small quest, and the way into the subway): Dolores is seventy-four, her glasses fog up the moment she comes
-/// down the stairs, and her sister Lorraine is eighty today, three stops from here. She waits by the stairs of whichever station one goes
+/// down the stairs, and her sister Bernice is eighty today, three stops from here. She waits by the stairs of whichever station one goes
 /// down to first; one rides along and tells her when they're there.
 ///
 /// Kept as subway:1,step,times,from,to,rides,ends,nights: times counts cakes that got there; the last three are the album's.
@@ -53,7 +53,7 @@ pub fn Subway.card() -> quests.Card {
     quests.Card { id: "subway", name: "The lady with the cake", place: "Down any stairs of the subway", about: "Her glasses are fogged, her sister is eighty today, and it's three stops", x, z, yaw: (st.out() + 3.1415927) * 57.29578 }
 }
 pub fn Subway.progress(w: Subway) -> str {
-    match w.lady.step { ASKED => "Dolores is coming along", RIDING => "On the train, with a cake", _ => if w.lady.times > 0 { "Lorraine got her cake" } else if w.lady.met { "She's still by the stairs, with the cake" } else { "" } }
+    match w.lady.step { ASKED => "Dolores is coming along", RIDING => "On the train, with a cake", _ => if w.lady.times > 0 { "Bernice got her cake" } else if w.lady.met { "She's still by the stairs, with the cake" } else { "" } }
 }
 fn Subway.keep(w: Subway, mut s: quests.Stage) needs { engine.Host } {
     s.keep("subway", [1, w.lady.step, w.lady.times, w.lady.from.to_u32(), w.lady.to.to_u32(), w.rides, w.ends, w.nights])
@@ -69,8 +69,8 @@ pub fn Subway.load(mut w: Subway, n: [u32]) {
 }
 
 const STORIES: [[str; 2]; 6] = [
-    ["Lorraine wanted lemon. Everybody else wanted chocolate. Everybody else isn't eighty.", "I've carried it since Tuesday, it feels like."]
-    ["When we were girls the seats were wicker. You stood up with a pattern on you.", "Lorraine still says it was the best part of the ride."]
+    ["Bernice wanted lemon. Everybody else wanted chocolate. Everybody else isn't eighty.", "I've carried it since Tuesday, it feels like."]
+    ["When we were girls the seats were wicker. You stood up with a pattern on you.", "Bernice still says it was the best part of the ride."]
     ["She told everyone no presents. So it's thirty people, and one cake.", "I bought candles for forty. She can go round twice."]
     ["They do announce the stops. But I was married to a trombone player for fifty years.", "I hear the melody. The words go right by."]
     ["You know what I like down here? Nobody's in a hurry. They only look it.", "Where would they go? We're all on the same train."]
@@ -93,7 +93,7 @@ fn Subway.errand(mut w: Subway, mut s: quests.Stage, mut me: player.Player) need
                 if l.bite > 1.7 {
                     l.bite = 0.0
                     l.cake -= 1
-                    if l.cake == 2 { s.say("", "Lemon, and a sugar rose. Lorraine was right.") }
+                    if l.cake == 2 { s.say("", "Lemon, and a sugar rose. Bernice was right.") }
                     if l.cake == 0 { s.say("", "Only the napkin is left. It has a rose on it, too.") }
                 }
             }
@@ -165,7 +165,7 @@ fn Subway.with_her(mut w: Subway, mut l: Lady, mut s: quests.Stage, mut me: play
                         l.told = l.told | 2
                         s.hush()
                         s.say(DOLORES_UNKNOWN, "These glasses fog up the minute I come down the stairs. I can't read a thing.")
-                        s.say(DOLORES_UNKNOWN, "My sister Lorraine is eighty today. She's at ${NAMES[l.to]}, three stops ${if up { "uptown" } else { "downtown" }}, and I have her cake.")
+                        s.say(DOLORES_UNKNOWN, "My sister Bernice is eighty today. She's at ${NAMES[l.to]}, three stops ${if up { "uptown" } else { "downtown" }}, and I have her cake.")
                         s.say(DOLORES_UNKNOWN, "If you're going that way, would you tell me when we're there?")
                     }
                 } else if (s.quiet() || l.told & 8 != 0) && s.prompt("I'll tell you when we're there") {
@@ -210,7 +210,7 @@ fn Subway.with_her(mut w: Subway, mut l: Lady, mut s: quests.Stage, mut me: play
             }
             if was < 3.0 && l.t >= 3.0 { w.cake_there(mut l, mut s) }
             if b.does == LEAVES && b.way.len() == 0 && w.slide() == 0.0 {
-                // A look back through the window, and then up the stairs to Lorraine.
+                // A look back through the window, and then up the stairs to Bernice.
                 let to = std.f32.atan2((me.x - hx).to_f32(), (me.z - hz).to_f32())
                 b.yaw += market.round_to(b.yaw, to) * (1.0 - std.f32.exp(-dt * 4.0))
                 b.speed = 0.0

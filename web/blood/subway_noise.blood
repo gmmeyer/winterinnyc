@@ -74,7 +74,7 @@ fn Subway.hear(mut w: Subway, s: quests.Stage, me: player.Player, dt: f32) needs
         let near = 1.0 / (1.0 + std.f32.pow(far / 34.0, 1.7)) * (1.0 - std.f32.smoothstep(240.0, 330.0, far))
         let dulled: f32 = if ours { 0.55 } else if inside { 0.42 } else { 1.0 }
         let pan = if ours { 0.0 } else { (dx * cos - dz * sin) / std.f32.max(std.f32.sqrt(dx * dx + dz * dz), 3.0) * 0.7 }
-        n.rolls[i].hold(n.roll, 0.95 * std.f32.pow(fast, 0.75) * near * dulled, 0.42 + 0.62 * fast, pan, dt)
+        n.rolls[i].hold(n.roll, 0.78 * std.f32.pow(fast, 0.75) * near * dulled, 0.42 + 0.62 * fast, pan, dt)
         n.motors[i].hold(n.motor, (if ours { 0.085f32 } else { 0.11 }) * std.f32.smoothstep(0.02, 0.16, fast) * (1.0 - 0.65 * fast) * near, 0.32 + 1.25 * fast, pan, dt)
         let was = n.was[i]
         n.was[i] = c
@@ -87,7 +87,7 @@ fn Subway.hear(mut w: Subway, s: quests.Stage, me: player.Player, dt: f32) needs
         if !inside { gust = std.f32.max(gust, ease(-13.0, -7.0, c) * (1.0 - ease(-3.5, 0.5, c))) }
     }
     n.gust += (gust - n.gust) * (1.0 - std.f32.exp(-dt * 2.5))
-    n.air_on.hold(n.air, (if inside { 0.13f32 } else { 0.24 }) + 0.55 * n.gust, if inside { 1.35 } else { 1.0 + 0.55 * n.gust }, 0.0, dt)
+    n.air_on.hold(n.air, (if inside { 0.13f32 } else { 0.24 }) + 0.42 * n.gust, if inside { 1.35 } else { 1.0 + 0.55 * n.gust }, 0.0, dt)
     if me.facts.foot_fall != 0 && w.seat is .None && !me.led.on {
         n.steps += 1
         let _ = engine.Host.sound_play(n.step[n.steps * 2 % 3], if me.facts.speed > 2.5 { 0.34 } else { 0.20 }, 0.92 + 0.05 * (n.steps % 4).to_f32(), if me.facts.foot_fall == 1 { -0.07 } else { 0.07 }, 0)

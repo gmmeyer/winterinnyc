@@ -59,6 +59,7 @@ fn landmark(mut b: Batch, world: engine.World, k: u64, at: math.Vec3, phone: boo
             b.add(WREATH, at_offset(at, 0.0, 1.63, 0.83, 61.0 * RAD), 61.0 * RAD)
             b.used = true
         }
+        EXCHANGE_SITE => exchange(mut b, at)
         STRINGS_SITE => {
             // A canopy near the Prince Street reference, across the SoHo stretch of Broadway.
             for j in 0..5 {

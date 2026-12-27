@@ -1,0 +1,34 @@
+/* The first morning (home_story.blood): Lorraine's letter and card (letter.ts), and how little the page shows until one is out of the door. */
+#letter{position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;box-sizing:border-box;border:0;background:none;color:var(--ink);
+  padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))}
+#letter[open]{display:grid;grid-template-rows:minmax(0,1fr) auto;justify-items:center;align-content:center;gap:12px;animation:letter .32s cubic-bezier(.2,.7,.2,1)}
+@keyframes letter{from{opacity:0;translate:0 26px;rotate:-1.2deg}}
+#letter::backdrop{background:rgb(10 14 20 / .5)}
+#letter-scroll{align-self:center;max-height:100%;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;border-radius:2px;box-shadow:0 14px 44px rgb(0 0 0 / .45)}
+#letter-scroll.more{mask-image:linear-gradient(#000 calc(100% - 56px),rgb(0 0 0 / .15))}
+#paper{position:relative;width:min(640px,calc(100vw - 24px));background:linear-gradient(#f5edda,#f1e7d0 33%,#e9dec5 33.3%,#f4ebd7 34%,#f1e7d0 66%,#e9dec5 66.3%,#f5edda 67%)}
+#letter.card #paper{width:min(520px,calc(100vw - 24px));background:#fbf8f0;border-top:10px solid #d98f57}
+#paper svg{display:block}
+#paper path{fill:none;stroke:#27365c;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+.spoken{position:absolute;inset:0;overflow:hidden;opacity:0;pointer-events:none}
+#letter p.ends{margin:0;display:flex;gap:10px}
+#letter button{min-height:44px;padding:0 22px;border:0;border-radius:22px;background:var(--snow);color:var(--ink);font-weight:600}
+#letter button#letter-other{background:rgb(18 26 37 / .7);color:var(--snow)}
+#hud:has(~ #letter[open]) > *{visibility:hidden}
+
+/* Lying in bed there's nothing to press but Skip; up and about, only what's of use in a room. */
+#cover.asleep.ready::before{opacity:1}
+#skip,#hints .skip,#title{display:none}
+[data-story=up] :is(#where,.outside),[data-story=bed] :is(#where,.outside,.up,#stick,#buttons,#hints-touch,#sideways){display:none !important}
+:is([data-story=bed],[data-story=up]) #hints .skip{display:inline}
+.touch:is([data-story=bed],[data-story=up]) #skip{display:block;position:absolute;top:var(--top);right:calc(var(--right) + 54px);min-height:44px;padding:0 14px;border:0;border-radius:22px;background:rgb(18 26 37 / .38);font-size:14px}
+[data-story=up]:not(.touch) #skip{display:none}
+[data-story=up] #buttons{grid-template-columns:76px;grid-template-areas:"view" "run"}
+@media (max-width:760px),(orientation:portrait){.touch:is([data-story=bed],[data-story=up]) #hud #talk{left:0;width:calc(100% - 20px)}
+  .touch:is([data-story=bed],[data-story=up]) #say{padding:6px 4px 10px;font-size:16px}}
+[data-story=out] :is(#where,.keys,#sideways){opacity:0}
+[data-story=out] #title{display:block;position:absolute;left:0;right:0;top:27%;margin:0;text-align:center;font:600 clamp(19px,2.1vw,27px)/1.2 var(--signface);letter-spacing:.06em;
+  text-shadow:0 1px 3px rgb(20 30 45 / .7),0 0 22px rgb(20 30 45 / .5);animation:title 7.5s 1.1s ease both}
+@keyframes title{0%{opacity:0}18%,72%{opacity:1}to{opacity:0}}
+@media (prefers-reduced-motion:reduce){[data-story=out] #title{opacity:1}}
+#again{margin-top:18px;width:100%;min-height:42px;border:1px solid var(--line);border-radius:6px;background:none}

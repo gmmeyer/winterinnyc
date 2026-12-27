@@ -385,6 +385,12 @@ fn Subway.close(mut w: Subway, mut s: quests.Stage) needs { engine.Host } {
     s.room = .None
     s.above = .None
 }
+/// Straight out of it from wherever one is: the first morning begins again, from the settings.
+pub fn Subway.abandon(mut w: Subway, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    if w.place == STREET { return }
+    w.close(mut s)
+    me.let_go()
+}
 /// The player has had enough (the errand is left, not the station), or goes somewhere from the list.
 pub fn Subway.leave(mut w: Subway, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
     w.lady.left()

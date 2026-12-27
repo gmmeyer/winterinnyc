@@ -117,8 +117,6 @@ fn shell_mesh() -> engine.Mesh {
             places.triangle(mut m, c, c.add(places.polar(r, k.to_f32() * TAU / 28.0, 0.0)), c.add(places.polar(r, (k + 1).to_f32() * TAU / 28.0, 0.0)), [0.90, 0.88, 0.83, 1.0], PLASTER)
         }
     }
-    // The rug.
-    sheet(mut m, v3(0.35, 0.013, -2.55), v3(3.45, 0.013, -2.55), v3(3.45, 0.013, -4.85), v3(0.35, 0.013, -4.85), WHITE, [2.0, 0.0, 0.0, 0.0])
     // The fireplace, on the right.
     let brick: [f32; 4] = [0.46, 0.21, 0.15, 1.0]
     let f = FIRE_Z
@@ -138,6 +136,23 @@ fn shell_mesh() -> engine.Mesh {
     let soot: [f32; 4] = [0.20, 0.13, 0.11, 1.0]
     m.quad(v3(X1 - 0.02, 0.0, f - 0.42), v3(X1 - 0.02, 0.0, f + 0.42), v3(X1 - 0.02, 0.80, f + 0.42), v3(X1 - 0.02, 0.80, f - 0.42), soot, bricks)
     m.box(v3(X1 - 0.86, 0.0, f - 0.72), v3(X1 - 0.02, 0.035, f + 0.72), brick, bricks)
+    // The shelves.
+    let (b0, b1, back) = (0.75f32, 2.95f32, Z0 + 0.02)
+    m.box(v3(b0, 0.0, back), v3(b1, 0.34, back + 0.30), NUT, PLASTER)
+    m.quad(v3(b0, 0.34, back + 0.004), v3(b1, 0.34, back + 0.004), v3(b1, 2.13, back + 0.004), v3(b0, 2.13, back + 0.004), [0.27, 0.165, 0.105, 1.0], PLASTER)
+    for k in 0..6u32 {
+        let y = 0.345 * k.to_f32() + 0.34
+        m.box(v3(b0, y, back), v3(b1, y + 0.028, back + 0.30), NUT, PLASTER)
+    }
+    for x in [b0 - 0.03, b1, (b0 + b1) * 0.5 - 0.015] { m.box(v3(x, 0.0, back), v3(x + 0.03, 2.13, back + 0.31), NUT, PLASTER) }
+    m
+}
+/// What makes it a home, on the same surfaces: the rug, a fire, books, pictures, lamps. Once somebody has settled in (`Home.lived_in`).
+fn dressing_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let f = FIRE_Z
+    // The rug.
+    sheet(mut m, v3(0.35, 0.013, -2.55), v3(3.45, 0.013, -2.55), v3(3.45, 0.013, -4.85), v3(0.35, 0.013, -4.85), WHITE, [2.0, 0.0, 0.0, 0.0])
     for k in 0..7u32 {
         let z = f - 0.24 + 0.08 * k.to_f32()
         let x = X1 - 0.20 - 0.045 * (k % 3).to_f32()
@@ -145,15 +160,11 @@ fn shell_mesh() -> engine.Mesh {
         let h = 0.26 + 0.17 * places.rand(k + 21) + (if k > 1 && k < 5 { 0.08 } else { 0.0 })
         sheet(mut m, v3(x, 0.12, z - r), v3(x, 0.12, z + r), v3(x, 0.12 + h, z + r), v3(x, 0.12 + h, z - r), WHITE, [4.0, k.to_f32(), 0.0, 0.0])
     }
-    // Books, and the shelves they're on.
     let (b0, b1, back) = (0.75f32, 2.95f32, Z0 + 0.02)
-    m.box(v3(b0, 0.0, back), v3(b1, 0.34, back + 0.30), NUT, PLASTER)
-    for k in 0..6u32 {
+    for k in 0..5u32 {
         let y = 0.345 * k.to_f32() + 0.34
-        m.box(v3(b0, y, back), v3(b1, y + 0.028, back + 0.30), NUT, PLASTER)
-        if k < 5 { m.quad(v3(b0 + 0.05, y + 0.028, back + 0.24), v3(b1 - 0.05, y + 0.028, back + 0.24), v3(b1 - 0.05, y + 0.345, back + 0.24), v3(b0 + 0.05, y + 0.345, back + 0.24), WHITE, [9.0, 0.0, 0.0, 0.0]) }
+        m.quad(v3(b0 + 0.05, y + 0.028, back + 0.24), v3(b1 - 0.05, y + 0.028, back + 0.24), v3(b1 - 0.05, y + 0.345, back + 0.24), v3(b0 + 0.05, y + 0.345, back + 0.24), WHITE, [9.0, 0.0, 0.0, 0.0])
     }
-    for x in [b0 - 0.03, b1, (b0 + b1) * 0.5 - 0.015] { m.box(v3(x, 0.0, back), v3(x + 0.03, 2.13, back + 0.31), NUT, PLASTER) }
     // Pictures.
     for (x, z, w, h, k) in [(X0 + 0.03, -3.05f32, 0.86f32, 0.62f32, 1.0f32), (X0 + 0.03, -4.25, 0.46, 0.60, 2.0), (X1 - 0.03, FIRE_Z, 0.98, 0.70, 3.0)] {
         let s: f32 = if x < 0.0 { 1.0 } else { -1.0 }
@@ -221,17 +232,10 @@ fn curtain(mut m: engine.Mesh, x: f32, wide: f32, color: [f32; 4]) {
     m.tube(v3(x - wide * 0.38, 1.03, -0.40), v3(x + wide * 0.38, 1.07, -0.40), 0.052, 0.052, 14, BRASS, WOOL)
 }
 
+/// What was there before one came and stays: the sofa, a steam radiator, the box of ornaments, hooks, the mat, firewood.
 fn furniture_mesh() -> engine.Mesh {
     let m = engine.Mesh.new()
-    let velvet: [f32; 4] = [0.45, 0.10, 0.12, 1.0]
     let sage: [f32; 4] = [0.30, 0.42, 0.36, 1.0]
-    let oat: [f32; 4] = [0.72, 0.64, 0.52, 1.0]
-    for w in WINDOWS {
-        m.tube(v3(w.0 - 0.32, 2.96, -0.40), v3(w.1 + 0.24, 2.96, -0.40), 0.013, 0.013, 8, BRASS, METAL)
-        for x in [w.0 - 0.32, w.1 + 0.24] { places.orb(mut m, v3(x, 2.96, -0.40), v3(0.026, 0.026, 0.026), 10, 6, BRASS, METAL) }
-        curtain(mut m, w.0 - 0.14, 0.34, velvet)
-        curtain(mut m, w.1 + 0.10, 0.26, velvet)
-    }
     // The sofa along the left wall, a throw over its arm.
     let z = -4.25
     m.box(v3(-0.97, 0.10, z - 1.02), v3(-0.12, 0.30, z + 1.02), sage, WOOL)
@@ -240,6 +244,66 @@ fn furniture_mesh() -> engine.Mesh {
         cushion(mut m, v3(-0.83, 0.68, z + s * 0.44), v3(0.135, 0.27, 0.43), sage)
         cushion(mut m, v3(-0.52, 0.44, z + s * 0.98), v3(0.43, 0.22, 0.115), sage)
         for x in [-0.90f32, -0.20] { m.tube(v3(x, 0.0, z + s * 0.92), v3(x, 0.11, z + s * 0.92), 0.02, 0.028, 8, NUT, TIMBER) }
+    }
+    // The box, open, on a footstool.
+    let kraft: [f32; 4] = [0.66, 0.49, 0.31, 1.0]
+    let b = v3(BOX_X, 0.0, BOX_Z)
+    cushion(mut m, b.add(v3(0.0, 0.28, 0.0)), v3(0.27, 0.075, 0.22), sage)
+    for (x, z) in [(-0.2f32, -0.15f32), (0.2, -0.15), (-0.2, 0.15), (0.2, 0.15)] { m.tube(b.add(v3(x, 0.0, z)), b.add(v3(x, 0.23, z)), 0.016, 0.022, 7, NUT, TIMBER) }
+    let (w, d, y0, y1) = (0.215f32, 0.155f32, 0.355f32, 0.505f32)
+    m.box(b.add(v3(-w, y0, -d)), b.add(v3(w, y0 + 0.006, d)), kraft, PAINTED)
+    for s in [-1.0f32, 1.0] {
+        m.box(b.add(v3(-w, y0, s * d - 0.003)), b.add(v3(w, y1, s * d + 0.003)), kraft, PAINTED)
+        m.box(b.add(v3(s * w - 0.003, y0, -d)), b.add(v3(s * w + 0.003, y1, d)), kraft, PAINTED)
+        // Flaps, folded out.
+        m.quad(b.add(v3(-w, y1, s * d)), b.add(v3(w, y1, s * d)), b.add(v3(w * 0.96, y1 - 0.045, s * (d + 0.115))), b.add(v3(-w * 0.96, y1 - 0.045, s * (d + 0.115))), kraft, PAINTED)
+        m.quad(b.add(v3(s * w, y1, -d)), b.add(v3(s * w, y1, d)), b.add(v3(s * (w + 0.12), y1 - 0.02, d * 0.95)), b.add(v3(s * (w + 0.12), y1 - 0.02, -d * 0.95)), kraft, PAINTED)
+    }
+    for k in 0..22u32 {
+        let at = b.add(v3((places.rand(k + 400) - 0.5) * 0.38, 0.40 + 0.02 * places.rand(k + 420), (places.rand(k + 440) - 0.5) * 0.26))
+        let (r, a) = (0.06f32, places.rand(k + 460) * 6.28)
+        places.triangle(mut m, at.add(places.polar(r, a, 0.02)), at.add(places.polar(r, a + 2.1, 0.0)), at.add(places.polar(r, a + 4.2, 0.03)), [0.93, 0.92, 0.89, 1.0], PAINTED)
+    }
+    // Hooks by the door, a coat and a scarf on them; boots on a mat.
+    m.box(v3(X0 + 0.03, 1.66, -1.95), v3(X0 + 0.055, 1.76, -0.75), NUT, TIMBER)
+    for k in 0..4u32 { m.tube(v3(X0 + 0.05, 1.70, -1.80 + 0.30 * k.to_f32()), v3(X0 + 0.11, 1.73, -1.80 + 0.30 * k.to_f32()), 0.008, 0.008, 6, BRASS, METAL) }
+    m.box(v3(-0.45, 0.004, -1.05), v3(0.45, 0.022, -0.42), [0.36, 0.30, 0.24, 1.0], WOOL)
+    // A crate of firewood in the corner (the city's stoop comes through the wall there).
+    m.box(v3(X0 + 0.01, 0.0, -0.84), v3(X0 + 0.31, 0.27, -0.31), NUT, TIMBER)
+    for k in 0..7u32 {
+        let x = X0 + 0.065 + 0.062 * (k % 4).to_f32() + if k > 3 { 0.03f32 } else { 0.0 }
+        let y = if k > 3 { 0.325f32 } else { 0.275 }
+        let bend = (places.rand(k + 500) - 0.5) * 0.02
+        m.tube(v3(x, y, -0.80 + bend), v3(x + bend, y, -0.35 + bend), 0.031, 0.029, 9, [0.16, 0.10, 0.065, 1.0], WOOL)
+        m.tube(v3(x, y, -0.803 + bend), v3(x, y, -0.799 + bend), 0.027, 0.027, 9, [0.55, 0.38, 0.22, 1.0], TIMBER)
+    }
+    // The radiator: ten columns of iron under many coats of silver paint, its pipe and valve.
+    let silver: [f32; 4] = [0.66, 0.66, 0.63, 1.0]
+    for k in 0..10u32 {
+        let z = RADIATOR_Z - 0.315 + 0.07 * k.to_f32()
+        for x in [X1 - 0.075, X1 - 0.165] { m.tube(v3(x, 0.10, z), v3(x, 0.68, z), 0.027, 0.027, 9, silver, METAL) }
+        for y in [0.12f32, 0.66] { places.orb(mut m, v3(X1 - 0.12, y, z), v3(0.075, 0.048, 0.031), 10, 6, silver, METAL) }
+    }
+    for z in [RADIATOR_Z - 0.29, RADIATOR_Z + 0.29] { m.tube(v3(X1 - 0.12, 0.0, z), v3(X1 - 0.12, 0.10, z), 0.030, 0.024, 8, silver, METAL) }
+    m.tube(v3(X1 - 0.12, 0.0, RADIATOR_Z + 0.42), v3(X1 - 0.12, 0.17, RADIATOR_Z + 0.42), 0.017, 0.017, 8, silver, METAL)
+    m.tube(v3(X1 - 0.12, 0.15, RADIATOR_Z + 0.42), v3(X1 - 0.12, 0.15, RADIATOR_Z + 0.33), 0.017, 0.017, 8, silver, METAL)
+    m.tube(v3(X1 - 0.12, 0.17, RADIATOR_Z + 0.42), v3(X1 - 0.12, 0.21, RADIATOR_Z + 0.42), 0.026, 0.026, 10, INK, PAINTED)
+    m
+}
+/// Where the radiator is along the right wall.
+const RADIATOR_Z: f32 = -2.02
+/// What comes with living there: curtains, cushions, the armchair, lamps, the mantel, a coat on its hook.
+fn settled_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let velvet: [f32; 4] = [0.45, 0.10, 0.12, 1.0]
+    let sage: [f32; 4] = [0.30, 0.42, 0.36, 1.0]
+    let oat: [f32; 4] = [0.72, 0.64, 0.52, 1.0]
+    let z = -4.25
+    for w in WINDOWS {
+        m.tube(v3(w.0 - 0.32, 2.96, -0.40), v3(w.1 + 0.24, 2.96, -0.40), 0.013, 0.013, 8, BRASS, METAL)
+        for x in [w.0 - 0.32, w.1 + 0.24] { places.orb(mut m, v3(x, 2.96, -0.40), v3(0.026, 0.026, 0.026), 10, 6, BRASS, METAL) }
+        curtain(mut m, w.0 - 0.14, 0.34, velvet)
+        curtain(mut m, w.1 + 0.10, 0.26, velvet)
     }
     cushion(mut m, v3(-0.63, 0.66, z + 0.70), v3(0.085, 0.17, 0.18), velvet)
     cushion(mut m, v3(-0.63, 0.65, z - 0.72), v3(0.085, 0.165, 0.175), [0.75, 0.55, 0.28, 1.0])
@@ -298,6 +362,26 @@ fn furniture_mesh() -> engine.Mesh {
         places.orb(mut m, p.add(v3(0.0, -0.285, 0.035)), v3(0.042, 0.045, 0.085), 12, 7, color, WOOL)
     }
     for s in [0.0f32, 1.0, 2.0] { m.tube(v3(X1 - 0.22 - 0.06 * (s % 2.0), 0.085 + 0.05 * std.f32.floor(s * 0.5), f - 0.26), v3(X1 - 0.26 + 0.06 * (s % 2.0), 0.085 + 0.055 * std.f32.floor(s * 0.5), f + 0.26), 0.045, 0.04, 9, [0.16, 0.10, 0.075, 1.0], TIMBER) }
+    // An umbrella stand on the other side of it.
+    let u = v3(0.98, 0.0, -0.50)
+    m.tube(u, u.add(v3(0.0, 0.46, 0.0)), 0.135, 0.150, 20, BRASS, METAL)
+    m.tube(u.add(v3(0.0, 0.46, 0.0)), u.add(v3(0.0, 0.30, 0.0)), 0.143, 0.138, 20, INK, PAINTED)
+    for (x, z, color) in [(-0.05f32, 0.02f32, INK), (0.06, -0.03, velvet)] {
+        m.tube(u.add(v3(x, 0.05, z)), u.add(v3(x * 1.7, 0.66, z * 1.5)), 0.018, 0.034, 8, color, WOOL)
+        m.tube(u.add(v3(x * 1.7, 0.66, z * 1.5)), u.add(v3(x * 1.95, 0.86, z * 1.7)), 0.009, 0.009, 7, NUT, GLOSS)
+    }
+    cushion(mut m, v3(X0 + 0.14, 1.20, -1.50), v3(0.075, 0.50, 0.20), [0.18, 0.22, 0.30, 1.0])
+    cushion(mut m, v3(X0 + 0.11, 1.30, -0.91), v3(0.035, 0.42, 0.065), [0.75, 0.55, 0.28, 1.0])
+    for s in [0.0f32, 1.0] {
+        m.tube(v3(-0.74 + s * 0.13, 0.03, -1.32), v3(-0.74 + s * 0.13, 0.27, -1.34), 0.052, 0.058, 12, NUT, GLOSS)
+        places.orb(mut m, v3(-0.74 + s * 0.13, 0.05, -1.26), v3(0.050, 0.055, 0.115), 12, 7, NUT, GLOSS)
+    }
+    m
+}
+/// It comes with the tree.
+fn foot_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let velvet: [f32; 4] = [0.45, 0.10, 0.12, 1.0]
     // What the tree stands in: an iron foot with a bowl of water, on a red cloth.
     let t = v3(TREE_X, 0.0, TREE_Z)
     for k in 0..24u32 {
@@ -312,52 +396,6 @@ fn furniture_mesh() -> engine.Mesh {
     m.tube(t.add(v3(0.0, 0.20, 0.0)), t.add(v3(0.0, 0.06, 0.0)), 0.145, 0.115, 20, INK, PAINTED)
     places.disk(mut m, t.add(v3(0.0, 0.165, 0.0)), 0.14, 20, [0.10, 0.12, 0.12, 1.0], GLOSS)
     for k in 0..4u32 { m.tube(t.add(places.polar(0.11, k.to_f32() * 1.571 + 0.5, 0.10)), t.add(places.polar(0.27, k.to_f32() * 1.571 + 0.5, 0.02)), 0.014, 0.012, 7, iron, GLOSS) }
-    // The box, open, on a footstool.
-    let kraft: [f32; 4] = [0.66, 0.49, 0.31, 1.0]
-    let b = v3(BOX_X, 0.0, BOX_Z)
-    cushion(mut m, b.add(v3(0.0, 0.28, 0.0)), v3(0.27, 0.075, 0.22), sage)
-    for (x, z) in [(-0.2f32, -0.15f32), (0.2, -0.15), (-0.2, 0.15), (0.2, 0.15)] { m.tube(b.add(v3(x, 0.0, z)), b.add(v3(x, 0.23, z)), 0.016, 0.022, 7, NUT, TIMBER) }
-    let (w, d, y0, y1) = (0.215f32, 0.155f32, 0.355f32, 0.505f32)
-    m.box(b.add(v3(-w, y0, -d)), b.add(v3(w, y0 + 0.006, d)), kraft, PAINTED)
-    for s in [-1.0f32, 1.0] {
-        m.box(b.add(v3(-w, y0, s * d - 0.003)), b.add(v3(w, y1, s * d + 0.003)), kraft, PAINTED)
-        m.box(b.add(v3(s * w - 0.003, y0, -d)), b.add(v3(s * w + 0.003, y1, d)), kraft, PAINTED)
-        // Flaps, folded out.
-        m.quad(b.add(v3(-w, y1, s * d)), b.add(v3(w, y1, s * d)), b.add(v3(w * 0.96, y1 - 0.045, s * (d + 0.115))), b.add(v3(-w * 0.96, y1 - 0.045, s * (d + 0.115))), kraft, PAINTED)
-        m.quad(b.add(v3(s * w, y1, -d)), b.add(v3(s * w, y1, d)), b.add(v3(s * (w + 0.12), y1 - 0.02, d * 0.95)), b.add(v3(s * (w + 0.12), y1 - 0.02, -d * 0.95)), kraft, PAINTED)
-    }
-    for k in 0..22u32 {
-        let at = b.add(v3((places.rand(k + 400) - 0.5) * 0.38, 0.40 + 0.02 * places.rand(k + 420), (places.rand(k + 440) - 0.5) * 0.26))
-        let (r, a) = (0.06f32, places.rand(k + 460) * 6.28)
-        places.triangle(mut m, at.add(places.polar(r, a, 0.02)), at.add(places.polar(r, a + 2.1, 0.0)), at.add(places.polar(r, a + 4.2, 0.03)), [0.93, 0.92, 0.89, 1.0], PAINTED)
-    }
-    // An umbrella stand on the other side of it.
-    let u = v3(0.98, 0.0, -0.50)
-    m.tube(u, u.add(v3(0.0, 0.46, 0.0)), 0.135, 0.150, 20, BRASS, METAL)
-    m.tube(u.add(v3(0.0, 0.46, 0.0)), u.add(v3(0.0, 0.30, 0.0)), 0.143, 0.138, 20, INK, PAINTED)
-    for (x, z, color) in [(-0.05f32, 0.02f32, INK), (0.06, -0.03, velvet)] {
-        m.tube(u.add(v3(x, 0.05, z)), u.add(v3(x * 1.7, 0.66, z * 1.5)), 0.018, 0.034, 8, color, WOOL)
-        m.tube(u.add(v3(x * 1.7, 0.66, z * 1.5)), u.add(v3(x * 1.95, 0.86, z * 1.7)), 0.009, 0.009, 7, NUT, GLOSS)
-    }
-    // Hooks by the door, a coat and a scarf on them; boots on a mat.
-    m.box(v3(X0 + 0.03, 1.66, -1.95), v3(X0 + 0.055, 1.76, -0.75), NUT, TIMBER)
-    for k in 0..4u32 { m.tube(v3(X0 + 0.05, 1.70, -1.80 + 0.30 * k.to_f32()), v3(X0 + 0.11, 1.73, -1.80 + 0.30 * k.to_f32()), 0.008, 0.008, 6, BRASS, METAL) }
-    cushion(mut m, v3(X0 + 0.14, 1.20, -1.50), v3(0.075, 0.50, 0.20), [0.18, 0.22, 0.30, 1.0])
-    cushion(mut m, v3(X0 + 0.11, 1.30, -0.91), v3(0.035, 0.42, 0.065), [0.75, 0.55, 0.28, 1.0])
-    m.box(v3(-0.45, 0.004, -1.05), v3(0.45, 0.022, -0.42), [0.36, 0.30, 0.24, 1.0], WOOL)
-    // A crate of firewood in the corner (the city's stoop comes through the wall there).
-    m.box(v3(X0 + 0.01, 0.0, -0.84), v3(X0 + 0.31, 0.27, -0.31), NUT, TIMBER)
-    for k in 0..7u32 {
-        let x = X0 + 0.065 + 0.062 * (k % 4).to_f32() + if k > 3 { 0.03f32 } else { 0.0 }
-        let y = if k > 3 { 0.325f32 } else { 0.275 }
-        let bend = (places.rand(k + 500) - 0.5) * 0.02
-        m.tube(v3(x, y, -0.80 + bend), v3(x + bend, y, -0.35 + bend), 0.031, 0.029, 9, [0.16, 0.10, 0.065, 1.0], WOOL)
-        m.tube(v3(x, y, -0.803 + bend), v3(x, y, -0.799 + bend), 0.027, 0.027, 9, [0.55, 0.38, 0.22, 1.0], TIMBER)
-    }
-    for s in [0.0f32, 1.0] {
-        m.tube(v3(-0.74 + s * 0.13, 0.03, -1.32), v3(-0.74 + s * 0.13, 0.27, -1.34), 0.052, 0.058, 12, NUT, GLOSS)
-        places.orb(mut m, v3(-0.74 + s * 0.13, 0.05, -1.26), v3(0.050, 0.055, 0.115), 12, 7, NUT, GLOSS)
-    }
     m
 }
 fn join(mut m: engine.Mesh, from: engine.Mesh, at: math.Vec3, turn: math.Quat) {
@@ -411,16 +449,18 @@ const PANES: [(f32, f32, f32, f32); 2] = [(1.80, 2.72, -0.52, 2.10), (3.70, 4.62
 
 // ---- What's solid ----
 
-/// Boxes in the way, in the house's space: lo x, z, hi x, z, height.
-const FURNITURE: [[f32; 5]; 8] = [
-    [TABLE_X - TABLE_HALF_X, TABLE_Z - TABLE_HALF_Z, TABLE_X + TABLE_HALF_X, TABLE_Z + TABLE_HALF_Z, 0.45],
-    [-0.97, -5.35, -0.10, -3.15, 0.75], [CHAIR_X - 0.42, CHAIR_Z - 0.42, CHAIR_X + 0.42, CHAIR_Z + 0.42, 0.85],
-    [X1 - 0.86, FIRE_Z - 0.8, X1, FIRE_Z + 0.8, 1.2], [0.72, Z0, 2.98, Z0 + 0.34, 2.1], [BOX_X - 0.24, BOX_Z - 0.18, BOX_X + 0.24, BOX_Z + 0.18, 0.5],
-    [LAMPS[0].x - 0.13, LAMPS[0].z - 0.13, LAMPS[0].x + 0.13, LAMPS[0].z + 0.13, 1.6], [LAMPS[1].x - 0.2, LAMPS[1].z - 0.2, LAMPS[1].x + 0.2, LAMPS[1].z + 0.2, 1.3]
+/// Boxes in the way, in the house's space (lo x, z, hi x, z, height): what's always there, what one has settled in with, what one moved in with.
+const FIXED: [[f32; 5]; 6] = [
+    [TABLE_X - TABLE_HALF_X, TABLE_Z - TABLE_HALF_Z, TABLE_X + TABLE_HALF_X, TABLE_Z + TABLE_HALF_Z, 0.45], [-0.97, -5.35, -0.10, -3.15, 0.75], [X1 - 0.86, FIRE_Z - 0.8, X1, FIRE_Z + 0.8, 1.2]
+    [0.72, Z0, 2.98, Z0 + 0.34, 2.1], [BOX_X - 0.24, BOX_Z - 0.18, BOX_X + 0.24, BOX_Z + 0.18, 0.5], [X1 - 0.21, RADIATOR_Z - 0.36, X1, RADIATOR_Z + 0.44, 0.72]
+]
+const SETTLED: [[f32; 5]; 3] = [
+    [CHAIR_X - 0.42, CHAIR_Z - 0.42, CHAIR_X + 0.42, CHAIR_Z + 0.42, 0.85], [LAMPS[0].x - 0.13, LAMPS[0].z - 0.13, LAMPS[0].x + 0.13, LAMPS[0].z + 0.13, 1.6]
+    [LAMPS[1].x - 0.2, LAMPS[1].z - 0.2, LAMPS[1].x + 0.2, LAMPS[1].z + 0.2, 1.3]
 ]
 /// Its number among the world's solids: no tile's.
 const SOLID: u32 = 4000000000
-fn room_solid() -> engine.Solid {
+fn room_solid(lived_in: bool) -> engine.Solid {
     let (ox, oz) = (HOUSE.x - 250.0, HOUSE.z - 250.0)
     let wood = engine.KIND_STRUCTURES | (15 << 8)
     let put = Tris { all: [] }
@@ -428,37 +468,15 @@ fn room_solid() -> engine.Solid {
     let walls: [(f32, f32, f32, f32); 4] = [(X0, Z1, X0, Z0), (X0, Z0, X1, Z0), (X1, Z0, X1, Z1), (X1, Z1, X0, Z1)]
     for (ax, az, bx, bz) in walls { put.quad(v3(ax, -0.4, az), v3(bx, -0.4, bz), v3(bx, HIGH, bz), v3(ax, HIGH, az), wood) }
     put.quad(v3(X0, HIGH, Z1), v3(X1, HIGH, Z1), v3(X1, HIGH, Z0), v3(X0, HIGH, Z0), wood)
-    for b in FURNITURE {
+    let boxes: Vec<[f32; 5]> = FIXED.to_vec()
+    if lived_in { for b in SETTLED { boxes.push(b) } } else { for b in MOVED { boxes.push(b) } }
+    for b in boxes {
         let around: [(f32, f32, f32, f32); 4] = [(b[0], b[1], b[2], b[1]), (b[2], b[1], b[2], b[3]), (b[2], b[3], b[0], b[3]), (b[0], b[3], b[0], b[1])]
         for (ax, az, bx, bz) in around { put.quad(v3(ax, -0.1, az), v3(bx, -0.1, bz), v3(bx, b[4], bz), v3(ax, b[4], az), wood) }
     }
-    // As unpack.blood lays a tile out: the triangles, where each square's list starts, the lists, no snowbanks.
-    let words: Vec<f32> = [f32.from_bits(put.all.len().to_u32())]
-    let squares = unpack.GRID * unpack.GRID
-    let lists: Vec<Vec<u32>> = []
-    for _k in 0..squares { lists.push([]) }
-    for t in 0..put.all.len() {
-        let lo = math.Vec2.new(1000.0, 1000.0)
-        let hi = math.Vec2.new(-1000.0, -1000.0)
-        for c in put.all[t].0 {
-            let p = HOUSE.world(c)
-            let q = v3((p.x.to_f64() - ox).to_f32(), p.y, (p.z.to_f64() - oz).to_f32())
-            for x in [q.x, q.y, q.z] { words.push(x) }
-            lo = lo.min(math.Vec2.new(q.x, q.z))
-            hi = hi.max(math.Vec2.new(q.x, q.z))
-        }
-        words.push(f32.from_bits(put.all[t].1))
-        for z in unpack.square(lo.y)..=unpack.square(hi.y) { for x in unpack.square(lo.x)..=unpack.square(hi.x) { lists[z * unpack.GRID + x].push(t.to_u32()) } }
-    }
-    let n: u32 = 0
-    for k in 0..squares {
-        words.push(f32.from_bits(n))
-        n += lists[k].len().to_u32()
-    }
-    words.push(f32.from_bits(n))
-    for l in lists { for t in l { words.push(f32.from_bits(t)) } }
-    for _k in 0..squares { words.push(0.0) }
-    engine.Solid.new(SOLID, ox, oz, words.view_of())
+    let all: Vec<([math.Vec3; 3], u32)> = []
+    for t in put.all { all.push(([HOUSE.world(t.0[0]), HOUSE.world(t.0[1]), HOUSE.world(t.0[2])], t.1)) }
+    engine.Solid.of(SOLID, ox, oz, all)
 }
 struct Tris { all: Vec<([math.Vec3; 3], u32)> }
 fn Tris.quad(mut t: Tris, a: math.Vec3, b: math.Vec3, c: math.Vec3, d: math.Vec3, what: u32) {

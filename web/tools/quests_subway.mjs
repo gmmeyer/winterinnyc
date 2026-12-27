@@ -3,6 +3,8 @@
 //   subway-leave                leaves it, takes it up again, reloads between two stations, and once gets off without her
 //   subway-30, subway-144       a ride at 30 and 144 frames a second; nobody gets onto the tracks
 //   subway-change               from the red line to the yellow one at Times Square, a stop on it, and up
+//   subway-home                 every plain visit begins at home: so it does after a reload down there; the quality changed, or the first
+//                               morning again from the settings, down there; and the bike, all the while, stands where it was left
 //   subway-end                  the whole line after midnight
 // Waiting goes faster than real time: the page's clock is this file's (`fast`), the frames between are as long as ever.
 const sleep = ms => new Promise(r => setTimeout(r, ms))
@@ -125,6 +127,36 @@ export async function subway(me, name, check) {
     await board(1, 39); await fast(4); await me.until('57 St', q => /This is 57 St/.test(q.say), 60000); await fast(1); await sleep(900); await me.picture('08_train'); await alight(1)
     await up(); await out([363.98, -710.44, -.51]); return end()
   }
+  if (how === 'home') {
+    const page = me.page, bike = () => page.evaluate(() => { const { engine: e, game } = winter, p = e.blood_alloc(256, 16) >>> 0; try { e.game_facts(game, p, 25); return [...new Float32Array(e.memory.buffer, p, 25)].slice(20, 23) } finally { e.blood_free(p, 256) } })
+    const come = async (go = true) => { if (go) await page.goto(`${page.url().split('?')[0]}?cover`); await page.waitForSelector('#walk:not([hidden])', { timeout: 60000 }); const said = await page.$eval('#walk', b => b.textContent); await page.click('#walk'); await sleep(1200); return said }
+    /** As from the list, but to the top of some stairs. */
+    const go = async at => {
+      const [x, z] = place(at, 4.3); await page.evaluate((x, z, yaw) => { winter.input(8, 3, x, z); winter.input(8, 4, yaw, 0) }, x, z, Math.atan2(Math.cos(at[2]), -Math.sin(at[2])) * 180 / Math.PI)
+      await sleep(1500); await page.waitForFunction(() => winter.settled() && !winter.page().travelling, { timeout: 60000 }); await sleep(800)
+    }
+    const away = a => { const [x, z] = place(STAIRS.wall, a); return [x + 5000, z] }
+    const under = async ride => { await go(STAIRS.wall); if (ride) { await walk(...away(8)); await page.keyboard.press('KeyE'); await sleep(2500); await walk(...away(3.8), .3) } const b = await bike(); await down(); await board(1, 39); await fast(3); await sleep(5000); await fast(1); return b }
+    const indoors = async what => { const p = await me.at(); check(Math.hypot(p.x - 655, p.z + 2679) < 8 && p.y > 15, `${name}: ${what}: at home (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)})`) }
+    await me.load(); await page.evaluate(() => localStorage.setItem('winter.quests', 'story:1,1;subway:1,2,0,5,8,0,0,0'))
+    check(/come in/.test(await come()), `${name}: a plain visit begins at home`); await indoors('at first')
+    let q = await me.quest(); check(!mine(q).active && !q.goal && !q.prompt, `${name}: the errand that was on isn't there`)
+    const left = await under(true), still = await bike(); check(Math.hypot(left[0] - still[0], left[2] - still[2]) < .1, `${name}: the bike stays at the top (${still.map(v => v.toFixed(1))})`)
+    const [bx, bz] = place(STAIRS.wall, 0); check(Math.hypot(still[0] - bx, still[2] - bz) < 25, `${name}: by the stairs (${Math.hypot(still[0] - bx, still[2] - bz).toFixed(1)} m)`)
+    // A reload under way.
+    await page.reload(); check(/come in/.test(await come(false)), `${name}: reloaded under way, a visit like any other`); await indoors('after it')
+    await page.keyboard.press('KeyV'); await sleep(600); await page.keyboard.press('KeyV'); await me.picture('01_home')
+    // The quality changed under way: in the street above.
+    await under(); await page.evaluate(() => document.exitPointerLock()); await sleep(300); if (!(await page.evaluate(() => winter.page().open))) await page.keyboard.press('Escape'); await sleep(300)
+    await Promise.all([page.waitForNavigation(), page.click('#quality input[value="medium"] + span')]); check(/walk/.test(await come(false)), `${name}: the quality changed under way: to the street`); await page.waitForFunction(() => winter.settled(), { timeout: 60000 }); await sleep(800)
+    let p = await me.at(), near = Math.min(...[STAIRS.wall, [-2002.46, 4731.33, -2.14]].map(a => { const [x, z] = place(a, 3.3); return Math.hypot(p.x - x, p.z - z) }))
+    check(near < 3 && p.y > 0 && p.y < 20, `${name}: by the stairs of a stop (${near.toFixed(1)} m off)`); await me.picture('02_street')
+    // And the first morning again, from down there.
+    await under(); await me.sheet(); await page.click('#again'); await page.waitForFunction(() => winter.page().story === 'bed' || winter.page().story === 'up', { timeout: 30000 }); await sleep(5200); await me.picture('03_morning')
+    await indoors('the first morning again'); q = await me.quest(); check(!/stop|Subway/.test(q.say), `${name}: nothing of the subway in it`)
+    await page.keyboard.press('KeyX'); await page.waitForFunction(() => ['out', ''].includes(winter.page().story), { timeout: 30000 }); await sleep(2500); await indoors('out on the stoop'); p = await me.at(); await key(true); await sleep(1500); await key(false)
+    const e = await me.at(); check(Math.hypot(e.x - p.x, e.z - p.z) > .5, `${name}: and off one goes`); await page.keyboard.press('KeyE'); await sleep(2000); if ((await me.mode()) !== 'bike') await page.keyboard.press('KeyE'); await me.until('a bike at home', async () => (await me.mode()) === 'bike'); return end()
+  }
   if (how === 'late') {
     // (For a look at one stop: STOP=8.30 is thirty seconds after leaving stop 8 uptown.)
     await load(STAIRS.wall, `&time=${process.env.TIME ?? 1.2}`); await me.page.evaluate(x => winter.input(8, 21, x, 1), Number(process.env.STOP ?? 8.3)); await sleep(500)
@@ -140,8 +172,8 @@ export async function subway(me, name, check) {
     check((await me.quest()).prompt === 'Stand up', `${name}: still sitting`); await me.act(); await sleep(500)
     await alight(-1)
     await up(); await out([3042.94, -4900.15, -2.07])
-    await me.until('the album has all three', () => me.page.evaluate(() => [44, 45, 46].every(k => winter.album().days[k])), 25000)
-    const days = await me.page.evaluate(() => winter.album().days); check(days[44] && days[45] && days[46], `${name}: three stamps`); return end()
+    await me.until('the album has all three', () => me.page.evaluate(() => [48, 49, 50].every(k => winter.album().days[k])), 25000)
+    const days = await me.page.evaluate(() => winter.album().days); check(days[48] && days[49] && days[50], `${name}: three stamps`); return end()
   }
 
   await load(STAIRS.times)
@@ -169,13 +201,13 @@ export async function subway(me, name, check) {
   await fast(3); q = await me.until('a story', q => /^Dolores\|/.test(q.say), 20000); await fast(1); await me.picture('05_story')
   for (const stop of ['59 St', '72 St']) { q = await asked(); check(q.prompt === 'Not yet', `${name}: at ${stop} "${q.say.split('|')[1] ?? ''}"`); await me.act(); await sleep(400) }
   q = await asked(); check(q.prompt.startsWith('This is your stop'), `${name}: at 96 St`); await me.act(); await sleep(2600); await me.picture('06_cake')
-  q = await me.until('it got there', q => !mine(q).active && mine(q).progress === 'Lorraine got her cake', 9000); const kept = await saved(); check(kept[2] === 1 && kept[5] === 1, `${name}: kept as "subway:${kept}"`)
+  q = await me.until('it got there', q => !mine(q).active && mine(q).progress === 'Bernice got her cake', 9000); const kept = await saved(); check(kept[2] === 1 && kept[5] === 1, `${name}: kept as "subway:${kept}"`)
   if (seat) { await me.offered('Stand up'); await me.act(); await sleep(400) }
   await alight(1)
   await me.picture('07_platform')
   await me.until('some cake', q => q.use === 'Have some cake', 9000); await me.sip(); await sleep(900); await me.picture('08_bite'); await me.until('lemon', q => /Lemon/.test(q.say), 5000)
   await up(); await out(STAIRS[96]); await sleep(3500)
-  check(await me.page.evaluate(() => winter.album().days[44] > 0), `${name}: a stamp for the ride`)
-  await me.load(); q = await me.quest(); check(mine(q).met && !mine(q).active && mine(q).progress === 'Lorraine got her cake', `${name}: remembered after a reload`)
+  check(await me.page.evaluate(() => winter.album().days[48] > 0), `${name}: a stamp for the ride`)
+  await me.load(); q = await me.quest(); check(mine(q).met && !mine(q).active && mine(q).progress === 'Bernice got her cake', `${name}: remembered after a reload`)
   await end()
 }

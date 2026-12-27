@@ -31,7 +31,8 @@ const ORNAMENT_DISPLAY: u64 = 26
 const KNIT_DISPLAY: u64 = 27
 const TOY_DISPLAY: u64 = 28
 const COCOA_DISPLAY: u64 = 29
-const SET_COUNT: u64 = 30
+/// (30 to 45: the small buildings, places_small.blood.)
+const SET_COUNT: u64 = 46
 const NO_SET: u64 = 999
 
 @derive(Copy)
@@ -78,6 +79,10 @@ pub struct Places {
     vapor: Layer = Layer {}
     glass: Layer = Layer {}
     arch: u64 = NO_SET
+    /// Where the camera was when the small buildings close by were last laid out.
+    small_x: f64 = 0.0
+    small_z: f64 = 0.0
+    gracie: Gracie
 }
 pub fn Places.new() -> Places {
     let sets: Vec<u64> = []
@@ -85,7 +90,8 @@ pub fn Places.new() -> Places {
     let batches: Vec<Batch> = []
     for _k in 0..SET_COUNT { sets.push(NO_SET) }
     for _k in 0..SITES.len() { active.push(false); batches.push(Batch.new()) }
-    Places { sets, active, batches, posts: [] }
+    batches.push(Batch.new())
+    Places { sets, active, batches, posts: [], gracie: Gracie.new() }
 }
 
 fn ground(world: engine.World, x: f64, z: f64, ceiling: f32) -> Option<math.Vec3> {
@@ -103,6 +109,7 @@ fn away(x: f64, z: f64, cam: engine.Camera) -> f64 {
 }
 
 fn model(set: u64, detail: u32) -> engine.Mesh {
+    if set >= FIRST_SMALL { return small_model((set - FIRST_SMALL).to_u32() + ELEVATOR, detail) }
     match set {
         SPRUCE => spruce(detail, true, true)
         SMALL_SPRUCE => spruce(detail, false, false)
@@ -138,6 +145,7 @@ fn model(set: u64, detail: u32) -> engine.Mesh {
 }
 fn dimensions(set: u64) -> (f32, f32, f32, f32) {
     // Center above the base, bounding radius, first LOD distance, final distance.
+    if set >= FIRST_SMALL { return small_dimensions((set - FIRST_SMALL).to_u32() + ELEVATOR) }
     match set {
         SPRUCE | SMALL_SPRUCE | SELLER_FIR => (11.5, 14.0, 93.0, 405.0)
         STAR | CRYSTAL => (0.0, 4.45, 100.0, 370.0)
@@ -188,11 +196,12 @@ fn Places.ensure(mut p: Places, mut r: engine.Renderer, set: u64) needs { engine
     if fir { parts.push(engine.Part { mesh: NO_MESH, material: p.fir }) }
     levels.push(engine.Level { far, parts })
     // The boughs cast the shadow of the next level: near enough the same, for a fraction of the triangles.
-    p.sets[set] = r.set_new(engine.SetSpec { levels, center: v3(0.0, y, 0.0), radius, shadow_far: if set == SPRUCE { 85.0 } else { 65.0 }, cast: if fir { 1 } else { 0 } })
+    p.sets[set] = r.set_new(engine.SetSpec { levels, center: v3(0.0, y, 0.0), radius, shadow_far: if set == SPRUCE { 85.0 } else if set >= FIRST_SMALL { 150.0 } else { 65.0 }, cast: if fir { 1 } else { 0 } })
 }
 
 pub fn Places.update(mut p: Places, mut r: engine.Renderer, mut world: engine.World, cam: engine.Camera, night: f32, dt: f32) needs { engine.Host } {
     p.arch_update(mut r, cam)
+    p.gracie_update(mut r, mut world, cam, night)
     p.phase -= dt
     if p.phase <= 0.0 {
         p.phase = 0.20
@@ -232,6 +241,7 @@ pub fn Places.update(mut p: Places, mut r: engine.Renderer, mut world: engine.Wo
             p.batches[k] = move b
             builds += 1
         }
+        p.small_update(mut r, cam)
         p.wrap_posts(mut r, cam)
         p.update_layers(r, cam)
     }

@@ -25,7 +25,8 @@ const state = page => page.evaluate(() => winter.page())
 const sounds = page => page.evaluate(() => winter.sound.report())
 const moved = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
 
-async function open(viewport, query = '') {
+// Somebody who has seen how it begins (quests.mjs story-* plays that); `fresh`: somebody who hasn't.
+async function open(viewport, query = '&time=14.6', fresh = false) {
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
   await page.setViewport(viewport)
@@ -33,6 +34,7 @@ async function open(viewport, query = '') {
   page.on('pageerror', e => bad.push(String(e.stack ?? e)))
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warn') bad.push(m.text()) })
   page.on('response', r => { if (r.status() >= 400) bad.push(`${r.status()} ${r.url()}`) })
+  if (!fresh) await page.evaluateOnNewDocument(() => localStorage.getItem('winter.quests') ?? localStorage.setItem('winter.quests', 'story:1,1'))
   await page.goto(`${url}?cover${query}`)
   await page.waitForSelector('#walk:not([hidden])', { timeout: 60000 })
   return { page, bad, context }
@@ -45,9 +47,26 @@ async function openSheet(page) {
 }
 const picture = (page, name) => page.screenshot({ path: resolve(out, `${name}.png`) })
 
+// ---- Somebody new ----
+{
+  const { page, bad, context } = await open({ width: 1600, height: 900 }, '', true)
+  check(await page.$eval('#walk', b => b.textContent) === 'Click to wake up', 'somebody new wakes up at home')
+  check(!bad.length, `no errors ${bad.slice(0, 4).join(' | ')}`)
+  await context.close()
+}
+
+// ---- Somebody who's back ----
+{
+  const { page, bad, context } = await open({ width: 1600, height: 900 }, '')
+  check(await page.$eval('#walk', b => b.textContent) === 'Click to come in', 'whoever has seen that starts at home')
+  check(!bad.length, `no errors ${bad.slice(0, 4).join(' | ')}`)
+  await context.close()
+}
+
 // ---- A desktop ----
 {
   const { page, bad, context } = await open({ width: 1600, height: 900 })
+  check(await page.$eval('#walk', b => b.textContent) === 'Click to walk', 'with a time in the address one starts out on the street')
   await picture(page, 'desktop_cover')
   const before = await state(page)
   await page.keyboard.down('KeyW'); await sleep(500); await page.keyboard.up('KeyW')
@@ -80,7 +99,7 @@ const picture = (page, name) => page.screenshot({ path: resolve(out, `${name}.pn
   let s = await state(page)
   check(Math.abs(s.hour - 19) < 0.05 && s.weather === 2, `time and weather set (${s.hour.toFixed(2)}, ${s.weather})`)
   const places = await page.$$('#places button')
-  check(places.length === 12, `${places.length} places`)
+  check(places.length === 14, `${places.length} places`)
   await page.evaluate(() => [...document.querySelectorAll('#places button')].find(b => b.textContent === 'Rockefeller Center').click())
   await page.waitForFunction(() => !winter.page().travelling, { timeout: 15000 })
   await sleep(1500)

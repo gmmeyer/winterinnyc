@@ -341,6 +341,10 @@ pub struct Player {
     /// How far down one crouches, 0..1, and the snow on one's coat (people.Outfit.snow).
     pub stoop: f32
     pub lumps: u32
+    /// At home with the coat still on its hook: a sweater, no hat, no scarf.
+    pub undressed: bool = false
+    /// Lying down, by the camera of a quest: no body stands about.
+    pub unseen: bool = false
     /// The camera is somewhere else (quests.Stage.film): the body has its head on.
     pub filmed: bool
     /// Where the body's model space went this frame, after `draw`: for what a quest puts on it (skates).
@@ -1086,10 +1090,11 @@ pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, m
     }
     // Looking back over the shoulder, one would see into the coat from where its scarf and head are left out.
     if own && k > 0.5 && std.f32.abs(turn_to(p.shown_ride.yaw, p.yaw)) > 1.0 { return }
+    if p.unseen { return }
     p.hold(rig, mut pose, at, turn, own, dt)
     p.stood_at = math.Vec3.new(at.x.to_f32(), at.y.to_f32(), at.z.to_f32())
     p.stood_turn = turn
-    body(mut crowd, p.lumps, pose, math.Vec3.new(at.x.to_f32(), at.y.to_f32(), at.z.to_f32()), turn, SIZE, own, p.led.on && p.led.by.skates)
+    body(mut crowd, p.undressed, p.lumps, pose, math.Vec3.new(at.x.to_f32(), at.y.to_f32(), at.z.to_f32()), turn, SIZE, own, p.led.on && p.led.by.skates)
 }
 
 /// Standing, walking, running, in the air: the pose, with the feet on the ground that's there.
@@ -1177,7 +1182,8 @@ priv fn Player.leave_marks(mut p: Player, r: engine.Renderer, dt: f32) needs { e
 
 /// The body one sees, in the crowd's clothes. To swap it, draw something else here.
 /// at, turn, size: where the figure's model space goes. own: seen from inside its head (left out, with the scarf round it).
-fn body(mut crowd: people.People, snow: u32, pose: figure.Pose, at: math.Vec3, turn: math.Quat, size: f32, own: bool, skates: bool) {
+fn body(mut crowd: people.People, undressed: bool, snow: u32, pose: figure.Pose, at: math.Vec3, turn: math.Quat, size: f32, own: bool, skates: bool) {
     crowd.skins.put(crowd.rig, people.PLAYER, crowd.rig.joints(pose))
-    crowd.dress_turned(people.PLAYER, at, turn, people.Outfit { scale: size, scarf: !own, snow, skates }, own)
+    let look = if undressed { people.Outfit { scale: size, coat: 0x9a8c74, cut: 2, hat: 0, scarf: false } } else { people.Outfit { scale: size, scarf: !own, snow, skates } }
+    crowd.dress_turned(people.PLAYER, at, turn, look, own)
 }

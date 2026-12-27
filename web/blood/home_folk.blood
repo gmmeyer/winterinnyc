@@ -303,5 +303,6 @@ fn Home.evening(mut h: Home, mut s: quests.Stage, mut me: player.Player) needs {
         s.dark = 0.0
         if s.active == quests.HOME { s.end() }
         h.keep(mut s)
+        if h.eves == 1 { s.say("", "There's a card on the table, by the album. It has a palm tree on it.") }
     }
 }

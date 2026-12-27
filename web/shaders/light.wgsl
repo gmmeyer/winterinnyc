@@ -55,9 +55,9 @@ fn stars(d: vec3f) -> vec3f {
     var c = sky_light(normalize(vec3f(dir.x, max(dir.y, 0.0), dir.z)));
     let disc = smoothstep(0.99996, 0.999985, dot(dir, F.sky_sun.xyz)) * (1.0 - cloud_cover(dir));
     c += F.sun_color.rgb * disc * 60.0 * step(0.0, F.sky_sun.y) + stars(dir) * (1.0 - cloud_cover(dir));
-    let h = haze(dir * 6000.0);
+    let up = F.room.w * smoothstep(0.12, 0.01, dir.y); let h = haze(dir * mix(6000.0, 16000.0, up));   // (from a tower's top the far shore must melt into it)
     // Haze already is most of the horizon's sky; blend rather than add.
-    return vec4f(mix(c, h.rgb / max(1.0 - h.a, 1e-3), (1.0 - h.a) * 0.75), 1);
+    return vec4f(mix(c, h.rgb / max(1.0 - h.a, 1e-3), (1.0 - h.a) * mix(0.75, 1.0, up)), 1);
   }
   let g0 = textureLoad(color_map, px, 0); let g1 = textureLoad(normal_map, px, 0); let g2 = textureLoad(glow_map, px, 0);
   let mid = round(g1.z * 255.0); let lo = vec2f(floor(mid / 16.0), modulo(mid, 16.0));

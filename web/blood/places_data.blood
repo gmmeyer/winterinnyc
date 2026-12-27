@@ -17,8 +17,9 @@ const FIFTH_SNOWFLAKE_SITE: u64 = 9
 const LION_0_SITE: u64 = 10
 const LION_1_SITE: u64 = 11
 const STRINGS_SITE: u64 = 12
-const PLACE_COUNT: u64 = 13
-const SITES: [Site; 43] = [
+const EXCHANGE_SITE: u64 = 13
+const PLACE_COUNT: u64 = 14
+const SITES: [Site; 44] = [
     Site { x: 597.94, z: -71.36 },
     Site { x: 165.0, z: 471.5 },
     Site { x: 930.93, z: -1086.02 },
@@ -32,6 +33,7 @@ const SITES: [Site; 43] = [
     Site { x: 316.73, z: 566.69 },
     Site { x: 325.82, z: 549.63 },
     Site { x: -1047.0, z: 3748.0, heading: 122.8 },
+    Site { x: -2149.02, z: 5693.8 },
     // Street references; offsets from each approach are resolved against the streamed solid.
     Site { x: 116.7, z: 350.7, heading: 29.2, cart: 0, stack: true, seller: true },
     Site { x: 390.3, z: 501.9, heading: 29.1, cart: 1, stack: false, seller: false },

@@ -9,7 +9,7 @@ type Setup = { hud: HTMLElement; before: () => void; after: () => void; may: () 
 const PAGES: [string, number[]][] = [
   ['Things to do', [0, 1, 2, 3, 4, 5, 6, 7]], ['Small things', [8, 9, 10, 11, 12, 13, 14, 15]],
   ['Long walks', [16, 17, 18, 19, 20, 21, 22, 23]], ['Hours and weather', [24, 25, 26, 27, 28, 29, 30]],
-  ['On the street', [31, 32, 33, 35, 36, 37]], ['Under the street', [34, 44, 45, 46]], ['Never mind these', [38, 39, 40, 41, 42, 43]],
+  ['Up top', [44, 45, 46, 47]], ['On the street', [31, 32, 33, 35, 36, 37]], ['Under the street', [34, 48, 49, 50]], ['Never mind these', [38, 39, 40, 41, 42, 43]],
 ]
 const NUMBERS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen']
 const date = (day: number) => day > 1 ? dayOf(day).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) : 'Before there was an album'
@@ -62,7 +62,9 @@ export function makeAlbum({ hud, before, after, may }: Setup) {
     else el('p', 'blank', first, 'Room here for a picture, once somebody asks you to take one.')
     const last = el('section', 'leaf photos small', leaves)
     photos.slice(1).forEach((p, k) => print(p, last, k + 1))
-    el('p', 'blank', last, got() === STAMPS.length ? 'That was all of them. The city will still be there tomorrow.' : `${NUMBERS[STAMPS.length - got()] ?? STAMPS.length - got()} still to find. No hurry; it is winter until it isn't.`)
+    // The book closes on a right-hand page, whatever has been added.
+    const end = leaves.children.length % 2 ? el('section', 'leaf', leaves) : last
+    el('p', 'blank', end, got() === STAMPS.length ? 'That was all of them. The city will still be there tomorrow.' : `${NUMBERS[STAMPS.length - got()] ?? STAMPS.length - got()} still to find. No hurry; it is winter until it isn't.`)
     leaves.scrollLeft = at
   }
   const print = (p: Photo, page: Element, k: number) => {

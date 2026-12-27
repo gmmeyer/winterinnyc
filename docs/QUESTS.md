@@ -28,6 +28,18 @@ Rules
 - Found by walking up to them, or from a small list; never forced, no nagging markers. Progress is kept in the browser.
 - All playable by touch on the phone tier, with smaller crowds.
 
+## The first morning (asked for by the user; done, `home_story.blood`)
+
+- The game begins at home, not on the street: one has just moved into the parlor on W 78th, it snowed all night, and there's a letter from
+  Lorraine, who had the room for fifty winters and filled an album in each by saying yes to people. The album and the ornament box are the
+  player's now, and there's no tree: see Luc, on Broadway. That is the only pointer, and ignoring it is fine.
+- Nothing in the room is required: the window, the empty window, the kettle, the box marked Kitchen, a line each. A coat, and out.
+  About a minute and a half with everything, twenty seconds in a hurry, skippable at any point.
+- Out on the stoop: the light up the street, the quiet (traffic comes back over a minute), a neighbor shoveling, the bike, the title.
+- Everybody sees it once. Whoever has progress keeps it, and wakes in a room that's lived in; the letter was written before either of them.
+- Every visit after that starts in the same room, up and dressed, a few steps from the door.
+- When Christmas Eve is over Lorraine's card lies by the album, and answers the letter. Both can be read again any time.
+
 ## Ornaments and Christmas Eve (agreed; done)
 
 - Every finished quest gives one ornament of its own for the player's tree at home: the market a wooden star's twin, skating a
@@ -54,9 +66,12 @@ Small quests take one to three minutes, are met by chance while walking or ridin
 | 12 | Sledding | Pilgrim Hill | Borrow a sled, steer down, walk it back up | `snowplay.blood` |
 | 13 | Holiday windows | Fifth Avenue | Hot chestnuts from a cart, then moving scenes in five windows | `windows.blood` |
 | 14 | The photograph | By the big tree | Take a family's picture for them, framed by you | `photo.blood` |
-| 15 | The lady with the cake | Down any stairs of the subway | Dolores's glasses are fogged: ride three stops with her and tell her which is hers | `subway_quest.blood` |
+| 15 | Eighty-six, everybody out | Empire State Building, W 34th St | Augie ran car six for 31 years and looked out twice: three things to find for him through the coin viewers on the terrace, the last a yellow duster in a window | `decks_empire.blood` |
+| 16 | Three blinks | One World Trade Center | From the observatory, blink Marisol's flashlight at the last boat home, and count what comes back | `decks_trade.blood` |
+| 17 | The beam with her name | Hudson Yards, W 33rd St | Go out on the sky deck's glass floor with June, slowly: her father chalked her name on a beam under it | `decks_edge.blood` |
+| 18 | The lady with the cake | Down any stairs of the subway | Dolores's glasses are fogged: ride three stops with her and tell her which is hers | `subway_quest.blood` |
 
-**The album** (achievements, `album.blood`; done): a scrapbook of 47 postage stamps, on the page (J, or "Open the album" in the
+**The album** (achievements, `album.blood`; done): a scrapbook of 51 postage stamps, on the page (J, or "Open the album" in the
 settings) and as a real book on the parlor table. A stamp comes with one quiet line and a soft sound, never a banner. They reward noticing, wandering and kindness, not
 grinding: every quest, big and small; places reached on foot; long walks and rides; all three rinks; weather and hours; small jokes. A
 few are blank with a hint until found. Ones already earned by saved progress are given at once. Each small quest finished also hangs a
@@ -66,3 +81,8 @@ Quests 13 and 14 as built: Rosalba sells chestnuts at Fifth and 49th and can't l
 (bears in a workshop, a village and its train, skating foxes, a paper sea, an old street) and tells her which was best. The Okafors
 stand by the rink; one takes their camera, steps back until all four and the star are in the frame, says something funny and takes it.
 The best picture is kept in the album, in this browser and nowhere else (the last three).
+
+Quests 15 to 17 as built: each starts at its own building's street door, and all it asks for is up there. An elevator takes 7 to 14
+seconds, the edge is always safe, and the elevator is offered at any time; what's done stays done. Afterward one goes up whenever one
+likes, at any hour and in any weather: "Look closer" narrows the eyes and names what one looks at. Saved: `empire:1,step,times,active,seen`,
+`harbor:1,step,times,active`, `skydeck:1,step,times,active`. In play the two newer decks are only "the observatory" and "the sky deck".

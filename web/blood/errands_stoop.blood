@@ -285,14 +285,21 @@ fn swing(t: f32) -> (math.Vec3, math.Vec3, f32) {
     (keys[5].1, keys[5].2, 0.0)
 }
 fn Stoop.dig_pose(mut p: Stoop, g: figure.Rig, me: player.Player, t: f32) -> figure.Pose {
-    let (hand, blade, bend) = swing(p.t)
     // Thrown to its own side; the blade down where the snow lies.
     let q = lies(p.at)
-    let side: f32 = if p.at % 2 == 0 { 1.0 } else { -1.0 }
     let low = (STOOP.at(q.x, q.y, q.z).y - me.y.to_f32()) * (1.0 - ease(0.42, 0.66, p.t)) * ease(0.0, 0.16, p.t)
-    let out = ease(0.44, 0.66, p.t) * (1.0 - ease(0.70, SCOOP, p.t))
+    let (pose, hand, end) = shoveling(g, t, p.t, if p.at % 2 == 0 { 1.0 } else { -1.0 }, low)
+    p.grip = (hand, end)
+    pose
+}
+const LONG: f32 = 1.22
+/// Somebody else at it, t seconds into a scoop, throwing to a side (1 left): the pose, the hand on the handle and the blade's end, in their space.
+/// low: how far under their feet the snow lies.
+fn shoveling(g: figure.Rig, time: f32, t: f32, side: f32, low: f32) -> (figure.Pose, math.Vec3, math.Vec3) {
+    let (hand, blade, bend) = swing(t)
+    let out = ease(0.44, 0.66, t) * (1.0 - ease(0.70, SCOOP, t))
     blade = v3(blade.x * (if out > 0.0 { side } else { 1.0 }), blade.y + low, blade.z)
-    let pose = people.standing(g, t)
+    let pose = people.standing(g, time)
     g.put_hips(mut pose, g.joint(pose, figure.HIPS).p.add(v3(0.0, -0.16 * bend, -0.10 * bend)))
     g.reach(mut pose, figure.LEG_L, v3(0.13, 0.09, 0.16), v3(0.15, 0.0, 1.0))
     g.reach(mut pose, figure.LEG_R, v3(-0.14, 0.09, -0.14), v3(-0.15, 0.0, 1.0))
@@ -300,13 +307,11 @@ fn Stoop.dig_pose(mut p: Stoop, g: figure.Rig, me: player.Player, t: f32) -> fig
     let along = blade.sub(hand).normalize_or_zero()
     // As long as it is, wherever the blade is asked to be.
     let end = hand.add(along.scale(LONG))
-    p.grip = (hand, end)
     market.hand(g, mut pose, false, hand.add(v3(-0.03, 0.03, -0.05)), 0.9)
     market.hand(g, mut pose, true, hand.add(along.scale(0.56)).add(v3(0.05, 0.02, -0.03)), 1.9)
     g.set_turn(mut pose, figure.HEAD, math.Quat.from_rotation_y(0.4 * out * side).mul(math.Quat.from_rotation_x(0.30)).mul(g.rest_turn(figure.HEAD)))
-    pose
+    (pose, hand, end)
 }
-const LONG: f32 = 1.22
 /// A turn that takes +z along d and keeps +y as far up as it can.
 fn along(d: math.Vec3) -> math.Quat { math.Quat.from_rotation_y(std.f32.atan2(d.x, d.z)).mul(math.Quat.from_rotation_x(-std.f32.asin(std.f32.clamp(d.y, -1.0, 1.0)))) }
 

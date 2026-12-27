@@ -8,6 +8,8 @@ export type Spot = { name: string; x: number; z: number; yaw: number; pitch?: nu
 const facing = (name: string, x: number, z: number, tx: number, tz: number): Spot =>
   ({ name, x, z, yaw: Math.round(Math.atan2(x - tx, z - tz) * 180 / Math.PI) })
 export const PLACES: Spot[] = [
+  // (The foot of the stoop on W 78th St: home.blood's HOUSE.)
+  { name: 'Home', x: 653.05, z: -2675.93, yaw: -29.2 },
   { name: 'Times Square', x: 13, z: -67, yaw: 160 },
   { name: 'Rockefeller Center', x: 634, z: -51, yaw: 61, pitch: 7 },
   { name: 'Bryant Park', x: 186.35, z: 492.18, yaw: -62.9 },
@@ -18,11 +20,19 @@ export const PLACES: Spot[] = [
   { name: 'Washington Square', x: -968.4, z: 2959, yaw: 140, pitch: 8 },
   facing('Union Square', -429, 2571, -450, 2530),
   facing('Columbus Circle', 317, -1170, 375, -1160),
+  { name: 'Bethesda Fountain', x: 1230.2, z: -1792.2, yaw: -17, pitch: 7 },
   { name: 'Wollman Rink', x: 905, z: -1050, yaw: -50, pitch: -2 },
-  facing('City Hall', -1571, 4970, -1735, 5120),
-  // (Trinity Church at the end of it.)
-  { name: 'Wall Street', x: -2140, z: 5643, yaw: 55, pitch: 8 },
+  { name: 'Gracie Mansion', x: 3615, z: -2022, yaw: 112, pitch: 4 },
+  // (The Stock Exchange; Trinity Church shows on turning right.)
+  { name: 'Wall Street', x: -2114.8, z: 5657.1, yaw: 117.4, pitch: 16 },
 ]
+
+// Whether that's in the parlor on W 78th St (home.blood's HOUSE, home_room.blood's walls): nobody can be there but indoors.
+export function atHome(x: number, z: number) {
+  const dx = x - 654.99, dz = z + 2679.405, c = Math.cos(-0.5088), s = Math.sin(-0.5088)
+  const across = c * dx - s * dz, deep = s * dx + c * dz
+  return across > -1.02 && across < 4.86 && deep > -6.9 && deep < -0.3
+}
 
 type CornerFile = { names: string[]; at: number[] }
 export class Corners {

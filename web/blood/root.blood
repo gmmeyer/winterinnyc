@@ -12,6 +12,8 @@ struct Game {
     /// Seconds until the page next hears where we are.
     report_in: f32
     places: places.Places
+    broad: broad.Broad
+    bethesda: bethesda.Bethesda
     people: people.People
     cars: cars.Cars
     traffic: traffic.Traffic
@@ -19,6 +21,7 @@ struct Game {
     alone: bool
     trees: trees.Trees
     quests: quests.Quests
+    shore: shore.Shore
     hour: f32
     weather_kind: u32
     weather: engine.Weather
@@ -42,11 +45,12 @@ pub fn game_new(options: [f32], tiles: [i32]) -> u64 needs { engine.Host } {
     let crowd = people.People.new(renderer)
     let fleet = cars.Cars.new(mut renderer)
     let woods = trees.Trees.new(mut renderer)
+    let exchange = broad.Broad.new(mut renderer)
     engine.Host.file_load(trees.FILE, "trees/trees.bin")
     std.hot.box_new<Game>(Game {
         world: engine.World.new(tiles, tier.reach)
         renderer, props: furniture, people: crowd, trees: woods, cars: fleet, traffic: traffic.Traffic.new(options[0].to_u32())
-        input: engine.Input.new(), me, lamps: lamps.Lamps.new(), sounds: audio.Audio.new(), places: places.Places.new(), quests: quests.Quests.new(), report_in: 0.0, hour: options[10], weather_kind
+        input: engine.Input.new(), me, lamps: lamps.Lamps.new(), sounds: audio.Audio.new(), places: places.Places.new(), broad: exchange, bethesda: bethesda.Bethesda.new(), quests: quests.Quests.new(), shore: shore.Shore.new(), report_in: 0.0, hour: options[10], weather_kind
         weather: engine.Weather.of(weather_kind)
         fov: (if options[14] > 1.0 { options[14] } else { 62.0 }) * rad
         still: options[12] > 0.5, alone: false
@@ -73,7 +77,7 @@ pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
     defer { std.hot.box_put<Game>(handle, move g) }
     let t = engine.TileInfo.of(g.world.tiles[id.to_u64()])
     if kind == engine.KIND_PROPS {
-        let kept = subway.on_the_street(t, places.off_the_ice(t, data))
+        let kept = subway.on_the_street(t, bethesda.furnish(t, places.off_the_ice(t, data)))
         g.lamps.tile(id, t, kept.view_of())
         g.me.tile(g.world, id, t, kept.view_of())
         g.cars.tile(mut g.renderer, id, t, kept.view_of())
@@ -84,7 +88,7 @@ pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
         g.places.tile(id, t, kept.view_of())
         g.people.tile(id, t, kind, kept.view_of(), index)
     } else { g.people.tile(id, t, kind, data, index) }
-    if kind == engine.KIND_LANES { g.traffic.lanes(id, t, data, index) }
+    if kind == engine.KIND_LANES { let (points, kept) = bethesda.lanes(t, data, index); g.traffic.lanes(id, t, points.view_of(), kept.view_of()) }
 }
 @export("tile_solid")
 pub fn tile_solid(handle: u64, id: u32, data: [f32]) {
@@ -101,8 +105,10 @@ pub fn file_ready(handle: u64, id: u32, data: [u8]) needs { engine.Host } {
     match id / 100 {
         1 => { g.people.file(mut g.renderer, id, data) }
         3 => { g.trees.file(mut g.renderer, data) }
+        6 => { g.broad.file(mut g.renderer, id, data) }
         7 => { g.quests.kept(data) }
         8 => { g.quests.file(id, data) }
+        9 => { g.bethesda.file(id, data) }
         _ => {}
     }
 }
@@ -114,6 +120,7 @@ fn Game.streets(mut g: Game, cam: engine.Camera, light: engine.Light, dt: f32) n
         let reach: f32 = if g.me.on_bike { 0.5 } else { 0.0 }
         g.people.meet(g.me.x, g.me.y, g.me.z, fx * reach, fz * reach)
     }
+    g.broad.folk(g.renderer, g.world, mut g.people, cam)
     g.people.update(mut g.renderer, g.world, cam, g.hour, dt)
     g.lamps.shine(mut g.renderer, cam, light.night)
     g.cars.draw(mut g.renderer, g.traffic, cam, light.night)
@@ -122,17 +129,19 @@ fn Game.streets(mut g: Game, cam: engine.Camera, light: engine.Light, dt: f32) n
     screens.Screens.shine(mut g.renderer, cam, light.night, screen_time)
     g.trees.shine(mut g.renderer, cam, light.night)
     g.places.update(mut g.renderer, mut g.world, cam, light.night, dt)
+    g.broad.update(mut g.renderer, mut g.world, cam, light.night)
+    g.bethesda.update(mut g.renderer, mut g.world, cam, light.night)
 }
 fn Game.hear(mut g: Game, cam: engine.Camera, dt: f32) needs { engine.Host } {
     g.sounds.update(audio.Facts {
         x: cam.x, z: cam.z, yaw: cam.yaw
-        height: if g.me.fly { std.f32.max(cam.y.to_f32() - 16.0, 0.0) } else { 0.0 }
+        height: if g.me.fly { std.f32.max(cam.y.to_f32() - 16.0, 0.0) } else { g.quests.decks.height() }
         speed: if g.me.fly { 0.0 } else { g.me.facts.speed }
         grounded: g.me.facts.grounded && !g.me.fly
         on_bike: g.me.on_bike, pedalling: g.me.facts.pedalling > 0.0, braking: g.me.facts.braking > 0.1, bell: g.me.facts.bell
         foot_fall: g.me.facts.foot_fall, surface: g.me.facts.surface, landed: g.me.facts.landed, jolt: g.me.facts.jolt, skidding: g.me.facts.skidding
         hour: g.hour, falling: g.weather.falling, snow_cover: g.weather.snow_cover, wet: g.weather.wet
-        hush: std.f32.max(g.quests.stage.eve * 0.85, if g.quests.stage.indoors { 0.75 } else { 0.0 }), indoors: if g.quests.stage.indoors { 1.0 } else { 0.0 }
+        hush: std.f32.max(std.f32.max(g.quests.stage.eve * 0.85, g.quests.stage.calm * 0.6), if g.quests.stage.indoors { 0.75 } else { 0.0 }), indoors: if g.quests.stage.indoors { 1.0 } else { 0.0 }
     }, dt)
 }
 
@@ -140,7 +149,7 @@ fn Game.hear(mut g: Game, cam: engine.Camera, dt: f32) needs { engine.Host } {
 fn Game.notice(mut g: Game, docked: bool) needs { engine.Host } {
     let f = album.Seen { hour: g.hour, kind: g.weather_kind, falling: g.weather.falling, wet: g.weather.wet, docked, train: g.sounds.train, away: g.quests.stage.room is .Some(_) }
     g.sounds.train = false
-    g.quests.notice(g.me, g.world, mut g.people, g.traffic, f)
+    g.quests.notice(mut g.me, g.world, mut g.people, g.traffic, f)
 }
 
 @export("game_frame")
@@ -164,7 +173,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     let eve = g.quests.stage.eve
     let coming = if eve > 0.0 { engine.Weather { falling: 0.8, wind_x: 0.35, wind_z: 0.2, ..engine.Weather.of(2) } } else { engine.Weather.of(g.weather_kind) }
     g.weather = g.weather.toward(coming, 1.0 - std.f32.exp(-dt * (if eve > 0.0 { 1.2 } else { 0.4 })))
-    g.traffic.calm = eve
+    g.traffic.calm = std.f32.max(eve, g.quests.stage.calm)
     // Cars go by the signals' clock (the renderer's time), and stop for the player, walking or riding: their feet, or the
     // eye's while looking round near the ground.
     let from = g.me.cam
@@ -175,6 +184,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     if !g.me.fly && !g.alone {
         for c in g.traffic.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: c.x.to_f64(), z: c.z.to_f64(), half_x: c.half_width, half_z: c.half_length, yaw: c.yaw, vx: c.vx, vz: c.vz, low: c.y, high: c.y + c.height }) }
         g.places.near(g.me.x, g.me.z, 6.0, mut things)
+        g.broad.near(g.me.x, g.me.z, 12.0, mut things)
         g.quests.near(g.me.x, g.me.z, mut things)
         for o in g.people.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: o.x.to_f64(), z: o.z.to_f64(), half_x: 0.06, half_z: 0.06, low: o.y, high: o.y + 1.7 }) }
     }
@@ -218,10 +228,14 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
         weather = q.weather
     }
     g.renderer.indoors = inside
+    g.renderer.lens = g.quests.decks.lens()
+    g.renderer.aloft = if inside { 0.0 } else { std.f32.smoothstep(140.0, 240.0, cam.y.to_f32()) }
+    g.shore.show(mut g.renderer)
     light.exposure *= 1.0 - g.quests.stage.dark
     g.me.draw(mut g.renderer, g.world, mut g.people, light.night, dt)
     g.quests.album.draw(g.renderer, mut g.me, dt)
     g.quests.draw(mut g.renderer, g.world, mut g.people, g.me, mut g.places, light.night, dt)
+    if !inside { g.bethesda.people(g.renderer, g.world, mut g.people, g.me, dt) }
     if inside { g.people.only_cast(mut g.renderer) } else { g.streets(cam, light, dt) }
     g.renderer.draw(g.world, cam, g.hour, light, weather, dt)
     if inside { g.sounds.shut_out() } else { g.hear(cam, dt) }

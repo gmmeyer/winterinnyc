@@ -254,13 +254,17 @@ async function sled({ me, name, check, how, mine, face, listed, says }) {
   }
   /** Rides to the foot, keeping to the middle (also while a picture is taken: on a busy machine that's long enough to hit a lamp). */
   const down = async shots => {
-    let top = 0, taking = null
+    let top = 0, taking = null, last = null
     for (const end = Date.now() + 40000; Date.now() < end;) {
       const p = await where(), q = await me.quest()
       top = Math.max(top, p.speed)
       if (!/^(Lean|And out|Down)/.test(q.goal)) break
       for (const [at, what] of shots) if (p.s > at && !taking) { shots.splice(shots.findIndex(k => k[0] === at), 1); taking = me.picture(what).finally(() => { taking = null }); break }
-      if (p.o > 1.2) await lean(-1, 0, 130); else if (p.o < -1.6) await lean(1, 0, 130); else await sleep(70)
+      // Where it'll be a second on, not where it is: a thumb is slow, and would swing wider each time. And upright over the two
+      // bumps: who lands leaning lies in the snow.
+      const now = performance.now(), to = p.o + (last ? (p.o - last.o) / (now - last.now) * 1000 : 0), bump = p.s > 22 && p.s < 30 || p.s > 39 && p.s < 49
+      last = { o: p.o, now }
+      if (bump) await sleep(40); else if (to > 1.2) await lean(-1, 0, 130); else if (to < -1.6) await lean(1, 0, 130); else await sleep(70)
     }
     await taking
     return top

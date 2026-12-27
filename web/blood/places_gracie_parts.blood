@@ -1,0 +1,298 @@
+/// What Gracie Mansion is made of: walls as seen from outside, clapboards, sashes, shutters, columns, Chinese lattice, greenery.
+/// shaders/gracie.wgsl paints them; data is what it is, two numbers of its own, and how open to the sky (snow).
+namespace places
+
+const G_WHITE: [f32; 4] = [0.93, 0.93, 0.90, 1.0]
+const G_YELLOW: [f32; 4] = [0.945, 0.855, 0.660, 1.0]
+const G_SHUTTER: [f32; 4] = [0.185, 0.300, 0.255, 1.0]
+const G_BRICK: [f32; 4] = [0.57, 0.325, 0.265, 1.0]
+const G_BOX: [f32; 4] = [0.165, 0.275, 0.145, 1.0]
+const G_IRON: [f32; 4] = [0.055, 0.062, 0.065, 1.0]
+const G_GRANITE: [f32; 4] = [0.60, 0.60, 0.585, 1.0]
+const G_BOARD: [f32; 4] = [0.40, 0.42, 0.42, 1.0]
+const G_RIBBON: [f32; 4] = [0.74, 0.045, 0.065, 1.0]
+const G_CANDLE: [f32; 4] = [1.0, 0.80, 0.50, 1.0]
+
+const TRIM: [f32; 4] = [0.0, 0.0, 0.0, 0.8]
+const TRIM_DRY: [f32; 4] = [0.0, 0.0, 0.0, 0.05]
+const CLAP: [f32; 4] = [1.0, 0.0, 0.0, 0.0]
+const BRICKS: [f32; 4] = [2.0, 0.0, 0.0, 0.8]
+const SEAMS: [f32; 4] = [3.0, 0.0, 0.0, 1.0]
+const LOUVERS: [f32; 4] = [5.0, 0.0, 0.0, 0.2]
+const LIGHTS: [f32; 4] = [6.0, 0.0, 0.0, 1.0]
+const RIBBON: [f32; 4] = [8.0, 0.0, 0.0, 0.1]
+const DRIFT: [f32; 4] = [9.0, 0.0, 0.0, 1.0]
+const SKIRT: [f32; 4] = [10.0, 0.0, 0.0, 0.0]
+const FAN: [f32; 4] = [11.0, 0.0, 0.0, 0.0]
+const DOOR: [f32; 4] = [12.0, 0.0, 0.0, 0.0]
+const SIDE_LIGHT: [f32; 4] = [13.0, 0.0, 0.0, 0.0]
+const IRONWORK: [f32; 4] = [14.0, 0.0, 0.0, 0.6]
+const FLAGS: [f32; 4] = [15.0, 0.0, 0.0, 0.0]
+const STONES: [f32; 4] = [16.0, 0.0, 0.0, 0.9]
+const BOARDS: [f32; 4] = [17.0, 0.0, 0.0, 0.0]
+const LEAVES: [f32; 4] = [18.0, 0.0, 0.0, 1.0]
+const TARMAC: [f32; 4] = [19.0, 0.0, 0.0, 0.0]
+const LANTERN: [f32; 4] = [20.0, 0.0, 0.0, 0.0]
+
+/// A wall's face: a point on it at height 0, the way it looks. u runs to the right of whoever faces it, d out toward them.
+@derive(Copy)
+struct Face { o: math.Vec3, n: math.Vec3 }
+fn face(x: f32, z: f32, nx: f32, nz: f32) -> Face { Face { o: v3(x, 0.0, z), n: v3(nx, 0.0, nz) } }
+fn Face.at(f: Face, u: f32, y: f32, d: f32) -> math.Vec3 { v3(f.o.x + f.n.z * u + f.n.x * d, f.o.y + y, f.o.z - f.n.x * u + f.n.z * d) }
+/// The same face, farther out.
+fn Face.out(f: Face, d: f32) -> Face { Face { o: f.at(0.0, 0.0, d), n: f.n } }
+
+fn sheet(mut m: engine.Mesh, f: Face, u0: f32, u1: f32, y0: f32, y1: f32, d: f32, c: [f32; 4], t: [f32; 4]) {
+    m.quad(f.at(u0, y0, d), f.at(u1, y0, d), f.at(u1, y1, d), f.at(u0, y1, d), c, t)
+}
+/// A board on a face, or (behind too) one that stands free.
+fn board(mut m: engine.Mesh, f: Face, u0: f32, u1: f32, y0: f32, y1: f32, d0: f32, d1: f32, c: [f32; 4], t: [f32; 4], free: bool = false) {
+    sheet(mut m, f, u0, u1, y0, y1, d1, c, t)
+    m.quad(f.at(u0, y1, d1), f.at(u1, y1, d1), f.at(u1, y1, d0), f.at(u0, y1, d0), c, t)
+    m.quad(f.at(u0, y0, d0), f.at(u1, y0, d0), f.at(u1, y0, d1), f.at(u0, y0, d1), c, t)
+    m.quad(f.at(u1, y0, d1), f.at(u1, y0, d0), f.at(u1, y1, d0), f.at(u1, y1, d1), c, t)
+    m.quad(f.at(u0, y0, d0), f.at(u0, y0, d1), f.at(u0, y1, d1), f.at(u0, y1, d0), c, t)
+    if free { m.quad(f.at(u1, y0, d0), f.at(u0, y0, d0), f.at(u0, y1, d0), f.at(u1, y1, d0), c, t) }
+}
+/// A thin square bar between two points of a face's plane. Afar only its front.
+fn stick(mut m: engine.Mesh, f: Face, a: math.Vec2, b: math.Vec2, half: f32, detail: u32, c: [f32; 4], t: [f32; 4]) {
+    let way = b.sub(a)
+    let long = way.length()
+    if long < 0.02 { return }
+    let (x, y) = (-way.y / long * half, way.x / long * half)
+    let (p, q, r, s) = (math.Vec2.new(a.x - x, a.y - y), math.Vec2.new(b.x - x, b.y - y), math.Vec2.new(b.x + x, b.y + y), math.Vec2.new(a.x + x, a.y + y))
+    m.quad(f.at(p.x, p.y, half), f.at(q.x, q.y, half), f.at(r.x, r.y, half), f.at(s.x, s.y, half), c, t)
+    if detail < 2 { return }
+    m.quad(f.at(q.x, q.y, -half), f.at(p.x, p.y, -half), f.at(s.x, s.y, -half), f.at(r.x, r.y, -half), c, t)
+    m.quad(f.at(s.x, s.y, half), f.at(r.x, r.y, half), f.at(r.x, r.y, -half), f.at(s.x, s.y, -half), c, t)
+    m.quad(f.at(p.x, p.y, -half), f.at(q.x, q.y, -half), f.at(q.x, q.y, half), f.at(p.x, p.y, half), c, t)
+}
+
+// --- Windows.
+
+@derive(Copy)
+struct Sash { u: f32, low: f32, high: f32, half: f32 = 0.52, rows: f32 = 6.0, shutters: bool = true, wreath: bool = true }
+
+/// A double-hung window with its casing, sill and shutters. Its glass, muntins, curtains and candle are the shader's.
+fn window(mut m: engine.Mesh, f: Face, w: Sash, detail: u32, seed: u32) {
+    let h = w.half
+    m.quad(f.at(w.u - h, w.low, 0.02), f.at(w.u + h, w.low, 0.02), f.at(w.u + h, w.high, 0.02), f.at(w.u - h, w.high, 0.02), G_WHITE, [4.0, 4.0, w.rows, rand(seed + 40)])
+    let c: f32 = 0.105
+    for s in [-1.0f32, 1.0] {
+        let a = w.u + s * (h + c * 0.5)
+        board(mut m, f, a - c * 0.5, a + c * 0.5, w.low, w.high, 0.0, 0.065, G_WHITE, TRIM)
+        if w.shutters {
+            let b = w.u + s * (h + c + 0.27)
+            board(mut m, f, b - 0.25, b + 0.25, w.low - 0.02, w.high + 0.05, 0.02, 0.075, G_SHUTTER, LOUVERS)
+        }
+    }
+    board(mut m, f, w.u - h - c - 0.02, w.u + h + c + 0.02, w.high, w.high + 0.13, 0.0, 0.085, G_WHITE, TRIM)
+    board(mut m, f, w.u - h - c - 0.05, w.u + h + c + 0.05, w.low - 0.09, w.low, 0.0, 0.13, G_WHITE, TRIM)
+    if detail == 0 { return }
+    board(mut m, f, w.u - h - c - 0.05, w.u + h + c + 0.05, w.high + 0.13, w.high + 0.17, 0.0, 0.13, G_WHITE, TRIM)
+    // Where the sashes meet, and snow on the sill.
+    let mid = (w.low + w.high) * 0.5
+    board(mut m, f, w.u - h, w.u + h, mid - 0.025, mid + 0.025, 0.0, 0.05, G_WHITE, TRIM)
+    drift(mut m, f, w.u - h - 0.08, w.u + h + 0.08, w.low, 0.075, 0.025, 0.05, seed)
+}
+/// A little long heap of snow on a ledge, thinner at its ends.
+fn drift(mut m: engine.Mesh, f: Face, u0: f32, u1: f32, y: f32, d: f32, deep: f32, high: f32, seed: u32) {
+    let n = std.num.clamp(((u1 - u0) / 0.45).to_u32(), 2u32, 40u32)
+    for k in 0..n {
+        let (a, b) = (std.f32.lerp(u0, u1, k.to_f32() / n.to_f32()), std.f32.lerp(u0, u1, (k + 1).to_f32() / n.to_f32()))
+        let (p, q) = (if k == 0 { 0.0 } else { high * (0.55 + 0.6 * rand(seed * 31 + k)) }, if k + 1 == n { 0.0 } else { high * (0.55 + 0.6 * rand(seed * 31 + k + 1)) })
+        m.quad(f.at(a, y, d + deep), f.at(b, y, d + deep), f.at(b, y + q, d), f.at(a, y + p, d), WHITE, DRIFT)
+        m.quad(f.at(a, y + p, d), f.at(b, y + q, d), f.at(b, y, d - deep), f.at(a, y, d - deep), WHITE, DRIFT)
+    }
+}
+
+// --- Railings.
+
+/// A post with its cap and turned finial.
+fn newel(mut m: engine.Mesh, at: math.Vec3, half: f32, high: f32, ball: bool, detail: u32) {
+    m.box(at.sub(v3(half, 0.0, half)), at.add(v3(half, high, half)), G_WHITE, TRIM)
+    if detail == 0 { return }
+    m.box(at.add(v3(-half - 0.025, high, -half - 0.025)), at.add(v3(half + 0.025, high + 0.035, half + 0.025)), G_WHITE, TRIM)
+    let sides: u32 = if detail > 1 { 8 } else { 5 }
+    if ball { orb(mut m, at.add(v3(0.0, high + 0.10, 0.0)), v3(0.075, 0.075, 0.075), sides, 5, G_WHITE, TRIM) }
+    else {
+        m.tube(at.add(v3(0.0, high + 0.03, 0.0)), at.add(v3(0.0, high + 0.09, 0.0)), 0.022, 0.05, sides, G_WHITE, TRIM)
+        m.tube(at.add(v3(0.0, high + 0.09, 0.0)), at.add(v3(0.0, high + 0.22, 0.0)), 0.052, 0.006, sides, G_WHITE, TRIM)
+    }
+}
+@derive(Copy, Eq)
+enum Fill { Pickets, Diamonds, Crosses }
+/// One bay between posts. The two lattices are the house's own: diamonds within diamonds, and a row of crossed squares.
+fn bay(mut m: engine.Mesh, f: Face, u0: f32, u1: f32, y0: f32, y1: f32, fill: Fill, detail: u32) {
+    let e: f32 = 0.022
+    let (mid, half) = ((u0 + u1) * 0.5, (u1 - u0) * 0.5)
+    let (cy, tall) = ((y0 + y1) * 0.5, (y1 - y0) * 0.5)
+    match fill {
+        .Pickets => {
+            let n = std.num.max((half * 2.0 / (if detail > 0 { 0.125 } else { 0.26 }) + 0.5).to_u32(), 2u32)
+            for k in 1..n {
+                let u = std.f32.lerp(u0, u1, k.to_f32() / n.to_f32())
+                stick(mut m, f, math.Vec2.new(u, y0), math.Vec2.new(u, y1), if detail > 0 { 0.016 } else { 0.024 }, detail, G_WHITE, TRIM_DRY)
+            }
+        }
+        .Diamonds => {
+            // |u| / half + |y| / tall = k, clipped to the bay.
+            for j in 1..=(if detail > 0 { 5u32 } else { 3u32 }) {
+                let k = j.to_f32() * (if detail > 0 { 0.36 } else { 0.55 })
+                let (ua, ya) = if k <= 1.0 { (k, 0.0f32) } else { (1.0f32, k - 1.0) }
+                let (ub, yb) = if k <= 1.0 { (0.0f32, k) } else { (k - 1.0, 1.0f32) }
+                if ya > 0.97 { continue }
+                for s in [-1.0f32, 1.0] { for t in [-1.0f32, 1.0] {
+                    stick(mut m, f, math.Vec2.new(mid + s * ua * half, cy + t * ya * tall), math.Vec2.new(mid + s * ub * half, cy + t * yb * tall), e, detail, G_WHITE, TRIM_DRY)
+                } }
+            }
+        }
+        .Crosses => {
+            let n = std.num.max((half / tall * 0.72 + 0.5).to_u32(), 2u32)
+            let wide = half * 2.0 / n.to_f32()
+            for k in 0..n {
+                let a = u0 + wide * k.to_f32()
+                let c = a + wide * 0.5
+                for s in [-1.0f32, 1.0] {
+                    stick(mut m, f, math.Vec2.new(c - wide * 0.5, cy - s * tall), math.Vec2.new(c + wide * 0.5, cy + s * tall), e, detail, G_WHITE, TRIM_DRY)
+                    if detail == 0 { continue }
+                    for t in [-1.0f32, 1.0] { stick(mut m, f, math.Vec2.new(c + s * wide * 0.27, cy), math.Vec2.new(c, cy + t * tall * 0.54), e * 0.85, detail, G_WHITE, TRIM_DRY) }
+                }
+            }
+        }
+    }
+}
+/// A run of balustrade along a face at height y: rails, posts, and bays that take turns.
+fn balustrade(mut m: engine.Mesh, f: Face, u0: f32, u1: f32, y: f32, high: f32, bays: u32, fills: [Fill; 2], first: u32, detail: u32) {
+    board(mut m, f, u0, u1, y + 0.08, y + 0.13, -0.028, 0.028, G_WHITE, TRIM_DRY, true)
+    board(mut m, f, u0, u1, y + high - 0.05, y + high, -0.045, 0.045, G_WHITE, TRIM, true)
+    for k in 0..=bays {
+        let u = std.f32.lerp(u0, u1, k.to_f32() / bays.to_f32())
+        newel(mut m, f.at(u, y, 0.0), 0.062, high + 0.05, false, detail)
+        if k == bays { break }
+        let v = std.f32.lerp(u0, u1, (k + 1).to_f32() / bays.to_f32())
+        bay(mut m, f, u + 0.06, v - 0.06, y + 0.13, y + high - 0.05, fills[((k + first) % 2).to_u64()], detail)
+        if detail > 0 { drift(mut m, f, u + 0.08, v - 0.08, y + high, 0.0, 0.042, 0.035, k * 7 + first + (std.f32.abs(u0) * 10.0).to_u32()) }
+    }
+}
+/// The porch's plain rail between two columns.
+fn rail(mut m: engine.Mesh, f: Face, u0: f32, u1: f32, y: f32, detail: u32) {
+    board(mut m, f, u0, u1, y + 0.10, y + 0.15, -0.03, 0.03, G_WHITE, TRIM_DRY, true)
+    board(mut m, f, u0, u1, y + 0.79, y + 0.85, -0.05, 0.05, G_WHITE, [0.0, 0.0, 0.0, 0.55], true)
+    bay(mut m, f, u0, u1, y + 0.15, y + 0.79, .Pickets, detail)
+}
+fn column(mut m: engine.Mesh, at: math.Vec3, high: f32, thick: f32, detail: u32) {
+    let sides = [6u32, 10, 18][detail.to_u64()]
+    let r = thick
+    m.box(at.add(v3(-r * 1.45, 0.0, -r * 1.45)), at.add(v3(r * 1.45, 0.17, r * 1.45)), G_WHITE, TRIM_DRY)
+    m.tube(at.add(v3(0.0, 0.17, 0.0)), at.add(v3(0.0, 0.25, 0.0)), r * 1.36, r * 1.05, sides, G_WHITE, TRIM_DRY)
+    m.tube(at.add(v3(0.0, 0.25, 0.0)), at.add(v3(0.0, high - 0.20, 0.0)), r, r * 0.84, sides, G_WHITE, TRIM_DRY)
+    m.tube(at.add(v3(0.0, high - 0.27, 0.0)), at.add(v3(0.0, high - 0.24, 0.0)), r * 0.98, r * 0.98, sides, G_WHITE, TRIM_DRY)
+    m.tube(at.add(v3(0.0, high - 0.20, 0.0)), at.add(v3(0.0, high - 0.09, 0.0)), r * 0.86, r * 1.24, sides, G_WHITE, TRIM_DRY)
+    m.box(at.add(v3(-r * 1.32, high - 0.09, -r * 1.32)), at.add(v3(r * 1.32, high, r * 1.32)), G_WHITE, TRIM_DRY)
+}
+
+// --- Greenery (shaders/places_fir.wgsl draws a sprig's needles) and small lights.
+
+/// A flat spray of twigs from foot along way, showing itself to `up`.
+fn sprig(mut m: engine.Mesh, foot: math.Vec3, way: math.Vec3, up: math.Vec3, length: f32, seed: u32) {
+    let w = way.normalize_or_zero()
+    let side = w.cross(up).normalize_or_zero()
+    let over = side.cross(w).normalize_or_zero()
+    let half = length * 0.42
+    let g = NEEDLES[(rand(seed) * 4.99).to_u64()]
+    let c: [f32; 4] = [g[0] * 1.15, g[1] * 1.15, g[2] * 1.05, rand(seed + 5)]
+    let first = m.count()
+    for t in [0.0f32, 1.0] { for s in [-1.0f32, 0.0, 1.0] {
+        let p = foot.add(w.scale(length * t)).add(side.scale(s * half)).sub(over.scale(std.f32.abs(s) * half * 0.35 + t * length * 0.12))
+        let _ = m.add(engine.Vertex { p, n: over.add(side.scale(s * 0.35)).normalize_or_zero(), u: s, v: t, color: c, data: [BOUGH, 0.8, length, 0.9] })
+    } }
+    for k in 0..2u32 {
+        m.tri(first + k, first + k + 1, first + k + 4)
+        m.tri(first + k, first + k + 4, first + k + 3)
+    }
+}
+/// A bow with its tails, flat on a face.
+fn bow(mut m: engine.Mesh, f: Face, u: f32, y: f32, d: f32, k: f32, detail: u32) {
+    let n: u32 = if detail > 1 { 9 } else { 5 }
+    for s in [-1.0f32, 1.0] {
+        for j in 0..n {
+            // A loop: up and out, and back under.
+            let (a, b) = (j.to_f32() / n.to_f32() * TAU, (j + 1).to_f32() / n.to_f32() * TAU)
+            let (sa, ca) = std.f32.sin_cos(a)
+            let (sb, cb) = std.f32.sin_cos(b)
+            let p = [f.at(u + s * k * (0.10 - 0.10 * ca), y + k * 0.055 * sa + k * 0.03 * (1.0 - ca), d + 0.01), f.at(u + s * k * (0.10 - 0.10 * cb), y + k * 0.055 * sb + k * 0.03 * (1.0 - cb), d + 0.01)]
+            let out = f.n.scale(k * 0.07)
+            m.quad(p[0], p[1], p[1].add(out), p[0].add(out), G_RIBBON, RIBBON)
+        }
+        m.quad(f.at(u - s * k * 0.01, y, d + k * 0.05), f.at(u + s * k * 0.055, y, d + k * 0.05), f.at(u + s * k * 0.15, y - k * 0.30, d + k * 0.03), f.at(u + s * k * 0.075, y - k * 0.33, d + k * 0.03), G_RIBBON, RIBBON)
+    }
+    orb(mut m, f.at(u, y, d + k * 0.05), v3(k * 0.035, k * 0.035, k * 0.035), 6, 4, G_RIBBON, RIBBON)
+}
+/// A wreath's greens.
+fn wreath_green(mut m: engine.Mesh, f: Face, u: f32, y: f32, d: f32, r: f32, detail: u32, seed: u32) {
+    let n: u32 = if detail > 1 { 22 } else { 11 }
+    for k in 0..n {
+        let a = k.to_f32() * TAU / n.to_f32()
+        let (s, c) = std.f32.sin_cos(a)
+        let lean = (rand(seed + k) - 0.5) * 0.9 + (if k % 2 == 0 { 0.42 } else { -0.30 })
+        let foot = f.at(u + c * r, y + s * r, d + 0.02 + 0.03 * rand(seed + k + 50))
+        let way = f.at(-s + c * lean, c + s * lean, 0.18).sub(f.o)
+        sprig(mut m, foot, way, f.n, r * (if detail > 1 { 0.80 } else { 1.15 }), seed + k * 3)
+    }
+}
+/// What's on it, for the other material: a dark ring behind and the bow.
+fn wreath_red(mut m: engine.Mesh, f: Face, u: f32, y: f32, d: f32, r: f32, detail: u32) {
+    let n: u32 = if detail > 0 { 12 } else { 7 }
+    for k in 0..n {
+        let (s0, c0) = std.f32.sin_cos(k.to_f32() * TAU / n.to_f32())
+        let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() * TAU / n.to_f32())
+        let (i, o) = (r * 0.74, r * (if detail > 0 { 1.22 } else { 1.4 }))
+        m.quad(f.at(u + c0 * i, y + s0 * i, d), f.at(u + c0 * o, y + s0 * o, d), f.at(u + c1 * o, y + s1 * o, d), f.at(u + c1 * i, y + s1 * i, d), [0.075, 0.15, 0.10, 1.0], [18.0, 0.0, 0.0, 0.3])
+    }
+    if detail > 0 { bow(mut m, f, u, y - r * 0.92, d + 0.05, r * 2.6, detail) }
+    else { sheet(mut m, f, u - r * 0.35, u + r * 0.35, y - r * 1.5, y - r * 0.7, d + 0.04, G_RIBBON, RIBBON) }
+}
+/// A rope of greens from a to b, hanging `sag` in the middle, with its lights in `lit`.
+fn rope(mut green: engine.Mesh, mut lit: engine.Mesh, a: math.Vec3, b: math.Vec3, sag: f32, out: math.Vec3, detail: u32, seed: u32) {
+    let long = b.sub(a).length()
+    let n = std.num.max((long * (if detail > 1 { 7.5 } else { 3.5 })).to_u32(), 3u32)
+    let along = b.sub(a).normalize_or_zero()
+    let up = out.cross(along).normalize_or_zero()
+    for k in 0..n {
+        let t = (k.to_f32() + 0.5) / n.to_f32()
+        let p = blend(a, b, t).sub(v3(0.0, 4.0 * sag * t * (1.0 - t), 0.0))
+        let turns: u32 = if detail > 1 { 3 } else { 2 }
+        for j in 0..turns {
+            let (s, c) = std.f32.sin_cos(j.to_f32() * 2.1 - 0.9 + (rand(seed + k * 5 + j) - 0.5) * 1.3)
+            let r = out.scale(c).add(up.scale(s))
+            sprig(mut green, p, along.scale(if (k + j) % 2 == 0 { 1.0 } else { -0.9 }).add(r.scale(0.55)), r, if detail > 1 { 0.24 } else { 0.40 }, seed + k * 11 + j)
+        }
+        if k % 2 == 0 {
+            let q = p.add(out.scale(0.07)).add(v3(0.0, 0.05 * (rand(seed + k) - 0.5), 0.0))
+            if detail > 1 { orb(mut lit, q, v3(0.016, 0.02, 0.016), 5, 3, G_CANDLE, LIGHTS) } else { lightpoint(mut lit, q, 0.026, G_CANDLE, LIGHTS) }
+        }
+    }
+}
+/// A clipped cone of box, its foot at `at`, with small lights wound round it.
+fn topiary(mut m: engine.Mesh, at: math.Vec3, wide: f32, high: f32, detail: u32) {
+    let (rings, around) = if detail > 1 { (14u32, 16u32) } else { (6u32, 9u32) }
+    let first = m.count()
+    for j in 0..=rings { for i in 0..=around {
+        let t = j.to_f32() / rings.to_f32()
+        // (Round at the foot and at the tip.)
+        let r = wide * std.f32.sqrt(std.f32.min(t * 9.0, 1.0)) * std.f32.max(1.0 - t * t * 0.25 - t * 0.75, 0.0) * (0.90 + 0.20 * rand(j * 31 + i % around))
+        let out = polar(1.0, i.to_f32() / around.to_f32() * TAU, 0.0)
+        let _ = m.add(engine.Vertex { p: at.add(out.scale(r)).add(v3(0.0, high * t, 0.0)), n: out.add(v3(0.0, 0.28, 0.0)).normalize_or_zero(), u: t, v: t, color: G_BOX, data: [18.0, 0.0, 0.0, 0.3] })
+    } }
+    let wrap = around + 1
+    for j in 0..rings { for i in 0..around {
+        let a = first + j * wrap + i
+        m.tri(a, a + 1, a + wrap + 1)
+        m.tri(a, a + wrap + 1, a + wrap)
+    } }
+    for k in 0..46u32 {
+        let t = (k.to_f32() + 0.5) / 46.0
+        lightpoint(mut m, at.add(polar(wide * (1.0 - t) * 1.04 + 0.008, k.to_f32() * 0.93, 0.0)).add(v3(0.0, 0.06 + high * t * 0.94, 0.0)), 0.011, G_CANDLE, LIGHTS)
+    }
+}

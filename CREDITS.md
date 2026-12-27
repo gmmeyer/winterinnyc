@@ -145,10 +145,14 @@ carol) are made with numpy by `tools/winter/lighting_sounds.py`.
 The home tree's (`home_*.m4a`) are made by `tools/winter/home_sounds.py`; the
 far bells on Christmas Eve ring "Adeste Fideles" (attributed to John Francis
 Wade, about 1744, public domain), synthesized in our own arrangement. Its
-trees, ornaments, room and words are our own.
+trees, ornaments, room and words are our own. The first morning's radiator, kettle,
+paper and coat (`story_*.m4a`) are made by `tools/winter/story_sounds.py`.
 The small quests' (`errand_*.m4a`, `snowman_*.m4a`, `sled_*.m4a`) are made with
 numpy by `tools/winter/small_sounds.py`; the piano plays "Good King Wenceslas"
 (the tune from Piae Cantiones, 1582, public domain) in our own arrangement.
+
+The observation decks' (`deck_*.m4a`: the elevator, its doors and bell, a boat's
+horn) are made with numpy by `tools/winter/deck_sounds.py`.
 
 The album's, the store windows' and the photograph's (`album_*.m4a`,
 `windows_*.m4a`, `photo_*.m4a`) are made with numpy by
@@ -246,6 +250,16 @@ Each file's Commons page is in `tools/reference/views.json` (`photo.page`).
   invented brands, lettered in Overpass (SIL Open Font License 1.1). The sign and street name images beside them are
   conversions of `assets/signs`.
 
+## The winter web game's Bethesda Terrace
+
+- Models and paint: made by code (`web/blood/bethesda*.blood`, `web/shaders/bethesda.wgsl`), the bronze too (`web/tools/bethesda`).
+  Nothing downloaded is in the game. The real ones: Angel of the Waters by Emma Stebbins (1873), the terrace by Calvert Vaux and
+  Jacob Wrey Mould, all in the public domain.
+- Where things stand: OpenStreetMap and the city data above. Sizes: read off photos, and NYC Parks' pages on the fountain.
+- Looked at while modelling, not copied: photos of Wikimedia Commons' categories Bethesda Fountain, Bethesda Terrace and Bethesda
+  Terrace Arcade, and of Washington Square Park, by their contributors under the licenses given there.
+- Washington Square's fountain (`web/blood/bethesda_washington.blood`) is made the same way; its place and size are OpenStreetMap's.
+
 ## The winter web game's holiday show
 
 - "First Snow", the Frostlarks and the Merriwick are invented, with choreography, costumes, hall and scenery made for this game by
@@ -254,6 +268,16 @@ Each file's Commons page is in `tools/reference/views.json` (`photo.page`).
   overture and bridges are original. The tunes are in the public domain: "Good King Wenceslas" ("Tempus adest floridum", Piae
   Cantiones, 1582), "God Rest Ye Merry, Gentlemen" (traditional English), "Jingle Bells" (James Pierpont, 1857) and "Joy to the
   World" ("Antioch", Lowell Mason, 1839). The applause, bells and taps are synthesized too.
+
+## The winter web game's Gracie Mansion
+
+- Modeled for this game by code (`web/blood/places_gracie*.blood`, `web/shaders/gracie.wgsl`). Nothing downloaded is in the game; these
+  were looked at only.
+- Plan and drive: OpenStreetMap contributors (ODbL), the building's outline and the paths of Carl Schurz Park.
+- Heights, bays, railings and the front door: Historic American Buildings Survey, HABS NY-461 (Library of Congress, public domain).
+- Colors, chimneys, walls and gate, on Wikimedia Commons: "Gracie Mansion snow jeh" (CC0); "Gracie Mansion", LCCN 2011632135
+  (Carol M. Highsmith Archive, Library of Congress, public domain); "Gracie-mansion-2007" (CC BY-SA 3.0); "Gracie Mansion"
+  3570483518, 3570483716 and 4906895387 (CC BY-SA 2.0) and 4572240397 (CC BY 2.0), first on Flickr.
 
 ## The winter web game's subway
 
@@ -279,3 +303,21 @@ Each file's Commons page is in `tools/reference/views.json` (`photo.page`).
   libsrtp (Cisco, BSD 3-clause), plog (MIT) and Mbed TLS 3.6.7 (Apache 2.0).
   The licenses are next to it (`LICENSE.*`) and in both downloads'
   `licenses` folder, with the engine's.
+
+### Broad and Wall Streets (web game)
+
+The Stock Exchange (`web/blood/broad*.blood`, `tools/winter/make_broad_street.py`)
+is modeled for this project; no model, texture or photo was copied. Looked at for it:
+Wikipedia, "New York Stock Exchange Building" (measures and history), and
+from Wikimedia Commons "New York Stock Exchange Broad Street facade,
+20231002 1720 1842", "New York Stock Exchange August 2017 02" and "04",
+"New York Stock Exchange January 2025", "NYSE from Federal Hall",
+"New York Stock Exchange 20170311", "New York Stock Exchange Broad Street
+facade" and "Wall Street - New York Stock Exchange".
+
+Federal Hall and J. Q. A. Ward's Washington (`web/blood/broad_hall.blood`,
+`tools/winter/washington.py`) are modeled the same way. Looked at for them:
+Wikipedia, "Federal Hall", and from Wikimedia Commons "George Washington of the
+Federal Hall", "Federal-hall-national-memorial-7", "Exterior of Federal Hall",
+"Snow covered George (25546150950)", "Statue of George Washington (Wall
+Street)" and "Federal Hall NYC 29".

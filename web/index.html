@@ -23,17 +23,17 @@
 <meta property="og:description" content="Walk, run, skate and bike around a snowy Manhattan at Christmas. Free, in your browser.">
 <meta property="og:url" content="https://www.winterinnyc.com/">
 <meta property="og:locale" content="en_US">
-<meta property="og:image" content="https://www.winterinnyc.com/card-1.jpg">
-<meta property="og:image:secure_url" content="https://www.winterinnyc.com/card-1.jpg">
+<meta property="og:image" content="https://www.winterinnyc.com/card-2.jpg">
+<meta property="og:image:secure_url" content="https://www.winterinnyc.com/card-2.jpg">
 <meta property="og:image:type" content="image/jpeg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="A sunny, snowy park in Manhattan with a marble arch and a Christmas tree, and a street sign that says Winter in Manhattan">
+<meta property="og:image:alt" content="The angel on Bethesda Fountain in Central Park on a sunny, snowy day, and a street sign that says Winter in Manhattan">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Winter in Manhattan">
 <meta name="twitter:description" content="Walk, run, skate and bike around a snowy Manhattan at Christmas. Free, in your browser.">
-<meta name="twitter:image" content="https://www.winterinnyc.com/card-1.jpg">
-<meta name="twitter:image:alt" content="A sunny, snowy park in Manhattan with a marble arch and a Christmas tree, and a street sign that says Winter in Manhattan">
+<meta name="twitter:image" content="https://www.winterinnyc.com/card-2.jpg">
+<meta name="twitter:image:alt" content="The angel on Bethesda Fountain in Central Park on a sunny, snowy day, and a street sign that says Winter in Manhattan">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="./icons/icon-180.png">
@@ -41,6 +41,7 @@
 <link rel="stylesheet" href="./host/quests.css">
 <link rel="stylesheet" href="./host/album.css">
 <link rel="stylesheet" href="./host/photo.css">
+<link rel="stylesheet" href="./host/letter.css">
 </head>
 <body>
 <canvas id="view" tabindex="0" aria-label="The city, seen from the street"></canvas>
@@ -71,15 +72,17 @@
   <button id="menu" type="button" aria-label="Settings" aria-haspopup="dialog">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="15" cy="7" r="2.3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="17" r="2.3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
   </button>
-  <p id="hints" class="keys"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <i data-ride="ride" data-skate="skate">walk</i></span><span><kbd>Shift</kbd> <i data-ride="ride hard" data-skate="push harder">run</i></span><span class="off-ice"><kbd>Space</kbd> <i data-ride="bell">hop</i></span><span class="off-ice"><kbd>E</kbd> <i data-ride="get off">bike</i></span><span><kbd>V</kbd> view</span><span><kbd>J</kbd> album</span><span><kbd>Esc</kbd> settings</span></p>
+  <p id="hints" class="keys"><span class="up"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <i data-ride="ride" data-skate="skate">walk</i></span><span class="outside"><kbd>Shift</kbd> <i data-ride="ride hard" data-skate="push harder">run</i></span><span class="off-ice outside"><kbd>Space</kbd> <i data-ride="bell">hop</i></span><span class="off-ice outside"><kbd>E</kbd> <i data-ride="get off">bike</i></span><span class="up"><kbd>V</kbd> view</span><span class="outside"><kbd>J</kbd> album</span><span><kbd>Esc</kbd> settings</span><span class="skip"><kbd>X</kbd> skip</span></p>
   <p id="hints-touch" class="keys">Walk with your left thumb, look with your right</p>
   <p id="sideways">Turn your phone sideways for a wider view</p>
+  <button type="button" id="skip">Skip</button>
+  <p id="title">Winter in Manhattan</p>
   <div id="stick" aria-hidden="true"><div id="knob"></div></div>
   <div id="buttons">
     <button type="button" id="b-view">View</button>
-    <button type="button" id="b-bike" class="off-ice">Bike</button>
+    <button type="button" id="b-bike" class="off-ice outside">Bike</button>
     <button type="button" id="b-run" aria-pressed="false">Run</button>
-    <button type="button" id="b-jump" class="off-ice">Hop</button>
+    <button type="button" id="b-jump" class="off-ice outside">Hop</button>
   </div>
 </div>
 
@@ -131,6 +134,7 @@
     <input type="range" id="sens" min="0.3" max="2.5" step="0.1"></label>
   <label class="slider">Volume <output id="volume-out"></output>
     <input type="range" id="volume" min="0" max="1" step="0.05"></label>
+  <button type="button" id="again">Start from the beginning</button>
   <button type="button" id="full">Full screen</button>
   <p class="credit">Streets and buildings from NYC Open Data and <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>. <a href="./credits.txt" target="_blank" rel="noopener">All credits</a>.</p>
 </dialog>
@@ -145,6 +149,11 @@
   </header>
   <div id="leaves" tabindex="-1"></div>
   <div id="close-up" hidden></div>
+</dialog>
+
+<dialog id="letter">
+  <div id="letter-scroll"><div id="paper"></div></div>
+  <p class="ends"><button type="button" id="letter-other" hidden>Her letter</button><button type="button" id="letter-back">Put it back</button></p>
 </dialog>
 
 <script type="module" src="./host/main.ts"></script>
