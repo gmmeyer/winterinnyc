@@ -211,6 +211,21 @@ The tests run with `blood test --engine vm -k snowplay`.
 out of its tiles, near and far, as they're unpacked (drawing and collision both); add a line there for another. `places.by_arch(x, y, z)`
 is a point beside it.
 
+### Small buildings
+
+The city's records know a kiosk, a park's toilets or a fountain only as an outline, and the tiles fill each with plain brick (10 m tall
+where the record has no height). `places_small.blood` has one table, `SMALLS`, of those that were wrong, found by going through every
+small building on the island: where it is, what it really is, how high. `mend` in `unpack.blood` takes the brick away in every tile, or
+scales it down to its height (`LOWER`); `off_the_ice` drops the trees and air conditioners that stood in it.
+
+- A kind is one model, built at a usual size and stretched to each outline: `places_small_models.blood` (kiosk, granite and brick
+  comfort stations, glass pavilion, gazebo, canopy, and Bryant Park's fountain and carousel), `places_monuments.blood` (Bennett
+  Monument, Soldiers' and Sailors' Monument, Harlem's fire watchtower, Blackwell Island Light, the Naumburg Bandshell, the street
+  elevator). `small_size` says the size it's built at, `small_dimensions` how far it's seen, `Small.stage` what one bumps into and its lamps.
+- Another kiosk is one more line in the table. A new kind needs a number (its set is `FIRST_SMALL` on), a model and its size.
+- `y` is the ground there; feet go 1 to 5 m below it, so slopes need no care. `yaw` is the front's (+z), as everywhere.
+- A model's mesh is made when one of its places first comes into reach, two in a turn. Lamps and walls are laid out only near the camera.
+
 ## Street furniture
 
 - `props.blood` places what stands on sidewalks and roofs (prop types 3 to 26 but trees), a set per kind; `props_shapes.blood` is the

@@ -1,0 +1,355 @@
+/// Small buildings the city's data has wrong: outlines of kiosks, comfort stations, fountains and monuments that its
+/// tiles fill with plain brick, often 10 m tall because the records hold no height. One table says what each really is:
+/// unpack.blood takes the brick away (or lowers it) in every tile, and here the right thing is drawn in its place.
+///
+/// Each kind is one model (places_small_models.blood, places_monuments.blood) stretched to the outlines it stands on.
+namespace places
+
+// What becomes of a building. The kinds up to ELEVATOR draw nothing; the rest are sets, in this order from FIRST_SMALL on.
+pub const GONE: u32 = 0
+pub const LOWER: u32 = 1
+const ELEVATOR: u32 = 2
+const BOOTH: u32 = 3
+const BASIN: u32 = 4
+const CAROUSEL: u32 = 5
+const GRANITE: u32 = 6
+const PAVILION: u32 = 7
+const RECRUIT: u32 = 8
+const COMFORT: u32 = 9
+const GAZEBO: u32 = 10
+const CANOPY: u32 = 11
+const COLONNADE: u32 = 12
+const FIRE_TOWER: u32 = 13
+const BENNETT: u32 = 14
+const SAILORS: u32 = 15
+const LIGHTHOUSE: u32 = 16
+const BANDSHELL: u32 = 17
+const SMALL_KINDS: u32 = 18
+const FIRST_SMALL: u64 = 30
+
+/// A building: its middle, the ground there, half its sides along x and z once turned by yaw, and how high it should be.
+@derive(Copy)
+pub struct Small {
+    pub kind: u32
+    pub x: f64
+    pub z: f64
+    pub y: f32
+    pub half_x: f32
+    pub half_z: f32
+    pub yaw: f32
+    pub high: f32
+    tint: [f32; 3] = [0.5, 0.5, 0.5]
+}
+const PARK_GREEN: [f32; 3] = [0.26, 0.33, 0.28]
+const NEWS_GREY: [f32; 3] = [0.22, 0.24, 0.26]
+const KIOSK_RED: [f32; 3] = [0.62, 0.10, 0.09]
+const IVORY: [f32; 3] = [0.88, 0.83, 0.68]
+const BRICK_RED: [f32; 3] = [0.43, 0.25, 0.20]
+const BRICK_BUFF: [f32; 3] = [0.58, 0.49, 0.38]
+
+pub const SMALLS: [Small; 114] = [
+    // 42nd Street at Bryant Park, and Fifth Avenue by the library.
+    Small { kind: ELEVATOR, x: 148.85, z: 379.15, y: 19.60, half_x: 1.07, half_z: 2.17, yaw: -2.0250, high: 3.4 }
+    Small { kind: ELEVATOR, x: 346.46, z: 489.80, y: 21.58, half_x: 1.76, half_z: 3.22, yaw: -2.0829, high: 3.6 }
+    Small { kind: BOOTH, x: 99.12, z: 463.96, y: 19.70, half_x: 2.18, half_z: 2.18, yaw: 2.6401, high: 5.0, tint: PARK_GREEN }
+    Small { kind: BOOTH, x: 121.92, z: 383.69, y: 19.46, half_x: 2.99, half_z: 3.06, yaw: 2.6605, high: 5.5, tint: PARK_GREEN }
+    Small { kind: BOOTH, x: 122.99, z: 420.66, y: 19.75, half_x: 2.18, half_z: 2.18, yaw: 2.6401, high: 4.9, tint: PARK_GREEN }
+    Small { kind: BOOTH, x: 131.80, z: 380.73, y: 19.46, half_x: 3.01, half_z: 3.09, yaw: 2.6791, high: 5.6, tint: PARK_GREEN }
+    Small { kind: BOOTH, x: 101.66, z: 502.44, y: 20.02, half_x: 1.82, half_z: 1.95, yaw: 2.6276, high: 3.6, tint: PARK_GREEN }
+    Small { kind: BOOTH, x: 59.81, z: 490.44, y: 19.36, half_x: 2.74, half_z: 2.74, yaw: 2.6605, high: 4.3, tint: PARK_GREEN }
+    // Bryant Park: the fountain, the carousel, the comfort station and its twin on 40th Street, the cafe.
+    Small { kind: BASIN, x: 116.96, z: 445.49, y: 19.80, half_x: 4.87, half_z: 4.84, yaw: 2.5885, high: 4.0 }
+    Small { kind: CAROUSEL, x: 136.78, z: 508.36, y: 20.32, half_x: 3.50, half_z: 3.47, yaw: -1.5630, high: 5.5 }
+    Small { kind: GRANITE, x: 240.62, z: 439.64, y: 20.80, half_x: 4.11, half_z: 2.99, yaw: -2.0714, high: 5.0 }
+    Small { kind: GRANITE, x: 177.16, z: 554.71, y: 21.00, half_x: 3.99, half_z: 2.97, yaw: 1.0676, high: 5.0 }
+    Small { kind: PAVILION, x: 240.59, z: 491.80, y: 21.21, half_x: 3.39, half_z: 5.14, yaw: -2.1011, high: 4.0, tint: PARK_GREEN }
+    Small { kind: PAVILION, x: 248.37, z: 481.29, y: 21.21, half_x: 5.75, half_z: 3.68, yaw: -2.0898, high: 4.0, tint: PARK_GREEN }
+    // The recruiting station on Times Square.
+    Small { kind: RECRUIT, x: -59.95, z: 131.24, y: 15.86, half_x: 6.64, half_z: 3.14, yaw: -2.0295, high: 4.2 }
+    Small { kind: BOOTH, x: -240.42, z: 1056.78, y: 13.18, half_x: 2.73, half_z: 4.23, yaw: -0.4725, high: 4.6, tint: PARK_GREEN }
+    Small { kind: BOOTH, x: -250.09, z: 1051.33, y: 13.15, half_x: 2.73, half_z: 4.20, yaw: -0.4937, high: 4.6, tint: PARK_GREEN }
+    Small { kind: BOOTH, x: 318.89, z: -2320.02, y: 23.08, half_x: 1.11, half_z: 2.21, yaw: -0.1750, high: 4.6, tint: PARK_GREEN }
+    Small { kind: BOOTH, x: 292.13, z: -2258.33, y: 23.11, half_x: 1.46, half_z: 2.34, yaw: -0.0308, high: 3.6, tint: NEWS_GREY }
+    Small { kind: BOOTH, x: -1164.57, z: 4510.50, y: 6.02, half_x: 2.09, half_z: 2.04, yaw: 0.7115, high: 4.0, tint: KIOSK_RED }
+    Small { kind: BOOTH, x: -1507.43, z: 4932.29, y: 8.87, half_x: 3.87, half_z: 2.52, yaw: -0.6138, high: 4.6, tint: NEWS_GREY }
+    Small { kind: BOOTH, x: -1497.57, z: 4939.01, y: 8.84, half_x: 3.69, half_z: 2.52, yaw: -0.5982, high: 4.4, tint: NEWS_GREY }
+    Small { kind: BOOTH, x: -1583.50, z: 5066.62, y: 12.19, half_x: 2.09, half_z: 2.20, yaw: -0.0099, high: 5.2, tint: PARK_GREEN }
+    Small { kind: BOOTH, x: -1596.07, z: 5053.05, y: 11.95, half_x: 2.09, half_z: 2.20, yaw: -0.0049, high: 5.2, tint: PARK_GREEN }
+    Small { kind: BOOTH, x: -2535.19, z: 6245.37, y: 2.94, half_x: 2.70, half_z: 3.40, yaw: 0.3812, high: 4.2, tint: PARK_GREEN }
+    Small { kind: BOOTH, x: -2586.16, z: 6161.63, y: 3.34, half_x: 2.81, half_z: 3.85, yaw: 0.0879, high: 4.1, tint: PARK_GREEN }
+    Small { kind: BOOTH, x: 2600.20, z: 40.10, y: 4.42, half_x: 3.30, half_z: 2.87, yaw: 0.3063, high: 5.2, tint: IVORY }
+    Small { kind: PAVILION, x: -225.91, z: 1830.16, y: 11.91, half_x: 5.10, half_z: 4.88, yaw: 0.2591, high: 4.6, tint: NEWS_GREY }
+    // Sakura Park, and Inwood.
+    Small { kind: GAZEBO, x: 1990.05, z: -6138.59, y: 32.58, half_x: 3.57, half_z: 3.53, yaw: -2.8624, high: 7.0 }
+    Small { kind: GAZEBO, x: 4295.31, z: -11271.16, y: 70.86, half_x: 1.99, half_z: 1.98, yaw: 1.9319, high: 5.3 }
+    // Gas stations, a dog run, gardens.
+    Small { kind: CANOPY, x: 3962.56, z: -9685.23, y: 61.32, half_x: 13.04, half_z: 4.15, yaw: -1.7458, high: 5.4 }
+    Small { kind: CANOPY, x: -2451.43, z: 4559.04, y: 5.04, half_x: 6.39, half_z: 2.75, yaw: 2.5992, high: 5.2 }
+    Small { kind: CANOPY, x: -2479.50, z: 4606.07, y: 5.07, half_x: 6.49, half_z: 2.74, yaw: -0.5357, high: 5.0 }
+    Small { kind: CANOPY, x: -786.61, z: 5195.50, y: 5.55, half_x: 5.33, half_z: 2.37, yaw: -3.0272, high: 4.2 }
+    Small { kind: CANOPY, x: -896.18, z: 5208.25, y: 4.04, half_x: 5.33, half_z: 2.36, yaw: 0.1138, high: 4.2 }
+    Small { kind: CANOPY, x: -2434.80, z: 4531.36, y: 4.80, half_x: 6.40, half_z: 2.88, yaw: -0.5438, high: 5.2 }
+    Small { kind: CANOPY, x: 4299.12, z: -4311.28, y: 3.62, half_x: 9.07, half_z: 3.68, yaw: -2.0803, high: 5.4 }
+    // Inspiration Point, Marcus Garvey Park, Herald Square, Riverside Drive, Roosevelt Island, the Mall.
+    Small { kind: COLONNADE, x: 4058.56, z: -11175.15, y: 35.11, half_x: 14.88, half_z: 2.86, yaw: -2.0570, high: 7.4 }
+    Small { kind: FIRE_TOWER, x: 3537.22, z: -5121.46, y: 31.17, half_x: 3.01, half_z: 2.97, yaw: -3.1416, high: 14.3 }
+    Small { kind: BENNETT, x: -176.94, z: 843.70, y: 13.99, half_x: 2.84, half_z: 1.69, yaw: -0.3404, high: 15.6 }
+    Small { kind: SAILORS, x: 555.13, z: -3786.45, y: 23.62, half_x: 6.53, half_z: 6.48, yaw: 1.1490, high: 31.4 }
+    Small { kind: LIGHTHOUSE, x: 3825.76, z: -1648.59, y: 2.00, half_x: 2.00, half_z: 1.98, yaw: -1.4076, high: 18.4 }
+    Small { kind: BANDSHELL, x: 1222.46, z: -1630.32, y: 27.03, half_x: 7.07, half_z: 4.09, yaw: -1.8767, high: 12.9 }
+    // Parks' and playgrounds' comfort stations.
+    Small { kind: COMFORT, x: 5351.11, z: -11084.29, y: 4.65, half_x: 4.38, half_z: 2.66, yaw: -3.0606, high: 6.5, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 4009.66, z: -10575.16, y: 78.00, half_x: 3.75, half_z: 2.18, yaw: 2.9170, high: 3.3, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 4012.24, z: -9293.13, y: 55.13, half_x: 3.22, half_z: 3.17, yaw: -2.0851, high: 5.3, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 3330.65, z: -8985.74, y: 37.31, half_x: 3.26, half_z: 3.22, yaw: -2.0358, high: 6.1, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 3702.96, z: -8184.45, y: 45.81, half_x: 3.10, half_z: 3.09, yaw: 2.6397, high: 5.7, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 4160.95, z: -7906.86, y: 3.42, half_x: 3.19, half_z: 3.10, yaw: -2.0534, high: 5.5, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 3474.60, z: -7902.69, y: 38.99, half_x: 3.13, half_z: 2.98, yaw: -2.0588, high: 5.5, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 2666.60, z: -7509.30, y: 16.23, half_x: 3.20, half_z: 3.03, yaw: 0.9936, high: 5.2, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 2902.15, z: -7214.38, y: 41.96, half_x: 4.36, half_z: 3.10, yaw: -2.4790, high: 5.5, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 3698.69, z: -7073.05, y: 7.88, half_x: 3.57, half_z: 3.53, yaw: -0.5137, high: 4.0, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 3275.76, z: -6981.69, y: 14.90, half_x: 3.12, half_z: 3.03, yaw: 2.8001, high: 4.9, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 2816.98, z: -6926.15, y: 45.30, half_x: 3.06, half_z: 2.95, yaw: 1.0632, high: 5.2, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 3076.99, z: -6401.48, y: 12.01, half_x: 3.60, half_z: 2.89, yaw: -0.4301, high: 4.8, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 2486.69, z: -6367.98, y: 9.32, half_x: 3.23, half_z: 3.04, yaw: -2.0802, high: 5.0, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 1961.88, z: -6317.60, y: 37.13, half_x: 3.19, half_z: 3.18, yaw: 1.2744, high: 5.9, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 3926.88, z: -6186.26, y: 4.95, half_x: 3.24, half_z: 2.84, yaw: -0.4781, high: 5.2, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 4083.78, z: -6029.11, y: 2.75, half_x: 3.14, half_z: 2.85, yaw: -0.4936, high: 4.8, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 3230.93, z: -5893.98, y: 8.47, half_x: 3.31, half_z: 3.28, yaw: -0.5116, high: 5.7, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 1674.57, z: -5922.35, y: 13.01, half_x: 3.93, half_z: 3.41, yaw: 2.7693, high: 4.0, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 2333.19, z: -5418.59, y: 11.70, half_x: 3.11, half_z: 3.03, yaw: 1.0538, high: 6.0, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 2968.99, z: -4701.77, y: 7.32, half_x: 3.23, half_z: 3.14, yaw: -0.5136, high: 5.3, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 4233.40, z: -4391.57, y: 3.49, half_x: 3.15, half_z: 2.98, yaw: 2.6219, high: 5.6, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 2231.09, z: -4367.84, y: 39.59, half_x: 3.18, half_z: 3.14, yaw: 0.2884, high: 6.3, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 2881.32, z: -4075.95, y: 5.78, half_x: 3.23, half_z: 3.00, yaw: -2.0389, high: 5.3, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 1415.60, z: -3537.41, y: 36.56, half_x: 3.18, half_z: 3.14, yaw: -2.0732, high: 5.8, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 2913.30, z: -3050.24, y: 21.74, half_x: 3.33, half_z: 3.18, yaw: 1.0628, high: 5.2, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 3229.96, z: -3239.83, y: 6.57, half_x: 3.60, half_z: 3.44, yaw: -2.0636, high: 4.9, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 5003.72, z: -2858.15, y: 10.04, half_x: 4.13, half_z: 3.19, yaw: 2.4058, high: 5.3, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 3455.74, z: -2769.60, y: 2.02, half_x: 3.12, half_z: 3.07, yaw: -2.0595, high: 5.5, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 60.65, z: -2825.27, y: 16.07, half_x: 3.31, half_z: 3.26, yaw: -2.1299, high: 4.9, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 572.96, z: -2655.49, y: 24.49, half_x: 3.04, half_z: 3.02, yaw: 1.0842, high: 5.5, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 121.77, z: -2188.11, y: 20.84, half_x: 3.21, half_z: 3.20, yaw: -0.4859, high: 5.1, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 3511.51, z: -1967.64, y: 8.61, half_x: 4.39, half_z: 3.06, yaw: -2.0813, high: 5.6, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 2273.03, z: -812.14, y: 15.60, half_x: 3.14, half_z: 3.09, yaw: -2.0608, high: 4.8, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: -628.64, z: -357.16, y: 10.02, half_x: 5.87, half_z: 3.31, yaw: 2.6276, high: 5.0, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 2249.26, z: -157.87, y: 5.41, half_x: 3.35, half_z: 3.10, yaw: -0.4918, high: 5.8, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 1728.20, z: 620.95, y: 5.29, half_x: 3.03, half_z: 2.88, yaw: -0.5169, high: 4.4, tint: BRICK_RED }
+    Small { kind: COMFORT, x: -1295.57, z: 903.70, y: 5.57, half_x: 5.88, half_z: 3.89, yaw: -0.5048, high: 6.2, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 1419.16, z: 1100.48, y: 5.62, half_x: 4.42, half_z: 3.12, yaw: -0.5113, high: 5.7, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: -1618.94, z: 2116.61, y: 5.71, half_x: 3.09, half_z: 2.97, yaw: -2.2873, high: 5.7, tint: BRICK_RED }
+    Small { kind: COMFORT, x: -1695.01, z: 2402.85, y: 6.39, half_x: 3.14, half_z: 2.32, yaw: 0.1471, high: 6.1, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 290.62, z: 2482.90, y: 6.64, half_x: 3.51, half_z: 3.47, yaw: -0.5160, high: 4.3, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: -10.78, z: 3745.75, y: 8.48, half_x: 3.56, half_z: 3.50, yaw: -0.5096, high: 4.3, tint: BRICK_RED }
+    Small { kind: COMFORT, x: -1435.80, z: 3595.12, y: 4.42, half_x: 5.09, half_z: 3.09, yaw: 1.0070, high: 4.6, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: 724.88, z: 4528.43, y: 2.25, half_x: 4.64, half_z: 3.02, yaw: -0.3719, high: 5.7, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 330.07, z: 4671.04, y: 6.00, half_x: 5.52, half_z: 3.22, yaw: -2.0053, high: 5.0, tint: BRICK_RED }
+    Small { kind: COMFORT, x: -299.13, z: 4725.44, y: 10.18, half_x: 3.56, half_z: 3.46, yaw: 1.2033, high: 5.8, tint: BRICK_RED }
+    Small { kind: COMFORT, x: 128.52, z: 4840.67, y: 9.63, half_x: 3.14, half_z: 3.08, yaw: 0.1052, high: 5.5, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: -259.97, z: 5043.89, y: 5.32, half_x: 3.32, half_z: 3.20, yaw: -3.0178, high: 5.2, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: -672.14, z: 5232.98, y: 4.38, half_x: 3.10, half_z: 2.93, yaw: -1.3506, high: 4.7, tint: BRICK_RED }
+    Small { kind: COMFORT, x: -1005.02, z: 5214.79, y: 3.67, half_x: 4.55, half_z: 3.13, yaw: 1.7666, high: 5.5, tint: BRICK_BUFF }
+    Small { kind: COMFORT, x: -2567.10, z: 5950.27, y: 3.19, half_x: 4.50, half_z: 4.02, yaw: -0.0690, high: 6.1, tint: BRICK_BUFF }
+    // Buildings of no height in the city's records, which the tiles make 10 m tall: lowered to what such an outline carries.
+    Small { kind: LOWER, x: -1202.49, z: 186.52, y: 9.85, half_x: 6.19, half_z: 4.45, yaw: 2.4235, high: 4.6 }
+    Small { kind: LOWER, x: -1818.53, z: 5582.68, y: 4.35, half_x: 2.05, half_z: 1.61, yaw: -0.4853, high: 3.4 }
+    Small { kind: LOWER, x: -1564.85, z: 5749.44, y: 2.00, half_x: 3.98, half_z: 2.64, yaw: 2.4027, high: 4.2 }
+    Small { kind: LOWER, x: -1742.89, z: 1352.74, y: 2.25, half_x: 2.41, half_z: 1.70, yaw: -2.0771, high: 3.4 }
+    Small { kind: LOWER, x: -2007.57, z: 816.25, y: 2.49, half_x: 9.28, half_z: 6.94, yaw: -1.0384, high: 4.2 }
+    Small { kind: LOWER, x: 809.29, z: -16.92, y: 21.41, half_x: 5.28, half_z: 3.34, yaw: -2.1023, high: 4.0 }
+    Small { kind: LOWER, x: 2139.25, z: 776.84, y: 4.48, half_x: 7.72, half_z: 6.06, yaw: -1.9182, high: 4.0 }
+    Small { kind: LOWER, x: 3316.88, z: -9899.31, y: 3.37, half_x: 7.91, half_z: 7.63, yaw: 0.0729, high: 4.6 }
+    Small { kind: LOWER, x: 3290.03, z: -3578.44, y: 5.60, half_x: 1.85, half_z: 1.65, yaw: -2.0973, high: 3.2 }
+    Small { kind: LOWER, x: 3421.72, z: -3882.47, y: 4.79, half_x: 2.25, half_z: 1.78, yaw: -2.0891, high: 3.2 }
+    Small { kind: LOWER, x: 3797.46, z: -4542.47, y: 5.76, half_x: 4.50, half_z: 1.77, yaw: -2.0553, high: 3.4 }
+    Small { kind: LOWER, x: 3647.71, z: -7454.51, y: 11.45, half_x: 9.81, half_z: 5.36, yaw: -2.0759, high: 6.0 }
+    Small { kind: LOWER, x: 4375.00, z: -5112.82, y: 3.71, half_x: 8.94, half_z: 3.48, yaw: 2.6317, high: 4.6 }
+    Small { kind: LOWER, x: 4162.08, z: -4208.21, y: 3.24, half_x: 2.11, half_z: 1.39, yaw: -0.4986, high: 3.2 }
+    Small { kind: LOWER, x: 4522.22, z: -3229.37, y: 6.78, half_x: 6.93, half_z: 5.51, yaw: -0.5185, high: 4.6 }
+    Small { kind: LOWER, x: 4900.58, z: -3419.12, y: 10.67, half_x: 9.92, half_z: 4.80, yaw: 0.9851, high: 4.6 }
+    Small { kind: LOWER, x: 4888.11, z: -3400.03, y: 10.45, half_x: 9.93, half_z: 4.60, yaw: -2.1508, high: 4.6 }
+    Small { kind: LOWER, x: 4874.55, z: -3379.10, y: 10.06, half_x: 9.33, half_z: 4.60, yaw: 0.9809, high: 4.6 }
+    // A shed by Columbus Circle that is on no map.
+    Small { kind: GONE, x: 378.63, z: -1173.89, y: 21.78, half_x: 4.12, half_z: 3.33, yaw: -1.0023, high: 1.0 }
+]
+
+/// Whether (x, z) is inside the outline, let out by `more`.
+pub fn Small.holds(s: Small, x: f64, z: f64, more: f32) -> bool {
+    let (dx, dz) = ((x - s.x).to_f32(), (z - s.z).to_f32())
+    let (sn, cs) = std.f32.sin_cos(s.yaw)
+    std.f32.abs(dx * cs - dz * sn) < s.half_x + more && std.f32.abs(dx * sn + dz * cs) < s.half_z + more
+}
+/// The buildings of the table that stand on a tile, or hang over its edge.
+pub fn smalls_on(x: f64, z: f64, size: f64) -> Vec<Small> {
+    let out: Vec<Small> = []
+    for s in SMALLS { if s.x > x - 20.0 && s.x < x + size + 20.0 && s.z > z - 20.0 && s.z < z + size + 20.0 { out.push(s) } }
+    out
+}
+pub fn any_holds(small: [Small], x: f64, z: f64) -> bool {
+    for s in small { if s.holds(x, z, 0.35) { return true } }
+    false
+}
+
+fn small_model(kind: u32, detail: u32) -> engine.Mesh {
+    match kind {
+        ELEVATOR => elevator(detail)
+        BOOTH => booth(detail)
+        BASIN => basin(detail)
+        CAROUSEL => carousel(detail)
+        GRANITE => granite_house(detail)
+        PAVILION => pavilion(detail, false)
+        RECRUIT => pavilion(detail, true)
+        COMFORT => comfort(detail)
+        GAZEBO => gazebo(detail)
+        CANOPY => canopy()
+        COLONNADE => colonnade(detail)
+        FIRE_TOWER => fire_tower(detail)
+        BENNETT => bennett(detail)
+        SAILORS => sailors(detail)
+        LIGHTHOUSE => lighthouse(detail)
+        _ => bandshell(detail)
+    }
+}
+/// The size (m) a kind's model is built at.
+fn small_size(kind: u32) -> math.Vec3 {
+    match kind {
+        ELEVATOR => v3(2.4, 3.6, 4.0)
+        BOOTH => v3(5.0, 5.0, 5.0)
+        BASIN => v3(9.7, 4.0, 9.7)
+        CAROUSEL => v3(7.0, 5.5, 7.0)
+        GRANITE => v3(8.2, 5.0, 6.0)
+        PAVILION | RECRUIT => v3(10.0, 4.0, 7.0)
+        COMFORT => v3(7.0, 5.0, 6.2)
+        GAZEBO => v3(7.0, 5.4, 7.0)
+        CANOPY => v3(10.0, 5.0, 5.0)
+        COLONNADE => v3(29.8, 7.4, 5.7)
+        FIRE_TOWER => v3(6.0, 14.3, 6.0)
+        BENNETT => v3(5.7, 15.6, 3.4)
+        SAILORS => v3(13.0, 31.4, 13.0)
+        LIGHTHOUSE => v3(4.0, 18.4, 4.0)
+        _ => v3(14.1, 12.9, 8.2)
+    }
+}
+/// As `dimensions`: they go farther than stalls, for the brick they replace was seen from everywhere.
+fn small_dimensions(kind: u32) -> (f32, f32, f32, f32) {
+    let size = small_size(kind)
+    let (near, far) = match kind {
+        SAILORS => (120.0f32, 1800.0f32)
+        LIGHTHOUSE | FIRE_TOWER => (80.0f32, 1400.0f32)
+        BENNETT | BANDSHELL | COLONNADE => (80.0f32, 1000.0f32)
+        CANOPY => (0.0f32, 700.0f32)
+        ELEVATOR => (30.0f32, 300.0f32)
+        CAROUSEL | BASIN => (45.0f32, 420.0f32)
+        _ => (45.0f32, 560.0f32)
+    }
+    (size.y * 0.42, 0.62 * std.f32.sqrt(size.x * size.x + size.y * size.y + size.z * size.z), near, far)
+}
+
+fn Small.at(s: Small, x: f32, y: f32, z: f32) -> math.Vec3 { at_offset(v3(s.x.to_f32(), s.y, s.z.to_f32()), x, y, z, s.yaw) }
+/// A box on the building's plan to bump into.
+fn Small.wall(s: Small, x: f32, z: f32, half_x: f32, half_z: f32, high: f32) -> player.Obstacle {
+    let p = s.at(x, 0.0, z)
+    player.Obstacle { x: p.x.to_f64(), z: p.z.to_f64(), half_x, half_z, yaw: s.yaw, low: s.y - 1.5, high: s.y + high }
+}
+/// What stands in one's way, and its lights and panes.
+fn Small.stage(s: Small, mut b: Batch) {
+    let (hx, hz, h) = (s.half_x, s.half_z, s.high)
+    match s.kind {
+        GAZEBO => {
+            for k in 0..8u32 {
+                if k == 1 { continue }
+                let p = polar(0.86, (k.to_f32() + 1.0) * TAU / 8.0, 0.0)
+                b.solid.push(s.wall(p.x * hx, p.z * hz, 0.16 * hx, 0.16 * hz, 1.2))
+            }
+            b.lamp(s.at(0.0, 2.6, 0.0), 9.0, v3(3.2, 2.1, 1.0))
+        }
+        CANOPY => {
+            for x in [-0.72f32, 0.72] { for z in [-0.70f32, 0.70] { b.solid.push(s.wall(x * hx, z * hz, 0.2, 0.2, h)) } }
+            for x in [-0.36f32, 0.36] { b.lamp(s.at(x * hx, h * 0.8, 0.0), 11.0, v3(4.0, 3.9, 3.6)) }
+        }
+        COLONNADE => {
+            for z in [-0.754f32, 0.754] { for k in 0..11u32 { b.solid.push(s.wall((k.to_f32() - 5.0) * 0.188 * hx, z * hz, 0.36, 0.36, h)) } }
+            for x in [-0.5f32, 0.5] { b.lamp(s.at(x * hx, 3.8, 0.0), 11.0, v3(3.4, 2.4, 1.3)) }
+        }
+        BASIN | CAROUSEL | SAILORS | LIGHTHOUSE | FIRE_TOWER => {
+            // Round: four long boxes across each other make an eight-sided wall.
+            let r = hx * (match s.kind { BASIN => 1.04f32, CAROUSEL => 0.99f32, SAILORS => 1.06f32, LIGHTHOUSE => 1.16f32, _ => 1.10f32 })
+            for k in 0..4u32 { b.solid.push(player.Obstacle { yaw: s.yaw + k.to_f32() * TAU / 8.0, ..s.wall(0.0, 0.0, r * 0.924, r * 0.383, if s.kind == BASIN { 0.8 } else { h }) }) }
+            match s.kind {
+                BASIN => {
+                    b.solid.push(s.wall(0.0, 0.0, 1.5, 1.5, 3.4))
+                    for k in 0..3u32 {
+                        let p = polar(3.4, k.to_f32() * TAU / 3.0 + 0.4, 0.9)
+                        b.lamp(s.at(p.x, p.y, p.z), 7.0, v3(4.6, 3.6, 2.4))
+                    }
+                }
+                CAROUSEL => { for k in 0..3u32 {
+                    let p = polar(2.4, k.to_f32() * TAU / 3.0, 2.7)
+                    b.lamp(s.at(p.x, p.y, p.z), 8.0, v3(5.4, 3.5, 1.6))
+                } }
+                SAILORS => { for k in 0..4u32 {
+                    let p = polar(9.5, (k.to_f32() + 0.5) * TAU / 4.0, 0.8)
+                    let to = s.at(0.0, 15.0, 0.0).sub(s.at(p.x, p.y, p.z)).normalize_or_zero()
+                    let at = s.at(p.x, p.y, p.z)
+                    b.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach: 34.0, color: v3(26.0, 21.0, 14.5), dir: to, cone: 0.45, soft: 0.6 })
+                } }
+                LIGHTHOUSE => { b.lamp(s.at(0.0, 15.6, 0.0), 26.0, v3(9.0, 7.6, 4.8)) }
+                _ => {}
+            }
+        }
+        BANDSHELL => {
+            b.solid.push(s.wall(0.0, 0.0, hx, hz, 1.3))
+            b.solid.push(s.wall(0.0, -0.35 * hz, hx, hz * 0.62, h))
+            for x in [-3.0f32, 3.0] { b.lamp(s.at(x, 3.4, 1.0), 12.0, v3(5.0, 3.8, 2.4)) }
+        }
+        _ => {
+            b.solid.push(s.wall(0.0, 0.0, hx * 0.97, hz * 0.97, h))
+            match s.kind {
+                ELEVATOR => {
+                    for side in [-1.0f32, 1.0] { b.panes.push(Pane { at: s.at(side * hx * 0.91, h * 0.44, 0.0), yaw: s.yaw + side * TAU * 0.25, width: hz * 1.84, height: h * 0.78 }) }
+                    b.panes.push(Pane { at: s.at(0.0, h * 0.44, -hz * 0.94), yaw: s.yaw + TAU * 0.5, width: hx * 1.8, height: h * 0.78 })
+                    b.lamp(s.at(0.0, h * 0.8, 0.2 * hz), 6.0, v3(3.4, 3.5, 3.4))
+                }
+                BENNETT => {
+                    for x in [-1.6f32, 1.6] {
+                        let at = s.at(x, 0.6, 4.6)
+                        b.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach: 20.0, color: v3(17.0, 13.0, 8.4), dir: s.at(0.0, 7.5, 0.0).sub(at).normalize_or_zero(), cone: 0.55, soft: 0.6 })
+                    }
+                }
+                COMFORT | GRANITE => { b.lamp(s.at(0.0, h * 0.56, hz + 0.45), 6.5, v3(2.8, 1.9, 1.0)) }
+                _ => { for z in [-1.0f32, 1.0] { b.lamp(s.at(0.0, 2.3, z * (hz + 0.7)), 7.0, v3(3.4, 2.3, 1.2)) } }
+            }
+        }
+    }
+}
+
+/// Each kind's model is made when one of its places is first near enough to be seen, and then drawn wherever it stands.
+/// `batches` has one more for what's close by, laid out anew as one moves.
+fn Places.small_update(mut p: Places, mut r: engine.Renderer, cam: engine.Camera) needs { engine.Host } {
+    let made: u32 = 0
+    for s in SMALLS {
+        if s.kind < ELEVATOR { continue }
+        let set = FIRST_SMALL + (s.kind - ELEVATOR).to_u64()
+        if p.sets[set] != NO_SET { continue }
+        let far = (small_dimensions(s.kind).3 * 1.6).to_f64()
+        if away(s.x, s.z, cam) > far * far { continue }
+        let size = small_size(s.kind)
+        let words: Vec<f32> = []
+        for o in SMALLS {
+            if o.kind != s.kind { continue }
+            engine.Inst { size: v3(o.half_x * 2.0 / size.x, o.high / size.y, o.half_z * 2.0 / size.z), data: [0.0, o.tint[0], o.tint[1], o.tint[2]], ..engine.Inst.standing(o.at(0.0, 0.0, 0.0), o.yaw) }.push_to(mut words)
+        }
+        p.ensure(mut r, set)
+        r.set_block(p.sets[set], 0, words)
+        // (Two a turn: each is a mesh to build.)
+        made += 1
+        if made == 2 { break }
+    }
+    if p.small_x != 0.0 && away(p.small_x, p.small_z, cam) < 400.0 { return }
+    p.small_x = cam.x
+    p.small_z = cam.z
+    let b = Batch.new()
+    for s in SMALLS { if s.kind >= ELEVATOR && away(s.x, s.z, cam) < 190.0 * 190.0 { s.stage(mut b) } }
+    let k = SITES.len()
+    p.batches[k] = move b
+}
