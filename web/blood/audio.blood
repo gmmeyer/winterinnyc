@@ -40,6 +40,9 @@ pub struct Facts {
     pub falling: f32
     pub snow_cover: f32
     pub wet: f32
+    /// How far the city has gone quiet (Christmas Eve, or behind a window), and whether one is in a room, away from wind and snow (0..1).
+    pub hush: f32 = 0.0
+    pub indoors: f32 = 0.0
 }
 
 /// The looping sounds, by their place in `Audio.loops`.
@@ -225,15 +228,16 @@ priv fn Audio.beds(mut a: Audio, f: Facts, park: bool) {
     let day = std.f32.smoothstep(5.0, 8.5, f.hour) * (1.0 - std.f32.smoothstep(19.0, 23.0, f.hour))
     // Falling snow swallows the city's noise.
     let muffle = 1.0 - 0.65 * std.f32.smoothstep(0.05, 0.8, f.falling)
-    let street: f32 = (if park { 0.3 } else { 1.0 }) * (1.0 - high * 0.75) * muffle
-    a.hold(HUM, 0.26 * (1.0 - high * 0.35) * muffle, 1.0, 0.0)
+    let street: f32 = (if park { 0.3 } else { 1.0 }) * (1.0 - high * 0.75) * muffle * (1.0 - f.hush)
+    a.hold(HUM, 0.26 * (1.0 - high * 0.35) * muffle * (1.0 - f.hush), 1.0, 0.0)
     a.hold(DAY, 0.3 * day * street, 1.0, 0.0)
     a.hold(NIGHT, 0.2 * (1.0 - day) * street, 1.0, 0.0)
     let square = 1.0 - std.f32.smoothstep(90.0, 320.0, distance(f.x, f.z, 0.0, -40.0))
     a.hold(SQUARE, 0.34 * square * (1.0 - high * 0.8) * (1.0 - f.falling * 0.5), 1.0, side_of(f, 0.0, -40.0) * 0.5)
-    a.hold(WIND, 0.06 + f.falling * 0.1 + std.f32.smoothstep(0.55, 1.0, f.falling) * 0.34 + high * 0.4 + (if park { 0.05 } else { 0.0 }),
+    let out = 1.0 - 0.8 * f.indoors
+    a.hold(WIND, out * (0.06 + f.falling * 0.1 + std.f32.smoothstep(0.55, 1.0, f.falling) * 0.34 + high * 0.4 + (if park { 0.05 } else { 0.0 })),
         1.0 + high * 0.06, 0.0)
-    a.hold(HUSH, std.f32.smoothstep(0.02, 0.6, f.falling) * 0.34 + (if park { 0.12 } else { 0.0 }), 1.0, 0.0)
+    a.hold(HUSH, out * (std.f32.smoothstep(0.02, 0.6, f.falling) * 0.34 + (if park { 0.12 } else { 0.0 })), 1.0, 0.0)
     // The nearest rink: Rockefeller Center, Bryant Park, Wollman (docs/winter_places.json).
     let open = std.f32.smoothstep(7.5, 9.0, f.hour) * (1.0 - std.f32.smoothstep(22.0, 23.0, f.hour))
     let skates: f32 = 0.0
@@ -251,6 +255,11 @@ priv fn Audio.beds(mut a: Audio, f: Facts, park: bool) {
 /// Things heard now and then.
 priv fn Audio.events(mut a: Audio, f: Facts, park: bool, dt: f32) needs { engine.Host } {
     let day = f.hour > 6.5 && f.hour < 21.0
+    if f.hush > 0.5 {
+        a.plow_at = -1.0
+        a.hold(PLOW, 0.0, 1.0, 0.0)
+        return
+    }
     let muffle = 1.0 - 0.6 * f.falling
     a.horn_in -= dt
     if a.horn_in <= 0.0 {

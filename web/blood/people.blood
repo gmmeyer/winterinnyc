@@ -75,6 +75,8 @@ pub struct People {
     mind: Vec<Point> = []
     /// Who a quest puts on stage (people_cast.blood): where they stand, and their breath.
     pub cast: Vec<math.Vec3> = []
+    /// How much more room people leave the player (m): with a tree on the shoulder.
+    pub berth: f32 = 0.0
     cast_fog: Vec<f32> = []
     cast_at: u64 = 0
     /// Whom the rinks' skaters go round and give way to: x, z, and how fast (a quest's skaters; skating.blood sets it).
@@ -841,7 +843,7 @@ fn People.move_one(p: People, mut a: Citizen, world: engine.World, cam: engine.C
         a.speed = a.pace
         a.side += (a.home - a.side) * dt * 0.86
         if a.distance < 1600.0 && a.action != COUPLE {
-            for m in p.mind { if std.f32.abs(m.y - a.pos.y) < 1.3 { dodge(mut a, line, m, 1.02, dt) } }
+            for m in p.mind { if std.f32.abs(m.y - a.pos.y) < 1.3 { dodge(mut a, line, m, 1.02 + p.berth, dt) } }
             for other in p.folk {
                 if other.key != a.key && other.pos.away(a.pos.x, a.pos.z) < 4.0 && std.f32.abs(other.pos.y - a.pos.y) < 1.25 {
                     dodge(mut a, line, other.pos, 0.72, dt)

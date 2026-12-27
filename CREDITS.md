@@ -142,6 +142,10 @@ rink's loudspeaker plays "The Blue Danube" (Johann Strauss II, 1866, public
 domain), synthesized in our own arrangement.
 The crowd, bells and switch of the tree lighting (`lighting_*.m4a`, except the
 carol) are made with numpy by `tools/winter/lighting_sounds.py`.
+The home tree's (`home_*.m4a`) are made by `tools/winter/home_sounds.py`; the
+far bells on Christmas Eve ring "Adeste Fideles" (attributed to John Francis
+Wade, about 1744, public domain), synthesized in our own arrangement. Its
+trees, ornaments, room and words are our own.
 
 ### Carols (recordings)
 

@@ -12,6 +12,7 @@ fn keep(v: V) -> bool {
   let noise0 = dither(v.at.xy); let away = length(v.foot);
   // Farther off there are half as many of a broadleaf's sprays: make them denser.
   let dense = select(mix(1.0, 1.8, smoothstep(T.near * (1.0 - FADE), T.near, away)), 1.25, v.color.r > 0.5);
+  if (in_room(v.rel)) { return false; }   // a street tree against the house isn't in its parlor
   return shown(away, 0.0, T.mesh, noise0) && solid(twig.a * dense * select(1.55, 1.0, v.color.r > 0.5)) > dither(v.at.xy + 31.7);
 }
 fn surface(v: V) -> Surface {

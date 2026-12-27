@@ -191,7 +191,7 @@ fn surface(v: V) -> Surface {
   c *= v.color.r * (1.0 + grain*fluff*thread);
   var s = plain(srgb(c),n,rough);
   if (tag<=1u) { s.kind=K_SKIN; }
-  if (F.weather.y>0.0 && (tag==4u || tag==5u || tag==6u || tag==7u || tag==9u || tag==10u || tag==17u)) {
+  if (F.weather.y>0.0 && !in_room(v.rel) && (tag==4u || tag==5u || tag==6u || tag==7u || tag==9u || tag==10u || tag==17u)) {
     let dust = snow_amount(n,v.world,1.0)*F.weather.y*smoothstep(1.27,1.48,p.y);
     s.color=mix(s.color,snow_color(v.world), dust*(.13+.37*smoothstep(.52,.79,noise(uv*167.0))));
   }

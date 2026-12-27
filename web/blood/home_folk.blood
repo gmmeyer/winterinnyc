@@ -1,0 +1,307 @@
+/// The tree seller, and who comes on Christmas Eve: how they stand and walk, and what's said.
+namespace home
+
+// ---- Luc, at the stand. He's in the stand's space; yaw 0 faces the houses. ----
+
+const REST: u32 = 0
+const SHOW: u32 = 1
+const TAKE: u32 = 2
+const NET: u32 = 3
+const GIVE: u32 = 4
+/// How the netting goes (s): the tree tips over, slides through the drum, and is stood up again.
+const TIPPED: f32 = 1.0
+const THROUGH: f32 = 4.6
+const RAISED: f32 = 5.7
+
+@derive(Copy)
+struct Seller {
+    at: math.Vec3 = math.Vec3 { x: 4.35, y: 0.0, z: 1.25 }, yaw: f32 = 0.0, speed: f32 = 0.0, phase: f32 = 0.0
+    job: u32 = 0, tree: u64 = 0
+    /// Seconds since he got where the job is (0 on the way), and a hello still to be waved.
+    t: f32 = 0.0, greet: f32 = 0.0
+    /// Which way the player is from him (his space), and how near.
+    to: f32 = 0.0, near: f32 = 99.0
+    /// How far the tree in his hands has been turned.
+    spin: f32 = 0.0
+}
+fn luc_look() -> people.Outfit { people.Outfit { coat: 0x8b2f2a, skin: 0xe2b596, cut: 1, hat: 2, scarf: false, beard: true, seed: 0.66, scale: 1.0, width: 1.14 } }
+
+fn Seller.go(mut a: Seller, job: u32, tree: u64) {
+    a.job = job
+    a.tree = tree
+    a.t = 0.0
+    a.spin = 0.0
+}
+/// Where a job has him stand, and look.
+fn Seller.post(a: Seller) -> (f32, f32, f32) {
+    let (x, z) = SPOTS[a.tree]
+    match a.job {
+        SHOW => if z < 2.0 { (x + 0.86, z + 0.18, a.to) } else { (x + 0.86, z - 0.18, a.to) }
+        TAKE => (DRUM_X - 1.15, DRUM_Z + 0.78, 2.2)
+        NET => if a.t < 2.4 { (DRUM_X - 1.15, DRUM_Z + 0.78, 2.2) } else { (DRUM_X + 1.95, DRUM_Z + 0.85, -2.2) }
+        GIVE => (DRUM_X + 1.95, DRUM_Z + 0.85, a.to)
+        _ => (4.35, 1.25, if a.near < 9.0 { a.to } else { 0.35 * std.f32.sin(a.phase + a.spin * 0.05) })
+    }
+}
+fn Seller.work(mut a: Seller, dt: f32) {
+    let (x, z, look) = a.post()
+    a.greet = std.f32.max(a.greet - dt, 0.0)
+    let far = std.f32.hypot(x - a.at.x, z - a.at.z)
+    // Along the row by the open middle, not through the trees.
+    let long = std.f32.abs(x - a.at.x) > 1.5 && a.job != NET && a.job != GIVE
+    let aim = if long { v3(a.at.x + std.f32.copysign(1.0, x - a.at.x), 0.0, std.f32.lerp(a.at.z, 1.75, 0.8)) } else { v3(x, 0.0, z) }
+    let d = std.f32.hypot(aim.x - a.at.x, aim.z - a.at.z)
+    let there = far < 0.12
+    let want: f32 = if there { 0.0 } else { std.f32.min(1.9, 0.3 + far * 1.8) }
+    a.speed += (want - a.speed) * (1.0 - std.f32.exp(-dt * 6.0))
+    let turn = look
+    if !there && d > 0.001 {
+        let step = std.f32.min(a.speed * dt, d)
+        a.at.x += (aim.x - a.at.x) / d * step
+        a.at.z += (aim.z - a.at.z) / d * step
+        turn = std.f32.atan2(aim.x - a.at.x, aim.z - a.at.z)
+        a.phase += step / 1.5
+    } else { a.speed = 0.0 }
+    a.yaw += market.round_to(a.yaw, turn) * (1.0 - std.f32.exp(-dt * 7.0))
+    // (The net runs whether or not he's quite there.)
+    if there || a.job == NET || a.job == GIVE { a.t += dt }
+    if a.job == SHOW && there { a.spin += dt * 0.75 * std.f32.smoothstep(0.5, 1.6, a.t) }
+}
+/// The tree in his hands, in the stand's space: its foot, its turn, how netted, how far up the net has come.
+fn Seller.tree_at(a: Seller) -> Held {
+    let f = fir(a.tree)
+    let (sx, sz) = SPOTS[a.tree]
+    let up = math.Quat.from_rotation_y(a.spin)
+    let (s, c) = std.f32.sin_cos(a.yaw)
+    // Upright at arm's length, off the ground.
+    let along = a.at.add(v3(s * 0.62 + c * 0.16, 0.10, c * 0.62 - s * 0.16))
+    let flat = math.Quat.from_rotation_z(1.5707963)
+    let mouth = v3(DRUM_X - 0.52, DRUM_Y, DRUM_Z)
+    let out = v3(DRUM_X + 0.42 + f.tall, DRUM_Y, DRUM_Z)
+    match a.job {
+        SHOW => Held { at: v3(sx, 0.02 + 0.10 * std.f32.smoothstep(0.0, 0.6, a.t), sz), turn: up }
+        TAKE => {
+            // Lifted from its place as he sets off.
+            Held { at: along.lerp(v3(sx, 0.02, sz), std.f32.smoothstep(1.0, 0.0, a.spin)), turn: math.Quat.IDENTITY }
+        }
+        NET => {
+            let tip = std.f32.smoothstep(0.0, TIPPED, a.t)
+            let k = std.f32.smoothstep(TIPPED - 0.1, THROUGH, a.t)
+            let lying = mouth.lerp(out, k)
+            let foot = lying.add(v3(-0.55, -0.80, 0.40).scale(1.0 - tip))
+            let rise = std.f32.smoothstep(THROUGH, RAISED, a.t)
+            let stood = v3(DRUM_X + 1.45, 0.04, DRUM_Z + 1.05)
+            Held { at: foot.lerp(stood, rise).add(v3(0.0, 0.25 * std.f32.sin(rise * 3.14159), 0.0)), turn: math.Quat.IDENTITY.nlerp(flat, tip * (1.0 - rise)), net: 1.0, front: std.f32.max(foot.x - DRUM_X, 0.0) + (if rise > 0.0 { 9.0 } else { 0.0 }) - 0.17 * (1.0 - tip) }
+        }
+        _ => Held { at: v3(DRUM_X + 1.45, 0.04, DRUM_Z + 1.05), turn: math.Quat.IDENTITY, net: 1.0 }
+    }
+}
+/// Which of a man's own places a point is at: his size, his turn.
+fn mine(at: math.Vec3, yaw: f32, size: f32, p: math.Vec3) -> math.Vec3 { math.Quat.from_rotation_y(-yaw).mul_vec3(p.sub(at)).scale(1.0 / size) }
+
+fn Seller.pose(a: Seller, r: figure.Rig, t: f32, talking: bool) -> figure.Pose {
+    let pose = if a.speed > 0.1 { r.stride(a.speed, a.phase) } else { people.standing(r, t) }
+    let look = std.f32.clamp(market.round_to(a.yaw, a.to), -1.2, 1.2) * (1.0 - std.f32.smoothstep(6.0, 10.0, a.near))
+    let hold = a.job == SHOW && a.t > 0.25 || a.job == TAKE || a.job == NET || a.job == GIVE
+    if hold {
+        let h = a.tree_at()
+        let axis = h.turn.mul_vec3(v3(0.0, 1.0, 0.0))
+        let k: f32 = if a.job == SHOW { std.f32.smoothstep(0.25, 0.8, a.t) } else { 1.0 }
+        // One hand high on the trunk and one low; lying in the drum, both on it wherever he can reach.
+        let mid = mine(a.at, a.yaw, 1.0, h.at.add(axis.scale(1.0)))
+        for left in [true, false] {
+            let s: f32 = if left { 1.0 } else { -1.0 }
+            let want = if a.job == NET && a.t < RAISED { mine(a.at, a.yaw, 1.0, v3(a.at.x - 0.2 * s, DRUM_Y + 0.16, DRUM_Z + 0.18)) } else { mid.add(v3(0.07 * s, if left { 0.34 } else { 0.08 }, -0.05)) }
+            // No farther than an arm.
+            let from = v3(0.20 * s, 1.42, 0.05)
+            let way = want.sub(from)
+            let long = std.f32.max(way.length(), 0.001)
+            let to = from.add(way.scale(std.f32.min(0.56 / long, 1.0)))
+            let was = r.joint(pose, if left { figure.HAND_L } else { figure.HAND_R }).p
+            market.hand(r, mut pose, left, was.lerp(to, k), 0.9)
+        }
+        if a.job == NET { r.twist(mut pose, figure.SPINE, math.Quat.from_rotation_x(0.22)) }
+    } else if a.speed <= 0.1 {
+        // Hands together against the cold; one goes out when he talks, or says hello.
+        let rub = 0.014 * std.f32.sin(t * 8.0) * std.f32.smoothstep(0.2, 0.6, std.f32.sin(t * 0.4))
+        market.hand(r, mut pose, true, v3(0.06, 1.12 + rub, 0.29), 0.4)
+        let hello = std.f32.smoothstep(0.0, 0.4, a.greet)
+        let open = if talking { 0.5 + 0.5 * std.f32.sin(t * 2.1) } else { 0.0 }
+        let right = v3(-0.05, 1.10 - rub, 0.30).lerp(v3(-0.30, 1.20, 0.40), open).lerp(v3(-0.36 - 0.05 * std.f32.sin(t * 8.0), 1.62, 0.22), hello)
+        market.hand(r, mut pose, false, right, 0.4 + 0.8 * std.f32.max(open, hello))
+    }
+    market.head(r, mut pose, look, 0.02 + (if talking { 0.05 * std.f32.sin(t * 3.3) } else { 0.0 }))
+    pose
+}
+/// What he says of each.
+fn pitch(k: u64) -> str {
+    match k {
+        0 => "This one is for a high ceiling. Everyone buys her, and everyone forgets they need a longer ladder."
+        1 => "She's as wide as she's tall. You'll go round her sideways until New Year, and you won't mind."
+        2 => "Small, yes. But look how she stands! In a corner, on a stool, she's the whole forest."
+        3 => "The top goes its own way, you see? Me, I like that. You'll never mistake her for another."
+        4 => "Ah, the one for the photograph. Full all the way round. I nearly kept her."
+        _ => "A neighbor stood too close on this side, up on the hill. Put that to the window, nobody will know but you."
+    }
+}
+
+// ---- Christmas Eve's guests, in the house's space ----
+
+/// Who they are, where they stop, when they come in (s into the evening), and what they do there.
+@derive(Copy)
+struct Guest { look: people.Outfit, x: f32, z: f32, at: f32, kid: bool = false, sits: bool = false }
+const GUESTS: u64 = 8
+fn guest(k: u64) -> Guest {
+    match k {
+        // Nora, to the armchair; Posy from the ice; June, who threw the big switch.
+        0 => Guest { look: market.nora_look(), x: CHAIR_X, z: CHAIR_Z, at: 10.6, sits: true }
+        1 => Guest { look: people.Outfit { coat: 0xd0392f, skin: 0xe0ae8c, cut: 0, hat: 3, scarf: true, seed: 0.22, scale: 0.665, width: 1.0 }, x: 1.98, z: -2.50, at: 12.6, kid: true }
+        2 => Guest { look: people.Outfit { coat: 0xd7a02c, skin: 0x935e43, cut: 0, hat: 3, scarf: true, seed: 0.24, scale: 0.70, width: 1.02 }, x: 2.72, z: -3.02, at: 14.0, kid: true }
+        3 => Guest { look: people.Outfit { coat: 0x2f4438, skin: 0x935e43, cut: 1, hat: 2, scarf: true, beard: true, seed: 0.55, scale: 0.97, width: 1.02 }, x: 0.62, z: -3.30, at: 15.4 }
+        // A dancer, Josie with snow still on her, a caroler, and Luc.
+        4 => Guest { look: people.Outfit { coat: 0x57192f, skin: 0xdba381, cut: 1, hat: 1, scarf: true, seed: 0.24, scale: 0.94, width: 0.88 }, x: 1.10, z: -2.62, at: 17.0 }
+        5 => Guest { look: people.Outfit { coat: 0x2f7fb4, skin: 0xcb8d69, cut: 0, hat: 3, scarf: true, seed: 0.40, scale: 0.735, width: 1.02 }, x: 1.42, z: -1.98, at: 18.4, kid: true }
+        6 => Guest { look: people.Outfit { coat: 0x243a57, skin: 0x6f422e, cut: 1, hat: 0, scarf: true, seed: 0.81, scale: 0.95, width: 1.0 }, x: 0.28, z: -2.50, at: 20.0 }
+        _ => Guest { look: luc_look(), x: 0.72, z: -1.80, at: 21.6 }
+    }
+}
+const PACE: f32 = 1.15
+/// Where one is, t seconds into the evening: place, yaw (house's), speed, how far they've walked, how settled (0..1).
+fn Guest.when(g: Guest, t: f32) -> (math.Vec3, f32, f32, f32, f32) {
+    let door = v3(0.0, 0.0, 0.35)
+    let to = if g.sits { v3(g.x - 0.50, 0.0, g.z + 0.36) } else { v3(g.x, 0.0, g.z) }
+    // In through the door, then across.
+    let hall = v3(0.05, 0.0, -1.35)
+    let first = door.distance(hall)
+    let all = first + hall.distance(to)
+    let gone = std.f32.clamp((t - g.at) * PACE, 0.0, all)
+    let at = if gone < first { door.lerp(hall, gone / first) } else { hall.lerp(to, (gone - first) / std.f32.max(all - first, 0.01)) }
+    let turn = std.f32.smoothstep(first - 0.45, first + 0.45, gone)
+    let way = std.f32.lerp(3.14159, std.f32.rem_euclid(std.f32.atan2(to.x - hall.x, to.z - hall.z), TAU), turn)
+    let settled = std.f32.smoothstep(0.0, 1.0, t - g.at - all / PACE)
+    let look = if g.sits { CHAIR_YAW } else { std.f32.atan2(TREE_X - g.x, TREE_Z - g.z) }
+    let yaw = way + market.round_to(way, look) * settled
+    let here = if g.sits { at.lerp(v3(g.x, 0.0, g.z).add(math.Quat.from_rotation_y(CHAIR_YAW).mul_vec3(v3(0.0, 0.0, 0.02))), settled) } else { at }
+    (here, yaw, if gone < all && gone > 0.0 { PACE } else { 0.0 }, gone, settled)
+}
+fn Guest.pose(g: Guest, k: u64, r: figure.Rig, t: f32, speed: f32, gone: f32, settled: f32) -> figure.Pose {
+    let own = t + k.to_f32() * 5.3
+    if speed > 0.0 { return r.stride(speed, gone / (1.42 * g.look.scale)) }
+    if g.sits {
+        let pose = market.nora(r, own, 0.55, 1.0, 0.0, 0.0)
+        if settled < 1.0 {
+            let up = people.standing(r, own)
+            up.blend(pose, settled)
+            return up
+        }
+        return pose
+    }
+    let pose = people.standing(r, own)
+    let up = if g.kid { -0.46f32 } else { -0.10 }
+    if g.kid {
+        // Pointing out theirs to whoever's next.
+        let point = std.f32.smoothstep(0.25, 0.5, std.f32.sin(own * 0.55)) * settled
+        let was = r.joint(pose, figure.HAND_R).p
+        market.hand(r, mut pose, false, was.lerp(v3(-0.14, 1.72, 0.44), point), 0.0)
+    } else if k % 2 == 0 {
+        let was = r.joint(pose, figure.HAND_L).p
+        market.hand(r, mut pose, true, was.lerp(v3(0.04, 1.12, 0.28), settled), 0.4)
+        let was = r.joint(pose, figure.HAND_R).p
+        market.hand(r, mut pose, false, was.lerp(v3(-0.05, 1.09, 0.29), settled), 0.4)
+    }
+    // At the tree, and now and then at each other.
+    let glance = std.f32.smoothstep(0.72, 0.92, std.f32.sin(own * 0.37)) * (if k % 2 == 0 { 0.85 } else { -0.85 })
+    market.head(r, mut pose, glance, (up + 0.06 * std.f32.sin(own * 0.31)) * (1.0 - 0.7 * std.f32.abs(glance)))
+    pose
+}
+
+// ---- Christmas Eve ----
+
+const EVE_DARK: f32 = 2.0
+const EVE_ROOM: f32 = 10.0
+const EVE_NEAR: f32 = 30.0
+const EVE_OUT: f32 = 39.0
+const EVE_BACK: f32 = 54.0
+const EVE_OVER: f32 = 57.0
+
+fn Home.begin_eve(mut h: Home, mut s: quests.Stage) {
+    s.hush()
+    h.eve = 0.0
+    h.film = true
+    if s.active != quests.HOME { s.begin(quests.HOME) }
+}
+/// Where on the tree the keepsakes hang, taken together: how high (of its height) and which way round, as far as a camera can go.
+fn Home.kept_side(h: Home) -> (f32, f32) {
+    let x: f32 = 0.0
+    let z: f32 = 0.0
+    let up: f32 = 0.0
+    let n: f32 = 0.0
+    for k in 0..KEEPSAKES {
+        if h.hung[k] != 0 {
+            let (high, a) = unpacked(h.hung[k])
+            x += std.f32.cos(a)
+            z += std.f32.sin(a)
+            up += high
+            n += 1.0
+        }
+    }
+    if n < 1.0 { return (0.5, -1.8) }
+    (std.f32.clamp(up / n, 0.3, 0.75), std.f32.clamp(std.f32.atan2(z, x), -2.75, -1.1))
+}
+/// Eyes closed for a moment; then the snow at the window, the bells, everyone coming in; the street from outside; and back.
+fn Home.evening(mut h: Home, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    let was = h.eve
+    h.eve += s.dt
+    let t = h.eve
+    // Whoever walks has seen enough.
+    if h.film && s.moving && t > 3.0 && t < EVE_BACK - 0.6 {
+        h.eve = EVE_BACK - 0.6
+        h.film = false
+        s.hush()
+        t = h.eve
+        was = t
+    }
+    if was < 0.9 && t >= 0.9 {
+        s.hour = .Some(19.6)
+        h.guests = true
+        set(mut me, v3(0.90, 0.0, -4.55), facing(v3(0.90, 0.0, -4.55), v3(TREE_X, 0.0, TREE_Z)))
+        me.pitch = 0.0
+    }
+    h.hush = if t > 0.9 { 1.0 } else { h.hush }
+    if was < 1.6 && t >= 1.6 { let _ = s.play_here(h.sounds.bells, 0.55, 1.0) }
+    if was < EVE_ROOM + 0.4 && t >= EVE_ROOM + 0.4 { let _ = s.play_here(h.sounds.knock, 0.55, 1.0) }
+    if was < EVE_ROOM + 1.0 && t >= EVE_ROOM + 1.0 { let _ = s.play_here(h.sounds.door, 0.5, 1.0) }
+    if was < EVE_OUT + 5.0 && t >= EVE_OUT + 5.0 && h.film { s.say("", "Merry Christmas, from everyone who made this city, and everyone in it.") }
+    s.hide_goal = true
+    // Eyes closed: into it, and out of it again.
+    let shut = std.f32.max(std.f32.smoothstep(0.0, 0.8, t) * (1.0 - std.f32.smoothstep(EVE_DARK, EVE_DARK + 1.6, t)), std.f32.smoothstep(EVE_BACK - 1.0, EVE_BACK, t) * (1.0 - std.f32.smoothstep(EVE_OVER - 1.0, EVE_OVER, t)))
+    // (And a breath of dark between one picture and the next.)
+    for cut in [EVE_ROOM, EVE_NEAR, EVE_OUT] { if h.film { shut = std.f32.max(shut, 1.0 - std.f32.smoothstep(0.0, 0.45, std.f32.abs(t - cut))) } }
+    s.dark = shut
+    if h.film && t > 0.3 && t < EVE_BACK {
+        s.film(if t < EVE_ROOM {
+            let k = std.f32.smoothstep(EVE_DARK, EVE_ROOM + 1.0, t)
+            shot(v3(1.75 + 0.15 * k, 1.50, -2.25 + 0.75 * k), v3(2.26, 1.62, 0.6), 0.86)
+        } else if t < EVE_NEAR {
+            let k = std.f32.smoothstep(EVE_ROOM, EVE_NEAR + 2.0, t)
+            shot(v3(2.9 - 0.5 * k, 1.75, -6.25 + 0.5 * k), v3(1.45 + 0.35 * k, 1.05, -1.4), 1.02 - 0.08 * k)
+        } else if t < EVE_OUT {
+            let k = (t - EVE_NEAR) / (EVE_OUT - EVE_NEAR)
+            let (high, round) = h.kept_side()
+            let a = round + std.f32.lerp(-0.34, 0.30, k)
+            let y = BOWL + fir(h.tree).tall * high + std.f32.lerp(-0.44, 0.02, k)
+            shot(v3(TREE_X + 1.32 * std.f32.cos(a), y + 0.06, TREE_Z + 1.32 * std.f32.sin(a)), v3(TREE_X, y, TREE_Z), 0.72)
+        } else {
+            let k = std.f32.smoothstep(EVE_OUT, EVE_BACK + 4.0, t)
+            shot(v3(1.5 - 0.5 * k, 0.5 + 5.4 * k * k, 7.2 + 9.5 * k * k), v3(2.7 - 1.0 * k, 1.0 + 4.6 * k * k, 0.0), 0.74 + 0.16 * k)
+        })
+    }
+    if t > EVE_OVER {
+        h.eve = -1.0
+        h.film = false
+        h.eves += 1
+        s.dark = 0.0
+        if s.active == quests.HOME { s.end() }
+        h.keep(mut s)
+    }
+}

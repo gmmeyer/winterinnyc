@@ -124,6 +124,24 @@ instead). Places at a rink are told from its gate, so all three work alike. `Peo
 round and never into; `People.skates` is how near the camera they get skates. Sounds: `tools/winter/skating_sounds.py`.
 `blood test` holds the ice's unit tests, `node tools/move.mjs skating` plays all three rinks at 30 and 144 frames a second.
 
+Bringing home a tree (`home.blood` the rules, the parlor's and what's saved; `home_folk.blood` Luc at the stand, the guests and Christmas
+Eve; `home_stage.blood` drawing; `home_things.blood` firs and ornaments; `home_room.blood` the parlor and its solid;
+`shaders/home_fir.wgsl` needles by procedure, `home_room.wgsl`) starts at the stand on Broadway at W 78th Street and ends behind a red door
+on W 78th. The parlor is built the first time one goes in, drawn only with the camera in it, and is solid through a `Solid` of its
+own (`room_solid`). It has these, for any quest:
+
+| For | Call |
+| --- | --- |
+| A carried load on the shoulder, or tied to the bike | `me.hands.load` (0..1: slower, and the bike sways), `.carry = .Shoulder`; `people.berth` (m) makes people give way |
+| Closing one's eyes, the clock | `s.dark` 0..1, `s.hour = .Some(19.6)` |
+| Christmas Eve's weather, traffic and hush | `s.eve` 0..1 |
+| A room in a house of the city, its windows on the street (a hall out of the city's sight is `s.room`) | `s.indoors`; `Renderer.wall` (the outer wall's plane) and `Renderer.room` (its light), set every frame in it: past that plane no sun, sky, street lamps or snow, and `in_room(rel)` in WGSL says so |
+| Floors, walls | `Quests.build` (a `Solid` pushed to `world.solids`); `Quests.near` for things that stand about |
+
+**Ornaments**: `keepsake` and `earned` in `home.blood` are the one table: a quest's saved id, its ornament, and which of its saved numbers
+means it's been finished once. A quest that isn't there earns nothing. **When a quest changes what it saves, change `earned`.** `&eve` in
+the address gives a trimmed tree with everything on it, for the chair by the tree (nothing is saved). Sounds: `tools/winter/home_sounds.py`.
+
 The choir (`carols.blood`, `carols_stage.blood`) has a recording for each corner, sung again and again to whoever comes near (`Heard.once`).
 At the arch `choir_few` (the middle of a recording) and `choir_room` (its sides, with echo) start in the same frame, or not yet: how
 loud the second is makes the choir small or full. `Outfit.sings` opens someone's mouth.
@@ -131,7 +149,7 @@ loud the second is makes the choir small or full. `Outfit.sings` opens someone's
 The page's side is `host/quests.ts`, `quests.css` and `handwriting.ts` (the note's letters). The engine sends it `prompt=`, `use=`,
 `goal=`, `say=who|text`, `note=`, `keep=` and `quest=` lines; saved progress comes back as file 700 before the first frame.
 `winter.quests()` in the console says what's shown. `node tools/quests.mjs OUTDIR` plays every quest from start to end by keys and by touch, and stops
-halfway, reloads and goes on; name parts for less (`keys`, `skate-touch`, `lights-leave`, `carols-keys`, ...); add a part for yours. `show_keys`, `show_touch` and
+halfway, reloads and goes on; name parts for less (`keys`, `skate-touch`, `lights-leave`, `carols-keys`, `tree`, `eve`, ...; `FULL=1` walks the tree all the way home); add a part for yours. `show_keys`, `show_touch` and
 `show_leave` do the same for the show, and `show_whole` sits through all of it.
 
 **The show** (`show.blood` and `show_*.blood`): the hall is built when one goes in and is 200 m under its own door. Everything on
