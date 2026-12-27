@@ -174,7 +174,7 @@ pub fn tread(f: engine.Floor, bank: f32, w: engine.Weather, wx: f64, wz: f64) ->
 }
 /// The shiniest wet spots have frozen over, here and there.
 priv fn icy(x: f32, z: f32, wet: f32) -> Tread {
-    if wet > 0.7 && noise(x * 0.31 + 50.0, z * 0.31 + 9.0) > 0.66 { Tread { surface: ICE, wet: 0.4, grip: 0.30 } } else { Tread { wet, grip: 1.0 - 0.15 * wet } }
+    if wet > 0.7 && noise(x * 0.31 + 50.0, z * 0.31 + 9.0) > 0.70 { Tread { surface: ICE, wet: 0.4, grip: 0.30 } } else { Tread { wet, grip: 1.0 - 0.15 * wet } }
 }
 
 // What stands in the tiles' streets, to walk around (cars and people come from their own modules).
@@ -330,6 +330,12 @@ pub fn Player.update(mut p: Player, world: engine.World, input: engine.Input, we
     let looked = input.look_x != 0.0 || input.look_y != 0.0
     p.yaw -= input.look_x * 0.0022
     p.pitch = std.f32.clamp(p.pitch - input.look_y * 0.0022, -1.45, 1.45)
+    if p.on_bike && !p.third {
+        // As far round, and down, as a rider can turn.
+        let away = turn_to(p.ride.yaw, p.yaw)
+        if std.f32.abs(away) > 2.3 { p.yaw = p.ride.yaw + (if away > 0.0 { 2.3 } else { -2.3 }) }
+        p.pitch = std.f32.max(p.pitch, std.f32.lerp(-1.45, -0.55, std.f32.smoothstep(0.9, 1.9, std.f32.abs(away))))
+    }
     p.idle_look = if looked { 0.0 } else { p.idle_look + dt }
     let ahead = std.f32.clamp(input.stick_y + (if input.held('W') { 1.0f32 } else { 0.0 }) - (if input.held('S') { 1.0f32 } else { 0.0 }), -1.0, 1.0)
     let side = std.f32.clamp(input.stick_x + (if input.held('D') { 1.0f32 } else { 0.0 }) - (if input.held('A') { 1.0f32 } else { 0.0 }), -1.0, 1.0)
@@ -461,7 +467,7 @@ priv fn Player.place(mut p: Player, world: engine.World) {
     }
 }
 /// Riding, one looks a little down the road.
-const RIDE_PITCH: f32 = -0.30
+const RIDE_PITCH: f32 = -0.36
 
 /// This frame's things to bump into.
 priv fn Player.gather(mut p: Player, world: engine.World, things: [Obstacle]) {
@@ -653,7 +659,11 @@ priv fn Player.get_on(mut p: Player, world: engine.World) {
     let dz = p.ride.z - p.z
     let parked = p.owned && dx * dx + dz * dz < 5.0 && std.f64.abs(p.ride.y - p.y) < 1.2
     if !parked {
-        if !p.near_dock(world) { return }
+        if !p.near_dock(world) {
+            // No bike here: one's own comes, to get on with the next press (phones have no B).
+            p.call_bike(world)
+            return
+        }
         // Rolled out the way one looks, or the nearest way that's free.
         let best = bike.Ride.at(p.x, p.y, p.z, p.yaw)
         let found = false
@@ -880,8 +890,11 @@ priv fn Player.look(mut p: Player, world: engine.World, v: f32, fov: f32, dt: f3
     let roll: f32 = 0.0
     if p.seat > 0.0 {
         let b = p.shown_ride
-        // Where the rider's neck is (see bike.rider), as the bike lies.
-        let neck = b.turn().mul_vec3(math.Vec3.new(0.0, 1.475 - 0.035 * p.effort, -0.085 + 0.07 * p.effort))
+        // Where the rider's neck is (see bike.rider), as the bike lies; a little up and back of it, to have the bars and hands in view.
+        // Looking back, it's over the shoulder instead of through it.
+        let away = turn_to(b.yaw, p.yaw)
+        let back = std.f32.smoothstep(0.7, 1.7, std.f32.abs(away))
+        let neck = b.turn().mul_vec3(math.Vec3.new(-0.10 * back * std.f32.sin(away), 1.515 - 0.035 * p.effort + 0.05 * back, -0.185 + 0.07 * p.effort + 0.20 * back))
         let rider = Spot { x: b.x + (neck.x + head.x).to_f64(), y: b.y + (neck.y + head.y + p.dip * 0.5).to_f64(), z: b.z + (neck.z + head.z).to_f64() }
         let stood = if p.on_bike { Spot { x: b.x + p.seat_from.x + head.x.to_f64(), y: b.y + p.seat_from.y + (NECK_UP + head.y).to_f64(), z: b.z + p.seat_from.z + head.z.to_f64() } } else { eye }
         eye = Spot { x: std.f64.lerp(stood.x, rider.x, k), y: std.f64.lerp(stood.y, rider.y, k), z: std.f64.lerp(stood.z, rider.z, k) }
@@ -1020,7 +1033,7 @@ priv fn Player.leave_marks(mut p: Player, r: engine.Renderer, dt: f32) needs { e
             let (fx, fz) = bike.ahead(p.body_yaw)
             let side: f32 = if p.facts.foot_fall == 1 { 0.09 } else { -0.09 }
             let a = math.Vec3.new(p.x.to_f32() + fz * side + fx * 0.05, p.y.to_f32(), p.z.to_f32() - fx * side + fz * 0.05)
-            p.marks.track(r, a, a.add(math.Vec3.new(fx * 0.28, 0.0, fz * 0.28)), 0.12)
+            p.marks.track(r, a, a.add(math.Vec3.new(fx * 0.29, 0.0, fz * 0.29)), 0.115)
         }
         p.last_track = p.shown
         return
@@ -1031,12 +1044,12 @@ priv fn Player.leave_marks(mut p: Player, r: engine.Renderer, dt: f32) needs { e
     let dz = (b.z - from.z).to_f32()
     let far = std.f32.sqrt(dx * dx + dz * dz)
     if far > 0.6 {
-        if soft && far < 3.0 { p.marks.track(r, math.Vec3.new(from.x.to_f32(), from.y.to_f32(), from.z.to_f32()), math.Vec3.new(b.x.to_f32(), b.y.to_f32(), b.z.to_f32()), 0.055) }
+        if soft && far < 3.0 { p.marks.track(r, math.Vec3.new(from.x.to_f32(), from.y.to_f32(), from.z.to_f32()), math.Vec3.new(b.x.to_f32(), b.y.to_f32(), b.z.to_f32()), 0.062) }
         p.last_track = Spot { x: b.x, y: b.y, z: b.z }
     }
     // What the wheels pick up flies off behind them.
     let wet = if p.under.surface == SLUSH { 1.0f32 } else if p.under.surface == SNOW { 0.35 } else { std.f32.max(p.under.wet - 0.45, 0.0) * 0.5 }
-    let many = wet * std.f32.smoothstep(2.0, 8.0, b.speed) * 85.0 * dt * (if r.tier.level == 0 { 0.4 } else { 1.0 }) + b.skid * 40.0 * dt * wet
+    let many = wet * std.f32.smoothstep(2.0, 8.0, b.speed) * 150.0 * dt * (if r.tier.level == 0 { 0.4 } else { 1.0 }) + b.skid * 40.0 * dt * wet
     let (fx, fz) = bike.ahead(b.yaw)
     while many > 0.0 {
         if (p.marks.chance() + 1.0) * 0.5 < many {
@@ -1049,7 +1062,7 @@ priv fn Player.leave_marks(mut p: Player, r: engine.Renderer, dt: f32) needs { e
             let at = math.Vec3.new(b.x.to_f32() + fx * on + fz * a * 0.03, b.y.to_f32() + 0.05, b.z.to_f32() + fz * on - fx * a * 0.03)
             // Low and to the sides: the fenders catch the rest.
             let along = b.speed * (0.55 + 0.2 * c) - (if rear { 1.0 } else { 0.0 })
-            p.marks.drop(r, at, math.Vec3.new(fx * along + fz * out * 1.6, 0.9 + d * 0.6 + b.speed * 0.07, fz * along - fx * out * 1.6), 0.005 + 0.004 * (c + 1.0))
+            p.marks.drop(r, at, math.Vec3.new(fx * along + fz * out * 1.6, 1.2 + d * 0.8 + b.speed * 0.08, fz * along - fx * out * 1.6), 0.011 + 0.010 * (c + 1.0) * (c + 1.0) * 0.5)
         }
         many -= 1.0
     }

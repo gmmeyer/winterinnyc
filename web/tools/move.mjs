@@ -226,6 +226,10 @@ const parts = {
     })
   },
   async dock(ok) {
+    const own = await open(`at=-133.2,14,1445.5,${north},0&walk`)
+    const came = await own.run({ fps: 30, seconds: 1, steps: [[0.1, 'E']] }), rides = await own.run({ fps: 30, seconds: 1, steps: [[0.1, 'E']] })
+    ok('E away from a dock brings one\'s own bike, E again gets on', !came.to.bike && rides.to.bike, `${n(Math.hypot(came.to.bx - came.to.x, came.to.bz - came.to.z))} m away`)
+    await own.close()
     await each([[-53.77, 13.06, 1317.88], [277.5, 16.96, -30.8], [250.9, 21.44, -635.2]], async ([x, y, z]) => {
       const p = await open(`at=${x + 1.2},${y + 1.5},${z + 1.2},0,0&walk`)
       const r = await p.run({ fps: 30, seconds: 2, steps: [[0.3, 'E']] })

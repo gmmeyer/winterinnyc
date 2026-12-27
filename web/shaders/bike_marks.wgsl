@@ -16,6 +16,7 @@ struct M { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) li
     let fresh = max(1.0 - age / mix(90.0, 25.0, F.weather.y), 0.0);
     let sun = sun_through(rel, vec3f(0, 1, 0), away, 0.5, false);
     let light = ambient_from(vec3f(0, 1, 0)) + F.sun_color.rgb * sat(F.sun.y) * sun * 0.6;
+    o.drop = select(0.0, -1.0, m.size > 0.1);
     o.light = vec4f(light, fresh * smoothstep(60.0, 25.0, away) * F.weather.x);
     return o;
   }
@@ -31,7 +32,10 @@ struct M { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) li
     let d = length(i.uv); if (d > 1.0) { discard; }
     let a = (1.0 - d * d) * 0.75 * i.light.a; return vec4f(i.light.rgb * vec3f(0.55, 0.56, 0.58) * a, a);
   }
-  let edge = 1.0 - smoothstep(0.55, 1.0, abs(i.uv.x)); let ragged = 0.55 + 0.45 * noise(i.world.xz * 40.0);
-  let a = edge * ragged * 0.34 * i.light.a;
-  return vec4f(i.light.rgb * vec3f(0.30, 0.31, 0.33) * a, a);
+  // Pressed snow is the same snow, darker. A shoe's print is a sole and a heel; a wheel's track runs on.
+  let shoe = i.drop < -0.5; let ragged = 0.7 + 0.3 * noise(i.world.xz * 40.0);
+  let waist = 1.0 - 0.24 * smoothstep(0.35, 0.0, abs(i.uv.y + 0.25));
+  let print = smoothstep(1.0, 0.72, length(vec2f(i.uv.x / waist, pow(abs(i.uv.y), 2.5)))) * smoothstep(0.02, 0.09, abs(i.uv.y + 0.32));
+  let a = select(1.0 - smoothstep(0.45, 1.0, abs(i.uv.x)), print, shoe) * ragged * select(0.42, 0.52, shoe) * i.light.a;
+  return vec4f(i.light.rgb * vec3f(0.05, 0.05, 0.055) * a, a);
 }
