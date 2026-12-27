@@ -6,10 +6,11 @@ import { makeTouch } from './touch'
 import { makeQuests } from './quests'
 import { makeAlbum } from './album'
 import { makePhoto } from './photo'
+import { makeLetter } from './letter'
 
 // Input kinds: 1 key down, 2 key up, 3 look (pixels), 4 stick (-1..1), 5 wheel, 6 button (named by code),
 // 7 pointer lock (x 0/1), 8 set (code SET.*, x, y)
-const SET = { hour: 1, weather: 2, go: 3, yaw: 4, sensitivity: 5, leave: 6, today: 7 }
+const SET = { hour: 1, weather: 2, go: 3, yaw: 4, sensitivity: 5, leave: 6, today: 7, beginning: 8, wake: 9 }
 type Setup = {
   base: string; tier: number; prefs: Prefs; sound: Sound
   send: (kind: number, code: number, x: number, y: number) => void
@@ -17,13 +18,15 @@ type Setup = {
   settled: () => boolean
   // Look at the city, not the page: no opening sign to click (pictures from tools), and nothing over it.
   skip: boolean; bare: boolean
+  // The game begins in bed, on the first morning (blood/home_story.blood).
+  story: boolean
 }
 // Physical keys by number: letters are their capital's character code.
 const KEYS: Record<string, number> = { Space: 32, ShiftLeft: 16, ShiftRight: 16, ControlLeft: 17, ArrowUp: 87, ArrowLeft: 65, ArrowDown: 83, ArrowRight: 68, Tab: 9, Enter: 13 }
 const codeOf = (e: KeyboardEvent) => KEYS[e.code] ?? (e.code.startsWith('Key') ? e.code.charCodeAt(3) : e.code.startsWith('Digit') ? e.code.charCodeAt(5) : 0)
 const $ = <T extends Element = HTMLElement>(q: string) => document.querySelector<T>(q)!
 
-export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, send, settled, skip, bare }: Setup) {
+export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, send, settled, skip, bare, story }: Setup) {
   const cover = $('#cover'), status = $('#status'), bar = $<HTMLProgressElement>('#progress'), walk = $<HTMLButtonElement>('#walk')
   const hud = $('#hud'), where = $('#where'), street = $('#street'), cross = $('#cross'), when = $('#when')
   const sheet = $<HTMLDialogElement>('#sheet'), veil = $('#veil')
@@ -31,7 +34,12 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
   // What the engine last said.
   const state = { hour: 14.6, x: 0, z: 0, yaw: 0, mode: 'walk', weather: 1, awaiting: -1 }
   let started = false, ready = false, total = 0, fadeAt = 0, openedAt = 0, travelling = 0
-  const playing = () => started && !sheet.open && !album.isOpen() && !travelling
+  const playing = () => started && !sheet.open && !album.isOpen() && !letter.isOpen() && !travelling
+  // The first morning: 'bed', 'up' and about, 'out' of the door, or over ('').
+  let telling = '', room = false
+  const tell = (now: string) => { telling = now; if (now) document.body.dataset.story = now; else delete document.body.dataset.story }
+  const home = () => telling === 'bed' || telling === 'up'
+  if (story) { tell('bed'); cover.classList.add('asleep') }
   if (touchFirst) document.body.classList.add('touch')
   addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true, passive: true })
 
@@ -64,13 +72,15 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
   document.addEventListener('visibilitychange', () => { if (!document.hidden && started && wake?.released !== false) stayAwake() })
 
   const fadeLater = (id: string, after: number) => setTimeout(() => $(id).classList.add('quiet'), after * 1000)
+  const hints = () => { fadeLater('#hints', 60); fadeLater('#hints-touch', 12); fadeLater('#sideways', 8) }
   const start = () => {
     if (started) return
     started = true
     cover.classList.add('gone')
     hud.hidden = bare
     show_where()
-    fadeLater('#hints', 60); fadeLater('#hints-touch', 12); fadeLater('#sideways', 8)
+    if (telling) send(8, SET.wake, 0, 0)
+    else hints()
     stayAwake()
     if (prefs.view === 'third') press(86)
   }
@@ -160,11 +170,38 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
     after: () => { canvas.focus(); show_again() },
   })
   $('#open-album').addEventListener('click', () => album.open())
+  // Lorraine's letter, and her card.
+  const letter = makeLetter({
+    may: () => started && !travelling,
+    before: () => { close(); release(); if (document.pointerLockElement) document.exitPointerLock() },
+    after: () => { canvas.focus(); show_again(); lock() },
+  })
+  const skipStory = () => { if (home() && playing()) press(88) }
+  $('#skip').addEventListener('click', skipStory)
+  $('#again').addEventListener('click', () => {
+    close()
+    veil.querySelector('p')!.textContent = 'Home'
+    veil.classList.add('on')
+    release()
+    travelling = performance.now()
+    room = false
+    for (const id of ['#hints', '#hints-touch']) $(id).classList.remove('quiet')
+    setTimeout(() => { tell('bed'); send(8, SET.beginning, 0, 0) }, 300)
+    const wait = () => {
+      const age = performance.now() - travelling
+      if (age < 1200 || (!room && age < 15000)) return void setTimeout(wait, 100)
+      travelling = 0
+      veil.classList.remove('on')
+      send(8, SET.wake, 0, 0)
+    }
+    wait()
+    lock()
+  })
   const say_today = () => send(8, SET.today, today(), 0)
   setInterval(say_today, 60000)
 
   function open() {
-    if (!started || sheet.open || album.isOpen()) return
+    if (!started || sheet.open || album.isOpen() || letter.isOpen()) return
     release()
     openedAt = performance.now()
     setTime(Math.floor(state.hour * 4) / 4)
@@ -189,8 +226,8 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
 
   // ---- Keys and mouse ----
   addEventListener('keydown', e => {
-    if (!started || sheet.open || album.isOpen()) return
-    if (e.code === 'Escape') { if (!e.repeat) open(); e.preventDefault(); return }
+    if (!started || sheet.open || album.isOpen() || letter.isOpen()) return
+    if (e.code === 'Escape') { if (!e.repeat) home() ? skipStory() : open(); e.preventDefault(); return }
     // Leave the browser's shortcuts, and a focused button's own keys, alone.
     if (e.metaKey || (e.ctrlKey && e.code !== 'ControlLeft')) return
     if (e.target instanceof HTMLButtonElement && (e.code === 'Space' || e.code === 'Enter')) return
@@ -208,7 +245,8 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
   document.addEventListener('pointerlockchange', () => {
     const now = !!document.pointerLockElement
     send(7, 0, now ? 1 : 0, 0)
-    if (locked && !now && !travelling) open()
+    // (In the story Esc skips; but looking at another window isn't Esc.)
+    if (locked && !now && !travelling) { if (!home()) open(); else if (document.hasFocus()) skipStory() }
     locked = now
   })
   addEventListener('mousemove', e => {
@@ -236,7 +274,16 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
       if (key === 'stamp') return album.stamped(value)
       if (key === 'photo') return photo.show(value)
       // (Not now: we're inside a frame, and the engine takes no keys in one.)
-      if (key === 'open') return void setTimeout(() => album.open())
+      if (key === 'open') return void setTimeout(() => value === 'album' ? album.open() : letter.open(value === 'card'))
+      if (key === 'story') {
+        if (value === 'room') room = true
+        else {
+          tell(value)
+          if (value === 'up') fadeLater('#hints-touch', 12)
+          if (!value) { show_again(); hints() }
+        }
+        return
+      }
       if (key !== 'state') return quests.show(key, line.slice(key.length + 1))
       const f = value.split(',')
       state.hour = Number(f[0]); state.x = Number(f[1]); state.z = Number(f[2]); state.yaw = Number(f[3])
@@ -257,14 +304,16 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
       progress(1)
       if (skip) return start()
       cover.classList.add('ready')
-      status.textContent = 'The city is ready'
+      status.textContent = telling ? 'It snowed all night' : 'The city is ready'
       bar.hidden = true
-      walk.textContent = document.body.classList.contains('touch') ? 'Tap to walk' : 'Click to walk'
+      walk.textContent = `${document.body.classList.contains('touch') ? 'Tap' : 'Click'} to ${telling ? 'wake up' : 'walk'}`
       walk.hidden = false
       walk.focus({ preventScroll: true })
     },
     // What's known of the game, for tools and tests.
-    state: () => ({ ...state, open: sheet.open, travelling: !!travelling, view: prefs.view }),
+    state: () => ({ ...state, open: sheet.open, travelling: !!travelling, view: prefs.view, story: telling, letter: letter.isOpen() }),
+    // The room of the first morning is there to wake up in.
+    room: () => room,
     quests: quests.state,
     album: album.state,
     // Still behind a curtain: take tiles faster.

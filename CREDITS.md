@@ -145,7 +145,8 @@ carol) are made with numpy by `tools/winter/lighting_sounds.py`.
 The home tree's (`home_*.m4a`) are made by `tools/winter/home_sounds.py`; the
 far bells on Christmas Eve ring "Adeste Fideles" (attributed to John Francis
 Wade, about 1744, public domain), synthesized in our own arrangement. Its
-trees, ornaments, room and words are our own.
+trees, ornaments, room and words are our own. The first morning's radiator, kettle,
+paper and coat (`story_*.m4a`) are made by `tools/winter/story_sounds.py`.
 The small quests' (`errand_*.m4a`, `snowman_*.m4a`, `sled_*.m4a`) are made with
 numpy by `tools/winter/small_sounds.py`; the piano plays "Good King Wenceslas"
 (the tune from Piae Cantiones, 1582, public domain) in our own arrangement.

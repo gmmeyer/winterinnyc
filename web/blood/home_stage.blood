@@ -29,7 +29,7 @@ fn Home.make(mut h: Home, mut r: engine.Renderer) needs { engine.Host } {
         firs.push([])
         strings.push([])
     }
-    h.models = .Some(Models { firs, strings, fir: wood, room, stuff, ornaments, inside: [], keeps: [], phone: r.tier.level == 0
+    h.models = .Some(Models { firs, strings, fir: wood, room, stuff, ornaments, inside: [], keeps: [], morning: [], shovel: quests.Thing.new(mut r, stuff, errands.shovel_mesh(), 1.4, 80.0), phone: r.tier.level == 0
         stand: quests.Thing.new(mut r, stuff, stand_mesh(), 9.0, 170.0), needle: quests.Thing.new(mut r, stuff, needle_mesh(), 0.03, 7.0)
         dot: quests.Thing.new(mut r, stuff, dot_mesh(), 0.02, 9.0), cross: quests.Thing.new(mut r, stuff, cross_mesh(), 0.5, 40.0)
         window: quests.Thing.new(mut r, room, window_mesh(), 5.2, 130.0) })
@@ -69,6 +69,8 @@ pub fn Home.draw(mut h: Home, mut s: quests.Stage, mut r: engine.Renderer, world
     let within = h.inside && x > X0 - 0.3 && x < X1 + 0.3 && z < Z1 + 0.2 && z > Z0 - 0.3 && y > -0.3 && y < HIGH + 0.3
     s.indoors = within
     if within { h.draw_room(mut a, mut r, mut crowd, me, night) }
+    if within { h.draw_morning(mut a, mut r) }
+    if house < 90.0 { h.draw_neighbor(mut a, mut r, world, mut crowd, me) }
     if within || house < 45.0 { h.draw_album(mut a, mut r, within, s.stamps) }
     // From the street: warm windows, with the tree in them.
     if !within && h.step >= STANDING && house < 130.0 {
@@ -90,9 +92,13 @@ pub fn Home.draw(mut h: Home, mut s: quests.Stage, mut r: engine.Renderer, world
         i.shell.send(mut r)
         i.furniture.send(mut r)
         i.door.send(mut r)
+        i.dressing.send(mut r)
+        i.settled.send(mut r)
+        i.foot.send(mut r)
     }
+    for k in mut a.morning { k.send(mut r) }
+    a.shovel.send(mut r)
     h.models = .Some(move a)
-    let _ = world
 }
 
 fn Home.draw_stand(mut h: Home, mut a: Models, s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32, away: f32) {
@@ -208,7 +214,8 @@ fn Home.draw_carried(mut h: Home, mut a: Models, s: quests.Stage, mut r: engine.
 
 fn Home.draw_room(mut h: Home, mut a: Models, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32) needs { engine.Host } {
     if a.inside.len() == 0 {
-        a.inside.push(Inside { shell: quests.Thing.new(mut r, a.room, shell_mesh(), 9.0, 40.0), furniture: quests.Thing.new(mut r, a.stuff, furniture_mesh(), 9.0, 40.0), door: quests.Thing.new(mut r, a.stuff, door_mesh(), 3.0, 40.0) })
+        a.inside.push(Inside { shell: quests.Thing.new(mut r, a.room, shell_mesh(), 9.0, 40.0), furniture: quests.Thing.new(mut r, a.stuff, furniture_mesh(), 9.0, 40.0), door: quests.Thing.new(mut r, a.stuff, door_mesh(), 3.0, 40.0)
+            dressing: quests.Thing.new(mut r, a.room, dressing_mesh(), 9.0, 40.0), settled: quests.Thing.new(mut r, a.stuff, settled_mesh(), 9.0, 40.0), foot: quests.Thing.new(mut r, a.stuff, foot_mesh(), 4.0, 40.0) })
     }
     let t = h.time
     let here = HOUSE.world(places.ZERO)
@@ -217,6 +224,11 @@ fn Home.draw_room(mut h: Home, mut a: Models, mut r: engine.Renderer, mut crowd:
     for i in mut a.inside {
         i.shell.put(here, HOUSE.turn(0.0), 1.0, places.WHITE)
         i.furniture.put(here, HOUSE.turn(0.0), 1.0, places.WHITE)
+        if h.lived_in {
+            i.dressing.put(here, HOUSE.turn(0.0), 1.0, places.WHITE)
+            i.settled.put(here, HOUSE.turn(0.0), 1.0, places.WHITE)
+        }
+        if h.lived_in || h.step >= CARRYING { i.foot.put(here, HOUSE.turn(0.0), 1.0, places.WHITE) }
         // The door stands open while they come in.
         let open = if h.eve > 0.0 { std.f32.smoothstep(EVE_ROOM + 1.0, EVE_ROOM + 1.9, h.eve) * (1.0 - std.f32.smoothstep(23.6, 24.8, h.eve)) } else { 0.0 }
         i.door.put(HOUSE.world(v3(-0.61, 0.0, -0.17)), HOUSE.turn(open * 1.45), 1.0, places.WHITE)
@@ -247,10 +259,12 @@ fn Home.draw_room(mut h: Home, mut a: Models, mut r: engine.Renderer, mut crowd:
     let (s, c) = std.f32.sin_cos(HOUSE.yaw)
     let (_, z) = HOUSE.local(me.cam.x, me.cam.z)
     r.wall = math.Vec4.new(-s, 0.0, -c, -(z + 0.16))
+    let warm = if h.lived_in { 1.0f32 } else { 0.0 }
     r.room = v3(0.040, 0.029, 0.020).scale(k).lerp(v3(0.36, 0.37, 0.40), 0.55 * (1.0 - night)).add(v3(0.012, 0.007, 0.003).scale(lit * k))
     let flick = 1.0 + 0.10 * std.f32.sin(t * 9.1) + 0.07 * std.f32.sin(t * 23.7) + 0.06 * std.f32.sin(t * 5.3)
-    for (p, reach, color) in [(LAMPS[0].add(v3(0.12, 0.02, 0.10)), 5.2f32, v3(1.55, 0.98, 0.52)), (LAMPS[1].add(v3(-0.10, 0.02, -0.08)), 4.6, v3(1.25, 0.78, 0.40)), (v3(X1 - 0.62, 0.42, FIRE_Z), 4.6, v3(1.75, 0.68, 0.18).scale(flick))
-        (v3(TREE_X - 0.75, 1.25, TREE_Z - 0.75), 3.8, v3(0.85, 0.52, 0.26).scale(lit)), (v3((X0 + X1) * 0.5, 2.75, -3.6), 6.5, v3(0.62, 0.42, 0.25))] {
+    for (p, reach, color) in [(LAMPS[0].add(v3(0.12, 0.02, 0.10)), 5.2f32, v3(1.55, 0.98, 0.52).scale(warm)), (LAMPS[1].add(v3(-0.10, 0.02, -0.08)), 4.6, v3(1.25, 0.78, 0.40).scale(warm)), (v3(X1 - 0.62, 0.42, FIRE_Z), 4.6, v3(1.75, 0.68, 0.18).scale(flick * warm))
+        (LAMP_FLOOR.add(v3(-0.05, 0.12, 0.05)), 3.6, v3(1.0, 0.62, 0.32).scale(1.0 - warm)),
+        (v3(TREE_X - 0.75, 1.25, TREE_Z - 0.75), 3.8, v3(0.85, 0.52, 0.26).scale(lit)), (v3((X0 + X1) * 0.5, 2.75, -3.6), 6.5, v3(0.62, 0.42, 0.25).scale(std.f32.max(warm, 0.35 + 0.65 * night)))] {
         let at = HOUSE.world(p)
         r.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach, color: color.scale(k) })
     }

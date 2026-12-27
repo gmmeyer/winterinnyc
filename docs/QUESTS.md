@@ -28,6 +28,17 @@ Rules
 - Found by walking up to them, or from a small list; never forced, no nagging markers. Progress is kept in the browser.
 - All playable by touch on the phone tier, with smaller crowds.
 
+## The first morning (asked for by the user; done, `home_story.blood`)
+
+- The game begins at home, not on the street: one has just moved into the parlor on W 78th, it snowed all night, and there's a letter from
+  Lorraine, who had the room for fifty winters and filled an album in each by saying yes to people. The album and the ornament box are the
+  player's now, and there's no tree: see Luc, on Broadway. That is the only pointer, and ignoring it is fine.
+- Nothing in the room is required: the window, the empty window, the kettle, the box marked Kitchen, a line each. A coat, and out.
+  About a minute and a half with everything, twenty seconds in a hurry, skippable at any point.
+- Out on the stoop: the light up the street, the quiet (traffic comes back over a minute), a neighbor shoveling, the bike, the title.
+- Everybody sees it once. Whoever has progress keeps it, and wakes in a room that's lived in; the letter was written before either of them.
+- When Christmas Eve is over Lorraine's card lies by the album, and answers the letter. Both can be read again any time.
+
 ## Ornaments and Christmas Eve (agreed; done)
 
 - Every finished quest gives one ornament of its own for the player's tree at home: the market a wooden star's twin, skating a

@@ -8,6 +8,8 @@ export type Spot = { name: string; x: number; z: number; yaw: number; pitch?: nu
 const facing = (name: string, x: number, z: number, tx: number, tz: number): Spot =>
   ({ name, x, z, yaw: Math.round(Math.atan2(x - tx, z - tz) * 180 / Math.PI) })
 export const PLACES: Spot[] = [
+  // (The foot of the stoop on W 78th St: home.blood's HOUSE.)
+  { name: 'Home', x: 653.05, z: -2675.93, yaw: -29.2 },
   { name: 'Times Square', x: 13, z: -67, yaw: 160 },
   { name: 'Rockefeller Center', x: 634, z: -51, yaw: 61, pitch: 7 },
   { name: 'Bryant Park', x: 186.35, z: 492.18, yaw: -62.9 },

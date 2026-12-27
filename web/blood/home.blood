@@ -6,6 +6,7 @@
 ///     home_things.blood  the firs, the stand, the ornaments
 ///     home_room.blood    the parlor, and its floor and walls
 ///     home_folk.blood    the seller and the guests: how they stand and walk, what's said
+///     home_story.blood   the first morning: how the game begins
 ///     home_stage.blood   drawing it all, and Christmas Eve's pictures
 namespace home
 
@@ -69,8 +70,8 @@ fn earned(k: u64, n: [u32]) -> bool {
 }
 
 struct Models { firs: Vec<Vec<quests.Thing>>, strings: Vec<Vec<quests.Thing>>, fir: engine.Material, room: engine.Material, stuff: engine.Material
-    stand: quests.Thing, cross: quests.Thing, needle: quests.Thing, dot: quests.Thing, ornaments: Vec<quests.Thing>, window: quests.Thing, inside: Vec<Inside>, keeps: Vec<Keeps>, phone: bool }
-struct Inside { shell: quests.Thing, furniture: quests.Thing, door: quests.Thing }
+    stand: quests.Thing, cross: quests.Thing, needle: quests.Thing, dot: quests.Thing, ornaments: Vec<quests.Thing>, window: quests.Thing, inside: Vec<Inside>, keeps: Vec<Keeps>, morning: Vec<Morning>, shovel: quests.Thing, phone: bool }
+struct Inside { shell: quests.Thing, furniture: quests.Thing, door: quests.Thing, dressing: quests.Thing, settled: quests.Thing, foot: quests.Thing }
 @derive(Copy)
 struct Sounds { on: bool = false, net: u32 = 0, rustle: u32 = 0, coins: u32 = 0, door: u32 = 0, click: u32 = 0, hang: u32 = 0, bells: u32 = 0, fire: u32 = 0, knock: u32 = 0 }
 @derive(Copy)
@@ -105,6 +106,11 @@ pub struct Home {
     pub inside: bool
     going: u32
     dark: f32
+    /// Somebody has settled in here; what the solid was built for; and the radiator.
+    lived_in: bool
+    built_so: bool
+    steam: quests.Heard
+    story: Story
     /// Christmas Eve: seconds into it (-1: not now); guests are here; whether the camera is still ours.
     eve: f32
     guests: bool
@@ -131,7 +137,7 @@ pub struct Home {
 pub fn Home.new() -> Home {
     let none = Held { at: math.Vec3.ZERO, turn: math.Quat.IDENTITY }
     Home { step: LOOKING, tree: 0, held: SHOULDER, lies: (0.0, 0.0, 0.0, 0.0), hung: [0; 15], earned: [false; 6], told: 0, eves: 0, seller: Seller {}, showing: NOTHING, rising: -1.0, stringing: -1.0
-        item: NOTHING, hanging: 9.0, spot: (0.5, 0.0), seen: NOTHING, inside: false, going: 0, dark: 0.0, eve: -1.0, guests: false, film: false, hush: 0.0, carrying: false, models: .None, sounds: Sounds {}, flakes: [false; 8], fire_voice: 0
+        item: NOTHING, hanging: 9.0, spot: (0.5, 0.0), seen: NOTHING, inside: false, going: 0, dark: 0.0, lived_in: true, built_so: true, steam: quests.Heard {}, story: Story {}, eve: -1.0, guests: false, film: false, hush: 0.0, carrying: false, models: .None, sounds: Sounds {}, flakes: [false; 8], fire_voice: 0
         ground: [], needles: [], next: 0, was: none, last: none, kind: 99, blend: 1.0, look: 0, time: 0.0, clock: 0.0 }
 }
 pub fn Home.card() -> quests.Card {
@@ -182,10 +188,13 @@ pub fn Home.load(mut h: Home, mut s: quests.Stage, n: [u32]) {
         if n[10] == 1 && h.step == CARRYING { s.active = quests.HOME }
     }
     h.read(s)
+    h.story.seen = s.kept("story").len() > 0
+    h.lived_in = h.at_home()
     // `&eve` in the address: everything done and hung, to see how it ends.
     if s.kept("eve").len() > 0 {
         h.step = LIT
         h.tree = 4
+        h.lived_in = true
         let spots: [(f32, f32); 15] = [(0.66, -1.85), (0.46, -1.50), (0.54, -2.15), (0.40, -2.02), (0.72, -2.40), (0.50, -2.70), (0.36, -2.55), (0.58, -1.05), (0.31, -1.62), (0.81, -1.95), (0.38, -0.95), (0.27, -2.20), (0.63, -2.95), (0.28, -2.95), (0.40, 0.0)]
         for k in 0..THINGS {
             if k < KEEPSAKES { h.earned[k] = true }
@@ -243,8 +252,12 @@ pub fn Home.update(mut h: Home, mut s: quests.Stage, mut me: player.Player, worl
     let stand = quests.away(me, STAND.x, STAND.z)
     let house = quests.away(me, HOUSE.x, HOUSE.z)
     // Taken somewhere else by the page.
-    if h.inside && house > 14.0 { h.out(mut s) }
-    h.dim(mut s, mut me)
+    if h.inside && house > 14.0 {
+        h.out(mut s)
+        if h.story.on { h.drop_story(mut s) }
+    }
+    h.dim(mut s, mut me, world)
+    h.neighbor(mut s, me)
     if (stand < 90.0 || house < 60.0 || on) && !h.sounds.on {
         h.sounds = Sounds { on: true, net: s.sound("home_net"), rustle: s.sound("home_rustle"), coins: s.sound("market_coins"), door: s.sound("home_door"), click: s.sound("home_click"), hang: s.sound("home_hang")
             bells: s.sound("home_bells"), fire: s.sound("home_fire"), knock: s.sound("home_knock") }
@@ -266,7 +279,7 @@ pub fn Home.update(mut h: Home, mut s: quests.Stage, mut me: player.Player, worl
         h.held = DOWN
         h.find(mut s, me)
     }
-    if h.inside { h.in_parlor(mut s, mut me, on) } else if house < 8.0 { h.at_door(mut s, me, on, stand) }
+    if h.inside { h.in_parlor(mut s, mut me, on, world) } else if house < 8.0 { h.at_door(mut s, me, on, stand) }
     if h.rising >= 0.0 { h.rising += s.dt }
     h.hanging += s.dt
     h.hold(mut me)
@@ -274,22 +287,25 @@ pub fn Home.update(mut h: Home, mut s: quests.Stage, mut me: player.Player, worl
 }
 
 /// The eyes close going through a door, and open on the other side.
-fn Home.dim(mut h: Home, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+fn Home.dim(mut h: Home, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
     let was = h.dark
     h.dark = std.f32.clamp(h.dark + (if h.going != 0 { s.dt } else { -s.dt }) / 0.42, 0.0, 1.0)
     if h.dark > 0.0 || was > 0.0 { s.dark = std.f32.smoothstep(0.0, 1.0, h.dark) }
     if h.going == 0 || h.dark < 1.0 { return }
+    if h.going == 2 && !h.street_there(mut s, me, world) { return }
     if h.going == 1 {
         h.inside = true
         set(mut me, v3(0.02, 0.0, -1.0), -0.98)
         me.pitch = -0.06
         if h.step == CARRYING { h.held = SHOULDER }
         h.read(s)
+        h.lived_in = h.at_home()
         h.fire_voice = 0
     } else {
         h.out(mut s)
         set(mut me, v3(0.0, 0.0, 0.62), 3.14159)
         me.pitch = -0.05
+        if h.story.on { h.step_out(mut s, mut me, world) }
     }
     h.going = 0
 }
@@ -304,6 +320,7 @@ fn Home.out(mut h: Home, mut s: quests.Stage) needs { engine.Host } {
     }
     if h.fire_voice != 0 { engine.Host.sound_stop(h.fire_voice, 0.5) }
     h.fire_voice = 0
+    h.steam.stop(0.5)
 }
 /// Puts the player in the house's space, looking a way (0: into the house, positive left).
 fn set(mut me: player.Player, at: math.Vec3, yaw: f32) {
@@ -377,7 +394,9 @@ fn Home.at_stand(mut h: Home, mut s: quests.Stage, me: player.Player, on: bool) 
                 if h.step == CARRYING { s.say("Luc", "Your tree? It's all right. A lady with a sled found it lying in the snow, and brought it back to me.") }
                 else if h.step >= STANDING { s.say("Luc", "How does she drink, your tree? A liter a day, the first days. Don't let the bowl run dry.") }
                 else {
-                    s.say("Luc", "Bonsoir! You smell that? That's a hillside in Quebec. It came down with me in the truck.")
+                    let hello = if s.clock < 17.0 && s.clock > 4.0 { "Bonjour" } else { "Bonsoir" }
+                    s.say("Luc", "$hello! You smell that? That's a hillside in Quebec. It came down with me in the truck.")
+                    if h.story.seen { s.say("Luc", "For the front window, on 78th? Ha! Then I know the window. Thirty years I sold her its tree.") }
                     s.say("Luc", "Walk around, take your time. Stop by one you like, and I'll turn it for you.")
                 }
             }
@@ -494,6 +513,8 @@ fn Home.at_door(mut h: Home, mut s: quests.Stage, me: player.Player, on: bool, s
     if h.going != 0 || me.on_bike || me.y < HOUSE.y.to_f64() - 0.4 { return }
     let (x, z) = HOUSE.local(me.x, me.z)
     if std.f32.abs(x) > 1.0 || z < 0.0 || z > 1.5 { return }
+    // (Not in the first look at the street.)
+    if h.story.out < 12.0 && faces(me, v3(x, 0.0, z), v3(0.0, 0.0, -1.0)) < 0.2 { return }
     let with = on && h.step == CARRYING && (h.held == SHOULDER || h.held == BIKE && quests.away(me, me.ride.x, me.ride.z) < 16.0 || h.held == DOWN && quests.away(me, h.lies.0, h.lies.2) < 14.0)
     if s.prompt(if with { "Carry the tree in" } else if on && h.step == CARRYING { "Go in without the tree" } else { "Go in, you're home" }) {
         if with { h.held = SHOULDER }
@@ -503,27 +524,38 @@ fn Home.at_door(mut h: Home, mut s: quests.Stage, me: player.Player, on: bool, s
     let _ = stand
 }
 
-fn Home.in_parlor(mut h: Home, mut s: quests.Stage, mut me: player.Player, on: bool) needs { engine.Host } {
+fn Home.in_parlor(mut h: Home, mut s: quests.Stage, mut me: player.Player, on: bool, world: engine.World) needs { engine.Host } {
     let (x, z) = HOUSE.local(me.x, me.z)
     let here = v3(x, 0.0, z)
     let tree = v3(TREE_X, 0.0, TREE_Z)
-    if h.fire_voice == 0 && h.sounds.fire != 0 { h.fire_voice = engine.Host.sound_play(h.sounds.fire, 0.01, 1.0, 0.0, 1) }
+    if h.fire_voice == 0 && h.sounds.fire != 0 && h.lived_in { h.fire_voice = engine.Host.sound_play(h.sounds.fire, 0.01, 1.0, 0.0, 1) }
     if h.fire_voice != 0 {
         let d = here.distance(v3(X1 - 0.5, 0.0, FIRE_Z))
         engine.Host.sound_set(h.fire_voice, (0.34 / (1.0 + d * d * 0.18)) * (1.0 - s.dark), 1.0, 0.0)
     }
+    if h.story.sounds.radiator == 0 { h.story.sounds.radiator = engine.Host.sound_load("audio/story_radiator.m4a") }
+    let pipe = HOUSE.world(v3(X1, 0.0, RADIATOR_Z))
+    h.steam.keep(s, h.story.sounds.radiator, if h.eve >= 0.0 { 0.04 } else { 0.20 }, pipe.x.to_f64(), pipe.z.to_f64(), 4.0, true)
+    if h.story.on && h.morning(mut s, me, world, here) { return }
     h.string_up(mut s, mut me)
     if h.eve >= 0.0 || h.stringing >= 0.0 || h.going != 0 || h.rising >= 0.0 && h.rising < 2.6 { return }
     // Out again.
-    if x < 1.0 && x > -0.9 && z > -1.35 && faces(me, here, v3(0.0, 0.0, 0.2)) > 0.55 {
+    if x_by_door(here) && faces(me, here, v3(0.0, 0.0, 0.2)) > 0.55 {
         if s.prompt("Go out") {
             h.going = 2
+            h.leave_story(mut s, false)
             let _ = s.play_here(h.sounds.door, 0.7, 0.96)
         }
         return
     }
     if (h.step != CARRYING || h.held != SHOULDER) && h.item == NOTHING { h.by_album(mut s, me, here) }
     let by_tree = here.distance(tree)
+    let by_box = here.distance(v3(BOX_X, 0.0, BOX_Z)) < 1.35 && faces(me, here, v3(BOX_X, 0.0, BOX_Z)) > 0.6
+    // (Nothing else, that first morning, but a look at what's in the box.)
+    if h.story.on {
+        if by_box && s.quiet() && s.prompt("Look in the box") { s.say("", h.inventory()) }
+        return
+    }
     if h.step == CARRYING {
         if h.held == SHOULDER && on && by_tree < 2.6 && s.prompt("Stand the tree up") {
             h.step = STANDING
@@ -533,7 +565,6 @@ fn Home.in_parlor(mut h: Home, mut s: quests.Stage, mut me: player.Player, on: b
         }
         return
     }
-    let by_box = here.distance(v3(BOX_X, 0.0, BOX_Z)) < 1.35 && faces(me, here, v3(BOX_X, 0.0, BOX_Z)) > 0.6
     if h.step < STANDING {
         if by_box && s.quiet() && s.prompt("Look in the box") { s.say("", h.inventory()) }
         return
@@ -599,8 +630,10 @@ fn Home.inventory(h: Home) -> str {
         n += 1
         last = k
     } }
+    if n == 0 && h.step >= STANDING { return "Tissue paper, and room for whatever the city gives you." }
     if n == 0 { return "Nine glass baubles in tissue paper, and room for whatever the city gives you. No tree yet." }
     if n == 1 { return "Glass baubles in tissue paper, and a ${keepsake(last).name}. They're waiting for a tree." }
+    if h.step >= STANDING { return "Tissue paper, mostly. What was in it is on the tree." }
     "Glass baubles in tissue paper, and $n things to remember the city by. They're waiting for a tree."
 }
 /// The next thing in the box: keepsakes first.
@@ -750,6 +783,10 @@ pub fn Home.near(h: Home, x: f64, z: f64, mut things: Vec<player.Obstacle>) {
         }
         return
     }
+    if h.story.there {
+        let p = HOUSE.world(DIGS)
+        things.push(player.Obstacle { x: p.x.to_f64(), z: p.z.to_f64(), half_x: 0.28, half_z: 0.28, yaw: HOUSE.yaw })
+    }
     if h.ground.len() == 0 || std.f64.hypot(x - STAND.x, z - STAND.z) > 24.0 { return }
     let put = [(HUT_X, -0.15f32, 1.0f32, 0.85f32), (DRUM_X, DRUM_Z, 0.42, 0.42), (-3.3, -0.55, 4.1, 0.35), (3.75, 0.1, 0.17, 0.17)]
     for (x, z, hx, hz) in put {
@@ -766,9 +803,13 @@ pub fn Home.near(h: Home, x: f64, z: f64, mut things: Vec<player.Obstacle>) {
 fn Home.gone(h: Home, k: u64) -> bool { h.step >= CARRYING && k == h.tree }
 
 /// The parlor's floor and walls are there while one is in it.
-pub fn Home.build(h: Home, mut world: engine.World) {
+pub fn Home.build(mut h: Home, mut world: engine.World) {
     let there = world.has_solid(SOLID)
-    if h.inside && !there { world.solids.push(room_solid()) }
+    if h.inside && (!there || h.built_so != h.lived_in) {
+        if there { world.solids.retain { s => s.id != SOLID } }
+        world.solids.push(room_solid(h.lived_in))
+        h.built_so = h.lived_in
+    }
     if !h.inside && there { world.solids.retain { s => s.id != SOLID } }
 }
 

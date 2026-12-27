@@ -67,6 +67,10 @@ pub struct Stage {
     /// out on it, so unlike `room` the city is there, muffled).
     pub eve: f32
     pub indoors: bool
+    /// A hush over the streets, 0..1 (few cars, no horns), without Christmas Eve's weather; ask every frame. And the page says all of the
+    /// city that was asked for has come, once.
+    pub calm: f32 = 0.0
+    pub city: bool = false
     /// Which way (ahead and to the right, -1..1, keys or stick) and whether in a hurry (Shift, Run).
     pub ahead: f32
     pub aside: f32
@@ -120,7 +124,7 @@ pub struct Stage {
     snowing: f32
 }
 pub fn Stage.new() -> Stage {
-    Stage { keeps: 0, today: 0, read: false, stamps: 0, active: NONE, time: 0.0, dt: 0.0, riding: false, using: false, ahead: 0.0, aside: 0.0, hurry: false, alone: false, eve: 0.0, indoors: false, use_key: false, duck_ask: false, ducked: false, duck_for: 0.0, duck_shown: false, aimed: -1.0, aim_shown: -1, pressed: false, used: false, ask: "", ask_use: "", shown: "", shown_use: "", goal: "", goal_shown: ""
+    Stage { calm: 0.0, city: false, keeps: 0, today: 0, read: false, stamps: 0, active: NONE, time: 0.0, dt: 0.0, riding: false, using: false, ahead: 0.0, aside: 0.0, hurry: false, alone: false, eve: 0.0, indoors: false, use_key: false, duck_ask: false, ducked: false, duck_for: 0.0, duck_shown: false, aimed: -1.0, aim_shown: -1, pressed: false, used: false, ask: "", ask_use: "", shown: "", shown_use: "", goal: "", goal_shown: ""
         hide_goal: false, lines: [], left: 0.0, told: false, fresh: false, moving: false, shot: Shot { x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, shot_for: 0.0, shot_k: 0.0, saved: [], ear: engine.Camera {}, room: .None, dark: 0.0, hour: .None, cue: .None, clock: 12.0, listed: false, hour_to: -1.0, snowing: 0.0 }
 }
 
@@ -375,10 +379,21 @@ pub fn Quests.kept(mut q: Quests, data: [u8]) {
     q.album.load(mut q.stage, was.view_of(), strolls.view_of())
 }
 
+/// The first morning, again: whatever is on is left, and nothing is lost by it.
+fn Quests.from_the_beginning(mut q: Quests, mut me: player.Player) needs { engine.Host } {
+    if q.home.inside {
+        q.home.out(mut q.stage)
+        home.set(mut me, home.v3(0.0, -1.3, 4.2), 3.14159)
+    }
+    if q.stage.active != NONE { q.leave(q.stage.active, mut me) }
+    q.home.begin_story(mut q.stage, mut me)
+}
+
 /// Before the player moves: E and Q go to whoever has asked for them.
 pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Player, world: engine.World, places: places.Places, hour: f32, dt: f32) needs { engine.Host } {
     q.stage.dt = dt
     q.stage.clock = hour
+    q.stage.calm = 0.0
     q.stage.time += dt.to_f64()
     q.stage.riding = me.on_bike
     q.stage.ear = me.cam
@@ -402,10 +417,14 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     let active = q.stage.active
     for s in input.settings {
         if s.code == 6 { q.leave(s.x.to_u64(), mut me) }
+        if s.code == 8 { q.from_the_beginning(mut me) }
+        if s.code == 9 { q.home.wake() }
+        if s.code == 10 { q.stage.city = true }
         if s.code == 7 { q.stage.today = s.x.to_u32() }
         if s.code == 20 { q.stage.cue = .Some((s.x, s.y)) }
     }
-    if input.hit('X') && active != NONE { q.leave(active, mut me) }
+    if input.hit('X') && q.home.story.on && q.home.story.awake { q.home.leave_story(mut q.stage, true) }
+    else if input.hit('X') && active != NONE { q.leave(active, mut me) }
     // A line per quest.
     q.market.update(mut q.stage, mut me, world, places)
     q.skating.update(mut q.stage, mut me, world)
@@ -439,7 +458,7 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     }
 }
 /// After the player has moved: is it worth a stamp? (album.blood)
-pub fn Quests.notice(mut q: Quests, me: player.Player, world: engine.World, mut crowd: people.People, cars: traffic.Traffic, move f: album.Seen) needs { engine.Host } {
+pub fn Quests.notice(mut q: Quests, mut me: player.Player, world: engine.World, mut crowd: people.People, cars: traffic.Traffic, move f: album.Seen) needs { engine.Host } {
     f.cocoa = q.market.cocoa > 0.0 || q.snowballs.cocoa > 0.0
     f.fell = q.skating.skater.down >= 0.0
     f.hit = q.snowballs.got
@@ -447,6 +466,9 @@ pub fn Quests.notice(mut q: Quests, me: player.Player, world: engine.World, mut 
     q.snowballs.got = false
     q.snowballs.rang = false
     f.parlor = q.home.inside
+    f.asleep = q.home.story.on
+    me.undressed = q.home.story.on && !q.home.story.coat
+    me.unseen = q.home.story.on && q.home.story.film
     f.window = f.parlor && q.home.at_window(me)
     q.album.update(mut q.stage, me, world, mut crowd, cars, f)
 }
@@ -517,7 +539,7 @@ fn Stage.ducking(mut s: Stage, input: engine.Input) {
     s.duck_ask = false
 }
 /// What quests build: floors and walls of rooms (after update).
-pub fn Quests.build(q: Quests, mut world: engine.World) { q.home.build(mut world) }
+pub fn Quests.build(mut q: Quests, mut world: engine.World) { q.home.build(mut world) }
 
 /// Tells the page what changed.
 fn Stage.tell(mut s: Stage) needs { engine.Host } {

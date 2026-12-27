@@ -107,7 +107,10 @@ async function start() {
   const { makePage } = await import('./ui')
   // Pictures from tools (tools/shot.mjs) want the city alone; ?hud or ?cover to see the page in them.
   const tool = navigator.webdriver && !params.has('cover')
-  const ui = makePage(canvas, { base, tier, prefs, sound, settled, skip: params.has('go') || tool, bare: tool && !params.has('hud'),
+  // The first morning (blood/home_story.blood): everybody once, unless the address asks for something else; ?story asks for it.
+  const elsewhere = ['at', 'eve', 'go', 'time', 'weather', 'bike', 'still', 'fly', 'walk', 'fov'].some(k => params.has(k))
+  const story = params.has('story') || !elsewhere && !tool && !/(^|;)story:/.test(savedQuests())
+  const ui = makePage(canvas, { base, tier, prefs, sound, settled, story, skip: params.has('go') || tool, bare: tool && !params.has('hud'),
     send: (kind, code, x, y) => e?.game_input(game, kind, code, x, y) })
   const page = (line: string) => ui.show(line)
 
@@ -124,7 +127,8 @@ async function start() {
   const [w, h] = size()
   // Start: ?at=x,y,z,yaw,pitch looks from there (flying; with &walk, on foot); otherwise on foot at Fifth Avenue. ?bike starts riding; with &fly, F flies about. ?time=14.5 ?weather=snow
   const at = (params.get('at') ?? '').split(',').map(Number)
-  const kept = takePlace()
+  // (Taken anyway, or it would wait for the reload after this.)
+  const before = takePlace(), kept = story ? undefined : before
   const options = new Float32Array([tier, scale, w, h, at.length > 2 ? params.has('walk') ? 2 : 1 : 0, ...[0, 1, 2, 3, 4].map(k => at[k] || 0),
     kept?.hour ?? Number(params.get('time') ?? 14.6), kept?.weather ?? ['clear', 'flurries', 'snow', 'storm'].indexOf(params.get('weather') ?? 'flurries'),
     params.has('still') ? 1 : 0, params.has('bike') ? 1 : 0, Number(params.get('fov') ?? 0), params.has('fly') ? 1 : 0])
@@ -137,8 +141,9 @@ async function start() {
   // Back where we were before the reload that changed the quality.
   e.game_input(game, 8, 5, prefs.sens, 0)
   if (kept) { e.game_input(game, 8, 3, kept.x, kept.z); e.game_input(game, 8, 4, kept.yaw, 0) }
+  if (story) e.game_input(game, 8, 8, 0, 0)
 
-  let last = performance.now(), busy = 0, shown = false
+  let last = performance.now(), busy = 0, shown = false, allHere = false
   const stats = { fps: 0, cpu: 0 }
   const report = () => ({ fps: stats.fps, cpu: stats.cpu, draws: gpu.draws, triangles: Math.round(gpu.triangles), gpuMB: gpu.bytes >> 20,
     wasmMB: memory().byteLength >> 20, passes: Object.fromEntries([...gpu.times].map(([k, v]) => [k, +v.toFixed(2)])) })
@@ -164,7 +169,9 @@ async function start() {
     }
     busy += performance.now() - t0
     if (++frames % 30 === 0) { stats.fps = Math.round(1 / Math.max(dt, 1e-3)); stats.cpu = +(busy / 30).toFixed(2); busy = 0; if (params.has('perf')) ui.stats(report()) }
-    if (!shown && settled()) { shown = true; ui.ready() }
+    // Everything asked for has come. (One can wake up in the parlor before that; its door waits.)
+    if (!allHere && settled()) { allHere = true; e.game_input(game, 8, 10, 0, 0) }
+    if (!shown && (allHere || story && ui.room() && frames > 5 && !gpu.waiting)) { shown = true; ui.ready() }
   }
   requestAnimationFrame(frame)
 }

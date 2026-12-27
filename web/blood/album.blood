@@ -80,6 +80,8 @@ pub struct Seen {
     pub parlor: bool = false
     pub window: bool = false
     pub away: bool = false
+    /// The first morning, before one is out of the door: nothing counts yet (home_story.blood).
+    pub asleep: bool = false
 }
 
 /// Uptown along the avenues, and across town to the east.
@@ -208,6 +210,10 @@ pub fn Album.update(mut a: Album, mut s: quests.Stage, me: player.Player, world:
     let dt = s.dt
     if s.today != 0 { a.today = s.today }
     if !a.told { a.tell(mut s) }
+    if f.asleep {
+        s.read = false
+        return
+    }
     // A quest has written something down: is it finished?
     if a.keeps != s.keeps {
         for k in 0..QUESTS.len() { if a.days[k] == 0 && finished(k, s.kept(QUESTS[k]).view_of()) { a.earn(mut s, k) } }

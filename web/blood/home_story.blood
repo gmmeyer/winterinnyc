@@ -1,0 +1,528 @@
+/// The first morning: how the game begins. One wakes in the parlor among moving boxes; there's a letter on the table from Lorraine, who
+/// had the place for fifty years. Read it or don't, put a coat on, and go out onto the stoop into the first big snow. Seen once
+/// (`story:1,1`), and again when asked for (the settings' "Start from the beginning"; `?story`). Nothing of anybody's progress is touched:
+/// whoever has something on the tree, or earned for it, wakes in a room that's lived in.
+///
+///     Home.begin_story   lies down; dark until the page says the visitor is there (`Home.wake`)
+///     Home.morning       its rules, every frame in the room
+///     Home.step_out      through the door, once the street is there
+///     Home.neighbor      somebody shoveling, on the first way out
+///
+/// The page hears `story=room` (there's something to wake up to), `story=up`, `story=out` and `story=`; the words of the letter and of
+/// Lorraine's card at the end are in host/letter.ts.
+namespace home
+
+const WAKE: f32 = 8.4
+const GLOW: f32 = 0.35
+/// The bed: a mattress on the floor, its pillow by the hearth. And what one moved in with.
+const BED: math.Vec3 = math.Vec3 { x: 2.95, y: 0.0, z: -4.52 }
+const LAMP_FLOOR: math.Vec3 = math.Vec3 { x: 3.62, y: 0.30, z: -3.78 }
+const KETTLE: math.Vec3 = math.Vec3 { x: 4.50, y: 0.0, z: -3.10 }
+const KITCHEN: math.Vec3 = math.Vec3 { x: 1.62, y: 0.0, z: -6.05 }
+const BOOKS: math.Vec3 = math.Vec3 { x: -0.70, y: 0.0, z: -2.62 }
+/// The hook with one's own things on it.
+const HOOK: math.Vec3 = math.Vec3 { x: -0.94, y: 1.70, z: -1.20 }
+const MOVED: [[f32; 5]; 4] = [
+    [BED.x - 0.96, BED.z - 0.48, BED.x + 0.96, BED.z + 0.48, 0.20], [KETTLE.x - 0.27, KETTLE.z - 0.24, KETTLE.x + 0.27, KETTLE.z + 0.24, 0.62]
+    [KITCHEN.x - 0.29, KITCHEN.z - 0.22, KITCHEN.x + 0.29, KITCHEN.z + 0.22, 0.42], [BOOKS.x - 0.26, BOOKS.z - 0.34, BOOKS.x + 0.26, BOOKS.z + 0.34, 1.0]
+]
+
+// Small things looked at, a bit each.
+const STREET: u32 = 1
+const BARE_ONE: u32 = 2
+const TEA: u32 = 4
+const LABEL: u32 = 8
+
+@derive(Copy)
+struct StorySounds { on: bool = false, radiator: u32 = 0, kettle: u32 = 0, letter: u32 = 0, coat: u32 = 0, shovel: u32 = 0 }
+@derive(Copy)
+struct Story {
+    /// In the room, on that morning. awake: the visitor is there. t: seconds since.
+    on: bool = false
+    awake: bool = false
+    t: f32 = 0.0
+    film: bool = false
+    /// Seconds since one began to get up: the eyes close, and open standing.
+    rise: f32 = 99.0
+    /// Seen before (what's saved), and how the page last heard of it.
+    seen: bool = false
+    told: u32 = 0
+    /// The coat is on; the letter has been read; the small things.
+    coat: bool = true
+    read: bool = false
+    did: u32 = 0
+    /// Going out, and how long the door has kept one waiting.
+    leaving: bool = false
+    stuck: f32 = 0.0
+    /// Seconds since one stepped out for the first time today (99: not today).
+    out: f32 = 99.0
+    /// The neighbor with the shovel: there, how long at it, greeted.
+    there: bool = false
+    dig: f32 = 0.0
+    met: bool = false
+    face: f32 = 0.0
+    sounds: StorySounds = StorySounds {}
+}
+
+/// Whether the parlor is lived in: a tree, something for it, or a paper snowflake. Decided as one comes in, not under one's eyes.
+fn Home.at_home(h: Home) -> bool {
+    if h.step >= STANDING || h.eves > 0 { return true }
+    for e in h.earned { if e { return true } }
+    for f in h.flakes { if f { return true } }
+    false
+}
+
+/// From the beginning. Whatever was on has been left by now.
+fn Home.begin_story(mut h: Home, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    h.read(s)
+    me.go(HOUSE.x, HOUSE.z)
+    me.placed = true
+    h.lived_in = h.at_home()
+    h.inside = true
+    h.going = 0
+    h.dark = 0.0
+    h.guests = false
+    h.eve = -1.0
+    h.item = NOTHING
+    h.fire_voice = 0
+    let seen = h.story.seen
+    let sounds = h.story.sounds
+    h.story = Story { on: true, film: true, coat: false, seen, sounds, there: true }
+    let at = if h.lived_in { v3(1.25, 0.0, -5.35) } else { v3(1.58, 0.0, -3.98) }
+    let letter = beside_book(0.36, -0.06)
+    set(mut me, at, facing(at, v3(letter.x, 0.0, letter.z)))
+    me.pitch = if h.lived_in { -0.62 } else { -0.48 }
+    s.hush()
+    s.hour = .Some(9.2)
+    s.dark = 1.0
+    s.shot_k = 1.0
+    h.lie(mut s, 0.0)
+}
+/// The visitor is there.
+fn Home.wake(mut h: Home) { if h.story.on { h.story.awake = true } }
+
+/// Lying down: the ceiling first, then the window with the snow going by.
+fn Home.lie(h: Home, mut s: quests.Stage, t: f32) {
+    let k = std.f32.smoothstep(2.9, 6.0, t)
+    let (from, up, to) = if h.lived_in { (v3(-0.42, 0.92, -4.95), v3(1.5, HIGH, -3.6), v3(2.55, 1.35, -0.6)) } else { (v3(3.42, 0.46, -4.55), v3(2.35, HIGH, -3.05), v3(2.42, 1.62, -0.3)) }
+    s.film(shot(from.add(v3(0.0, 0.10 * k, 0.0)), up.lerp(to, k), 0.98))
+}
+
+/// Tells the page how far it is, when that changes.
+fn Home.say_story(mut h: Home, now: u32) needs { engine.Host } {
+    if h.story.told == now { return }
+    h.story.told = now
+    engine.Host.page(match now { 1 => "story=room", 2 => "story=up", 3 => "story=out", _ => "story=" })
+}
+/// The house's own tile and its neighbors' are here: something to see from the window.
+fn room_ready(world: engine.World) -> bool {
+    for t in world.tiles { if t.lod == 0 && t.load != .Ready && t.away(HOUSE.x, HOUSE.z) < 45.0 { return false } }
+    true
+}
+
+/// Each frame of the story, before what the parlor offers. True while it keeps one from everything else.
+fn Home.morning(mut h: Home, mut s: quests.Stage, me: player.Player, world: engine.World, here: math.Vec3) -> bool needs { engine.Host } {
+    if !h.story.sounds.on {
+        h.story.sounds = StorySounds { on: true, radiator: engine.Host.sound_load("audio/story_radiator.m4a"), kettle: s.sound("story_kettle"), letter: s.sound("story_letter"), coat: s.sound("story_coat"), shovel: s.sound("errand_shovel") }
+    }
+    // (Harder while one lies looking at it.)
+    s.snow(std.f32.lerp(1.0, 0.5, std.f32.smoothstep(6.0, 16.0, h.story.t)))
+    s.calm = 1.0
+    s.hide_goal = true
+    if !h.story.awake {
+        s.dark = 1.0
+        h.lie(mut s, 0.0)
+        if room_ready(world) && h.models is .Some(a) && a.inside.len() > 0 { h.say_story(1) }
+        return true
+    }
+    let was = h.story.t
+    h.story.t += s.dt
+    let t = h.story.t
+    if h.story.film && h.story.rise > 90.0 && (t > WAKE || s.moving && t > 0.9) { h.story.rise = 0.0 }
+    let rise = h.story.rise
+    if rise < 90.0 { h.story.rise = std.f32.min(rise + s.dt, 80.0) }
+    let shut = if h.going != 0 { std.f32.smoothstep(0.0, 1.0, h.dark) } else { std.f32.max(1.0 - std.f32.smoothstep(0.5, 2.8, t), if rise < 0.35 { std.f32.smoothstep(0.0, 0.3, rise) } else { 1.0 - std.f32.smoothstep(0.4, 1.0, rise) }) }
+    // Snow light: the eyes make more of it in here than out in the street.
+    s.dark = std.f32.lerp(-GLOW, 1.0, shut)
+    if h.story.film && rise < 90.0 && rise >= 0.35 {
+        h.story.film = false
+        s.shot_k = 0.0
+        s.shot_for = 0.0
+    }
+    if h.story.film { h.lie(mut s, t) } else { h.say_story(2) }
+    if was < 2.0 && t >= 2.0 && !h.story.leaving { s.say("", if h.lived_in { "December, and home. It snowed all night: listen to how quiet it is." } else { "December. The first morning here. It snowed all night: listen to how quiet it is." }) }
+    if h.story.film || h.going != 0 { return true }
+    // The coat, from the hook, or on the way to the door.
+    if !h.story.coat {
+        let hook = here.distance(v3(X0 + 0.2, 0.0, HOOK.z)) < 1.25 && faces(me, here, v3(X0, 0.0, HOOK.z)) > 0.6
+        let door = x_by_door(here) && faces(me, here, v3(0.0, 0.0, 0.2)) > 0.55
+        if hook || door {
+            if s.prompt("Put on your coat, hat and scarf") {
+                h.story.coat = true
+                let _ = s.play_here(h.story.sounds.coat, 0.55, 1.0)
+            }
+            return true
+        }
+    }
+    let did = h.story.did
+    if did & STREET == 0 && looks_at(me, here, v3((WINDOWS[0].0 + WINDOWS[0].1) * 0.5, 0.0, Z1), 1.5) {
+        if s.prompt("Look out") { h.note(mut s, STREET, "Somebody has put a clean sheet over the whole street.") }
+        return true
+    }
+    if did & BARE_ONE == 0 && h.step < STANDING && looks_at(me, here, v3((WINDOWS[1].0 + WINDOWS[1].1) * 0.5, 0.0, Z1), 1.7) {
+        if s.prompt("Look at the empty window") { h.note(mut s, BARE_ONE, "High ceiling, good light, nothing in it. It seems to be waiting for something.") }
+        return true
+    }
+    if h.lived_in { return false }
+    if did & TEA == 0 && looks_at(me, here, KETTLE, 1.45) {
+        if s.prompt("Put the kettle on") {
+            let _ = s.play_here(h.story.sounds.kettle, 0.6, 1.0)
+            h.note(mut s, TEA, "The kettle was the first thing out of its box. Priorities.")
+        }
+        return true
+    }
+    if did & LABEL == 0 && looks_at(me, here, KITCHEN, 1.45) {
+        if s.prompt("Open the box marked Kitchen") {
+            let _ = s.play_here(h.sounds.rustle, 0.35, 0.8)
+            h.note(mut s, LABEL, "Books. So the pans are in the one marked Books.")
+        }
+        return true
+    }
+    false
+}
+fn looks_at(me: player.Player, here: math.Vec3, p: math.Vec3, reach: f32) -> bool {
+    let foot = v3(p.x, 0.0, p.z)
+    here.distance(foot) < reach && faces(me, here, foot) > 0.72
+}
+fn x_by_door(here: math.Vec3) -> bool { here.x < 1.0 && here.x > -0.9 && here.z > -1.35 }
+fn Home.note(mut h: Home, mut s: quests.Stage, bit: u32, line: str) {
+    h.story.did |= bit
+    s.hush()
+    s.say("", line)
+}
+
+/// Out: by the door, or by having had enough (X). The eyes stay shut until the street is there.
+fn Home.leave_story(mut h: Home, mut s: quests.Stage, skipped: bool) needs { engine.Host } {
+    if !h.story.on || h.story.leaving { return }
+    h.story.leaving = true
+    h.story.awake = true
+    h.story.t = std.f32.max(h.story.t, 3.0)
+    h.story.seen = true
+    s.keep("story", [1, 1])
+    if skipped {
+        s.hush()
+        h.going = 2
+    }
+}
+/// Taken elsewhere by the page (the list of places): up, dressed and gone.
+fn Home.drop_story(mut h: Home, mut s: quests.Stage) needs { engine.Host } {
+    s.hush()
+    s.keep("story", [1, 1])
+    s.dark = 0.0
+    h.story = Story { seen: true, told: h.story.told, sounds: h.story.sounds }
+    h.going = 0
+    h.say_story(0)
+}
+/// Whether the door may open yet. While it doesn't, it sticks.
+fn Home.street_there(mut h: Home, mut s: quests.Stage, me: player.Player, world: engine.World) -> bool {
+    if !h.story.on || s.city && world.awaiting(me.x, me.z) == 0 { return true }
+    let was = h.story.stuck
+    h.story.stuck += s.dt
+    if was < 0.7 && h.story.stuck >= 0.7 { s.say("", "The lock sticks. It always has. Give it a moment.") }
+    false
+}
+/// On the stoop, in the snow, the bike beside it.
+fn Home.step_out(mut h: Home, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    if h.story.stuck > 0.7 { s.hush() }
+    h.story.on = false
+    h.story.coat = true
+    h.story.out = 0.0
+    h.story.film = false
+    s.shot_k = 0.0
+    s.shot_for = 0.0
+    // Up the street, where the light is, rather than at the houses across it.
+    me.yaw = HOUSE.yaw + 2.2
+    me.body_yaw = me.yaw
+    let p = HOUSE.world(v3(BIKE_X, 0.0, BIKE_Z))
+    if world.floor_under(p.x.to_f64(), HOUSE.y + 0.3, p.z.to_f64(), 4.0) is .Some(f) {
+        me.ride = bike.Ride.at(p.x.to_f64(), f.y.to_f64(), p.z.to_f64(), HOUSE.yaw + BIKE_YAW)
+        me.ride.settle_now(world)
+        me.ride.lean = 0.09
+        me.ride_before = me.ride
+        me.shown_ride = me.ride
+        me.owned = true
+    }
+    h.say_story(3)
+}
+/// Where the bike is chained: by the foot of the stoop.
+const BIKE_X: f32 = 1.55
+const BIKE_Z: f32 = 4.0
+const BIKE_YAW: f32 = 1.5707963
+
+// ---- The street, that first time ----
+
+/// Where the neighbor is digging, in the house's space.
+const DIGS: math.Vec3 = math.Vec3 { x: -4.4, y: 0.0, z: 4.9 }
+const HEAVE: f32 = 1.9
+fn neighbor_look() -> people.Outfit { people.Outfit { coat: 0x7a5a2b, skin: 0xc58c66, cut: 2, hat: 3, scarf: true, seed: 0.31, scale: 0.96, width: 1.06 } }
+
+fn Home.neighbor(mut h: Home, mut s: quests.Stage, me: player.Player) needs { engine.Host } {
+    let q = h.story
+    if q.out < 90.0 {
+        h.story.out += s.dt
+        // The traffic and the horns come back by and by.
+        s.calm = 1.0 - std.f32.smoothstep(14.0, 60.0, q.out)
+        s.snow(0.5 * (1.0 - std.f32.smoothstep(30.0, 80.0, q.out)))
+        if q.out > 9.0 { h.say_story(0) }
+    }
+    if !q.there { return }
+    let at = HOUSE.world(DIGS)
+    let away = far_from(me, at)
+    if away > 70.0 && !h.inside {
+        h.story.there = false
+        return
+    }
+    let was = q.dig
+    // A rest between one shovelful and the next, and for somebody who stops to talk.
+    let talks = away < 3.4 && !h.inside
+    if !(talks && was % HEAVE > errands.SCOOP) { h.story.dig += s.dt }
+    if h.story.dig % HEAVE < was % HEAVE { let _ = s.play(q.sounds.shovel, if h.inside { 0.16 } else { 0.5 }, at.x.to_f64(), at.z.to_f64()) }
+    if talks && !q.met && s.quiet() && s.prompt("Say good morning") {
+        h.story.met = true
+        s.say("The neighbor", if h.lived_in { "Morning! Your window looks good from down here. Tell Lorraine, if you write." } else { "Morning! You must be Lorraine's window. I did your steps. She always did mine." })
+    }
+}
+fn Home.draw_neighbor(mut h: Home, mut a: Models, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, me: player.Player) needs { engine.Host } {
+    if !h.story.there { return }
+    let at = HOUSE.world(DIGS)
+    if world.floor_under(at.x.to_f64(), HOUSE.y + 0.3, at.z.to_f64(), 4.0) is .Some(f) { at.y = f.y } else { return }
+    let away = far_from(me, at)
+    let t = std.f32.min(h.story.dig % HEAVE, errands.SCOOP)
+    let g = crowd.rig
+    let yaw = HOUSE.yaw + 1.5707963
+    let to = std.f32.atan2((me.x - at.x.to_f64()).to_f32(), (me.z - at.z.to_f64()).to_f32())
+    let want = if away < 4.5 && !h.inside && h.story.dig % HEAVE > errands.SCOOP { std.f32.clamp(market.round_to(yaw, to), -1.4, 1.4) } else { 0.0 }
+    h.story.face += (want - h.story.face) * 0.08
+    if !g.ready() { return }
+    let (pose, hand, end) = errands.shoveling(g, h.time, t, 1.0, 0.0)
+    if std.f32.abs(h.story.face) > 0.02 { market.head(g, mut pose, h.story.face, 0.0) }
+    let look = neighbor_look()
+    let turn = math.Quat.from_rotation_y(yaw)
+    let from = at.add(turn.mul_vec3(hand.scale(look.scale)))
+    a.shovel.put(from, errands.along(turn.mul_vec3(end.sub(hand)).normalize_or_zero()), 1.0, places.WHITE)
+    crowd.act(r, me.cam, at, yaw, look, .Some(move pose))
+}
+
+// ---- What one moved in with ----
+
+const KRAFT: [f32; 4] = [0.66, 0.49, 0.31, 1.0]
+const TAPE: [f32; 4] = [0.76, 0.64, 0.45, 1.0]
+const LINEN: [f32; 4] = [0.86, 0.85, 0.81, 1.0]
+
+/// Capitals in marker on a box: strokes on a field 2 wide and 3 high.
+fn strokes(c: u8) -> Vec<[f32; 4]> {
+    match c {
+        66 => [[0.0, 0.0, 0.0, 3.0], [0.0, 3.0, 1.6, 2.6], [1.6, 2.6, 0.0, 1.6], [0.0, 1.6, 1.9, 0.8], [1.9, 0.8, 0.0, 0.0]]
+        67 => [[2.0, 2.6, 0.8, 3.0], [0.8, 3.0, 0.0, 1.5], [0.0, 1.5, 0.8, 0.0], [0.8, 0.0, 2.0, 0.5]]
+        69 => [[0.0, 0.0, 0.0, 3.0], [0.0, 3.0, 1.9, 3.0], [0.0, 1.6, 1.5, 1.6], [0.0, 0.0, 1.9, 0.0]]
+        72 => [[0.0, 0.0, 0.0, 3.0], [1.9, 0.0, 1.9, 3.0], [0.0, 1.5, 1.9, 1.5]]
+        73 => [[0.9, 0.0, 0.9, 3.0]]
+        75 => [[0.0, 0.0, 0.0, 3.0], [1.9, 3.0, 0.0, 1.3], [0.6, 1.8, 2.0, 0.0]]
+        78 => [[0.0, 0.0, 0.0, 3.0], [0.0, 3.0, 1.9, 0.0], [1.9, 0.0, 1.9, 3.0]]
+        79 => [[1.0, 3.0, 0.0, 1.5], [0.0, 1.5, 1.0, 0.0], [1.0, 0.0, 2.0, 1.5], [2.0, 1.5, 1.0, 3.0]]
+        83 => [[1.9, 2.6, 0.6, 3.0], [0.6, 3.0, 0.2, 2.0], [0.2, 2.0, 1.8, 1.1], [1.8, 1.1, 1.2, 0.0], [1.2, 0.0, 0.0, 0.4]]
+        _ => [[1.0, 0.0, 1.0, 3.0], [0.0, 3.0, 2.0, 3.0]]
+    }
+}
+/// Writes on a wall of a box: at its lower left, along `right`, letters `high` tall.
+fn marker(mut m: engine.Mesh, at: math.Vec3, right: math.Vec3, high: f32, word: str) {
+    let k = high / 3.0
+    let up = v3(0.0, 1.0, 0.0)
+    let x: f32 = 0.0
+    for c in std.bytes.of_str(word) {
+        for q in strokes(c) {
+            let a = at.add(right.scale((x + q[0]) * k)).add(up.scale(q[1] * k))
+            let b = at.add(right.scale((x + q[2]) * k)).add(up.scale(q[3] * k))
+            let d = b.sub(a).normalize_or_zero()
+            let side = right.cross(up).cross(d).scale(0.17 * k)
+            let (a, b) = (a.sub(d.scale(0.12 * k)), b.add(d.scale(0.12 * k)))
+            m.quad(a.sub(side), b.sub(side), b.add(side), a.add(side), INK, PAINTED)
+        }
+        x += if c == 73 { 1.9 } else { 2.9 }
+    }
+}
+/// A shut carton with its tape. half: its half size.
+fn carton(mut m: engine.Mesh, foot: math.Vec3, half: math.Vec3) {
+    m.box(foot.add(v3(-half.x, 0.0, -half.z)), foot.add(v3(half.x, half.y * 2.0, half.z)), KRAFT, PAINTED)
+    m.box(foot.add(v3(-half.x - 0.001, half.y * 2.0 - 0.09, -0.027)), foot.add(v3(half.x + 0.001, half.y * 2.0 + 0.0015, 0.027)), TAPE, PAINTED)
+}
+/// An open one: walls, flaps out.
+fn open_carton(mut m: engine.Mesh, b: math.Vec3, w: f32, d: f32, y1: f32) {
+    for s in [-1.0f32, 1.0] {
+        m.box(b.add(v3(-w, 0.0, s * d - 0.003)), b.add(v3(w, y1, s * d + 0.003)), KRAFT, PAINTED)
+        m.box(b.add(v3(s * w - 0.003, 0.0, -d)), b.add(v3(s * w + 0.003, y1, d)), KRAFT, PAINTED)
+        m.quad(b.add(v3(-w, y1, s * d)), b.add(v3(w, y1, s * d)), b.add(v3(w * 0.97, y1 - 0.09, s * (d + 0.15))), b.add(v3(-w * 0.97, y1 - 0.09, s * (d + 0.15))), KRAFT, PAINTED)
+        m.quad(b.add(v3(s * w, y1, -d)), b.add(v3(s * w, y1, d)), b.add(v3(s * (w + 0.16), y1 - 0.05, d * 0.96)), b.add(v3(s * (w + 0.16), y1 - 0.05, -d * 0.96)), KRAFT, PAINTED)
+    }
+}
+fn moving_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    // The mattress, a sheet, the blanket thrown back, the pillow.
+    cushion(mut m, BED.add(v3(0.0, 0.10, 0.0)), v3(0.95, 0.10, 0.47), LINEN)
+    cushion(mut m, BED.add(v3(-0.40, 0.205, 0.0)), v3(0.56, 0.035, 0.50), [0.20, 0.27, 0.36, 1.0])
+    cushion(mut m, BED.add(v3(0.12, 0.225, 0.05)), v3(0.15, 0.055, 0.44), [0.25, 0.32, 0.41, 1.0])
+    cushion(mut m, BED.add(v3(0.70, 0.235, 0.0)), v3(0.19, 0.065, 0.31), WHITE)
+    // The lamp beside it, on two books, and last night's tea.
+    let l = LAMP_FLOOR
+    m.box(v3(l.x - 0.13, 0.0, l.z - 0.09), v3(l.x + 0.10, 0.035, l.z + 0.08), RED, PAINTED)
+    m.box(v3(l.x - 0.10, 0.035, l.z - 0.08), v3(l.x + 0.12, 0.065, l.z + 0.08), [0.22, 0.33, 0.30, 1.0], PAINTED)
+    m.tube(v3(l.x, 0.065, l.z), v3(l.x, 0.09, l.z), 0.065, 0.055, 14, BRASS, METAL)
+    m.tube(v3(l.x, 0.09, l.z), v3(l.x, l.y, l.z), 0.012, 0.010, 8, BRASS, METAL)
+    m.tube(v3(l.x - 0.30, 0.0, l.z + 0.06), v3(l.x - 0.30, 0.085, l.z + 0.06), 0.034, 0.039, 14, [0.20, 0.33, 0.50, 1.0], GLOSS)
+    // A hot plate and the kettle, on a box.
+    let k = KETTLE
+    carton(mut m, k, v3(0.26, 0.21, 0.22))
+    m.box(k.add(v3(-0.13, 0.42, -0.12)), k.add(v3(0.13, 0.465, 0.12)), STEEL, METAL)
+    m.tube(k.add(v3(0.0, 0.465, 0.0)), k.add(v3(0.0, 0.473, 0.0)), 0.095, 0.095, 20, INK, PAINTED)
+    let blue: [f32; 4] = [0.16, 0.34, 0.44, 1.0]
+    m.tube(k.add(v3(0.0, 0.473, 0.0)), k.add(v3(0.0, 0.52, 0.0)), 0.092, 0.100, 22, blue, GLOSS)
+    places.orb(mut m, k.add(v3(0.0, 0.52, 0.0)), v3(0.100, 0.085, 0.100), 22, 10, blue, GLOSS)
+    places.orb(mut m, k.add(v3(0.0, 0.612, 0.0)), v3(0.014, 0.014, 0.014), 10, 6, INK, GLOSS)
+    m.tube(k.add(v3(-0.080, 0.525, 0.02)), k.add(v3(-0.155, 0.590, 0.04)), 0.022, 0.012, 9, blue, GLOSS)
+    let was = v3(0.0, 0.575, -0.075)
+    for j in 1..=8u32 {
+        let (sn, cs) = std.f32.sin_cos(j.to_f32() / 8.0 * 3.14159)
+        let now = v3(0.0, 0.575 + 0.115 * sn, -0.075 * cs)
+        m.tube(k.add(was), k.add(now), 0.0075, 0.0075, 7, INK, GLOSS)
+        was = now
+    }
+    // Kitchen: open, and full of books.
+    let b = KITCHEN
+    open_carton(mut m, b, 0.27, 0.20, 0.36)
+    for j in 0..9u32 {
+        let x = -0.235 + 0.053 * j.to_f32()
+        let c: [f32; 4] = match j % 5 { 0 => RED, 1 => [0.22, 0.33, 0.30, 1.0], 2 => [0.68, 0.55, 0.32, 1.0], 3 => [0.15, 0.22, 0.34, 1.0], _ => CREAM }
+        let y = 0.30 + 0.045 * places.rand(j + 610)
+        m.box(b.add(v3(x, 0.02, -0.16)), b.add(v3(x + 0.046, y, 0.10 + 0.05 * places.rand(j + 640))), c, PAINTED)
+        m.box(b.add(v3(x + 0.006, y, -0.155)), b.add(v3(x + 0.040, y + 0.001, 0.09)), LINEN, PAINTED)
+    }
+    marker(mut m, b.add(v3(-0.215, 0.045, 0.2045)), v3(1.0, 0.0, 0.0), 0.086, "KITCHEN")
+    // Two more, one on the other, that nobody has got to.
+    let c = BOOKS
+    carton(mut m, c, v3(0.24, 0.24, 0.32))
+    carton(mut m, c.add(v3(0.01, 0.48, 0.02)), v3(0.21, 0.20, 0.27))
+    marker(mut m, c.add(v3(0.2215, 0.60, 0.17)), v3(0.0, 0.0, -1.0), 0.085, "BOOKS")
+    m
+}
+/// The bare bulb's little shade, with the light on.
+fn bulb_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let l = LAMP_FLOOR.add(v3(0.0, 0.05, 0.0))
+    m.tube(l.sub(v3(0.0, 0.07, 0.0)), l.add(v3(0.0, 0.07, 0.0)), 0.115, 0.07, 20, [1.0, 0.80, 0.54, 1.0], [6.0, 0.62, 0.0, 0.0])
+    m.tube(l.add(v3(0.0, 0.07, 0.0)), l.sub(v3(0.0, 0.07, 0.0)), 0.069, 0.114, 20, [1.0, 0.86, 0.62, 1.0], [6.0, 1.3, 0.0, 0.0])
+    m
+}
+/// One's own coat, hat and scarf on their hook.
+fn coat_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    // (As the player wears them: player.blood's own.)
+    let navy: [f32; 4] = [0.12, 0.19, 0.32, 1.0]
+    let cream: [f32; 4] = [0.84, 0.79, 0.68, 1.0]
+    cushion(mut m, v3(HOOK.x + 0.05, 1.19, HOOK.z), v3(0.080, 0.49, 0.19), navy)
+    for s in [-1.0f32, 1.0] { cushion(mut m, v3(HOOK.x + 0.06, 1.17, HOOK.z + 0.205 * s), v3(0.055, 0.36, 0.055), navy) }
+    cushion(mut m, v3(HOOK.x + 0.145, 1.27, HOOK.z + 0.05), v3(0.022, 0.37, 0.055), cream)
+    cushion(mut m, v3(HOOK.x + 0.150, 1.22, HOOK.z - 0.06), v3(0.022, 0.42, 0.052), cream)
+    places.orb(mut m, v3(HOOK.x + 0.055, 1.755, HOOK.z), v3(0.085, 0.10, 0.105), 16, 9, cream, WOOL)
+    m.tube(v3(HOOK.x + 0.055, 1.665, HOOK.z), v3(HOOK.x + 0.055, 1.715, HOOK.z), 0.098, 0.102, 18, [0.78, 0.73, 0.62, 1.0], WOOL)
+    m
+}
+/// Lorraine's letter, by the album: two folds, her lines, the envelope under it.
+fn letter_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let paper: [f32; 4] = [0.93, 0.89, 0.78, 1.0]
+    m.box(v3(-0.050, 0.0, -0.072), v3(0.064, 0.0015, 0.082), [0.84, 0.78, 0.64, 1.0], CARD)
+    let y: [f32; 4] = [0.013, 0.003, 0.006, 0.019]
+    for k in 0..3u64 {
+        let (a, b) = (-0.085 + 0.056 * k.to_f32(), -0.085 + 0.056 * (k + 1).to_f32())
+        m.quad(v3(-0.056, y[k + 1], b), v3(0.056, y[k + 1], b), v3(0.056, y[k], a), v3(-0.056, y[k], a), paper, CARD)
+        for j in 0..4u32 {
+            let t = (j.to_f32() + 0.6) / 4.4
+            let z = a + 0.056 * t
+            let h = std.f32.lerp(y[k], y[k + 1], t) + 0.0007
+            let end = 0.045 - 0.030 * places.rand(k.to_u32() * 5 + j + 700)
+            m.quad(v3(-0.044, h, z + 0.0016), v3(end, h, z + 0.0016), v3(end, h, z), v3(-0.044, h, z), [0.18, 0.23, 0.38, 1.0], CARD)
+        }
+    }
+    m
+}
+/// Her card, at the end of it all: a palm, a low sun, the sea.
+fn postcard_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.box(v3(-0.074, 0.0, -0.052), v3(0.074, 0.0015, 0.052), WHITE, CARD)
+    m.box(v3(-0.068, 0.0015, -0.046), v3(0.068, 0.0018, 0.012), [0.95, 0.66, 0.38, 1.0], CARD)
+    m.box(v3(-0.068, 0.0015, 0.012), v3(0.068, 0.0019, 0.046), [0.16, 0.45, 0.52, 1.0], CARD)
+    places.disk(mut m, v3(0.020, 0.0022, 0.000), 0.014, 16, [0.98, 0.90, 0.62, 1.0], CARD)
+    m.quad(v3(-0.034, 0.0023, 0.046), v3(-0.029, 0.0023, 0.046), v3(-0.036, 0.0023, -0.012), v3(-0.040, 0.0023, -0.012), [0.20, 0.14, 0.11, 1.0], CARD)
+    for k in 0..6u32 {
+        let a = 0.3 + k.to_f32() * 1.05
+        let tip = places.polar(0.030, a, 0.0)
+        places.triangle(mut m, v3(-0.038, 0.0025, -0.013).add(places.polar(0.005, a + 1.57, 0.0)), v3(-0.038, 0.0025, -0.013).sub(places.polar(0.005, a + 1.57, 0.0)), v3(-0.038, 0.0025, -0.010).add(tip), [0.10, 0.24, 0.16, 1.0], CARD)
+    }
+    m
+}
+/// Flakes outside the front windows, facing them, the same again every DROP upward.
+const DROP: f32 = 5.0
+fn flakes_mesh(layer: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    for k in 0..90u32 {
+        let seed = k * 5 + layer * 977 + 1300
+        let at = v3(0.3 + 5.8 * places.rand(seed), DROP * places.rand(seed + 1) - 1.0, 0.45 + 3.4 * places.rand(seed + 2))
+        let size = 0.007 + 0.008 * places.rand(seed + 3)
+        for up in 0..3u32 {
+            let p = at.add(v3(0.0, DROP * up.to_f32(), 0.0))
+            for q in 0..4u32 {
+                let (a, b) = (q.to_f32() * 1.5707963, (q.to_f32() + 1.0) * 1.5707963)
+                places.triangle(mut m, p, p.add(v3(std.f32.sin(a), std.f32.cos(a), 0.0).scale(size)), p.add(v3(std.f32.sin(b), std.f32.cos(b), 0.0).scale(size)), [0.92, 0.95, 1.0, 1.0], [6.0, 0.9, 0.0, 0.0])
+            }
+        }
+    }
+    m
+}
+/// Where they lie on the table (the book's own space: home_album.blood).
+fn beside_book(x: f32, z: f32) -> math.Vec3 { v3(TABLE_X + 0.03, TABLE_TOP + 0.001, TABLE_Z).add(math.Quat.from_rotation_y(1.5707963).mul_vec3(v3(x, 0.0, z))) }
+
+struct Morning { furniture: quests.Thing, bulb: quests.Thing, coat: quests.Thing, letter: quests.Thing, card: quests.Thing, flakes: Vec<quests.Thing> }
+fn Home.draw_morning(h: Home, mut a: Models, mut r: engine.Renderer) needs { engine.Host } {
+    if a.morning.len() == 0 {
+        a.morning.push(Morning { furniture: quests.Thing.new(mut r, a.stuff, moving_mesh(), 9.0, 40.0), bulb: quests.Thing.new(mut r, a.room, bulb_mesh(), 6.0, 40.0), coat: quests.Thing.new(mut r, a.stuff, coat_mesh(), 3.0, 40.0)
+            letter: quests.Thing.new(mut r, a.stuff, letter_mesh(), 0.2, 14.0), card: quests.Thing.new(mut r, a.stuff, postcard_mesh(), 0.2, 14.0), flakes: [] })
+    }
+    let here = HOUSE.world(places.ZERO)
+    for k in mut a.morning {
+        // The snow past the glass, big and slow: the city's own is too fine to see from bed.
+        if h.story.on {
+            if k.flakes.len() == 0 { for j in 0..3u32 { k.flakes.push(quests.Thing.new(mut r, a.room, flakes_mesh(j), 16.0, 60.0)) } }
+            let j: f32 = 0.0
+            for f in mut k.flakes {
+                let fall = std.f32.rem_euclid(h.time * (0.62 + 0.17 * j), DROP)
+                f.put(HOUSE.world(v3(0.22 * std.f32.sin(h.time * 0.45 + j * 2.1), -fall, 0.12 * std.f32.cos(h.time * 0.38 + j))), HOUSE.turn(0.0), 1.0, places.WHITE)
+                j += 1.0
+            }
+        }
+        if !h.lived_in {
+            k.furniture.put(here, HOUSE.turn(0.0), 1.0, places.WHITE)
+            k.bulb.put(here, HOUSE.turn(0.0), 1.0, places.WHITE)
+        }
+        if h.story.on && !h.story.coat { k.coat.put(here, HOUSE.turn(0.0), 1.0, places.WHITE) }
+        k.letter.put(HOUSE.world(beside_book(0.408, -0.10)), HOUSE.turn(1.5707963 - 0.12), 1.0, places.WHITE)
+        if h.eves > 0 { k.card.put(HOUSE.world(beside_book(0.405, 0.115)), HOUSE.turn(1.5707963 + 0.14), 1.0, places.WHITE) }
+    }
+}
+fn Morning.send(mut k: Morning, mut r: engine.Renderer) {
+    k.furniture.send(mut r)
+    k.bulb.send(mut r)
+    k.coat.send(mut r)
+    k.letter.send(mut r)
+    k.card.send(mut r)
+    for f in mut k.flakes { f.send(mut r) }
+}
