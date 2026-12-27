@@ -1,0 +1,328 @@
+/// How a snowball flies and what it meets: gravity, a little drag, and the shapes of the meadow (snow walls, trunks, snowmen,
+/// people), as an ordinary arm throws. Nothing here knows the game: numbers in, numbers out, so it can be tested by itself.
+///
+/// Flight goes in steps of 1/120 s whatever the frame rate, and each step is looked over every 3 cm, less than anything
+/// here is thick: nothing is passed through.
+namespace snowballs
+
+/// A snowball's radius (m).
+pub const BALL: f32 = 0.046
+const STEP: f32 = 1.0 / 120.0
+/// Air drag: of the speed squared, per meter (a packed ball of 130 g).
+const DRAG: f32 = 0.0125
+const GRAVITY: f32 = 9.81
+/// As hard as an ordinary person throws, and the softest toss (m/s).
+pub const HARD: f32 = 18.0
+pub const SOFT: f32 = 7.5
+
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+
+/// One step of flight.
+fn fly(p: math.Vec3, v: math.Vec3, h: f32) -> (math.Vec3, math.Vec3) {
+    let a = v.scale(-DRAG * v.length()).add(v3(0.0, -GRAVITY, 0.0))
+    let w = v.add(a.scale(h))
+    (p.add(v.add(w).scale(0.5 * h)), w)
+}
+
+/// How high (against where it left the hand) a throw is after `far` meters along the ground, and when it's there (s).
+fn height_at(far: f32, up: f32, speed: f32) -> (f32, f32) {
+    let (s, c) = std.f32.sin_cos(up)
+    let p = v3(0.0, 0.0, 0.0)
+    let v = v3(c * speed, s * speed, 0.0)
+    let t: f32 = 0.0
+    while t < 5.0 {
+        let (q, w) = fly(p, v, 0.02)
+        if q.x >= far {
+            let k = (far - p.x) / std.f32.max(q.x - p.x, 0.0001)
+            return (p.y + (q.y - p.y) * k, t + 0.02 * k)
+        }
+        p = q
+        v = w
+        t += 0.02
+    }
+    (-100.0, t)
+}
+/// The way to throw from a to b at a speed: its angle up (radians) and how long it takes. lob: over things, the high way.
+/// Out of reach, it's the throw that gets farthest.
+fn aim(a: math.Vec3, b: math.Vec3, speed: f32, lob: bool) -> (f32, f32) {
+    let far = std.f32.hypot(b.x - a.x, b.z - a.z)
+    let rise = b.y - a.y
+    if far < 0.3 { return (if rise > 0.0 { 1.3 } else { -1.3 }, 0.1) }
+    let top: f32 = 0.72
+    let low: f32 = if lob { 1.30 } else { -1.35 }
+    let high = top
+    for _k in 0..16 {
+        let mid = (low + high) * 0.5
+        let (y, _) = height_at(far, mid, speed)
+        if y < rise { low = mid } else { high = mid }
+    }
+    let up = (low + high) * 0.5
+    let (_, t) = height_at(far, up, speed)
+    (up, t)
+}
+/// A throw's velocity: toward b along the ground, `up` radians above it, turned aside by `off`.
+fn launch(a: math.Vec3, b: math.Vec3, up: f32, off: f32, speed: f32) -> math.Vec3 {
+    let way = std.f32.atan2(b.x - a.x, b.z - a.z) + off
+    let (s, c) = std.f32.sin_cos(up)
+    let (sw, cw) = std.f32.sin_cos(way)
+    v3(sw * c * speed, s * speed, cw * c * speed)
+}
+
+// ---- What's in the way ----
+
+/// A wall of packed snow: a bow `long` from end to end, whose ends come back `bend` (+z after its yaw), `tall` high.
+@derive(Copy)
+pub struct Wall { x: f32, z: f32, y: f32 = 0.0, yaw: f32, long: f32, bend: f32, tall: f32 = 1.0 }
+/// Half as thick as this at the foot and at the top.
+const FOOT: f32 = 0.34
+const CREST: f32 = 0.17
+
+fn Wall.local(w: Wall, x: f32, z: f32) -> (f32, f32) {
+    let (s, c) = std.f32.sin_cos(w.yaw)
+    ((x - w.x) * c - (z - w.z) * s, (x - w.x) * s + (z - w.z) * c)
+}
+fn Wall.world(w: Wall, a: f32, b: f32) -> (f32, f32) {
+    let (s, c) = std.f32.sin_cos(w.yaw)
+    (w.x + a * c + b * s, w.z - a * s + b * c)
+}
+/// Its middle line at u (-1..1), and how high it is there: lower at the ends, uneven, as hands leave it.
+fn Wall.line(w: Wall, u: f32) -> f32 { w.bend * u * u }
+fn Wall.top(w: Wall, u: f32) -> f32 {
+    w.tall * (1.0 - 0.30 * u * u * u * u) + 0.035 * std.f32.sin(u * w.long * 2.3 + w.x) + 0.02 * std.f32.sin(u * w.long * 5.1 + w.z)
+}
+/// Whether a ball of radius r at p is in it.
+fn Wall.holds(w: Wall, p: math.Vec3, r: f32) -> bool {
+    let (a, b) = w.local(p.x, p.z)
+    let u = a / (w.long * 0.5)
+    if std.f32.abs(u) > 1.0 + r / w.long { return false }
+    let k = std.f32.clamp(u, -1.0, 1.0)
+    let h = p.y - w.y
+    let top = w.top(k)
+    if h > top + r || h < -0.5 { return false }
+    // Across it, not along z, where it bows.
+    let slope = 2.0 * w.bend * k / (w.long * 0.5)
+    let off = std.f32.abs(b - w.line(k)) / std.f32.sqrt(1.0 + slope * slope)
+    off < std.f32.lerp(FOOT, CREST, std.f32.clamp(h / top, 0.0, 1.0)) + r
+}
+/// How far someone standing at (x, z), `r` wide, has to step to be clear of it.
+fn Wall.push(w: Wall, x: f32, z: f32, r: f32) -> (f32, f32) {
+    let (a, b) = w.local(x, z)
+    let half = w.long * 0.5
+    let u = std.f32.clamp(a / half, -1.0, 1.0)
+    // The nearest spot of its line: a step or two of walking down toward it.
+    for _k in 0..3 {
+        let da = u * half - a
+        let db = w.line(u) - b
+        let slope = 2.0 * w.bend * u / half
+        u = std.f32.clamp(u - (da + db * slope) / (half * (1.0 + slope * slope)), -1.0, 1.0)
+    }
+    let da = a - u * half
+    let db = b - w.line(u)
+    let d = std.f32.hypot(da, db)
+    let want = r + FOOT
+    if d >= want { return (0.0, 0.0) }
+    let (oa, ob) = if d < 0.001 { (0.0f32, 1.0f32) } else { (da / d, db / d) }
+    let (s, c) = std.f32.sin_cos(w.yaw)
+    let k = want - d
+    ((oa * c + ob * s) * k, (ob * c - oa * s) * k)
+}
+
+/// A trunk or a post, round, from the ground up; or a box about its middle (a car, a bench), turned as the tiles say.
+@derive(Copy)
+pub struct Post { x: f32, z: f32, half_x: f32, half_z: f32, yaw: f32 = 0.0, low: f32, high: f32, round: bool = true }
+fn Post.holds(o: Post, p: math.Vec3, r: f32) -> bool {
+    if p.y < o.low - r || p.y > o.high + r { return false }
+    let dx = p.x - o.x
+    let dz = p.z - o.z
+    if o.round {
+        let far = o.half_x + r
+        return dx * dx + dz * dz < far * far
+    }
+    let (s, c) = std.f32.sin_cos(o.yaw)
+    std.f32.abs(dx * c - dz * s) < o.half_x + r && std.f32.abs(dx * s + dz * c) < o.half_z + r
+}
+
+/// A snowman, on its spot at height y: three balls and a hat (gone: knocked off).
+@derive(Copy)
+pub struct Snowman { x: f32, z: f32, y: f32 = 0.0, yaw: f32, hat: bool = true }
+const LUMPS: [[f32; 2]; 3] = [[0.32, 0.41], [0.87, 0.30], [1.29, 0.205]]
+/// Where the hat sits, and how big it is to a ball: a little more than it looks.
+const HAT_UP: f32 = 1.56
+const HAT_WIDE: f32 = 0.205
+const HAT_TALL: f32 = 0.17
+/// 0: missed; 1: the snow; 2: the hat.
+fn Snowman.holds(m: Snowman, p: math.Vec3, r: f32) -> u32 {
+    let dx = p.x - m.x
+    let dz = p.z - m.z
+    let out = dx * dx + dz * dz
+    if out > 0.36 { return 0 }
+    let h = p.y - m.y
+    let wide = HAT_WIDE + r
+    if m.hat && out < wide * wide && std.f32.abs(h - HAT_UP) < HAT_TALL + r { return 2 }
+    for l in LUMPS {
+        let far = l[1] + r
+        if out + (h - l[0]) * (h - l[0]) < far * far { return 1 }
+    }
+    0
+}
+
+/// Someone standing or crouching at (x, y, z), `tall` from the soles to the crown.
+@derive(Copy)
+pub struct Body { x: f32, y: f32, z: f32, tall: f32, wide: f32 = 0.23, who: u32, yaw: f32 = 0.0 }
+fn Body.holds(b: Body, p: math.Vec3, r: f32) -> bool {
+    let dx = p.x - b.x
+    let dz = p.z - b.z
+    // Shoulders, and a head's width above them.
+    let h = (p.y - b.y) / b.tall
+    if h < 0.05 || h > 1.0 + r / b.tall { return false }
+    let far = (if h > 0.84 { b.wide * 0.60 } else { b.wide }) + r
+    dx * dx + dz * dz < far * far
+}
+
+/// What a ball ran into.
+@derive(Copy, Eq)
+pub enum Struck { None, Ground, Wall, Post, Snow, Hat, Person }
+
+pub struct Things { walls: Vec<Wall>, posts: Vec<Post>, men: Vec<Snowman>, bodies: Vec<Body> }
+pub fn Things.new() -> Things { Things { walls: [], posts: [], men: [], bodies: [] } }
+/// What there is at p, and which one of them. but: whose own throw it is.
+fn Things.at(t: Things, p: math.Vec3, r: f32, but: u32) -> (Struck, u32) {
+    for k in 0..t.bodies.len() { if t.bodies[k].who != but && t.bodies[k].holds(p, r) { return (.Person, k.to_u32()) } }
+    for k in 0..t.men.len() {
+        let hit = t.men[k].holds(p, r)
+        if hit > 0 { return (if hit == 2 { .Hat } else { .Snow }, k.to_u32()) }
+    }
+    for k in 0..t.walls.len() { if t.walls[k].holds(p, r) { return (.Wall, k.to_u32()) } }
+    for k in 0..t.posts.len() { if t.posts[k].holds(p, r) { return (.Post, k.to_u32()) } }
+    (.None, 0)
+}
+/// The first thing between a and b: what, which, and how far along (0..1).
+fn Things.between(t: Things, a: math.Vec3, b: math.Vec3, r: f32, but: u32) -> (Struck, u32, f32) {
+    let way = b.sub(a)
+    let n = std.f32.ceil(way.length() / 0.03).to_u32() + 1
+    for k in 1..=n {
+        let f = k.to_f32() / n.to_f32()
+        let (what, which) = t.at(a.add(way.scale(f)), r, but)
+        if what != .None { return (what, which, f) }
+    }
+    (.None, 0, 1.0)
+}
+/// Whether a throw gets to `far` meters without running into anything of theirs or anyone in `but`'s way, and what it meets.
+fn Things.clear(t: Things, from: math.Vec3, v0: math.Vec3, seconds: f32, but: u32) -> (Struck, u32, f32) {
+    let p = from
+    let v = v0
+    let time: f32 = 0.0
+    while time < seconds {
+        let (q, w) = fly(p, v, 0.03)
+        let n = 6u32
+        for k in 1..=n {
+            let (what, which) = t.at(p.add(q.sub(p).scale(k.to_f32() / n.to_f32())), 0.03, but)
+            if what != .None { return (what, which, time + 0.03 * k.to_f32() / n.to_f32()) }
+        }
+        p = q
+        v = w
+        time += 0.03
+    }
+    (.None, 0, time)
+}
+
+/// A snowball in the air: shown between its last two steps.
+@derive(Copy)
+pub struct Ball { on: bool = false, p: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }, v: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    before: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }, rest: f32 = 0.0, by: u32 = 0, age: f32 = 0.0, at: u32 = 0 }
+fn Ball.shown(b: Ball) -> math.Vec3 { b.before.lerp(b.p, std.f32.clamp(b.rest / STEP, 0.0, 1.0)) }
+
+// ---- Tests (they need only `math`: tools/quests.mjs flies the same in the page) ----
+
+fn flown(fps: f32, v0: math.Vec3) -> (f32, f32, f32) {
+    // From shoulder height to the ground: how far, how high, how long.
+    let p = v3(0.0, 1.6, 0.0)
+    let v = v0
+    let rest: f32 = 0.0
+    let top: f32 = 0.0
+    let t: f32 = 0.0
+    for _k in 0..2000 {
+        rest += 1.0 / fps
+        while rest >= STEP {
+            rest -= STEP
+            let (q, w) = fly(p, v, STEP)
+            t += STEP
+            top = std.f32.max(top, q.y)
+            if q.y <= 0.0 { return (p.x + (q.x - p.x) * (p.y / (p.y - q.y)), top, t) }
+            p = q
+            v = w
+        }
+    }
+    (0.0, 0.0, 0.0)
+}
+test "a throw goes as far and as high at 20, 30, 60 and 144 frames a second" {
+    let (s, c) = std.f32.sin_cos(0.6)
+    let v = v3(HARD * c, HARD * s, 0.0)
+    let (far, top, time) = flown(120.0, v)
+    // Thirty odd meters without air; a little less with it.
+    assert far > 23.0 && far < 31.0
+    assert time > 1.6 && time < 2.6
+    for fps in [20.0f32, 30.0, 60.0, 144.0] {
+        let (f, h, t) = flown(fps, v)
+        assert std.f32.abs(f - far) < 0.01 && std.f32.abs(h - top) < 0.01 && std.f32.abs(t - time) < 0.01
+    }
+}
+test "an aimed throw arrives" {
+    for far in [3.0f32, 8.0, 14.0, 19.0, 23.0] {
+        for speed in [15.0f32, 18.0] {
+            if far > 18.0 && speed < 16.0 { continue }
+            for lob in [false, true] {
+                // (Nobody lobs at their own feet.)
+                if lob && far < 9.0 { continue }
+                let (up, _) = aim(v3(0.0, 1.5, 0.0), v3(far, 1.2, 0.0), speed, lob)
+                let (y, _) = height_at(far, up, speed)
+                assert std.f32.abs(y + 0.3) < 0.08
+            }
+        }
+    }
+}
+test "nothing is thrown through a wall, a trunk, a snowman or a person" {
+    let t = Things.new()
+    t.walls.push(Wall { x: 0.0, z: 10.0, yaw: 0.0, long: 5.6, bend: 0.8 })
+    t.posts.push(Post { x: 8.0, z: 10.0, half_x: 0.2, half_z: 0.2, low: -0.5, high: 9.0 })
+    t.men.push(Snowman { x: 16.0, z: 10.0, yaw: 0.0 })
+    t.bodies.push(Body { x: 24.0, y: 0.0, z: 10.0, tall: 1.3, who: 7 })
+    for speed in [4.0f32, 11.0, 18.0, 30.0] {
+        for k in 0..40u32 {
+            // Straight at each, low, at many offsets well inside its outline, from both sides.
+            let (x, what, wide): (f32, Struck, f32) = match k % 4 { 0 => (0.0, .Wall, 2.6), 1 => (8.0, .Post, 0.19), 2 => (16.0, .Snow, 0.25), _ => (24.0, .Person, 0.2) }
+            let off = ((k / 4).to_f32() / 9.0 * 2.0 - 1.0) * wide
+            for back in [false, true] {
+                let p = v3(x + off, 0.7, if back { 13.0 } else { 7.0 })
+                let v = v3(0.0, 0.4, if back { -speed } else { speed })
+                let met: Struck = .None
+                for _s in 0..400 {
+                    let (q, w) = fly(p, v, STEP)
+                    let (hit, _, _) = t.between(p, q, BALL, 99)
+                    if hit != .None {
+                        met = hit
+                        break
+                    }
+                    if q.y < 0.0 || std.f32.abs(q.z - 10.0) > 3.5 { break }
+                    p = q
+                    v = w
+                }
+                // Slow ones may drop short, but nothing comes out on the other side.
+                assert met == what || p.y < 0.15 || (p.z < 10.0) == !back
+            }
+        }
+    }
+}
+test "one can't stand in a wall" {
+    let w = Wall { x: 3.0, z: 4.0, yaw: 0.4, long: 5.0, bend: 0.7 }
+    for k in 0..200u32 {
+        let x = 0.0 + (k % 20).to_f32() * 0.32
+        let z = 1.5 + (k / 20).to_f32() * 0.5
+        for _n in 0..4 {
+            let (dx, dz) = w.push(x, z, 0.25)
+            x += dx
+            z += dz
+        }
+        assert !w.holds(v3(x, 0.4, z), 0.05)
+    }
+}

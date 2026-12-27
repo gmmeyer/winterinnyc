@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""The sounds of the winter game's quests, made from nothing with numpy: paper, coins, cocoa poured and sipped, and a music
+"""The sounds of the winter game's quests, made from nothing with numpy: paper, coins, cocoa poured and sipped, snowballs, and a music
 box playing "Silent Night" (Franz Xaver Gruber, 1818: public domain; this arrangement is ours).
 
-    python3 tools/winter/quest_sounds.py [OUTDIR]      (default web/public/audio; needs ffmpeg for the AAC)
+    python3 tools/winter/quest_sounds.py [OUTDIR [PREFIX]]      (default web/public/audio; only the names that start so; needs ffmpeg)
 """
 import subprocess, sys, tempfile, wave
 from pathlib import Path
@@ -102,9 +102,55 @@ def music():
     return out * np.minimum(1, (total - seconds(total)[:len(out)]) / 2.0)
 
 
+def crunch(n, size, low, high, spread):
+    """Snow giving way: many small dull cracks."""
+    out = np.zeros(int(size * RATE))
+    for _ in range(n):
+        at = rng.beta(*spread) * size * 0.9
+        t = seconds(rng.uniform(0.004, 0.022))
+        add(out, at, rng.normal(size=len(t)) * np.exp(-t * rng.uniform(150, 600)) * rng.uniform(0.15, 1) ** 2)
+    return band(out, low, high)
+
+
+def scoop():
+    """A mitten through the snow, then three squeezes: that creak of packed snow."""
+    out = np.zeros(int(0.95 * RATE))
+    t = seconds(0.30)
+    add(out, 0.0, band(rng.normal(size=len(t)), 500, 4200) * np.hanning(len(t)) * 0.35)
+    add(out, 0.0, crunch(60, 0.32, 300, 3800, (2, 2)) * 1.0)
+    for at, k in ((0.42, 1.0), (0.60, 0.8), (0.77, 0.9)):
+        add(out, at, crunch(70, 0.15, 260, 2600, (2, 3)) * 1.5 * k)
+    return out
+
+
+def toss():
+    t = seconds(0.30)
+    a = np.exp(-((t - 0.11) / 0.055) ** 2)
+    return band(rng.normal(size=len(t)), 350, 1900) * a + 0.3 * band(rng.normal(size=len(t)), 2000, 6000) * a ** 2
+
+
+def burst(low, high, thump):
+    """A ball going to powder: a soft knock and a spray."""
+    t = seconds(0.42)
+    knock = np.sin(2 * np.pi * thump * t * (1 - 0.6 * t)) * np.exp(-t * 48) * 1.3
+    spray = band(rng.normal(size=len(t)), low, high) * (np.exp(-t * 55) * 1.6 + 0.22 * np.exp(-t * 12))
+    return (knock + spray) * np.minimum(1, t / 0.0015) + 0.5 * crunch(40, 0.42, 500, high, (1.2, 5))
+
+
+def hat():
+    """Felt off a snowman's head: a hollow pop, and a flutter."""
+    t = seconds(0.5)
+    pop = np.sin(2 * np.pi * (230 - 160 * t) * t) * np.exp(-t * 30) * 1.4
+    flap = band(rng.normal(size=len(t)), 300, 1800) * np.exp(-t * 7) * (0.5 + 0.5 * np.sin(2 * np.pi * 15 * t)) * 0.35
+    return pop + flap + np.pad(burst(500, 4500, 150), (0, len(t) - int(0.42 * RATE))) * 0.7
+
+
 def main():
     to = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / 'web/public/audio'
-    for name, make, rate in (('paper', paper, 48), ('coins', coins, 48), ('pour', pour, 48), ('sip', sip, 40), ('music', music, 56)):
+    for name, make, rate in (('market_paper', paper, 48), ('market_coins', coins, 48), ('market_pour', pour, 48), ('market_sip', sip, 40), ('market_music', music, 56),
+                             ('snow_scoop', scoop, 48), ('snow_toss', toss, 40), ('snow_burst', lambda: burst(700, 6500, 120), 48), ('snow_coat', lambda: burst(250, 2600, 95), 48), ('snow_hat', hat, 48)):
+        if len(sys.argv) > 2 and not name.startswith(sys.argv[2]):
+            continue
         x = make()
         x = x / np.abs(x).max() * 0.8
         with tempfile.TemporaryDirectory() as tmp:
@@ -112,7 +158,7 @@ def main():
             with wave.open(str(raw), 'wb') as f:
                 f.setnchannels(1); f.setsampwidth(2); f.setframerate(RATE)
                 f.writeframes((x * 32767).astype('<i2').tobytes())
-            out = to / f'market_{name}.m4a'
+            out = to / f'{name}.m4a'
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', str(raw), '-map_metadata', '-1', '-c:a', 'aac', '-b:a', f'{rate}k', '-movflags', '+faststart', str(out)], check=True)
         print(f'{out.name}: {len(x) / RATE:.1f} s, {out.stat().st_size / 1024:.0f} KB')
 

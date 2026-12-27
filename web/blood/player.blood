@@ -338,6 +338,9 @@ pub struct Player {
     pub led: Led
     /// What the hands carry (hands.blood).
     pub hands: Hands
+    /// How far down one crouches, 0..1, and the snow on one's coat (people.Outfit.snow).
+    pub stoop: f32
+    pub lumps: u32
     /// The camera is somewhere else (quests.Stage.film): the body has its head on.
     pub filmed: bool
     /// Where the body's model space went this frame, after `draw`: for what a quest puts on it (skates).
@@ -354,7 +357,7 @@ pub fn Player.new(mut r: engine.Renderer, x: f64, y: f64, z: f64, yaw: f32, pitc
         energy: 1.0, air: 0.0, lost: 0.0, safe: here, safer: here, safe_clock: 0.0, want_hop: 0.0, under: Tread {}, climb: 0.0, deep: 0.0, rise: 0.0, dip: 0.0
         dip_speed: 0.0, phase: 0.0, gait: 0.0, body_yaw: yaw, twist: 0.0, lean_ahead: 0.0, lean_side: 0.0, seat: 0.0, seat_from: here, idle_look: 0.0, zoom: 2.6, back: 2.6
         bob: 0.0, effort: 0.0, shown: here, shown_ride: bike.Ride {}, time: 0.0, last_track: here, near: [], tiles: [], rate: 0.9
-        bikes: bike_model.Bikes.new(mut r), marks: marks.Marks.new(r), led: Led {}, hands: Hands {}, filmed: false }
+        bikes: bike_model.Bikes.new(mut r), marks: marks.Marks.new(r), led: Led {}, hands: Hands {}, stoop: 0.0, lumps: 0, filmed: false }
 }
 pub fn Player.tile(mut p: Player, world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) {
     if t.lod != 0 { return }
@@ -590,6 +593,7 @@ priv fn Player.walk(mut p: Player, world: engine.World, ahead: f32, side: f32, r
     let steep = p.climb
     speed *= if steep > 0.0 { 1.0 / (1.0 + steep * (if running { 1.5 } else { 0.9 })) } else { 1.0 / (1.0 - std.f32.max(steep, -0.9) * 0.45) }
     speed *= 1.0 - 0.62 * std.f32.smoothstep(0.05, 0.55, p.deep)
+    speed *= 1.0 - 0.55 * p.stoop
     let tx = (-s * ahead + c * side) / len * speed
     let tz = (-c * ahead - s * side) / len * speed
     let now = std.f32.sqrt(p.vx * p.vx + p.vz * p.vz)
@@ -612,7 +616,7 @@ priv fn Player.walk(mut p: Player, world: engine.World, ahead: f32, side: f32, r
         }
     }
     p.want_hop = std.f32.max(p.want_hop - dt, 0.0)
-    if p.want_hop > 0.0 && p.grounded && p.deep < 0.2 {
+    if p.want_hop > 0.0 && p.stoop < 0.4 && p.grounded && p.deep < 0.2 {
         p.want_hop = 0.0
         p.vy = 2.55
         p.grounded = false
@@ -971,7 +975,7 @@ fn Player.look(mut p: Player, world: engine.World, v: f32, fov: f32, dt: f32) {
     let up = -bs * std.f32.lerp(0.013, 0.024, fast) * p.bob
     let right = -ss * std.f32.lerp(0.009, 0.012, fast) * p.bob
     let r = look.right()
-    let eye = Spot { x: p.shown.x + (head.x + r.x * right).to_f64(), y: p.shown.y + (NECK_UP + head.y + p.rise + p.dip + up).to_f64(), z: p.shown.z + (head.z + r.z * right).to_f64() }
+    let eye = Spot { x: p.shown.x + (head.x + r.x * right).to_f64(), y: p.shown.y + (NECK_UP - 0.72 * p.stoop + head.y + p.rise + p.dip + up).to_f64(), z: p.shown.z + (head.z + r.z * right).to_f64() }
     let k = std.f32.smoothstep(0.0, 1.0, p.seat).to_f64()
     let roll: f32 = if p.led.on { p.led.by.roll } else { 0.0 }
     if p.seat > 0.0 {
@@ -995,7 +999,7 @@ fn Player.look(mut p: Player, world: engine.World, v: f32, fov: f32, dt: f32) {
     }
     // Over the right shoulder, nearer when something is in the way.
     let base = if p.on_bike { Spot { x: p.shown_ride.x, y: p.shown_ride.y + 0.1, z: p.shown_ride.z } } else { p.shown }
-    let hy = (base.y + (1.50 + p.rise + p.dip * 0.4).to_f64()).to_f32()
+    let hy = (base.y + (1.50 - 0.55 * p.stoop + p.rise + p.dip * 0.4).to_f64()).to_f32()
     let far = p.zoom * (if p.on_bike { 1.35 } else { 1.0 }) + (if p.led.on { p.led.by.far } else { 0.0 })
     let out = 0.42 * std.f32.smoothstep(6.0, 1.5, p.zoom)
     let side = world.ray(base.x, hy, base.z, r, out + 0.25) - 0.25
@@ -1044,6 +1048,7 @@ pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, m
     if !rig.ready() { return }
     p.rate = rig.stride_rate(std.f32.max(p.gait, 0.35))
     let pose = p.led_pose() ?? p.on_foot(world, rig)
+    snowballs.crouch(rig, mut pose, p.stoop)
     let k = std.f32.smoothstep(0.0, 1.0, p.seat)
     // On foot, in the first person: the head where the eyes are, whatever the clip does with it.
     let turn = math.Quat.from_rotation_y(p.body_yaw + 3.1415927).mul(math.Quat.from_rotation_x(p.lean_ahead))
@@ -1076,7 +1081,7 @@ pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, m
     p.hold(rig, mut pose, at, turn, own, dt)
     p.stood_at = math.Vec3.new(at.x.to_f32(), at.y.to_f32(), at.z.to_f32())
     p.stood_turn = turn
-    body(mut crowd, pose, math.Vec3.new(at.x.to_f32(), at.y.to_f32(), at.z.to_f32()), turn, SIZE, own, p.led.on && p.led.by.skates)
+    body(mut crowd, p.lumps, pose, math.Vec3.new(at.x.to_f32(), at.y.to_f32(), at.z.to_f32()), turn, SIZE, own, p.led.on && p.led.by.skates)
 }
 
 /// Standing, walking, running, in the air: the pose, with the feet on the ground that's there.
@@ -1164,7 +1169,7 @@ priv fn Player.leave_marks(mut p: Player, r: engine.Renderer, dt: f32) needs { e
 
 /// The body one sees, in the crowd's clothes. To swap it, draw something else here.
 /// at, turn, size: where the figure's model space goes. own: seen from inside its head (left out, with the scarf round it).
-fn body(mut crowd: people.People, pose: figure.Pose, at: math.Vec3, turn: math.Quat, size: f32, own: bool, skates: bool) {
+fn body(mut crowd: people.People, snow: u32, pose: figure.Pose, at: math.Vec3, turn: math.Quat, size: f32, own: bool, skates: bool) {
     crowd.skins.put(crowd.rig, people.PLAYER, crowd.rig.joints(pose))
-    crowd.dress_turned(people.PLAYER, at, turn, people.Outfit { scale: size, scarf: !own, skates }, own)
+    crowd.dress_turned(people.PLAYER, at, turn, people.Outfit { scale: size, scarf: !own, snow, skates }, own)
 }

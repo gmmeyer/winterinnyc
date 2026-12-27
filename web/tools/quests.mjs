@@ -2,8 +2,10 @@
 // Plays the quests in real Chrome as a visitor would, once by keys and once by thumbs, and (leave) stops halfway, reloads and
 // goes on. Checks every step and takes pictures. The parts run side by side, a browser each; about a minute.
 //   node tools/quests.mjs OUTDIR [keys] [touch] [leave] [skate] [skate-touch] [skate-leave] [show_keys] [show_touch] [show_leave] [show_whole]
+//     [snow-keys] [snow-touch] [snow-leave] [snow-throws]
 // (needs WINTER_CITY in a git worktree, as shot.mjs does). keys, touch, leave: Nora's list. skate*: the rink. show_*: the Merriwick; its show is
-// skipped through from the first scene to the last, but in show_whole (four minutes, by name only), which sits through it.
+// skipped through from the first scene to the last, but in show_whole (four minutes, by name only), which sits through it. snow-*: the snowball
+// fight (quests_snow.mjs).
 // Env: TIME=17 WEATHER=snow (what the pictures show), VIEW=third, UPRIGHT=1 (the phone held so).
 // The player walks by real keys or touches; only the turning (keys) is handed to the engine as so much mouse.
 import puppeteer from 'puppeteer-core'
@@ -11,8 +13,9 @@ import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { snowballs, throws } from './quests_snow.mjs'
 const [out = '/tmp/winter-quests', ...asked] = process.argv.slice(2)
-const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'show_keys', 'show_touch', 'show_leave']
+const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'show_keys', 'show_touch', 'show_leave', 'snow-keys', 'snow-touch', 'snow-leave', 'snow-throws']
 mkdirSync(out, { recursive: true })
 const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
 // URL= uses a server that's already running.
@@ -42,7 +45,7 @@ async function visit({ touch, viewport }, name) {
   const fingers = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y, id]) => ({ x, y, id })) })
   let held = ''
   const me = {
-    page, bad, context, touch,
+    page, bad, context, touch, fingers,
     async load() {
       await page.goto(`${url}?cover&time=${process.env.TIME ?? 16.6}&weather=${process.env.WEATHER ?? 'flurries'}`)
       await page.waitForSelector('#walk:not([hidden])', { timeout: 60000 })
@@ -443,7 +446,11 @@ const upright = !!process.env.UPRIGHT
 const SCREENS = { keys: { viewport: { width: 1600, height: 900 } }, leave: { viewport: { width: 1200, height: 700 } }, touch: { touch: true, viewport: { width: upright ? 390 : 844, height: upright ? 844 : 390, deviceScaleFactor: 3, isMobile: true, hasTouch: true, isLandscape: !upright } } }
 Object.assign(SCREENS, { skate: SCREENS.keys, 'skate-touch': SCREENS.touch, 'skate-leave': SCREENS.leave })
 await Promise.all(parts.map(async part => {
-  try { await (part.startsWith('show') ? show : part.startsWith('skate') ? skating : market)(await visit(SCREENS[part] ?? SCREENS[{ show_touch: 'touch', show_leave: 'leave' }[part] ?? 'keys'], part), part) } catch (e) { failed++; console.log(`FAIL ${part}: stopped at ${e.message}`) }
+  try {
+    if (part === 'snow-throws') await throws(launch, url, check, out)
+    else if (part.startsWith('snow-')) await snowballs(await visit(SCREENS[part.slice(5)], part), part, check)
+    else await (part.startsWith('show') ? show : part.startsWith('skate') ? skating : market)(await visit(SCREENS[part] ?? SCREENS[{ show_touch: 'touch', show_leave: 'leave' }[part] ?? 'keys'], part), part)
+  } catch (e) { failed++; console.log(`FAIL ${part}: stopped at ${e.message}`) }
 }))
 server?.kill()
 console.log(failed ? `${failed} failed` : 'all passed')

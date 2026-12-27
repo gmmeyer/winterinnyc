@@ -167,6 +167,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
         g.quests.near(g.me.x, g.me.z, mut things)
         for o in g.people.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: o.x.to_f64(), z: o.z.to_f64(), half_x: 0.06, half_z: 0.06, low: o.y, high: o.y + 1.7 }) }
     }
+    g.quests.snowballs.about(g.traffic, mut g.people, g.me)
     g.quests.update(mut g.input, mut g.me, g.world, g.places, g.hour, dt)
     g.me.update(g.world, g.input, g.weather, things.view_of(), g.fov, dt)
     if g.me.docking == 1 { let _ = g.props.dock(mut g.renderer, g.me.x, g.me.z, false) }
@@ -227,6 +228,18 @@ pub fn game_facts(handle: u64, mut out: [f32]) {
         f.surface.to_f32(), f.foot_fall.to_f32(), m.ride.lean, m.ride.skid, m.ride.grade, m.cam.x.to_f32(), m.cam.y.to_f32(), m.cam.z.to_f32()
         1.0 - f.breath, f.bank, f.jolt, f.landed, m.ride.x.to_f32(), m.ride.y.to_f32(), m.ride.z.to_f32(), if f.bell { 1.0 } else { 0.0 }, m.ride.yaw]
     for k in 0..std.num.min(out.len(), 25) { out[k] = all[k] }
+}
+
+/// The snowball fight, for tools/quests.mjs (Snowballs.facts). Returns how many numbers.
+@export("game_snow")
+pub fn game_snow(handle: u64, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }
+    defer { std.hot.box_put<Game>(handle, move g) }
+    let all: Vec<f32> = []
+    g.quests.snowballs.facts(g.me, mut all)
+    let n = std.num.min(out.len(), all.len())
+    for k in 0..n { out[k] = all[k] }
+    n.to_u32()
 }
 
 /// How far something solid stands from a point, along the ground, up to far (for tools/move.mjs).

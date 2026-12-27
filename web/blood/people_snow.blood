@@ -1,0 +1,34 @@
+/// A passer-by hit by somebody's snowball: a white splat on the coat, a hand to brush it off, and on they go.
+namespace people
+
+/// How long it stays, and how long the brushing takes (s).
+const SNOWY: f32 = 20.0
+const BRUSH: f32 = 2.4
+
+/// place: which of the six spots of the coat (see Outfit.snow).
+pub fn People.snowed(mut p: People, key: u32, place: u64) {
+    for k in 0..p.folk.len() {
+        if p.folk[k].key != key { continue }
+        p.folk[k].hit = SNOWY
+        p.folk[k].look.snow = p.folk[k].look.snow | (3u32 << (place.to_u32() * 2))
+    }
+}
+fn Citizen.shake_off(mut a: Citizen, dt: f32) {
+    if a.hit <= 0.0 { return }
+    let was = a.hit
+    a.hit = std.f32.max(a.hit - dt, 0.0)
+    // Most of it comes off; the rest melts.
+    let all: u32 = 0x555
+    if was > SNOWY - BRUSH * 0.7 && a.hit <= SNOWY - BRUSH * 0.7 { a.look.snow = (a.look.snow | (a.look.snow >> 1)) & all }
+    if a.hit == 0.0 { a.look.snow = 0 }
+}
+fn Citizen.brushing(a: Citizen, r: figure.Rig, mut pose: figure.Pose, now: f32) {
+    let t = SNOWY - a.hit
+    if a.hit <= 0.0 || t > BRUSH || a.action == SIT { return }
+    let k = std.f32.smoothstep(0.15, 0.45, t) * (1.0 - std.f32.smoothstep(BRUSH - 0.4, BRUSH, t))
+    let chest = r.joint(pose, figure.CHEST).p
+    let to = chest.add(math.Vec3.new(0.05, 0.02 + 0.14 * std.f32.sin(now * 9.0), 0.21))
+    r.reach(mut pose, figure.ARM_R, r.joint(pose, figure.HAND_R).p.lerp(to, k), math.Vec3.new(-0.55, -1.0, -0.45))
+    // A look round for whoever that was.
+    r.twist(mut pose, figure.HEAD, math.Quat.from_rotation_y(0.75 * std.f32.sin(t * 2.4) * k))
+}

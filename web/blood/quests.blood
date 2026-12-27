@@ -17,7 +17,8 @@ pub const NONE: u64 = 99
 pub const MARKET: u64 = 0
 pub const SKATING: u64 = 1
 pub const SHOW: u64 = 2
-const COUNT: u64 = 3
+pub const SNOWBALLS: u64 = 3
+const COUNT: u64 = 4
 
 /// What the page's list says of a quest. id: a short word, never changed (progress is saved under it). x, z, yaw (degrees, as
 /// Player.yaw): where one arrives, facing what there is to do. No `|` or `=` in any text that goes to the page.
@@ -47,6 +48,8 @@ pub struct Stage {
     pub moving: bool
     /// The use key is held down.
     pub using: bool
+    /// It was pressed this frame, offered or not.
+    pub use_key: bool
     /// Which way (ahead and to the right, -1..1, keys or stick) and whether in a hurry (Shift, Run).
     pub ahead: f32
     pub aside: f32
@@ -55,6 +58,14 @@ pub struct Stage {
     pub alone: bool
     pressed: bool
     used: bool
+    /// Ducking (`can_duck`): asked for this frame, down now, for how long the key's been held, and what the page shows.
+    duck_ask: bool
+    ducked: bool
+    duck_for: f32
+    duck_shown: bool
+    /// How far a throw is drawn back (`aim`), and as the page shows it.
+    aimed: f32
+    aim_shown: i32
     ask: str
     ask_use: str
     shown: str
@@ -84,7 +95,7 @@ pub struct Stage {
     listed: bool
 }
 pub fn Stage.new() -> Stage {
-    Stage { active: NONE, time: 0.0, dt: 0.0, riding: false, using: false, ahead: 0.0, aside: 0.0, hurry: false, alone: false, pressed: false, used: false, ask: "", ask_use: "", shown: "", shown_use: "", goal: "", goal_shown: ""
+    Stage { active: NONE, time: 0.0, dt: 0.0, riding: false, using: false, ahead: 0.0, aside: 0.0, hurry: false, alone: false, use_key: false, duck_ask: false, ducked: false, duck_for: 0.0, duck_shown: false, aimed: -1.0, aim_shown: -1, pressed: false, used: false, ask: "", ask_use: "", shown: "", shown_use: "", goal: "", goal_shown: ""
         hide_goal: false, lines: [], left: 0.0, told: false, fresh: false, moving: false, shot: Shot { x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, shot_for: 0.0, shot_k: 0.0, saved: [], ear: engine.Camera {}, room: .None, dark: 0.0, hour: .None, cue: .None, clock: 12.0, listed: false }
 }
 
@@ -108,6 +119,14 @@ pub fn Stage.can_use(mut s: Stage, text: str) -> bool {
     s.ask_use = text.clone()
     s.used
 }
+/// Offers to duck (C, or a button on a phone); ask every frame it can be done. True while down: a tap stays down until the
+/// next one or a hop, held it's for as long as it's held.
+pub fn Stage.can_duck(mut s: Stage) -> bool {
+    s.duck_ask = true
+    s.ducked
+}
+/// Shows a small ring where one looks, closing as a throw is drawn back (0..1). Every frame it should be there.
+pub fn Stage.aim(mut s: Stage, k: f32) { s.aimed = k }
 /// The one quiet line that says what now. Set it every frame or once; it goes with the quest.
 pub fn Stage.goal(mut s: Stage, text: str) { if s.goal != text { s.goal = text.clone() } }
 /// Someone speaks (who "" for nobody in particular), after whoever is speaking now. E goes on to the next line.
@@ -224,21 +243,22 @@ pub struct Quests {
     market: market.Market
     skating: skating.Skating
     show: show.Show
+    snowballs: snowballs.Snowballs
 }
-pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new(), show: show.Show.new() } }
+pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new(), show: show.Show.new(), snowballs: snowballs.Snowballs.new() } }
 
 fn Quests.card(k: u64) -> Card {
     // A line per quest.
-    match k { SKATING => skating.Skating.card(), SHOW => show.Show.card(), _ => market.Market.card() }
+    match k { SKATING => skating.Skating.card(), SHOW => show.Show.card(), SNOWBALLS => snowballs.Snowballs.card(), _ => market.Market.card() }
 }
 fn Quests.progress(q: Quests, k: u64) -> str {
     // A line per quest.
-    match k { SKATING => q.skating.progress(), SHOW => q.show.progress(), _ => q.market.progress() }
+    match k { SKATING => q.skating.progress(), SHOW => q.show.progress(), SNOWBALLS => q.snowballs.progress(), _ => q.market.progress() }
 }
 fn Quests.leave(mut q: Quests, k: u64, mut me: player.Player) needs { engine.Host } {
     if q.stage.active == k { q.stage.end() }
     // A line per quest.
-    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, SKATING => { q.skating.leave(mut q.stage, mut me) }, SHOW => { q.show.leave(mut q.stage, mut me) }, _ => {} }
+    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, SKATING => { q.skating.leave(mut q.stage, mut me) }, SHOW => { q.show.leave(mut q.stage, mut me) }, SNOWBALLS => { q.snowballs.leave(mut q.stage, mut me) }, _ => {} }
     q.stage.hush()
     q.stage.no_note()
     q.stage.shot_for = 0.0
@@ -271,10 +291,12 @@ pub fn Quests.kept(mut q: Quests, data: [u8]) {
     // A line per quest.
     let was = q.stage.kept("market")
     q.market.load(mut q.stage, was.view_of())
-    let was = q.stage.kept("skating")
+    was = q.stage.kept("skating")
     q.skating.load(mut q.stage, was.view_of())
     let was = q.stage.kept("show")
     q.show.load(mut q.stage, was.view_of())
+    was = q.stage.kept("snowballs")
+    q.snowballs.load(mut q.stage, was.view_of())
 }
 
 /// Before the player moves: E and Q go to whoever has asked for them.
@@ -287,7 +309,9 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     let act = input.hit('E') || input.hit(13)
     q.stage.pressed = act && q.stage.shown != "" && !me.on_bike
     q.stage.used = input.hit('Q') && q.stage.shown_use != ""
+    q.stage.use_key = input.hit('Q') && !me.on_bike
     q.stage.using = input.held('Q')
+    q.stage.ducking(input)
     q.stage.ahead = std.f32.clamp(input.stick_y + (if input.held('W') { 1.0f32 } else { 0.0 }) - (if input.held('S') { 1.0f32 } else { 0.0 }), -1.0, 1.0)
     q.stage.aside = std.f32.clamp(input.stick_x + (if input.held('D') { 1.0f32 } else { 0.0 }) - (if input.held('A') { 1.0f32 } else { 0.0 }), -1.0, 1.0)
     q.stage.hurry = input.held(16)
@@ -309,6 +333,7 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     q.market.update(mut q.stage, mut me, world, places)
     q.skating.update(mut q.stage, mut me, world)
     q.show.update(mut q.stage, mut me, world)
+    q.snowballs.update(mut q.stage, mut me, world)
     if active != q.stage.active && active != NONE && q.stage.active != NONE {
         let now = q.stage.active
         q.leave(active, mut me)
@@ -347,14 +372,28 @@ pub fn Quests.draw(mut q: Quests, mut r: engine.Renderer, world: engine.World, m
     q.market.draw(mut q.stage, mut r, world, mut crowd, me, places, night)
     q.skating.draw(mut q.stage, mut r, mut crowd, me, night)
     q.show.draw(mut q.stage, mut r, mut crowd, me, night, dt)
+    q.snowballs.draw(mut q.stage, mut r, mut crowd, me)
 }
 /// A quest's own file has come (root.blood's file_ready; 800 and up).
 pub fn Quests.file(mut q: Quests, id: u32, data: [u8]) { q.show.file(id, data) }
-/// What quests put in a walker's way.
+/// What quests put in the way of a walker near (x, z).
 pub fn Quests.near(q: Quests, x: f64, z: f64, mut things: Vec<player.Obstacle>) {
     // A line per quest with anything solid.
     q.skating.near(mut things)
     q.show.near(x, z, mut things)
+    q.snowballs.near(x, z, mut things)
+}
+fn Stage.ducking(mut s: Stage, input: engine.Input) {
+    if !s.duck_ask || input.hit(32) { s.ducked = false }
+    else if input.hit('C') {
+        s.ducked = !s.ducked
+        s.duck_for = 0.0
+    }
+    if input.held('C') { s.duck_for += s.dt } else {
+        if s.duck_for > 0.4 { s.ducked = false }
+        s.duck_for = 0.0
+    }
+    s.duck_ask = false
 }
 
 /// Tells the page what changed.
@@ -367,6 +406,16 @@ fn Stage.tell(mut s: Stage) needs { engine.Host } {
         engine.Host.page("use=${s.ask_use}")
         s.shown_use = s.ask_use.clone()
     }
+    if s.duck_shown != s.duck_ask {
+        s.duck_shown = s.duck_ask
+        engine.Host.page(if s.duck_ask { "duck=Duck" } else { "duck=" })
+    }
+    let aim = if s.aimed < 0.0 { -1 } else { (s.aimed * 10.0).to_i32() }
+    if aim != s.aim_shown {
+        s.aim_shown = aim
+        engine.Host.page(if aim < 0 { "aim=" } else { "aim=$aim" })
+    }
+    s.aimed = -1.0
     let goal = if s.hide_goal { "" } else { s.goal.clone() }
     if s.goal_shown != goal {
         engine.Host.page("goal=$goal")
