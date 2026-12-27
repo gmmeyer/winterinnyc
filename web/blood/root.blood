@@ -8,6 +8,8 @@ struct Game {
     me: walker.Walker
     lamps: lamps.Lamps
     people: people.People
+    cars: cars.Cars
+    traffic: traffic.Traffic
     hour: f32
     weather_kind: u32
     weather: engine.Weather
@@ -27,9 +29,10 @@ pub fn game_new(options: [f32], tiles: [i32]) -> u64 needs { engine.Host } {
         else { walker.Walker.new(-127.0, 0.0, 1445.0, 4.0 * rad, 0.03, false) }
     let renderer = engine.Renderer.new(tier, options[1], options[2].to_u32(), options[3].to_u32())
     let crowd = people.People.new(renderer)
+    let fleet = cars.Cars.new(mut renderer)
     std.hot.box_new<Game>(Game {
         world: engine.World.new(tiles, tier.reach)
-        renderer, people: crowd
+        renderer, people: crowd, cars: fleet, traffic: traffic.Traffic.new(options[0].to_u32())
         input: engine.Input.new(), me, lamps: lamps.Lamps.new(), hour: options[10], weather_kind
         weather: engine.Weather.of(weather_kind)
         fov: (if options[14] > 1.0 { options[14] } else { 62.0 }) * rad
@@ -56,8 +59,12 @@ pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
     defer { std.hot.box_put<Game>(handle, move g) }
     let t = engine.TileInfo.of(g.world.tiles[id.to_u64()])
-    if kind == engine.KIND_PROPS { g.lamps.tile(id, t, data) }
-    let _ = index
+    if kind == engine.KIND_PROPS {
+        g.lamps.tile(id, t, data)
+        g.cars.tile(mut g.renderer, id, t, data)
+        g.traffic.parked(id, t, data)
+    }
+    if kind == engine.KIND_LANES { g.traffic.lanes(id, t, data, index) }
 }
 @export("tile_solid")
 pub fn tile_solid(handle: u64, id: u32, data: [f32]) {
@@ -90,11 +97,25 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     g.me.update(g.world, g.input, dt)
     let cam = g.me.camera(g.fov)
     g.world.update(cam.x, cam.z)
-    for id in g.world.gone { g.lamps.gone(id) }
+    for id in g.world.gone {
+        g.lamps.gone(id)
+        g.cars.gone(mut g.renderer, id)
+        g.traffic.gone(id)
+    }
     g.world.gone.clear()
     let light = engine.light_at(g.hour, g.weather)
     g.people.update(mut g.renderer, g.world, cam, dt)
     g.lamps.shine(mut g.renderer, cam, light.night)
+    // Cars go by the signals' clock (the renderer's time), and stop for the player: their feet, or the eye's while
+    // looking round near the ground.
+    let feet = if g.me.fly { g.me.y - 1.66 } else { g.me.y }
+    g.traffic.update(cam.x, cam.z, cam.yaw, dt, g.renderer.time, g.me.x, feet, g.me.z)
+    if !g.me.fly {
+        let (px, pz) = g.traffic.push_out(g.me.x, g.me.y.to_f32(), g.me.z, 0.3)
+        g.me.x += px.to_f64()
+        g.me.z += pz.to_f64()
+    }
+    g.cars.draw(mut g.renderer, g.traffic, cam, light.night)
     g.renderer.draw(g.world, cam, g.hour, light, g.weather, dt)
     g.input.next()
 }
