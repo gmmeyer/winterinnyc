@@ -45,6 +45,44 @@ priv fn cut(table: [f32], mut vertices: Vec<u32>, tx: f32, tz: f32) {
     }
 }
 
+/// Takes away the small buildings that are something else (places_small.blood), or lowers them to their height.
+priv fn mend(table: [f32], mut vertices: Vec<u32>, tx: f64, tz: f64, size: f64) {
+    let small = places.smalls_on(tx, tz, size)
+    if small.len() == 0 { return }
+    for c in 0..table.len() / 16 {
+        let t = c * 16
+        if table[t].to_bits() != engine.KIND_BUILDINGS { continue }
+        let q = table[t + 7]
+        let first = table[t + 2].to_bits().to_u64()
+        let end = if t + 16 < table.len() { table[t + 18].to_bits().to_u64() } else { vertices.len() / 6 }
+        for s in small {
+            let (x, z) = ((s.x - tx).to_f32(), (s.z - tz).to_f32())
+            if x < table[t + 8] - 17.0 || x > table[t + 11] + 17.0 || z < table[t + 10] - 17.0 || z > table[t + 13] + 17.0 { continue }
+            // (From the farthest tiles they're gone already, or one with their neighbors.)
+            if s.kind == places.LOWER && size > 2000.0 { continue }
+            let tall: f32 = 0.0
+            for lower in [false, true] {
+                if lower && (s.kind != places.LOWER || tall <= s.high) { continue }
+                for v in first..end {
+                    let k = v * 6
+                    if !s.holds(tx + (table[t + 4] + (vertices[k] & 65535).to_f32() * q).to_f64(), tz + (table[t + 6] + (vertices[k + 1] & 65535).to_f32() * q).to_f64(), 0.35) { continue }
+                    let y = table[t + 5] + (vertices[k] >> 16).to_f32() * q - s.y
+                    if s.kind != places.LOWER {
+                        // All its corners in one point at the chunk's foot, where nobody walks into it.
+                        vertices[k] = std.f32.max((x - table[t + 4]) / q, 0.0).to_u32() & 65535
+                        vertices[k + 1] = (vertices[k + 1] & 0xffff0000) | (std.f32.max((z - table[t + 6]) / q, 0.0).to_u32() & 65535)
+                    } else if !lower { tall = std.f32.max(tall, y) } else if y > 0.0 {
+                        let less = s.high / tall
+                        vertices[k] = (vertices[k] & 65535) | (std.f32.max((s.y + y * less - table[t + 5]) / q, 0.0).to_u32() << 16)
+                        // (And how high up the wall it says it is.)
+                        vertices[k + 3] = (f32.from_bits(vertices[k + 3]) * less).to_bits()
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Bridge decks that aren't there: near 65th Street a drive in Central Park crosses a road that the data has at the same
 /// level, so the city's builder stood a "bridge", a block of concrete, across the drive. (x, z), radius, and how high its top is. Near tiles only.
 const NO_DECKS: [[f32; 4]; 1] = [[687.8, -1497.1, 12.3, 20.5]]
@@ -86,6 +124,7 @@ pub fn unpack_new(data: [u8], table: [f32], nv: u32, ni: u32, with_solid: u32, i
         for k in 0..4 { vertices.push(u32_at(data, n * 8 + (n * k + v) * 4)) }
     }
     cut(table, mut vertices, i.to_f32() * size, j.to_f32() * size)
+    mend(table, mut vertices, (i.to_f32() * size).to_f64(), (j.to_f32() * size).to_f64(), size.to_f64())
     let solid: Vec<u32> = []
     if with_solid != 0 { drop_decks(table, mut vertices, n, i.to_f32() * 500.0, j.to_f32() * 500.0) }
     if with_solid != 0 { sort_solid(data, table, vertices, n, ni.to_u64(), mut solid) }
@@ -235,3 +274,35 @@ pub fn unpack_len(handle: u64, which: u32) -> u32 {
 }
 @export("unpack_free")
 pub fn unpack_free(handle: u64) -> bool { std.hot.try_box_drop<Unpacked>(handle) }
+
+/// A tile of one chunk of buildings: corners at (x, y, z), 0.01 m apart at the finest, its foot at y = 0.
+priv fn bricks(corners: [[f32; 3]]) -> (Vec<f32>, Vec<u32>) {
+    let table: Vec<f32> = [f32.from_bits(engine.KIND_BUILDINGS), 0.0, f32.from_bits(0), 0.0, 0.0, 0.0, 0.0, 0.01, 0.0, 0.0, 0.0, 500.0, 100.0, 500.0, 0.0, 0.0]
+    let vertices: Vec<u32> = []
+    for c in corners {
+        vertices.push((c[0] * 100.0).to_u32() | ((c[1] * 100.0).to_u32() << 16))
+        vertices.push((c[2] * 100.0).to_u32())
+        for v in [0.0f32, c[1], 0.0, 0.0] { vertices.push(v.to_bits()) }
+    }
+    (table, vertices)
+}
+test "small buildings that are something else leave their tile, those too tall come down, neighbors stay" {
+    for s in places.SMALLS {
+        let (i, j) = (std.f64.floor(s.x / 500.0) * 500.0, std.f64.floor(s.z / 500.0) * 500.0)
+        let (x, z) = ((s.x - i).to_f32(), (s.z - j).to_f32())
+        let corners: Vec<[f32; 3]> = [[x, s.y, z], [x, s.y + s.high * 2.0, z], [x, s.y + 5.0, std.f32.abs(z - 40.0)]]
+        let (table, vertices) = bricks(corners)
+        let before = vertices.clone()
+        mend(table, mut vertices, i, j, 500.0)
+        let top = (vertices[6] >> 16).to_f32() * 0.01
+        if s.kind == places.LOWER {
+            assert std.f32.abs(top - s.y - s.high) < 0.03
+            assert std.f32.abs(f32.from_bits(vertices[9]) - (s.y + s.high * 2.0) * 0.5) < 0.03
+        } else {
+            assert vertices[0] == vertices[6] && vertices[1] == vertices[7]
+            assert vertices[0] >> 16 == 0
+        }
+        let beside = places.any_holds(places.SMALLS, s.x, j + std.f64.abs(s.z - j - 40.0))
+        for k in 12..18 { assert beside || vertices[k] == before[k] }
+    }
+}

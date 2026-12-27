@@ -336,16 +336,19 @@ pub fn on_a_rink(plans: [RinkPlan], x: f64, z: f64, room: f32) -> bool {
     }
     false
 }
-/// A tile's props without those on the rinks: the city's records put lamps, trees and benches where the ice now is.
+/// A tile's props without those on the rinks, where the city's records put lamps, trees and benches, and without those
+/// inside or on the walls of the small buildings that are something else now.
 pub fn off_the_ice(t: engine.TileInfo, data: [f32]) -> Vec<f32> {
     let plans = [Rink.Rockefeller.plan(), Rink.Bryant.plan(), Rink.Wollman.plan()]
     let size = engine.TILE_SIZE[t.lod.to_u64()].to_f64()
     let near = false
     for p in plans { if p.x > t.x - 40.0 && p.x < t.x + size + 40.0 && p.z > t.z - 40.0 && p.z < t.z + size + 40.0 { near = true } }
+    let small = smalls_on(t.x, t.z, size)
     let out: Vec<f32> = Vec.with_capacity<f32>(data.len())
     for q in 0..data.len() / 10 {
         let p = data[q * 10..q * 10 + 10]
         if near && on_a_rink(plans, t.x + p[0].to_f64(), t.z + p[2].to_f64(), 0.7) { continue }
+        if any_holds(small, t.x + p[0].to_f64(), t.z + p[2].to_f64()) { continue }
         for v in p { out.push(v) }
     }
     out
