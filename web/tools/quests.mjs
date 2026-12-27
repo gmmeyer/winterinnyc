@@ -442,9 +442,11 @@ async function show(me, name) {
 const upright = !!process.env.UPRIGHT
 const SCREENS = { keys: { viewport: { width: 1600, height: 900 } }, leave: { viewport: { width: 1200, height: 700 } }, touch: { touch: true, viewport: { width: upright ? 390 : 844, height: upright ? 844 : 390, deviceScaleFactor: 3, isMobile: true, hasTouch: true, isLandscape: !upright } } }
 Object.assign(SCREENS, { skate: SCREENS.keys, 'skate-touch': SCREENS.touch, 'skate-leave': SCREENS.leave })
-await Promise.all(parts.map(async part => {
+// JOBS= at once: more, and their steps come too late on a busy machine.
+const todo = [...parts]
+await Promise.all(Array.from({ length: Number(process.env.JOBS ?? 4) }, async () => { for (let part; (part = todo.shift());) {
   try { await (part.startsWith('show') ? show : part.startsWith('skate') ? skating : market)(await visit(SCREENS[part] ?? SCREENS[{ show_touch: 'touch', show_leave: 'leave' }[part] ?? 'keys'], part), part) } catch (e) { failed++; console.log(`FAIL ${part}: stopped at ${e.message}`) }
-}))
+} }))
 server?.kill()
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)

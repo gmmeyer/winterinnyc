@@ -1,4 +1,5 @@
 // The GPU half of the host: resources by number, pipelines from short specs, and the frame's commands
+import { get } from './net'
 // (a list of u32 words the engine writes; see blood/gpu.blood for the same numbers).
 
 const sources = import.meta.glob('../shaders/*.wgsl', { query: '?raw', import: 'default', eager: true }) as Record<string, string>
@@ -187,7 +188,7 @@ export class Gpu {
     this.loading++
     const target = this.textures[texture]!
     ;(async () => {
-      const blob = await (await fetch(url)).blob()
+      const blob = await (await get(url)).blob()
       const image = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' })
       this.device.queue.copyExternalImageToTexture({ source: image }, { texture: target, origin: [0, 0, layer] }, [image.width, image.height])
       this.fillMips(target, layer)

@@ -1,4 +1,5 @@
 // The nearest street corner (public/corners.json, made by tools/winter/make_corners.py), the clock and the
+import { get } from './net'
 // temperature, and the places one can go to.
 
 export type Spot = { name: string; x: number; z: number; yaw: number }
@@ -24,7 +25,7 @@ type CornerFile = { names: string[]; at: number[] }
 export class Corners {
   private data?: CornerFile
   private current = -1
-  constructor(url: string) { fetch(url).then(r => r.ok ? r.json() : undefined).then(d => { this.data = d }).catch(() => {}) }
+  constructor(url: string) { get(url).then(r => r.json()).then(d => { this.data = d }).catch(() => {}) }
 
   // The two streets to name at (x, z): [] when there's nothing to say.
   near(x: number, z: number): string[] {
