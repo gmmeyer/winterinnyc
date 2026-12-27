@@ -135,6 +135,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     if !g.me.fly && !g.alone {
         for c in g.traffic.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: c.x.to_f64(), z: c.z.to_f64(), half_x: c.half_width, half_z: c.half_length, yaw: c.yaw, vx: c.vx, vz: c.vz, low: c.y, high: c.y + c.height }) }
         g.places.near(g.me.x, g.me.z, 6.0, mut things)
+        g.quests.near(mut things)
         for o in g.people.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: o.x.to_f64(), z: o.z.to_f64(), half_x: 0.06, half_z: 0.06, low: o.y, high: o.y + 1.7 }) }
     }
     g.quests.update(mut g.input, mut g.me, g.world, g.places, dt)
@@ -257,4 +258,5 @@ pub fn game_alone(handle: u64, on: u32) {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
     defer { std.hot.box_put<Game>(handle, move g) }
     g.alone = on != 0
+    g.quests.stage.alone = g.alone
 }

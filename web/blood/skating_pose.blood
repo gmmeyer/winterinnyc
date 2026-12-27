@@ -1,0 +1,358 @@
+/// How skaters hold themselves: the player's stance from what the `Skater` does, a child's by the hand, the people by the gate;
+/// and the skates themselves. Model space as figure.blood: +z ahead, the left hand on +x.
+namespace skating
+
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+/// The blades lift one this much (m).
+const BLADE: f32 = 0.068
+/// An ankle's height above the sole, in the figure.
+const ANKLE: f32 = 0.106
+
+@derive(Copy)
+struct Stance {
+    beat: f32 = 0.0, push: f32 = 0.0, brake: f32 = 0.0, back: f32 = 0.0, skid: f32 = 0.0
+    speed: f32 = 0.0, lean: f32 = 0.0, wobble: f32 = 0.0, time: f32 = 0.0, down: f32 = -1.0
+    /// Where the head turns, and nods.
+    look: f32 = 0.0, nod: f32 = 0.0
+    /// A hand on the boards: how much, and the way to them in model space (left +x).
+    hold: f32 = 0.0, rail: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    /// A hand is held (1): which, and where (model space).
+    left_held: bool = true
+    held: f32 = 0.0, hand: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    /// Both arms up.
+    cheer: f32 = 0.0
+}
+
+/// Sends an arm to a point, elbow down and out; the palm in, turned by roll.
+fn arm(r: figure.Rig, mut pose: figure.Pose, left: bool, to: math.Vec3, roll: f32) {
+    let s: f32 = if left { 1.0 } else { -1.0 }
+    let limb = if left { figure.ARM_L } else { figure.ARM_R }
+    r.reach(mut pose, limb, to, v3(s * 0.5, -0.8, -0.8))
+    // The hand goes on where the forearm points, or nearly.
+    let from = r.joint(pose, limb + 1).p
+    let way = to.sub(from).normalize_or_zero()
+    let along = v3(way.x, way.y * 0.75, way.z).normalize_or_zero()
+    let flat = math.Quat.from_rotation_arc(v3(s, 0.0, 0.0), along)
+    r.set_turn(mut pose, limb + 2, flat.mul(math.Quat.from_rotation_x(-roll)).mul(r.rest_turn(limb + 2)))
+}
+fn leg(r: figure.Rig, mut pose: figure.Pose, left: bool, ankle: math.Vec3, turn: math.Quat) {
+    let limb = if left { figure.LEG_L } else { figure.LEG_R }
+    let s: f32 = if left { 1.0 } else { -1.0 }
+    r.reach(mut pose, limb, ankle, v3(0.25 * s, 0.0, 1.0))
+    r.set_turn(mut pose, limb + 2, turn.mul(r.rest_turn(limb + 2)))
+}
+
+fn stance(r: figure.Rig, k: Stance) -> figure.Pose {
+    let pose = people.standing(r, k.time)
+    let glide = std.f32.smoothstep(0.15, 1.5, std.f32.abs(k.speed))
+    let ahead = k.push * (1.0 - k.back)
+    let (wave, _) = std.f32.sin_cos(k.beat * 6.2831853)
+    let shake = std.f32.sin(k.time * 11.0) * k.wobble
+    let bent = 0.045 + 0.035 * glide + 0.040 * ahead + 0.075 * k.brake + 0.05 * k.back + 0.16 * std.f32.abs(k.lean) + 0.05 * k.wobble
+    // First half of the beat the weight is over the left blade while the right one pushes, then the other way.
+    let over = wave * ahead * (0.055 + 0.030 * glide)
+    let hips = r.joint(pose, figure.HIPS).p
+    r.put_hips(mut pose, hips.add(v3(over + 0.03 * shake, -bent, -0.03 - 0.07 * k.brake)))
+    // Forward from the hips, level again at the shoulders.
+    let bow = 0.13 + 0.10 * glide + 0.13 * ahead - 0.13 * k.brake + 0.05 * k.back
+    r.twist(mut pose, figure.SPINE, math.Quat.from_rotation_x(bow).mul(math.Quat.from_rotation_z(wave * ahead * 0.09 - 0.09 * shake)))
+    r.twist(mut pose, figure.CHEST, math.Quat.from_rotation_x(bow * 0.25).mul(math.Quat.from_rotation_y(wave * ahead * 0.16 + k.lean * 0.5 - k.skid * 0.55)))
+
+    let f = part(k.beat * 2.0)
+    let left_pushes = k.beat >= 0.5
+    for i in 0..2u64 {
+        let left = i == 0
+        let s: f32 = if left { 1.0 } else { -1.0 }
+        // Gliding on both: the inside foot ahead in a turn.
+        let at = v3(s * (0.100 + 0.03 * k.wobble), ANKLE, s * k.lean * 0.42 + s * 0.035)
+        let toes: f32 = 0.06 * s
+        let tilt: f32 = 0.0
+        if ahead > 0.0 {
+            let pushes = left == left_pushes
+            let (go, open, drop) = if pushes {
+                // Out to the side and back along the ice, off it, and in again under the body.
+                let out = std.f32.smoothstep(0.0, 0.56, f)
+                let home = std.f32.smoothstep(0.66, 1.0, f)
+                let lift = std.f32.smoothstep(0.52, 0.72, f) * (1.0 - std.f32.smoothstep(0.86, 1.0, f))
+                let reach = 0.45 + 0.55 * glide
+                (v3(s * (0.095 + (0.30 * out - 0.29 * home) * reach), ANKLE + 0.105 * lift, (-0.30 * out + 0.32 * home) * reach), 0.62 * out * (1.0 - home), 0.35 * lift)
+            } else { (v3(s * 0.045 + over * 0.7, ANKLE, 0.05), 0.04f32, 0.0f32) }
+            at = at.lerp(go, ahead)
+            toes = std.f32.lerp(toes, s * open, ahead)
+            tilt = drop * ahead
+        }
+        if k.back > 0.0 {
+            // Little hourglasses: heels out, heels in.
+            let open = 0.5 - 0.5 * std.f32.cos(k.beat * 12.566371)
+            at = at.lerp(v3(s * (0.095 + 0.12 * open * k.push), ANKLE, 0.02), k.back)
+            toes = std.f32.lerp(toes, s * (-0.30 * open * k.push), k.back)
+        }
+        if k.brake > 0.0 {
+            let flat = std.f32.clamp(std.f32.abs(k.skid) / 0.8, 0.0, 1.0)
+            let plow = v3(s * std.f32.lerp(0.27, 0.12, flat), ANKLE, std.f32.lerp(0.10, 0.02 + s * std.f32.copysign(1.0, k.skid) * 0.11, flat))
+            at = at.lerp(plow, k.brake)
+            toes = std.f32.lerp(toes, std.f32.lerp(-0.52 * s, 0.0, flat), k.brake)
+        }
+        leg(r, mut pose, left, at, math.Quat.from_rotation_y(toes).mul(math.Quat.from_rotation_x(tilt)))
+    }
+
+    // Arms: a little out, swinging against the legs; flung about when it's shaky.
+    let (flap, flop) = std.f32.sin_cos(k.time * 9.1)
+    for i in 0..2u64 {
+        let left = i == 0
+        let s: f32 = if left { 1.0 } else { -1.0 }
+        let shoulder = r.joint(pose, if left { figure.ARM_L } else { figure.ARM_R }).p
+        let swing = wave * s * ahead
+        let rest = v3(s * (0.20 + 0.05 * glide), -0.455 + 0.02 * swing, 0.12 + 0.05 * glide - 0.21 * swing)
+        // The outer arm goes out in a turn; both in front in a snowplow, to the sides in reverse.
+        rest = rest.add(v3(s * 0.10, 0.10, 0.03).scale(std.f32.clamp(-s * k.lean * 3.2, 0.0, 1.0)))
+        rest = rest.lerp(v3(s * 0.20, -0.30, 0.36), k.brake * 0.85)
+        rest = rest.lerp(v3(s * 0.36, -0.26, 0.18), k.back * 0.6)
+        let flail = v3(s * (0.44 + 0.03 * flap), -0.02 + 0.20 * s * flap, 0.10 + 0.17 * flop)
+        rest = rest.lerp(flail, std.f32.smoothstep(0.12, 0.75, k.wobble) * (1.0 - k.brake * 0.4))
+        rest = rest.lerp(v3(s * 0.16, 0.48 + 0.03 * std.f32.sin(k.time * 14.0), 0.10), k.cheer)
+        let to = shoulder.add(rest)
+        if left == k.left_held && k.held > 0.0 { to = to.lerp(k.hand, k.held) }
+        // The hand nearer the boards.
+        if k.hold > 0.0 && left == (k.rail.x > 0.0) && (left != k.left_held || k.held < 0.5) { to = to.lerp(k.rail, k.hold) }
+        arm(r, mut pose, left, to, if left == k.left_held && k.held > 0.5 { 0.3 } else { 0.9 })
+    }
+    face(r, mut pose, k.look, k.nod)
+    // The whole of one leans, from the blades up.
+    r.twist(mut pose, 0, math.Quat.from_rotation_z(-(k.lean * 1.12) - 0.05 * shake).mul(math.Quat.from_rotation_x(-0.10 * k.brake)))
+    if k.down >= 0.0 { pose = fallen(r, move pose, k) }
+    pose
+}
+fn face(r: figure.Rig, mut pose: figure.Pose, yaw: f32, pitch: f32) {
+    let y = std.f32.clamp(yaw, -1.4, 1.4)
+    r.twist(mut pose, figure.CHEST, math.Quat.from_rotation_y(y * 0.25))
+    r.set_turn(mut pose, figure.HEAD, math.Quat.from_rotation_y(y * 0.95).mul(math.Quat.from_rotation_x(pitch)).mul(r.rest_turn(figure.HEAD)))
+}
+
+/// The feet go first, one sits down, thinks about it, and gets up by way of a knee.
+fn fallen(r: figure.Rig, move pose: figure.Pose, k: Stance) -> figure.Pose {
+    let t = k.down
+    let sat = people.standing(r, k.time)
+    let down = std.f32.smoothstep(0.0, DOWN, t)
+    let slump = std.f32.smoothstep(DOWN, DOWN + 0.5, t)
+    // Legs in the air on the way down.
+    let kick = std.f32.smoothstep(0.05, 0.30, t) * (1.0 - std.f32.smoothstep(0.40, 0.80, t))
+    r.put_hips(mut sat, v3(0.0, 0.135, -0.22))
+    r.twist(mut sat, figure.HIPS, math.Quat.from_rotation_x(-0.30 + 0.12 * slump))
+    r.twist(mut sat, figure.SPINE, math.Quat.from_rotation_x(0.16 + 0.18 * slump))
+    for i in 0..2u64 {
+        let left = i == 0
+        let s: f32 = if left { 1.0 } else { -1.0 }
+        leg(r, mut sat, left, v3(s * 0.21, 0.10 + kick * (0.42 + 0.10 * s), 0.50 + 0.06 * s), math.Quat.from_rotation_y(0.30 * s).mul(math.Quat.from_rotation_x(-0.62 - 0.3 * kick)))
+        arm(r, mut sat, left, v3(s * (0.34 + 0.10 * kick), 0.075 + 0.65 * kick, -0.30 + 0.2 * kick), 0.0)
+    }
+    face(r, mut sat, 0.55 * std.f32.sin((t - DOWN) * 4.2) * slump, 0.12 + 0.12 * slump)
+    if t < SITTING {
+        pose.blend(sat, down)
+        return pose
+    }
+    // Onto one knee, hands on the other, up.
+    let knee = people.standing(r, k.time)
+    r.put_hips(mut knee, v3(0.0, 0.50, -0.10))
+    r.twist(mut knee, figure.SPINE, math.Quat.from_rotation_x(0.42))
+    leg(r, mut knee, true, v3(0.10, ANKLE, 0.20), math.Quat.IDENTITY)
+    leg(r, mut knee, false, v3(-0.10, 0.13, -0.50), math.Quat.from_rotation_x(1.05))
+    for i in 0..2u64 {
+        let left = i == 0
+        arm(r, mut knee, left, v3(if left { 0.13 } else { 0.06 }, 0.60, 0.26), 0.8)
+    }
+    face(r, mut knee, 0.0, 0.25)
+    let u = (t - SITTING) / (UP - SITTING)
+    sat.blend(knee, std.f32.smoothstep(0.0, 0.48, u))
+    sat.blend(pose, std.f32.smoothstep(0.52, 1.0, u))
+    sat
+}
+/// How far the eyes go down in a fall (m).
+fn sunk(t: f32) -> f32 {
+    if t < 0.0 { return 0.0 }
+    if t < SITTING { return -0.86 * std.f32.smoothstep(0.0, DOWN, t) }
+    let u = (t - SITTING) / (UP - SITTING)
+    -0.86 + 0.46 * std.f32.smoothstep(0.0, 0.48, u) + 0.40 * std.f32.smoothstep(0.52, 1.0, u)
+}
+
+/// Down on one knee, tying a boot.
+fn lacing(r: figure.Rig, t: f32, k: f32) -> figure.Pose {
+    let pose = people.standing(r, t)
+    let low = people.standing(r, t)
+    r.put_hips(mut low, v3(0.0, 0.47, -0.12))
+    r.twist(mut low, figure.SPINE, math.Quat.from_rotation_x(0.62))
+    leg(r, mut low, true, v3(0.09, ANKLE, 0.24), math.Quat.IDENTITY)
+    leg(r, mut low, false, v3(-0.11, 0.13, -0.50), math.Quat.from_rotation_x(1.05))
+    let pull = std.f32.max(std.f32.sin(t * 6.0), 0.0)
+    for i in 0..2u64 {
+        let left = i == 0
+        let s: f32 = if left { 1.0 } else { -1.0 }
+        arm(r, mut low, left, v3(0.09 + s * (0.05 + 0.09 * pull), 0.26 + 0.11 * pull, 0.30), 0.5)
+    }
+    face(r, mut low, 0.05, 0.55)
+    pose.blend(low, k)
+    pose
+}
+
+// ---- The people by the gate ----
+
+fn keeper_look() -> people.Outfit { people.Outfit { coat: 0x31505a, skin: 0xb97754, cut: 1, hat: 2, scarf: true, beard: true, seed: 0.41, scale: 0.97, width: 1.12 } }
+fn posy_look() -> people.Outfit { people.Outfit { coat: 0xd0392f, skin: 0xe0ae8c, cut: 0, hat: 3, scarf: true, seed: 0.22, scale: 0.665, width: 1.0, skates: true } }
+fn grandpa_look() -> people.Outfit { people.Outfit { coat: 0x5b4a39, skin: 0xe2b596, cut: 1, hat: 2, scarf: true, beard: true, seed: 0.97, scale: 0.93, width: 1.05 } }
+
+/// Behind the counter, or with a pair of skates in both hands (reach: how much, where from, in his space).
+fn keeper(r: figure.Rig, t: f32, look: f32, talking: f32, busy: f32, to: math.Vec3) -> figure.Pose {
+    let pose = people.standing(r, t)
+    r.twist(mut pose, figure.SPINE, math.Quat.from_rotation_x(0.10))
+    let talk = talking * (0.5 + 0.5 * std.f32.sin(t * 2.7))
+    for i in 0..2u64 {
+        let left = i == 0
+        let s: f32 = if left { 1.0 } else { -1.0 }
+        let rest = v3(s * 0.27, 0.985 + (if left { 0.0 } else { 0.22 * talk }), 0.36)
+        arm(r, mut pose, left, rest.lerp(to.add(v3(s * 0.07, 0.0, 0.0)), busy), 0.8)
+    }
+    face(r, mut pose, look, 0.05 + 0.04 * std.f32.sin(t * 1.1))
+    pose
+}
+/// A forearm on the boards; claps, waves.
+fn grandpa(r: figure.Rig, t: f32, look: f32, clap: f32, wave: f32) -> figure.Pose {
+    let pose = people.standing(r, t)
+    r.twist(mut pose, figure.SPINE, math.Quat.from_rotation_x(0.16))
+    let beat = std.f32.abs(std.f32.sin(t * 8.5))
+    for i in 0..2u64 {
+        let left = i == 0
+        let s: f32 = if left { 1.0 } else { -1.0 }
+        let to = v3(s * 0.20, 1.03, 0.40).lerp(v3(s * (0.035 + 0.13 * beat), 1.28, 0.34), clap)
+        if !left { to = to.lerp(v3(-0.36 - 0.07 * std.f32.sin(t * 7.0), 1.72, 0.16), wave) }
+        arm(r, mut pose, left, to, if clap > 0.5 { 1.5 } else { 0.6 })
+    }
+    face(r, mut pose, look, 0.16)
+    pose
+}
+
+// ---- Things ----
+
+const LEATHER: [f32; 4] = [0.93, 0.92, 0.89, 1.0]
+const BLACK: [f32; 4] = [0.075, 0.075, 0.085, 1.0]
+const RUBBER: [f32; 4] = [0.05, 0.052, 0.055, 1.0]
+const STEEL: [f32; 4] = [0.80, 0.83, 0.86, 1.0]
+const PINE: [f32; 4] = [0.62, 0.42, 0.25, 1.0]
+const HIDE: [f32; 4] = [0.0, 0.42, 0.0, 0.0]
+const BLADED: [f32; 4] = [3.0, 0.20, 0.92, 0.0]
+const PLANK: [f32; 4] = [2.0, 0.66, 0.0, 0.25]
+
+fn spot(at: math.Vec3, size: f32, x: f32, y: f32, z: f32) -> math.Vec3 { at.add(v3(x, y, z).scale(size)) }
+/// One skate round the ankle at the origin, toes to +z, for the figure's shoe.
+fn boot(mut m: engine.Mesh, at: math.Vec3, size: f32, color: [f32; 4]) {
+    let rx = 0.056 * size
+    places.orb(mut m, spot(at, size, 0.0, -0.052, 0.128), v3(rx * 1.06, 0.060 * size, 0.116 * size), 14, 9, color, HIDE)
+    places.orb(mut m, spot(at, size, 0.0, -0.044, 0.030), v3(rx * 0.98, 0.062 * size, 0.112 * size), 14, 9, color, HIDE)
+    places.orb(mut m, spot(at, size, 0.0, -0.042, -0.050), v3(rx * 0.90, 0.064 * size, 0.058 * size), 12, 8, color, HIDE)
+    // The cuff, a little open at the top, with a padded collar.
+    m.tube(spot(at, size, 0.0, -0.035, -0.012), spot(at, size, 0.0, 0.125, -0.022), 0.060 * size, 0.064 * size, 14, color, HIDE)
+    m.tube(spot(at, size, 0.0, 0.118, -0.022), spot(at, size, 0.0, 0.138, -0.024), 0.069 * size, 0.066 * size, 14, if color[0] > 0.5 { [0.80, 0.78, 0.74, 1.0] } else { [0.20, 0.20, 0.22, 1.0] }, HIDE)
+    // Laces, and the bow.
+    let lace: [f32; 4] = if color[0] > 0.5 { [0.98, 0.98, 0.97, 1.0] } else { [0.85, 0.85, 0.80, 1.0] }
+    for k in 0..4 {
+        let y = -0.004 + k.to_f32() * 0.030
+        m.tube(spot(at, size, -0.026, y, 0.049 - k.to_f32() * 0.003), spot(at, size, 0.026, y + 0.006, 0.049 - k.to_f32() * 0.003), 0.0036 * size, 0.0036 * size, 5, lace, HIDE)
+    }
+    // Sole, heel, stanchions, blade with its toe pick.
+    places.box_at(mut m, spot(at, size, 0.0, -0.110, 0.115), v3(0.086, 0.014, 0.215).scale(size), RUBBER, HIDE)
+    places.box_at(mut m, spot(at, size, 0.0, -0.103, -0.052), v3(0.070, 0.026, 0.085).scale(size), RUBBER, HIDE)
+    for z in [-0.055f32, 0.115] { m.tube(spot(at, size, 0.0, -0.110, z), spot(at, size, 0.0, -0.140, z), 0.017 * size, 0.008 * size, 8, STEEL, BLADED) }
+    places.box_at(mut m, spot(at, size, 0.0, -0.1435, 0.035), v3(0.007, 0.010, 0.285).scale(size), STEEL, BLADED)
+    places.box_at(mut m, spot(at, size, 0.0, -0.1605, 0.028), v3(0.0042, 0.026, 0.285).scale(size), STEEL, BLADED)
+    places.triangle(mut m, spot(at, size, 0.0, -0.140, 0.176), spot(at, size, 0.0, -0.166, 0.170), spot(at, size, 0.0, -0.140, 0.200), STEEL, BLADED)
+}
+fn skate_mesh(color: [f32; 4]) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    boot(mut m, places.ZERO, 1.0, color)
+    m
+}
+/// A pair tied together by the laces, which are at the origin.
+fn pair_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    boot(mut m, v3(0.052, -0.30, -0.02), 0.94, LEATHER)
+    boot(mut m, v3(-0.052, -0.33, 0.03), 0.94, LEATHER)
+    let lace: [f32; 4] = [0.98, 0.98, 0.97, 1.0]
+    m.tube(v3(0.0, 0.0, 0.0), v3(0.050, -0.19, 0.01), 0.003, 0.003, 5, lace, HIDE)
+    m.tube(v3(0.0, 0.0, 0.0), v3(-0.050, -0.22, 0.05), 0.003, 0.003, 5, lace, HIDE)
+    m
+}
+
+/// The rental stand: a counter toward +z, shelves of skates behind it, a striped awning, a horn on a post for the waltz.
+/// The keeper stands at the origin.
+fn stand_mesh(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let green: [f32; 4] = [0.10, 0.27, 0.22, 1.0]
+    let cream: [f32; 4] = [0.93, 0.89, 0.78, 1.0]
+    let paint: [f32; 4] = [0.0, 0.55, 0.0, 0.5]
+    let dry: [f32; 4] = [0.0, 0.55, 0.0, 0.0]
+    // The counter: boards painted green, a pine top.
+    places.box_at(mut m, v3(0.0, 0.44, 0.52), v3(1.66, 0.88, 0.40), green, dry)
+    for k in 0..6 { places.box_at(mut m, v3(-0.69 + k.to_f32() * 0.276, 0.45, 0.724), v3(0.235, 0.74, 0.014), green, dry) }
+    places.box_at(mut m, v3(0.0, 0.905, 0.54), v3(1.78, 0.05, 0.54), PINE, PLANK)
+    // Behind: shelves.
+    places.box_at(mut m, v3(0.0, 1.12, -0.66), v3(1.70, 2.24, 0.03), PINE, PLANK)
+    for x in [-0.85f32, 0.85] { places.box_at(mut m, v3(x, 1.12, -0.50), v3(0.04, 2.24, 0.34), PINE, PLANK) }
+    for j in 0..4 {
+        let y = 0.36 + j.to_f32() * 0.46
+        places.box_at(mut m, v3(0.0, y, -0.50), v3(1.66, 0.028, 0.32), PINE, PLANK)
+        if detail == 0 { continue }
+        for i in 0..6u32 {
+            let n = i + j.to_u32() * 6
+            // Some are out on the ice.
+            if places.rand(n + 60) < 0.22 { continue }
+            let x = -0.70 + i.to_f32() * 0.28
+            for s in [-1.0f32, 1.0] { boot(mut m, v3(x + s * 0.058, y + 0.186, -0.50 + 0.02 * places.rand(n)), 0.92, if n % 5 == 2 || n % 7 == 4 { BLACK } else { LEATHER }) }
+        }
+    }
+    // Posts and an awning, green and cream.
+    for x in [-0.86f32, 0.86] { places.box_at(mut m, v3(x, 1.20, 0.72), v3(0.055, 2.40, 0.055), green, dry) }
+    for k in 0..8 {
+        let a = -0.98 + k.to_f32() * 0.245
+        let c = if k % 2 == 0 { green } else { cream }
+        let cloth: [f32; 4] = [4.0, 0.85, 0.0, 0.85]
+        m.quad(v3(a, 2.30, 1.02), v3(a + 0.245, 2.30, 1.02), v3(a + 0.245, 2.60, -0.72), v3(a, 2.60, -0.72), c, cloth)
+        // Scallops.
+        m.quad(v3(a, 2.17, 1.03), v3(a + 0.245, 2.17, 1.03), v3(a + 0.245, 2.30, 1.02), v3(a, 2.30, 1.02), c, [4.0, 0.85, 0.0, 0.0])
+        places.triangle(mut m, v3(a, 2.17, 1.03), v3(a + 0.1225, 2.10, 1.03), v3(a + 0.245, 2.17, 1.03), c, [4.0, 0.85, 0.0, 0.0])
+    }
+    // A sign with a skate on it: no words needed.
+    places.box_at(mut m, v3(0.0, 2.62, 0.62), v3(0.62, 0.46, 0.035), cream, paint)
+    for y in [2.40f32, 2.84] { places.box_at(mut m, v3(0.0, y, 0.62), v3(0.66, 0.03, 0.05), green, paint) }
+    for x in [-0.32f32, 0.32] { places.box_at(mut m, v3(x, 2.62, 0.62), v3(0.03, 0.46, 0.05), green, paint) }
+    let z: f32 = 0.642
+    let ink: [f32; 4] = [0.70, 0.09, 0.10, 1.0]
+    m.quad(v3(-0.13, 2.60, z), v3(-0.01, 2.60, z), v3(-0.01, 2.77, z), v3(-0.12, 2.77, z), ink, dry)
+    m.quad(v3(-0.13, 2.56, z), v3(0.10, 2.56, z), v3(0.03, 2.65, z), v3(-0.13, 2.65, z), ink, dry)
+    places.orb(mut m, v3(0.085, 2.605, z), v3(0.055, 0.045, 0.004), 14, 5, ink, dry)
+    m.quad(v3(-0.16, 2.495, z), v3(0.15, 2.495, z), v3(0.15, 2.512, z), v3(-0.16, 2.512, z), ink, dry)
+    for x in [-0.08f32, 0.06] { m.quad(v3(x - 0.011, 2.51, z), v3(x + 0.011, 2.51, z), v3(x + 0.011, 2.56, z), v3(x - 0.011, 2.56, z), ink, dry) }
+    // A string of bulbs under the awning.
+    for k in 0..(if detail == 0 { 7u32 } else { 13u32 }) {
+        let n: f32 = if detail == 0 { 6.0 } else { 12.0 }
+        let t = k.to_f32() / n
+        let sag = 0.055 * std.f32.sin(part(t * 3.0) * 3.1415927)
+        places.round_light(mut m, v3(-0.86 + 1.72 * t, 2.13 - sag, 0.93), 0.020, [1.0, 0.80, 0.46, 1.0], [6.0, 0.24, 0.0, 0.85])
+    }
+    // The horn.
+    let post = v3(-1.08, 0.0, -0.45)
+    m.tube(post, post.add(v3(0.0, 3.25, 0.0)), 0.035, 0.030, 8, green, paint)
+    let mouth = post.add(v3(0.0, 3.12, 0.0))
+    m.tube(mouth.add(v3(0.0, 0.0, 0.02)), mouth.add(v3(0.0, -0.03, -0.22)), 0.045, 0.055, 12, places.SILVER, places.METAL)
+    m.tube(mouth.add(v3(0.0, -0.03, -0.22)), mouth.add(v3(0.0, -0.05, -0.40)), 0.055, 0.17, 16, places.SILVER, places.METAL)
+    m
+}
+/// Half of the little gate that closes the gap in the boards: hinged at the origin, along +x.
+fn gate_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let cream: [f32; 4] = [0.91, 0.88, 0.78, 1.0]
+    let dry: [f32; 4] = [0.0, 0.6, 0.0, 0.1]
+    let wide: f32 = 1.29
+    places.box_at(mut m, v3(wide * 0.5, 0.87, 0.0), v3(wide, 0.07, 0.09), PINE, PLANK)
+    places.box_at(mut m, v3(wide * 0.5, 0.17, 0.0), v3(wide, 0.09, 0.05), cream, dry)
+    for k in 0..9 { places.box_at(mut m, v3(0.06 + k.to_f32() * 0.147, 0.50, 0.0), v3(0.065, 0.68, 0.035), cream, dry) }
+    m
+}

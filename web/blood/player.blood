@@ -340,6 +340,9 @@ pub struct Player {
     pub hands: Hands
     /// The camera is somewhere else (quests.Stage.film): the body has its head on.
     pub filmed: bool
+    /// Where the body's model space went this frame, after `draw`: for what a quest puts on it (skates).
+    pub stood_at: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    pub stood_turn: math.Quat = math.Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
 }
 
 /// y 0: find the ground there. fly: look about freely (for pictures); may_fly: F does (never for players), and lands one
@@ -970,7 +973,7 @@ fn Player.look(mut p: Player, world: engine.World, v: f32, fov: f32, dt: f32) {
     let r = look.right()
     let eye = Spot { x: p.shown.x + (head.x + r.x * right).to_f64(), y: p.shown.y + (NECK_UP + head.y + p.rise + p.dip + up).to_f64(), z: p.shown.z + (head.z + r.z * right).to_f64() }
     let k = std.f32.smoothstep(0.0, 1.0, p.seat).to_f64()
-    let roll: f32 = 0.0
+    let roll: f32 = if p.led.on { p.led.by.roll } else { 0.0 }
     if p.seat > 0.0 {
         let b = p.shown_ride
         // Where the rider's neck is (see bike.rider), as the bike lies; a little up and back of it, to have the bars and hands in view.
@@ -993,7 +996,7 @@ fn Player.look(mut p: Player, world: engine.World, v: f32, fov: f32, dt: f32) {
     // Over the right shoulder, nearer when something is in the way.
     let base = if p.on_bike { Spot { x: p.shown_ride.x, y: p.shown_ride.y + 0.1, z: p.shown_ride.z } } else { p.shown }
     let hy = (base.y + (1.50 + p.rise + p.dip * 0.4).to_f64()).to_f32()
-    let far = p.zoom * (if p.on_bike { 1.35 } else { 1.0 })
+    let far = p.zoom * (if p.on_bike { 1.35 } else { 1.0 }) + (if p.led.on { p.led.by.far } else { 0.0 })
     let out = 0.42 * std.f32.smoothstep(6.0, 1.5, p.zoom)
     let side = world.ray(base.x, hy, base.z, r, out + 0.25) - 0.25
     let shoulder = r.scale(std.f32.max(side, 0.0))
@@ -1046,14 +1049,16 @@ pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, m
     let turn = math.Quat.from_rotation_y(p.body_yaw + 3.1415927).mul(math.Quat.from_rotation_x(p.lean_ahead))
     let stood = p.shown
     if p.seat > 0.0 && p.on_bike { stood = Spot { x: p.shown_ride.x + p.seat_from.x, y: p.shown_ride.y + p.seat_from.y, z: p.shown_ride.z + p.seat_from.z } }
-    let at = Spot { x: stood.x, y: stood.y + (p.rise + p.dip * 0.6).to_f64(), z: stood.z }
+    // (Led, only the eyes go down: the pose has the rest.)
+    let rise = if p.led.on { 0.0 } else { p.rise }
+    let at = Spot { x: stood.x, y: stood.y + (rise + p.dip * 0.6).to_f64(), z: stood.z }
     let own = !p.third && !p.fly && !p.filmed
     if own {
         let head = turn.mul_vec3(rig.joint(pose, figure.HEAD).p.scale(SIZE))
         let neck = p.cam.y - stood.y
         at.x -= head.x.to_f64()
         at.z -= head.z.to_f64()
-        if p.seat < 0.01 { at.y += ((neck - 0.19).to_f32() - head.y).to_f64() * 0.55 - (p.rise + p.dip * 0.6).to_f64() }
+        if p.seat < 0.01 { at.y += ((neck - 0.19).to_f32() - head.y).to_f64() * 0.55 - (rise + p.dip * 0.6).to_f64() }
     }
     if k > 0.0 {
         let b = p.shown_ride
@@ -1069,7 +1074,9 @@ pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, m
     // Looking back over the shoulder, one would see into the coat from where its scarf and head are left out.
     if own && k > 0.5 && std.f32.abs(turn_to(p.shown_ride.yaw, p.yaw)) > 1.0 { return }
     p.hold(rig, mut pose, at, turn, own, dt)
-    body(mut crowd, pose, math.Vec3.new(at.x.to_f32(), at.y.to_f32(), at.z.to_f32()), turn, SIZE, own)
+    p.stood_at = math.Vec3.new(at.x.to_f32(), at.y.to_f32(), at.z.to_f32())
+    p.stood_turn = turn
+    body(mut crowd, pose, math.Vec3.new(at.x.to_f32(), at.y.to_f32(), at.z.to_f32()), turn, SIZE, own, p.led.on && p.led.by.skates)
 }
 
 /// Standing, walking, running, in the air: the pose, with the feet on the ground that's there.
@@ -1157,7 +1164,7 @@ priv fn Player.leave_marks(mut p: Player, r: engine.Renderer, dt: f32) needs { e
 
 /// The body one sees, in the crowd's clothes. To swap it, draw something else here.
 /// at, turn, size: where the figure's model space goes. own: seen from inside its head (left out, with the scarf round it).
-fn body(mut crowd: people.People, pose: figure.Pose, at: math.Vec3, turn: math.Quat, size: f32, own: bool) {
+fn body(mut crowd: people.People, pose: figure.Pose, at: math.Vec3, turn: math.Quat, size: f32, own: bool, skates: bool) {
     crowd.skins.put(crowd.rig, people.PLAYER, crowd.rig.joints(pose))
-    crowd.dress_turned(people.PLAYER, at, turn, people.Outfit { scale: size, scarf: !own }, own)
+    crowd.dress_turned(people.PLAYER, at, turn, people.Outfit { scale: size, scarf: !own, skates }, own)
 }

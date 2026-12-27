@@ -1,3 +1,15 @@
+// What blades left all day: long shallow curves, each fading in and out within its own patch of ice.
+fn blade_cuts(t: vec2f, fp: f32) -> f32 {
+  let near = visible(0.05, fp); if (near <= 0.0) { return 0.0; }
+  var sum = 0.0; let wide = max(0.0035, fp * 0.8);
+  for (var k = 0; k < 6; k++) {
+    let o = f32(k); let g = (t + vec2f(o * 0.731, o * 1.317)) / (1.5 + 0.17 * o); let id = floor(g) + o * 57.0; let q = (g - floor(g) - 0.5) * 2.0;
+    let h = vec3f(hash(id), hash(id + 19.7), hash(id + 41.3)); let a = h.x * 6.2832; let d = vec2f(cos(a), sin(a)); let bend = 1.6 + 7.0 * h.y;
+    let off = abs(length(q - d * (bend + (h.z - 0.5) * 0.8)) - bend) * (0.75 + 0.085 * o);
+    sum += (1.0 - smoothstep(0.4, 1.4, off / wide)) * smoothstep(0.98, 0.55, length(q)) * (0.45 + 0.55 * h.z);
+  }
+  return min(sum, 1.0) * min(0.0035 / wide * 1.6, 1.0) * near;
+}
 // Vertex paint is sRGB. data is finish, roughness, metalness, and exposure (emission for lamps).
 fn surface(v: V) -> Surface {
   let p = v.local;
@@ -62,12 +74,7 @@ fn surface(v: V) -> Surface {
     case 7u: {
       let t = world.xz;
       let wear = noise(t * 0.34);
-      let warp_xy = vec2f(noise(t * 1.49), noise(t * 1.87 + 41.0));
-      let a = (t.x + t.y * 0.54) * 4.9 + sin(t.y * 0.73 + t.x * 0.29) * 1.7 + warp_xy.x * 0.55;
-      let b = (t.y - t.x * 0.68) * 5.4 + sin(t.x * 0.55 - t.y * 0.16) * 2.6 + warp_xy.y * 0.57;
-      let cuts = max(1.0 - smoothstep(0.018, 0.10, abs(fract(a) - 0.5)),
-                     1.0 - smoothstep(0.025, 0.14, abs(fract(b) - 0.5)));
-      let marks = cuts * visible(0.065, fp) * smoothstep(0.34, 0.81, noise(t * 0.83)) * (0.6 + 0.4 * wear);
+      let marks = blade_cuts(t, fp) * smoothstep(0.10, 0.62, noise(t * 0.83)) * (0.6 + 0.4 * wear);
       let clouds = noise(t * 0.21) * 0.67 + noise(t * 1.8 + 2.0) * 0.33;
       let dust = smoothstep(0.58, 0.91, clouds + 0.15 * F.weather.x) * v.data.w;
       c = mix(c * mix(0.57, 1.12, clouds), snow_color(world), sat(marks * 0.42 + dust * 0.81));

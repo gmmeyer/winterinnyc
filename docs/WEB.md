@@ -108,9 +108,18 @@ bike. The body being led, the player still looks round (`look` limits how far), 
 keys you want from `s` or add a field to `Stage` where `Quests.update` reads the input. Quests' people share `people.CAST` (56; phone 20)
 places a frame: draw yours only when near. New sounds: `tools/winter/quest_sounds.py`.
 
+Skating (`skating.blood` the quest, `skating_ice.blood` how one skates, `skating_pose.blood` how it looks, `skating_stage.blood`
+drawing and sounds, `shaders/skating_cuts.wgsl` marks and shavings) leads the player with `me.lead`. It steps at 120 a second
+whatever the frame rate, from the rink's middle; the boards are half planes from `RinkPlan`, and have the last word. Easy pushes
+settle at 3.7 m/s, with Shift at 5.9; a hit of more than 4 m/s into the boards, or 3.3 into somebody, sits one down. `Lead` has
+`roll` (the head leans), `far` (the view from behind stands back) and `skates` (no shoes; whoever leads draws what's there
+instead). Places at a rink are told from its gate, so all three work alike. `People.on_ice` is whom the rinks' own skaters go
+round and never into; `People.skates` is how near the camera they get skates. Sounds: `tools/winter/skating_sounds.py`.
+`blood test` holds the ice's unit tests, `node tools/move.mjs skating` plays all three rinks at 30 and 144 frames a second.
+
 The page's side is `host/quests.ts`, `quests.css` and `handwriting.ts` (the note's letters). The engine sends it `prompt=`, `use=`,
 `goal=`, `say=who|text`, `note=`, `keep=` and `quest=` lines; saved progress comes back as file 700 before the first frame.
-`winter.quests()` in the console says what's shown. `node tools/quests.mjs OUTDIR [keys] [touch] [leave]` plays the market from
+`winter.quests()` in the console says what's shown. `node tools/quests.mjs OUTDIR [keys] [touch] [leave] [skate] [skate-touch] [skate-leave]` plays the market and the skating from
 start to end by keys and by touch, and stops halfway, reloads and goes on; add a part for yours.
 
 ## Street furniture
