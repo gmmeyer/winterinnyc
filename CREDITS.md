@@ -150,6 +150,9 @@ The small quests' (`errand_*.m4a`, `snowman_*.m4a`, `sled_*.m4a`) are made with
 numpy by `tools/winter/small_sounds.py`; the piano plays "Good King Wenceslas"
 (the tune from Piae Cantiones, 1582, public domain) in our own arrangement.
 
+The observation decks' (`deck_*.m4a`: the elevator, its doors and bell, a boat's
+horn) are made with numpy by `tools/winter/deck_sounds.py`.
+
 The album's, the store windows' and the photograph's (`album_*.m4a`,
 `windows_*.m4a`, `photo_*.m4a`) are made with numpy by
 `tools/winter/album_sounds.py`; the windows' organ tune is our own. The stamps,

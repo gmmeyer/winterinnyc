@@ -19,7 +19,7 @@ export async function album(me, name, check) {
   if (name.endsWith('old')) {
     for (const [what, save] of [['nonsense', 'album:x,,9;strolls:-1;{{{'], ['another version', 'album:9,1,2,3;market:0'], ['a cut-off one', 'album:1,20000;str']]) {
       await seed(save); await me.load(); await sleep(1500)
-      const a = await state(); check(a.of === 44 && a.days.every(d => d === 0 || d === 20000), `${name}: ${what} is taken calmly (${a.got} stamps)`)
+      const a = await state(); check(a.of === 48 && a.days.every(d => d === 0 || d === 20000), `${name}: ${what} is taken calmly (${a.got} stamps)`)
     }
     // Sixty stamps in some later winter: they're all still there after this one has written.
     await seed(`album:1,${Array.from({ length: 60 }, (_, k) => k === 5 || k === 59 ? 20000 + k : 0).join(',')}`); await me.load(); await sleep(1200)
@@ -47,7 +47,7 @@ export async function album(me, name, check) {
     await until('the book opens', async () => (await state()).open)
     await sleep(500); await me.picture('03_book')
     const seen = await page.evaluate(() => ({ got: document.querySelectorAll('.places .got').length, empty: document.querySelectorAll('.places .empty').length, hints: [...document.querySelectorAll('.places .empty span')].every(s => s.textContent.length > 8) }))
-    check(seen.got === (me.touch ? 4 : 5) && seen.got + seen.empty === 44 && seen.hints, `${name}: ${seen.got} stamps, ${seen.empty} frames, each with a hint`)
+    check(seen.got === (me.touch ? 4 : 5) && seen.got + seen.empty === 48 && seen.hints, `${name}: ${seen.got} stamps, ${seen.empty} frames, each with a hint`)
     await page.evaluate(() => document.querySelector('.places .got button').scrollIntoView({ inline: 'start' })); await sleep(500)
     await (me.touch ? page.tap('.places .got button') : page.click('.places .got button')); await sleep(400)
     check(await page.evaluate(() => !document.querySelector('#close-up').hidden), `${name}: one held up to the light`); await me.picture('04_one')

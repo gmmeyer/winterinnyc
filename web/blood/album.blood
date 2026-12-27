@@ -37,12 +37,17 @@ const COLLAR: u64 = 40
 const SMALL_HOURS: u64 = 41
 const BREATHLESS: u64 = 42
 const BOOK: u64 = 43
-pub const COUNT: u64 = 44
+/// The observation decks (the quests after those sixteen), and all three of them.
+const DECKS: u64 = 44
+const TOPS: u64 = 47
+pub const COUNT: u64 = 48
 /// The day of what was done before the album was.
 const EARLIER: u32 = 1
 
 /// The quests a stamp is given for, by the name their progress is saved under. (Home has two: the tree, and Christmas Eve.)
-const QUESTS: [str; 16] = ["market", "skating", "show", "home", "snowballs", "lighting", "carols", "home", "mitten", "parcels", "push", "stoop", "snowman", "sledding", "windows", "photo"]
+const QUESTS: [str; 19] = ["market", "skating", "show", "home", "snowballs", "lighting", "carols", "home", "mitten", "parcels", "push", "stoop", "snowman", "sledding", "windows", "photo", "empire", "harbor", "skydeck"]
+/// The stamp of quest k of those: the first sixteen came with the album, the rest stand after what was there by then.
+fn slot(k: u64) -> u64 { if k < 16 { k } else { DECKS + k - 16 } }
 const EVE: u64 = 7
 const SMALL: u64 = 8
 /// Whether quest stamp k is earned, from what its quest saved. A small one says how often it was finished in its third number.
@@ -54,9 +59,9 @@ fn finished(k: u64, n: [u32]) -> bool {
     }
 }
 /// How many of the small quests have been finished at least once: so many paper snowflakes hang in the parlor's windows.
-pub fn small_done(s: quests.Stage) -> [bool; 8] {
-    let out = [false; 8]
-    for k in 0..8u64 { out[k] = finished(SMALL + k, s.kept(QUESTS[SMALL + k]).view_of()) }
+pub fn small_done(s: quests.Stage) -> [bool; 11] {
+    let out = [false; 11]
+    for k in 0..11u64 { out[k] = finished(SMALL + k, s.kept(QUESTS[SMALL + k]).view_of()) }
     out
 }
 
@@ -163,8 +168,8 @@ pub fn Album.load(mut a: Album, mut s: quests.Stage, n: [u32], strolls: [u32]) {
     }
     // Quests done before there was an album, or before their stamp was: given now, all at once and without fuss.
     for k in 0..QUESTS.len() {
-        if a.days[k] == 0 && finished(k, s.kept(QUESTS[k]).view_of()) {
-            a.days[k] = EARLIER
+        if a.days[slot(k)] == 0 && finished(k, s.kept(QUESTS[k]).view_of()) {
+            a.days[slot(k)] = EARLIER
             a.given += 1
         }
     }
@@ -210,7 +215,8 @@ pub fn Album.update(mut a: Album, mut s: quests.Stage, me: player.Player, world:
     if !a.told { a.tell(mut s) }
     // A quest has written something down: is it finished?
     if a.keeps != s.keeps {
-        for k in 0..QUESTS.len() { if a.days[k] == 0 && finished(k, s.kept(QUESTS[k]).view_of()) { a.earn(mut s, k) } }
+        for k in 0..QUESTS.len() { if a.days[slot(k)] == 0 && finished(k, s.kept(QUESTS[k]).view_of()) { a.earn(mut s, slot(k)) } }
+        if a.has(DECKS) && a.has(DECKS + 1) && a.has(DECKS + 2) { a.earn(mut s, TOPS) }
         a.keeps = s.keeps
     }
     a.announce(mut s, f.away)

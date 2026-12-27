@@ -191,7 +191,7 @@ fn illumination(k: u32, cell: vec2f, seed: f32, resolve: vec2f) -> vec3f {
   else if (c > 0.934) { lamp = vec3f(0.38,0.61,0.89); }
   let mean = select(vec3f(1,0.63,0.36),vec3f(0.412,0.377,0.32),office);
   let expected = mix(share,odds,resolve.y);
-  return mix(mean*expected*0.67,lamp*on*(0.48+0.89*hash(cell+seed*57.0+71.7)),min(resolve.x,resolve.y));
+  return mix(mean*expected*0.67,lamp*on*(0.48+0.89*hash(cell+seed*57.0+71.7)),max(min(resolve.x,resolve.y),F.room.w));
 }
 
 // The near display sits just inside the window. Coordinates in metres, with
@@ -841,7 +841,9 @@ fn roof(d: Face, w: vec3f) -> Surface {
   var s = plain(tar*(1.0-0.46*seam),d.n,0.82);
   // Drain and vent collars interrupt the drift. Their thaw halos are irregular
   // and wider downwind, even when the rest of the roof is buried.
-  let duct = (fract((d.p+12.0*d.seed)/vec2f(9.4,12.0))-0.5)*vec2f(9.4,12.0);
+  let bay = (d.p+12.0*d.seed)/vec2f(9.4,12.0);
+  let lot = floor(bay)+d.seed*61.0;
+  let duct = (fract(bay)-0.5)*vec2f(9.4,12.0)+vec2f(hash(lot)-0.5,hash(lot+7.3)-0.5)*vec2f(5.0,7.0)+step(hash(lot+3.1),0.55)*100.0;
   let vent = length(duct);
   let rim = band(vent,0.09,0.21,d.px)*visible(0.62,d.px);
   s.color = mix(s.color,vec3f(0.019),band(vent,-0.2,0.24,d.px));
@@ -1353,7 +1355,9 @@ fn facade(d: Face, f: Style, k: u32, flags: u32, below: f32, world: vec3f) -> Su
     let average = vec3f(0.038,0.048,0.057);
     s.color = mix(s.color,average,fill);
     s.rough = mix(s.rough,0.25,fill);
-    s.glow = illumination(k,cell,d.seed,resolve)*fill*mix(0.019,0.098,F.sun_color.w);
+    // From a tower's top a pixel holds a room or several: some lit, some dark, never an even glimmer (nor does illumination make it one).
+    let rooms = select(cell,floor(q/exp2(max(ceil(log2(d.fp/period)),vec2f(0.0)))),F.room.w>0.0);
+    s.glow = illumination(k,rooms,d.seed,resolve)*fill*mix(0.019,0.098*(1.0+0.8*F.room.w),F.sun_color.w);
     return s;
   }
   if (!upper) {
