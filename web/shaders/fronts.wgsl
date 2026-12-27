@@ -1,5 +1,11 @@
 // Rowhouse ironwork, masonry posts, evergreen shrubs and striped metal awnings.
 // uv: along and up. code.x: part + 16 * variant. code.y: house seed.
+// December: on about a third of the houses, a swag with lights along the stoop's iron railings (not the yard fence,
+// which is a little taller). The same choice as at the door: building.wgsl's picked(seed, 11).
+fn swag(p: vec2f, top: f32, seed: f32) -> f32 {
+  if (top>0.75 || hash(vec2f(floor(seed*64.0+0.5),11.0))>=0.34) { return 1.0; }
+  return p.y-(top-0.07-0.09*abs(sin(p.x*5.2)));
+}
 fn keep(v: V) -> bool {
   let fp = max(fwidth(v.uv), vec2f(1e-4));
   let code = i32(round(v.code.x));
@@ -12,7 +18,8 @@ fn keep(v: V) -> bool {
     let rails = max(band(p.y, -1.0, 0.048, fp.y), band(p.y, height - 0.058, 100.0, fp.y));
     let posts = max(band(p.x, -1.0, 0.065, fp.x), band(p.x, length - 0.065, 100.0, fp.x));
     let pickets = centered_stripes(p.x / 0.12, 0.24, fp.x / 0.12);
-    return max(max(rails, posts * f32((variant / 16) % 2)), pickets) >= 0.43;
+    let green = band(abs(swag(p, height, v.code.y)), -1.0, 0.04 + 0.025 * noise(p * 47.0), fp.y);
+    return max(max(rails, posts * f32((variant / 16) % 2)), max(pickets, green)) >= 0.43;
   }
   if (part == 3 && p.y < 0.0 && p.y > -0.2) {
     let scallop = vec2f((fract(p.x / 0.2) - 0.5) * 0.2, min(p.y + 0.1, 0.0));
@@ -41,6 +48,16 @@ fn surface(v: V) -> Surface {
       s.color *= 1.0 + 0.35 * edge + 0.16 * roll * visible(0.025, fp.x);
       s.metal = 0.16;   // dark paint over wrought iron
       ledge = edge;
+      let off = swag(p, top, seed);
+      if (abs(off) < 0.09) {
+        let near = visible(0.045, fp.x);
+        let green = band(off, -0.065, 0.065, fp.y);
+        s.color = mix(s.color, vec3f(0.018, 0.082, 0.033) * (0.3 + 1.4 * mix(0.5, noise(p * 47.0), near)), green);
+        s.metal *= 1.0 - green;
+        let r = length(vec2f((fract(p.x / 0.15) - 0.5) * 0.15, off));
+        let lit = mix(0.12, band(r, -0.02, 0.016, max(fp.x, fp.y)), visible(0.15, fp.x));
+        s.glow = vec3f(3.4, 1.75, 0.54) * lit * green * (0.22 + 0.78 * F.sun_color.w);
+      }
     }
     case 1: {
       let h = hash(vec2f(seed * 977.0, 5.0));

@@ -52,6 +52,14 @@ A Mac's GPU clock wanders and other work slows it, so never compare two timings 
 builds at the four budget views (`ONLY=mall`, `PHONE=1`, `TURNS=`; its header has the rest). `CENSUS=1 node tools/shot.mjs ...`
 counts the triangles of one frame by pipeline (with `&levels` in the view, by mesh too).
 
+## December on the buildings
+
+Round the doors and in the offices: the `holiday_*` block of `shaders/building.wgsl`, and the swag on stoop railings in
+`fronts.wgsl`. All of it is picked per building by `picked(seed, salt)` (the seed rounded, so both shaders agree): wreaths
+and lit garlands on house doors, lights along stoops and a few fire escapes, a tree or wreaths in big lobbies, a tree or a
+string in a few office windows, and red and green top floors on very few tall office towers. Landmarks have none. Phones
+keep wreaths, garlands and towers. The stoop's door is called from `facade()`, not `stoop()`: from there Metal lost the seed.
+
 ## The page, phones and sound
 
 - `web/host/`: `ui.ts` the opening sign, corner line, settings sheet, keys and mouse; `touch.ts` the walk stick, look
