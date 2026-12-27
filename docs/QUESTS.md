@@ -12,10 +12,10 @@ fight, "etc". The rest below are proposals.
 | Christmas market (asked; done, `market*.blood`) | Bryant Park | Nora, by the tree, has a list of four presents: buy them at the stalls, have a hot chocolate, hang a star on the tree |
 | The holiday kickline show (asked) | A music hall of our own near Sixth Avenue and 50th | Get a ticket, take a seat, watch a precision dance line |
 | Snowball fight (asked) | Central Park | Scoop, throw and duck, with real throwing arcs; friendly, nobody gets hurt |
-| Light the big tree (proposed) | Rockefeller Center | Be there at dusk for the switch-on |
-| Bring home a tree (proposed) | A sidewalk tree seller | Pick a fir and carry it home |
+| Light the big tree (agreed) | Rockefeller Center | Be there at dusk for the switch-on |
+| Bring home a tree (agreed) | A sidewalk tree seller | Pick a fir and carry it home |
 | Window displays (proposed) | Fifth Avenue | Walk the holiday windows |
-| Carols (proposed) | Washington Square Arch | Join the singers |
+| Carols (agreed) | All over, ending at Washington Square Arch | Find singers around the city; each one found joins the choir |
 | Build a snowman (proposed) | Central Park | Roll three balls, find a hat, scarf and carrot |
 
 Rules
@@ -23,3 +23,13 @@ Rules
   the game's text, code or art. The same goes for shops, windows and songs (public-domain carols only).
 - Found by walking up to them, or from a small list; never forced, no nagging markers. Progress is kept in the browser.
 - All playable by touch on the phone tier, with smaller crowds.
+
+## Ornaments and Christmas Eve (agreed)
+
+- Every finished quest gives one ornament of its own for the player's tree at home: the market a wooden star's twin, skating a
+  pair of skates, the show a dancer, the snowball fight a snowball in mittens, the tree lighting a glass bulb, the carols a bell.
+- The home tree quest owns all of this (`web/blood/home.blood`). It reads the saved progress of the other quests, so they need no
+  code for it; ornaments earned before there's a tree wait in a box at home.
+- When all the asked and agreed quests are done and their ornaments hung, it's Christmas Eve: snow falls, traffic thins, the city goes quiet,
+  and the people the player helped come round the tree. Afterward the city stays open to walk, and quests can be done again.
+- Order never matters, and nothing pushes the player along.
