@@ -239,7 +239,7 @@ fn site_loaded(world: engine.World, s: Site, radius: f64) -> bool {
             let i = std.f64.floor((s.x + dx) / 500.0).to_i32()
             let j = std.f64.floor((s.z + dz) / 500.0).to_i32()
             let id = world.find(0, i, j)
-            if id != engine.NONE && world.solids.get_view(id.to_u64()) is .None { return false }
+            if id != engine.NONE && !world.has_solid(id) { return false }
         }
     }
     true

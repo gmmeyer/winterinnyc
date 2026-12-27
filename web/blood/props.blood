@@ -264,7 +264,7 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
                 if salted(seed, 2.0) < 0.4 { stand(mut out[ICICLES], engine.Inst { pos: pos.add(front.scale(deep - 0.02)).add(v3(0.0, height * 0.9, 0.0)), size: v3(width / 3.0, 1.0, 1.0), ..it }) }
                 glow.push(small_lamp(t, p, front.scale(deep * 0.47).add(v3(0.0, height * 0.84, 0.0)), math.Vec3.new(2.6, 2.7, 2.6), 7.0))
             }
-            20 => if variant == 1 { stand(mut out[DOCK_KIOSK], it) } else {
+            20 => if variant == 1 { stand(mut out[DOCK_KIOSK], it) } else if player.at_curb(world, t.x + p[0].to_f64(), p[1], t.z + p[2].to_f64(), yaw) {
                 stand(mut out[DOCKS], it)
                 for k in 0..4u32 {
                     if salted(seed, 3.0 + k.to_f32()) > 0.45 + 0.5 * salted(seed, 9.0) { continue }

@@ -53,8 +53,9 @@ async function start() {
     const vertices = t.vertices.length ? gpu.bufferFrom(t.vertices, GPUBufferUsage.VERTEX) : 0
     const indices = t.indices.length ? gpu.bufferFrom(t.indices, GPUBufferUsage.INDEX) : 0
     lend([t.table], at => e.tile_ready(game, t.id, vertices, indices, at, t.table.length))
-    for (const p of t.points) lend([p.data, p.index], (a, b) => e.tile_points(game, t.id, p.kind, a, p.data.length, b, p.index.length))
+    // (The ground before what stands on it: some of that asks.)
     if (t.solids.length) lend([t.solids], at => e.tile_solid(game, t.id, at, t.solids.length / 4))
+    for (const p of t.points) lend([p.data, p.index], (a, b) => e.tile_points(game, t.id, p.kind, a, p.data.length, b, p.index.length))
   }
 
   const LODS = ['lod0', 'lod1', 'lod2']
@@ -113,12 +114,12 @@ async function start() {
     return [w, h]
   }
   const [w, h] = size()
-  // Start: ?at=x,y,z,yaw,pitch looks from there (flying; with &walk, on foot); otherwise on foot at Fifth Avenue. ?time=14.5 ?weather=snow
+  // Start: ?at=x,y,z,yaw,pitch looks from there (flying; with &walk, on foot); otherwise on foot at Fifth Avenue. ?bike starts riding; with &fly, F flies about. ?time=14.5 ?weather=snow
   const at = (params.get('at') ?? '').split(',').map(Number)
   const kept = takePlace()
   const options = new Float32Array([tier, scale, w, h, at.length > 2 ? params.has('walk') ? 2 : 1 : 0, ...[0, 1, 2, 3, 4].map(k => at[k] || 0),
     kept?.hour ?? Number(params.get('time') ?? 14.6), kept?.weather ?? ['clear', 'flurries', 'snow', 'storm'].indexOf(params.get('weather') ?? 'flurries'),
-    params.has('still') ? 1 : 0, params.has('bike') ? 1 : 0, Number(params.get('fov') ?? 0), 0])
+    params.has('still') ? 1 : 0, params.has('bike') ? 1 : 0, Number(params.get('fov') ?? 0), params.has('fly') ? 1 : 0])
   const city = await index
   const tiles = new Int32Array(['lod0', 'lod1', 'lod2'].flatMap((l, k) => city[l].tiles.flatMap(([i, j]: number[]) => [k, i, j])))
   game = lend([options, tiles], (a, b) => e.game_new(a, options.length, b, tiles.length))

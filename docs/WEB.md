@@ -26,7 +26,12 @@ is only a reference to port from (never edit it), and its shaders and scripts kn
     blood map 'math.*' --sig                                             # a package's API
 
 `at` is x, y, z, yaw, pitch (degrees; yaw 0 looks north, positive turns left). `still` freezes the clock; `&walk`
-puts you there on foot (the engine finds the ground) instead of flying.
+puts you there on foot (the engine finds the ground) instead of flying, `&bike` on the bike, and with `&fly` F leaves
+the body where it is to look about, and lands there again.
+
+    node tools/move.mjs [part ...]    # walks, runs and rides by the keys and stick at 20, 30 and 144 fps, and checks (about a minute)
+    # (its `cars`, `people`, `amid*` and blundering parts have the traffic and the crowd in the way; the timed ones don't)
+    TRY='{"at":"-133,14,1445,-29,0&walk","run":[{"seconds":4,"keys":["W",16]}]}' node tools/move.mjs    # plays that, prints where one is
 **Look at your pictures**, compare them with real photos of winter New York in your mind, and keep going until they hold
 up: at eye level, close and far, noon, dusk (time=16.8), night (time=19), clear and snowing. Zero errors printed.
 
@@ -45,12 +50,18 @@ only good for comparing with themselves.
 - `web/host/`: `ui.ts` the opening sign, corner line, settings sheet, keys and mouse; `touch.ts` the walk stick, look
   drag and buttons; `where.ts` corners, temperature and the Go to list; `prefs.ts` saved settings and the device's tier.
 - Input kinds (`blood/input.blood`): 1/2 key down/up, 3 look, 4 stick, 5 wheel, 6 button, 7 pointer lock, 8 set
-  (code 1 hour, 2 weather, 3 go to x z, 4 yaw in degrees, 5 look sensitivity). Keys the player module should answer:
+  (code 1 hour, 2 weather, 3 go to x z, 4 yaw in degrees, 5 look sensitivity). Keys the player answers:
   Shift run, Space hop or bell, E bike, V first or third person.
+- `blood/player.blood` is one's own person: on foot, on the bike (`bike.blood` rides, `bike_model.blood` draws any number of
+  bikes with `Bikes.add`), the camera, tracks and slush (`marks.blood`). `Player.facts` says what one does each frame. What
+  moves and should stop a player goes into `things` in `game_frame` (`player.Obstacle`: cars and people do); `player.body` draws
+  the body, in the crowd's clothes, and is the one place to swap it. E gets on a bike at a dock or one's own (which comes when there's neither), B brings it, S brakes.
+- Ask the ground through `solid.blood`: `floor_under`, `footing` (over hairline gaps), `push_out`, `ray`, `bank_over` (plowed snow).
 - The engine tells the page `state=hour,x,z,yaw,mode,weather,tiles awaited` four times a second (`root.blood`).
-  `mode` is `walk` or `fly`; say `bike` while riding and the Hop button reads Bell.
+  `mode` is `walk`, `bike` (the Hop button reads Bell) or `fly`.
 - Sound is `blood/audio.blood`: each frame it takes `audio.Facts` (where, how fast, grounded, on the bike, pedalling,
-  braking, bell, hour, weather). `root.blood` fills it from the walker; whoever moves the player should fill the bike's.
+  braking, bell, hour, weather). `root.blood` fills it from `Player.facts`, which also
+  has the surface underfoot, footfalls, skids, jolts and landings for finer sounds.
 - In pictures from tools the page is left out; add `hud` to the query to see it, `cover` to see the opening.
   `node tools/page.mjs OUTDIR` drives the page on a desktop and a phone and checks it.
 - Made offline: `tools/winter/make_corners.py` (`public/corners.json`, again when the tiles' street signs change) and

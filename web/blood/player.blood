@@ -1,0 +1,1085 @@
+/// The player: an ordinary person who walks, runs, hops over a puddle and rides a bike. No more than a person can do.
+///
+/// Moves in fixed steps of 1/120 s whatever the frame rate, and shows the moment between the last two. On foot here;
+/// bike.blood rides, bike_model.blood draws the bike, marks.blood what both leave in the snow.
+///
+///     me.update(world, input, weather, obstacles, fov, dt)     // obstacles: cars and people near, from their modules
+///     me.draw(mut renderer, rig, weather, night, dt)           // then me.cam is the camera, me.facts what the sound needs
+namespace player
+
+/// Where the walk begins: the sidewalk of Fifth Avenue by 29th Street, looking uptown.
+pub const START_X: f64 = -121.8
+pub const START_Z: f64 = 1447.9
+pub const START_YAW: f32 = 332.0
+
+// What's underfoot.
+pub const PAVEMENT: u32 = 0
+pub const SNOW: u32 = 1
+pub const SLUSH: u32 = 2
+pub const ICE: u32 = 3
+pub const WOOD: u32 = 4
+pub const GRASS: u32 = 5
+
+/// What the sound (and anyone else) needs to know about a frame.
+@derive(Copy)
+pub struct Facts {
+    /// Along the ground (m/s).
+    pub speed: f32 = 0.0
+    pub surface: u32 = 0
+    /// Standing water and melt, 0..1.
+    pub wet: f32 = 0.0
+    /// A foot came down this frame: 0 no, 1 the left, 2 the right.
+    pub foot_fall: u32 = 0
+    pub grounded: bool = true
+    /// Left the ground by hopping this frame.
+    pub hopped: bool = false
+    /// Came down this frame, at this speed (m/s; 0: didn't).
+    pub landed: f32 = 0.0
+    /// Out of breath, 0..1.
+    pub breath: f32 = 0.0
+    pub on_bike: bool = false
+    /// Pedal turns a second (0: freewheeling, which ticks).
+    pub pedalling: f32 = 0.0
+    /// 0..1.
+    pub braking: f32 = 0.0
+    pub skidding: f32 = 0.0
+    /// The bell was rung this frame.
+    pub bell: bool = false
+    /// Got on (1) or off (2) the bike this frame.
+    pub mounting: u32 = 0
+    /// A curb or a wall just jarred the bike, or a wall was walked into (m/s; 0: no).
+    pub jolt: f32 = 0.0
+    /// Wading through plowed snow this deep (m).
+    pub bank: f32 = 0.0
+}
+
+/// Something to bump into that isn't the city: a car, a person, a lamp post. A box about (x, z) turned by yaw as the
+/// tiles say it (half_z along (sin yaw, 0, cos yaw)), moving at (vx, vz), between two heights.
+@derive(Copy)
+pub struct Obstacle {
+    pub x: f64
+    pub z: f64
+    pub half_x: f32
+    pub half_z: f32
+    pub yaw: f32 = 0.0
+    pub vx: f32 = 0.0
+    pub vz: f32 = 0.0
+    pub low: f32 = -1000.0
+    pub high: f32 = 10000.0
+}
+
+/// How far (x, z) a circle is pushed out of it.
+priv fn Obstacle.push(o: Obstacle, x: f64, z: f64, radius: f32) -> (f32, f32) {
+    let dx = (x - o.x).to_f32()
+    let dz = (z - o.z).to_f32()
+    let far = o.half_x + o.half_z + radius
+    if std.f32.abs(dx) > far || std.f32.abs(dz) > far { return (0.0, 0.0) }
+    let (s, c) = std.f32.sin_cos(o.yaw)
+    let a = dx * c - dz * s
+    let b = dx * s + dz * c
+    let na = std.f32.clamp(a, -o.half_x, o.half_x)
+    let nb = std.f32.clamp(b, -o.half_z, o.half_z)
+    let ua = a - na
+    let ub = b - nb
+    let d2 = ua * ua + ub * ub
+    if d2 > radius * radius { return (0.0, 0.0) }
+    let pa: f32 = 0.0
+    let pb: f32 = 0.0
+    if d2 > 0.0000001 {
+        let d = std.f32.sqrt(d2)
+        pa = ua / d * (radius - d)
+        pb = ub / d * (radius - d)
+    } else if o.half_x - std.f32.abs(a) < o.half_z - std.f32.abs(b) { pa = std.f32.copysign(o.half_x - std.f32.abs(a) + radius, a) }
+    else { pb = std.f32.copysign(o.half_z - std.f32.abs(b) + radius, b) }
+    (pa * c + pb * s, pb * c - pa * s)
+}
+/// Pushes a circle out of walls and things between heights lo and hi, `times` over so corners settle. Returns the push and
+/// how far the last round still moved it (near 0: it stands free).
+pub fn shove(world: engine.World, things: [Obstacle], x: f64, z: f64, lo: f32, hi: f32, radius: f32, times: u32) -> (f32, f32, f32) {
+    let px: f32 = 0.0
+    let pz: f32 = 0.0
+    let left: f32 = 0.0
+    for _k in 0..times {
+        let ax: f32 = 0.0
+        let az: f32 = 0.0
+        for o in things {
+            if o.low > hi || o.high < lo { continue }
+            let (dx, dz) = o.push(x + (px + ax).to_f64(), z + (pz + az).to_f64(), radius)
+            ax += std.f32.clamp(dx, -0.12, 0.12)
+            az += std.f32.clamp(dz, -0.12, 0.12)
+        }
+        let (dx, dz) = world.push_out(x + (px + ax).to_f64(), z + (pz + az).to_f64(), lo, hi, radius)
+        ax += dx
+        az += dz
+        px += ax
+        pz += az
+        left = std.f32.abs(ax) + std.f32.abs(az)
+        if left < 0.0002 { break }
+    }
+    (px, pz, left)
+}
+
+// The ground's look in numbers, as ground.wgsl paints it, so what looks slippery is.
+/// (As the shaders' `fract`: from the whole number below, west and north of the origin too.)
+priv fn part(x: f32) -> f32 { x - std.f32.floor(x) }
+priv fn hash(x: f32, y: f32) -> f32 {
+    let a = part(x * 0.1031)
+    let b = part(y * 0.1031)
+    let d = a * (b + 33.33) + b * (a + 33.33) + a * (a + 33.33)
+    part((a + b + d + d) * (a + d))
+}
+priv fn noise(x: f32, y: f32) -> f32 {
+    let ix = std.f32.floor(x)
+    let iy = std.f32.floor(y)
+    let fx = x - ix
+    let fy = y - iy
+    let u = fx * fx * (3.0 - 2.0 * fx)
+    let v = fy * fy * (3.0 - 2.0 * fy)
+    std.f32.lerp(std.f32.lerp(hash(ix, iy), hash(ix + 1.0, iy), u), std.f32.lerp(hash(ix, iy + 1.0), hash(ix + 1.0, iy + 1.0), u), v)
+}
+/// What one treads on: the surface, how wet, and its grip (1: dry pavement).
+@derive(Copy)
+pub struct Tread { pub surface: u32 = 0, pub wet: f32 = 0.0, pub grip: f32 = 1.0 }
+pub fn tread(f: engine.Floor, bank: f32, w: engine.Weather, wx: f64, wz: f64) -> Tread {
+    let x = wx.to_f32()
+    let z = wz.to_f32()
+    if bank > 0.05 { return Tread { surface: SNOW, grip: 0.62 } }
+    if f.kind == engine.KIND_WATER {
+        // Ponds are frozen: snow on them, but where the wind has swept.
+        let swept = noise(x * 0.05, z * 0.05) * 0.5 + noise(x * 0.11 + 3.0, z * 0.11) * 0.25 + 0.12
+        return if swept > 0.55 { Tread { surface: ICE, grip: 0.24 } } else { Tread { surface: SNOW, grip: 0.55 } }
+    }
+    if f.kind != engine.KIND_GROUND && f.kind != engine.KIND_STRUCTURES { return Tread { wet: 0.2, grip: 0.95 } }
+    let fresh = std.f32.smoothstep(0.55, 1.0, w.falling)
+    if f.kind == engine.KIND_STRUCTURES && f.ground == 15 { return if fresh > 0.5 { Tread { surface: SNOW, grip: 0.6 } } else { Tread { surface: WOOD, wet: 0.3, grip: 0.9 } } }
+    match f.ground {
+        2 | 4 | 5 | 9 | 20 => {
+            let thin = noise(x * 0.09 + 2.0, z * 0.09 + 2.0) * 0.55 + noise(x * 1.7, z * 1.7) * 0.3 + 0.075
+            let snow = (1.0 - std.f32.smoothstep(0.55, 0.70, thin * (1.35 - 0.55 * w.snow_cover)) * 0.65) * std.f32.smoothstep(0.05, 0.5, w.snow_cover)
+            if snow > 0.6 || fresh > 0.5 { Tread { surface: SNOW, grip: 0.66 } } else { Tread { surface: GRASS, wet: 0.3, grip: 0.8 } }
+        }
+        1 | 22 => {
+            let gx = 0.8746 * x + 0.4848 * z
+            let gz = -0.4848 * x + 0.8746 * z
+            let streaks = std.f32.max(noise(gx * 1.1, gz * 0.09), noise(gx * 0.09 + 17.0, gz * 1.1 + 17.0))
+            let patches = noise(x * 0.33 + 5.0, z * 0.33 + 5.0) * 0.55 + noise(x * 2.7, z * 2.7) * 0.45
+            let left = std.f32.smoothstep(0.62, 0.82, streaks * 0.55 + patches * 0.45 + (noise(x * 0.011 + 3.0, z * 0.011 + 3.0) - 0.5) * 0.3)
+            let wet = std.f32.smoothstep(0.30, 0.60, noise(x * 0.13 + 8.0, z * 0.13 + 8.0) * 0.6 + noise(x * 0.9 + 2.0, z * 0.9 + 2.0) * 0.4 + (w.wet - 0.5) * 0.4) * std.f32.smoothstep(0.0, 0.4, w.snow_cover)
+            if fresh > 0.5 { Tread { surface: SNOW, grip: 0.58 } }
+            else if left * w.snow_cover > 0.42 { Tread { surface: SLUSH, wet: 0.9, grip: 0.55 } }
+            else { icy(x, z, wet) }
+        }
+        _ => {
+            let left = noise(x * 0.21 + 21.0, z * 0.21 + 21.0) * 0.45 + noise(x * 0.95 + 4.0, z * 0.95 + 4.0) * 0.35 + noise(x * 4.3, z * 4.3) * 0.2
+            let snow = std.f32.smoothstep(0.50, 0.60, left + (noise(x * 0.017 + 6.0, z * 0.017 + 6.0) - 0.5) * 0.35) * std.f32.smoothstep(0.1, 0.8, w.snow_cover)
+            let wet = std.f32.smoothstep(0.40, 0.62, noise(x * 0.45 + 13.0, z * 0.45 + 13.0) * 0.6 + left * 0.4) * 0.8 * std.f32.smoothstep(0.0, 0.5, w.snow_cover)
+            if snow > 0.5 || fresh > 0.5 { Tread { surface: SNOW, grip: 0.64 } } else { icy(x, z, wet) }
+        }
+    }
+}
+/// The shiniest wet spots have frozen over, here and there.
+priv fn icy(x: f32, z: f32, wet: f32) -> Tread {
+    if wet > 0.7 && noise(x * 0.31 + 50.0, z * 0.31 + 9.0) > 0.70 { Tread { surface: ICE, wet: 0.4, grip: 0.30 } } else { Tread { wet, grip: 1.0 - 0.15 * wet } }
+}
+
+// What stands in the tiles' streets, to walk around (cars and people come from their own modules).
+struct TilePosts { id: u32, x: f64, z: f64, things: Vec<Obstacle>, docks: Vec<Obstacle> }
+priv fn posts(world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) -> TilePosts {
+    let out = TilePosts { id, x: t.x, z: t.z, things: [], docks: [] }
+    for k in 0..data.len() / 10 {
+        let p = data[k * 10..k * 10 + 10]
+        let variant = p[6].to_u32()
+        let round = p[7]
+        // Half sizes, how high, and how far along its front the box's middle is.
+        let (hx, hz, high, on): (f32, f32, f32, f32) = match (p[8] + 0.5).to_u32() {
+            0 | 1 | 2 => (std.f32.clamp(round * 0.45, 0.06, 0.6), std.f32.clamp(round * 0.45, 0.06, 0.6), 3.0f32, 0.0f32)
+            4 => if round > 0.5 { continue } else { (0.10f32, 0.10f32, 4.0f32, 0.0f32) }
+            5 => (0.15, 0.15, 0.75, 0.0)
+            6 => (2.1, 0.05, 2.5, -0.77)
+            7 => if variant == 0 { (0.14, 0.45, 2.9, 0.0) } else { (0.30, 0.30, 2.8, 0.0) }
+            8 => (0.9, 0.26, 0.8, 0.0)
+            9 => if variant == 2 { (1.1, 0.8, 2.8, 0.0) } else { (1.75, p[4] * 0.5, 1.1, 0.0) }
+            10 => if variant == 0 { (0.13, 0.13, 4.0, 0.0) } else { continue }
+            11 => (0.28, 0.28, 0.95, 0.0)
+            12 => (p[4] * 0.42, 0.05, 0.9, 0.0)
+            13 => (0.17, 0.14, 1.6, 0.0)
+            14 => (1.5, 0.8, 2.5, 0.0)
+            20 => if variant == 0 { (1.6, 0.92, 1.1, 0.72) } else { (0.28, 0.16, 2.2, 0.0) }
+            21 => (0.40, 0.40, 0.8, 0.0)
+            22 => if variant == 0 { (0.9, 0.4, 0.7, 0.0) } else { (0.55, 0.55, 0.7, 0.0) }
+            23 => (1.3, 1.1, 2.9, 0.0)
+            24 => (0.16, 0.16, 5.0, 0.0)
+            _ => { continue }
+        }
+        let (s, c) = std.f32.sin_cos(p[5])
+        let o = Obstacle { x: t.x + (p[0] + s * on).to_f64(), z: t.z + (p[2] + c * on).to_f64(), half_x: hx, half_z: hz, yaw: p[5], low: p[1] - 0.5, high: p[1] + high }
+        if (p[8] + 0.5).to_u32() == 20 && variant == 0 {
+            if !at_curb(world, t.x + p[0].to_f64(), p[1], t.z + p[2].to_f64(), p[5]) { continue }
+            out.docks.push(o)
+        }
+        out.things.push(o)
+    }
+    out
+}
+
+/// Steps a second.
+const RATE: f32 = 120.0
+const WALK: f32 = 1.45
+/// What one steps up without a hop (m).
+const STEP: f32 = 0.42
+const WIDE: f32 = 0.27
+const TALL: f32 = 1.76
+/// The figure's scale (it's 1.83 m tall as drawn), and the neck the head turns on, in first person.
+const SIZE: f32 = 0.96
+const NECK_UP: f32 = 1.50
+const EYE_UP: f32 = 0.12
+const EYE_AHEAD: f32 = 0.10
+
+@derive(Copy)
+struct Spot { x: f64 = 0.0, y: f64 = 0.0, z: f64 = 0.0 }
+
+pub struct Player {
+    pub x: f64
+    pub y: f64
+    pub z: f64
+    /// Where one looks: 0 north, positive to the left; up positive.
+    pub yaw: f32
+    pub pitch: f32
+    pub facts: Facts
+    pub cam: engine.Camera
+    /// Riding now, and the bike (also when it's parked; `owned`: there is one).
+    pub on_bike: bool
+    pub ride: bike.Ride
+    owned: bool
+    pub third: bool
+    may_fly: bool
+    pub fly: bool
+    /// Where one looks from while flying; the body stays where it was.
+    free: engine.Camera
+    placed: bool
+    start_riding: bool
+    vx: f32
+    vz: f32
+    vy: f32
+    grounded: bool
+    /// The clock's rest that isn't a whole step yet.
+    rest: f32
+    before: Spot
+    ride_before: bike.Ride
+    energy: f32
+    air: f32
+    lost: f32
+    safe: Spot
+    safer: Spot
+    safe_clock: f32
+    want_hop: f32
+    under: Tread
+    climb: f32
+    deep: f32
+    // Shown.
+    rise: f32
+    dip: f32
+    dip_speed: f32
+    phase: f32
+    gait: f32
+    body_yaw: f32
+    twist: f32
+    lean_ahead: f32
+    lean_side: f32
+    seat: f32
+    seat_from: Spot
+    idle_look: f32
+    zoom: f32
+    back: f32
+    bob: f32
+    effort: f32
+    shown: Spot
+    shown_ride: bike.Ride
+    time: f32
+    last_track: Spot
+    near: Vec<Obstacle>
+    tiles: Vec<TilePosts>
+    /// Of the walk's clip against the ground covered.
+    rate: f32
+    bikes: bike_model.Bikes
+    marks: marks.Marks
+}
+
+/// y 0: find the ground there. fly: look about freely (for pictures); may_fly: F does (never for players), and lands one
+/// where one looks from.
+pub fn Player.new(mut r: engine.Renderer, x: f64, y: f64, z: f64, yaw: f32, pitch: f32, fly: bool, riding: bool, may_fly: bool) -> Player needs { engine.Host } {
+    let here = Spot { x, y, z }
+    Player { x, y, z, yaw, pitch, facts: Facts {}, cam: engine.Camera { x, y, z, yaw, pitch }, on_bike: false, ride: bike.Ride {}, owned: false, third: false
+        may_fly: may_fly || fly, fly, free: engine.Camera { x, y, z, yaw, pitch }, placed: false, start_riding: riding, vx: 0.0, vz: 0.0, vy: 0.0, grounded: false, rest: 0.0, before: here, ride_before: bike.Ride {}
+        energy: 1.0, air: 0.0, lost: 0.0, safe: here, safer: here, safe_clock: 0.0, want_hop: 0.0, under: Tread {}, climb: 0.0, deep: 0.0, rise: 0.0, dip: 0.0
+        dip_speed: 0.0, phase: 0.0, gait: 0.0, body_yaw: yaw, twist: 0.0, lean_ahead: 0.0, lean_side: 0.0, seat: 0.0, seat_from: here, idle_look: 0.0, zoom: 2.6, back: 2.6
+        bob: 0.0, effort: 0.0, shown: here, shown_ride: bike.Ride {}, time: 0.0, last_track: here, near: [], tiles: [], rate: 0.9
+        bikes: bike_model.Bikes.new(mut r), marks: marks.Marks.new(r) }
+}
+pub fn Player.tile(mut p: Player, world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) { if t.lod == 0 { p.tiles.push(posts(world, id, t, data)) } }
+pub fn Player.gone(mut p: Player, id: u32) { p.tiles.retain { t => t.id != id } }
+
+/// Moves the player by a frame. things: cars and people near.
+pub fn Player.update(mut p: Player, world: engine.World, input: engine.Input, weather: engine.Weather, things: [Obstacle], fov: f32, dt: f32) {
+    p.facts = Facts { on_bike: p.on_bike, grounded: p.grounded, surface: p.facts.surface, wet: p.facts.wet }
+    p.time += dt
+    if input.hit('F') && p.may_fly {
+        p.fly = !p.fly
+        p.free = p.cam
+        if !p.fly {
+            // Down onto the ground under the eye.
+            p.x = p.cam.x
+            p.y = p.cam.y - 1.0
+            p.z = p.cam.z
+            p.placed = false
+            p.on_bike = false
+            p.seat = 0.0
+        }
+    }
+    let looked = input.look_x != 0.0 || input.look_y != 0.0
+    p.yaw -= input.look_x * 0.0022
+    p.pitch = std.f32.clamp(p.pitch - input.look_y * 0.0022, -1.45, 1.45)
+    if p.on_bike && !p.third {
+        // As far round, and down, as a rider can turn.
+        let away = turn_to(p.ride.yaw, p.yaw)
+        if std.f32.abs(away) > 2.3 { p.yaw = p.ride.yaw + (if away > 0.0 { 2.3 } else { -2.3 }) }
+        p.pitch = std.f32.max(p.pitch, std.f32.lerp(-1.45, -0.55, std.f32.smoothstep(0.9, 1.9, std.f32.abs(away))))
+    }
+    p.idle_look = if looked { 0.0 } else { p.idle_look + dt }
+    let ahead = std.f32.clamp(input.stick_y + (if input.held('W') { 1.0f32 } else { 0.0 }) - (if input.held('S') { 1.0f32 } else { 0.0 }), -1.0, 1.0)
+    let side = std.f32.clamp(input.stick_x + (if input.held('D') { 1.0f32 } else { 0.0 }) - (if input.held('A') { 1.0f32 } else { 0.0 }), -1.0, 1.0)
+    let run = input.held(16)
+    if p.fly {
+        let c = engine.Camera { yaw: p.yaw, pitch: p.pitch, fov, ..p.free }
+        let v = (if run { 60.0f32 } else { 12.0 }) * dt
+        let go = c.forward().scale(ahead * v).add(c.right().scale(side * v))
+        p.free = engine.Camera { x: c.x + go.x.to_f64(), y: c.y + go.y.to_f64(), z: c.z + go.z.to_f64(), ..c }
+        p.cam = p.free
+        return
+    }
+    if !p.placed {
+        p.place(world)
+        if !p.placed {
+            p.cam = engine.Camera { x: p.x, y: if p.y == 0.0 { p.cam.y } else { p.y + 1.62 }, z: p.z, yaw: p.yaw, pitch: p.pitch, fov }
+            return
+        }
+    }
+    if input.hit('V') { p.third = !p.third }
+    if input.wheel != 0.0 && p.third { p.zoom = std.f32.clamp(p.zoom * std.f32.exp(std.f32.clamp(input.wheel, -4.0, 4.0) * 0.12), 1.2, 7.0) }
+    p.gather(things)
+    if input.hit('E') { if p.on_bike { p.get_off(world) } else { p.get_on(world) } }
+    if input.hit('B') && !p.on_bike { p.call_bike(world) }
+    if input.hit(32) { if p.on_bike { p.facts.bell = true } else { p.want_hop = 0.14 } }
+    // What's underfoot, once a frame.
+    let here = world.footing(p.x, p.y.to_f32() + STEP, p.z, 2.4)
+    if here is .Some(f) {
+        p.deep = world.bank_over(p.x, f.y, p.z)
+        p.under = tread(f, p.deep, weather, p.x, p.z)
+    }
+    p.rest = std.f32.min(p.rest + dt * RATE, 14.0)
+    let step = 1.0 / RATE
+    while p.rest >= 0.999 {
+        p.rest = std.f32.max(p.rest - 1.0, 0.0)
+        p.before = Spot { x: p.x, y: p.y, z: p.z }
+        p.ride_before = p.ride
+        if p.on_bike {
+            let was = p.ride.yaw
+            let ready = p.seat > 0.6
+            // Rolling back is done looking back over the shoulder, not by steering the other way.
+            p.ride.step(world, p.near.view_of(), bike.Hands { push: if ready { ahead } else { 0.0 }, turn: -side, sprint: run }, p.under.grip, p.energy, step)
+            p.yaw += p.ride.yaw - was
+            p.x = p.ride.x
+            p.y = p.ride.y
+            p.z = p.ride.z
+            p.energy = std.f32.clamp(p.energy + step * (if run && p.ride.pedalling && p.ride.speed > 6.2 { -1.0f32 / 40.0 } else { 1.0 / 25.0 }), 0.0, 1.0)
+            p.grounded = p.ride.grounded
+            p.vy = 0.0
+        } else { p.walk(world, ahead, side, run, step) }
+        p.keep_safe(world, step)
+    }
+    p.show(world, dt, fov)
+}
+
+/// Goes to another part of town, to stand there once its ground has arrived.
+pub fn Player.go(mut p: Player, x: f64, z: f64) {
+    p.start_riding = p.on_bike
+    p.x = x
+    p.y = 0.0
+    p.z = z
+    p.vx = 0.0
+    p.vy = 0.0
+    p.vz = 0.0
+    p.pitch = 0.0
+    p.fly = false
+    p.placed = false
+    p.grounded = false
+    p.on_bike = false
+    p.owned = false
+    p.seat = 0.0
+    p.lost = 0.0
+}
+/// Stands on the ground at the start, once it's here: outside, if the spot is in a building.
+priv fn Player.place(mut p: Player, world: engine.World) {
+    let there = world.ground_at(p.x, p.z)
+    if there == 0 { return }
+    if there == 2 {
+        p.x = START_X
+        p.z = START_Z
+        p.y = 0.0
+        return
+    }
+    let .Some(top) = world.floor_under(p.x, 400.0, p.z, 500.0) else { return }
+    let f = if p.y == 0.0 { top } else { world.floor_under(p.x, p.y.to_f32() + 1.0, p.z, 100.0) ?? top }
+    let built = top.kind == engine.KIND_BUILDINGS || top.kind == engine.KIND_LANDMARKS || top.kind == engine.KIND_CHURCHES
+    p.y = f.y.to_f64()
+    if built && top.y > f.y + 2.5 || built && p.y > 0.0 && f.kind == top.kind && top.y - f.y < 0.1 {
+        let found = false
+        for ring in 1..60u32 {
+            if found { break }
+            for k in 0..16u32 {
+                let (s, c) = std.f32.sin_cos(k.to_f32() * 0.3926991)
+                let x = p.x + (s * ring.to_f32() * 1.5).to_f64()
+                let z = p.z + (c * ring.to_f32() * 1.5).to_f64()
+                let .Some(g) = world.floor_under(x, 400.0, z, 500.0) else { continue }
+                if g.kind != engine.KIND_GROUND { continue }
+                let (_, _, left) = shove(world, [], x, z, g.y + STEP, g.y + TALL, WIDE + 0.2, 1)
+                if left > 0.001 { continue }
+                p.x = x
+                p.z = z
+                p.y = g.y.to_f64()
+                found = true
+                break
+            }
+        }
+    }
+    p.placed = true
+    p.grounded = true
+    let here = Spot { x: p.x, y: p.y, z: p.z }
+    p.before = here
+    p.shown = here
+    p.safe = here
+    p.safer = here
+    p.last_track = here
+    p.body_yaw = p.yaw
+    p.vx = 0.0
+    p.vz = 0.0
+    p.vy = 0.0
+    p.rise = 0.0
+    if p.start_riding {
+        p.start_riding = false
+        p.ride = bike.Ride.at(p.x, p.y, p.z, p.yaw)
+        p.ride_before = p.ride
+        p.owned = true
+        p.on_bike = true
+        p.seat = 1.0
+        p.pitch = std.f32.min(p.pitch, RIDE_PITCH)
+    }
+}
+/// Riding, one looks a little down the road.
+const RIDE_PITCH: f32 = -0.36
+
+/// This frame's things to bump into.
+priv fn Player.gather(mut p: Player, things: [Obstacle]) {
+    p.near.clear()
+    for o in things { if std.f64.abs(o.x - p.x) < 14.0 && std.f64.abs(o.z - p.z) < 14.0 { p.near.push(o) } }
+    for t in p.tiles {
+        if t.x > p.x + 10.0 || t.x + 500.0 < p.x - 10.0 || t.z > p.z + 10.0 || t.z + 500.0 < p.z - 10.0 { continue }
+        for o in t.things { if std.f64.abs(o.x - p.x) < 5.0 && std.f64.abs(o.z - p.z) < 5.0 { p.near.push(o) } }
+    }
+}
+/// Whether bike docks at (x, y, z) with their front to `yaw` stand by a sidewalk. Some of the data's rows run on across an
+/// avenue or a park drive: those sections are neither drawn (props.blood) nor in the way.
+pub fn at_curb(world: engine.World, x: f64, y: f32, z: f64, yaw: f32) -> bool {
+    let (s, c) = std.f32.sin_cos(yaw)
+    for along in [-2.3f32, 3.7] {
+        let there = world.floor_under(x + (s * along).to_f64(), y + 1.5, z + (c * along).to_f64(), 3.5)
+        if there is .Some(f) && f.kind == engine.KIND_GROUND && f.ground == 1 { continue }
+        return true
+    }
+    false
+}
+
+/// One step on foot.
+priv fn Player.walk(mut p: Player, world: engine.World, ahead: f32, side: f32, run: bool, dt: f32) {
+    let (s, c) = std.f32.sin_cos(p.yaw)
+    let amount = std.f32.sqrt(ahead * ahead + side * side)
+    let len = std.f32.max(amount, 1.0)
+    let running = run && ahead > -0.3 && amount > 0.3
+    // Fresh legs do 6.5 m/s; tired ones still jog.
+    let fast = std.f32.lerp(4.5, 6.5, std.f32.smoothstep(0.0, 0.7, p.energy))
+    let speed = if running { fast } else { WALK }
+    // Backward and sideways are slower, when one looks ahead while doing it.
+    if !p.third && ahead < 0.0 { speed *= 0.72 }
+    let steep = p.climb
+    speed *= if steep > 0.0 { 1.0 / (1.0 + steep * (if running { 1.5 } else { 0.9 })) } else { 1.0 / (1.0 - std.f32.max(steep, -0.9) * 0.45) }
+    speed *= 1.0 - 0.62 * std.f32.smoothstep(0.05, 0.55, p.deep)
+    let tx = (-s * ahead + c * side) / len * speed
+    let tz = (-c * ahead - s * side) / len * speed
+    let now = std.f32.sqrt(p.vx * p.vx + p.vz * p.vz)
+    let effort = if running && now > 3.0 { -dt / 26.0 } else if now < 0.3 { dt / 11.0 } else { dt / 18.0 }
+    p.energy = std.f32.clamp(p.energy + effort, 0.0, 1.0)
+    // Toward what's wanted: quick at first, limited by one's legs and the ground's grip.
+    let dx = tx - p.vx
+    let dz = tz - p.vz
+    let gap = std.f32.sqrt(dx * dx + dz * dz)
+    if gap > 0.0001 {
+        let faster = tx * tx + tz * tz > now * now
+        let legs: f32 = if !p.grounded { 1.2 } else if faster { std.f32.lerp(7.5, 4.2, std.f32.smoothstep(1.0, 4.5, now)) } else { 8.5 }
+        let most = std.f32.min(legs, if p.grounded { 10.0 * p.under.grip } else { legs }) * dt
+        let k = std.f32.min(gap * (1.0 - std.f32.exp(-dt * 11.0)), most) / gap
+        p.vx += dx * k
+        p.vz += dz * k
+        if amount < 0.01 && now < 0.03 {
+            p.vx = 0.0
+            p.vz = 0.0
+        }
+    }
+    p.want_hop = std.f32.max(p.want_hop - dt, 0.0)
+    if p.want_hop > 0.0 && p.grounded && p.deep < 0.2 {
+        p.want_hop = 0.0
+        p.vy = 2.55
+        p.grounded = false
+        p.facts.hopped = true
+    }
+    // Move, and out of whatever that ran into.
+    let was = Spot { x: p.x, y: p.y, z: p.z }
+    p.x += (p.vx * dt).to_f64()
+    p.z += (p.vz * dt).to_f64()
+    let y = p.y.to_f32()
+    let (px, pz, left) = shove(world, p.near.view_of(), p.x, p.z, y + STEP + 0.02, y + TALL, WIDE, 5)
+    p.x += px.to_f64()
+    p.z += pz.to_f64()
+    let push = std.f32.sqrt(px * px + pz * pz)
+    if push > 0.00001 {
+        let into = (p.vx * px + p.vz * pz) / push
+        if into < 0.0 {
+            if into < -2.5 { p.facts.jolt = std.f32.max(p.facts.jolt, -into) }
+            p.vx -= px / push * into
+            p.vz -= pz / push * into
+        }
+    }
+    let mx = (p.x - was.x).to_f32()
+    let mz = (p.z - was.z).to_f32()
+    let far = std.f32.sqrt(mx * mx + mz * mz)
+    let through = far > 0.0002 && world.ray(was.x, y + 0.9, was.z, math.Vec3.new(mx / far, 0.0, mz / far), far + 0.05) < far + 0.05
+    let squeezed = left > 0.02 && { let (_, _, stood) = shove(world, p.near.view_of(), was.x, was.z, y + STEP + 0.02, y + TALL, WIDE, 1); stood < 0.02 }
+    if through || squeezed {
+        p.x = was.x
+        p.z = was.z
+        p.vx *= 0.5
+        p.vz *= 0.5
+    }
+    if !dry(world, p.x, y, p.z) && dry(world, was.x, y, was.z) {
+        // The river, the city's end or a street that isn't here yet: along its edge, not over it.
+        if dry(world, p.x, y, was.z) {
+            p.z = was.z
+            p.vz = 0.0
+        } else if dry(world, was.x, y, p.z) {
+            p.x = was.x
+            p.vx = 0.0
+        } else {
+            p.x = was.x
+            p.z = was.z
+            p.vx = 0.0
+            p.vz = 0.0
+        }
+    }
+    // Down onto the ground: over curbs and steps without leaving it.
+    let reach: f32 = if p.grounded { STEP } else { 0.0 }
+    let down = std.f32.max(-p.vy * dt, 0.0) + 0.001
+    // (The street under a snowbank is farther down than the snow one stands on.)
+    let under: Option<engine.Floor> = if p.vy <= 0.0 { world.footing(p.x, y + STEP, p.z, STEP + reach + down + 1.4) } else { .None }
+    let snow = if under is .Some(f) { world.bank_over(p.x, f.y, p.z) * 0.8 } else { 0.0f32 }
+    if under is .Some(f) && f.y + snow >= y - reach - down {
+        let h = f.y + snow
+        let by = h - y
+        if p.grounded { p.rise = std.f32.clamp(p.rise - by, -0.6, 0.6) } else {
+            p.facts.landed = std.f32.max(0.3, -p.vy)
+            p.dip_speed -= std.f32.min(-p.vy * 0.28, 1.6)
+            // Knees take a hard landing's speed off.
+            let keep = std.f32.clamp(1.15 + p.vy * 0.07, 0.4, 1.0)
+            p.vx *= keep
+            p.vz *= keep
+        }
+        p.y = h.to_f64()
+        p.vy = 0.0
+        p.grounded = true
+        p.air = 0.0
+        return
+    }
+    if p.grounded {
+        p.grounded = false
+        p.vy = 0.0
+    }
+    if !dry(world, p.x, y, p.z) {
+        // A hole in the world: sink gently, then find oneself back.
+        p.vy = std.f32.max(p.vy - 3.0 * dt, -2.5)
+        p.lost += dt
+    } else { p.vy = std.f32.max(p.vy - 9.81 * dt, -30.0) }
+    p.air += dt
+    p.y += (p.vy * dt).to_f64()
+}
+
+/// Whether there's anything to stand on below: not the river, not where the city ends or isn't here yet.
+pub fn dry(world: engine.World, x: f64, y: f32, z: f64) -> bool {
+    if world.footing(x, y + STEP, z, 3.0) is .Some(f) && f.y > 0.12 { return true }
+    if world.footing(x, y + STEP, z, 500.0) is .Some(f) { return f.y > 0.12 }
+    false
+}
+
+/// Remembers good ground, and returns to it from none.
+priv fn Player.keep_safe(mut p: Player, world: engine.World, dt: f32) {
+    if p.grounded { p.lost = 0.0 }
+    p.safe_clock += dt
+    if p.safe_clock > 0.7 && p.grounded {
+        p.safe_clock = 0.0
+        p.safer = p.safe
+        p.safe = Spot { x: p.x, y: p.y, z: p.z }
+    }
+    if p.lost > 1.4 || p.y < -60.0 {
+        let to = p.safer
+        p.x = to.x
+        p.y = to.y + 0.05
+        p.z = to.z
+        p.vx = 0.0
+        p.vz = 0.0
+        p.vy = 0.0
+        p.lost = 0.0
+        p.before = to
+        if p.on_bike { p.ride = bike.Ride.at(to.x, to.y, to.z, p.ride.yaw) }
+        p.ride_before = p.ride
+        let _ = world
+    }
+}
+
+// The bike.
+
+priv fn Player.near_dock(p: Player) -> bool {
+    for t in p.tiles { for d in t.docks {
+        let dx = d.x - p.x
+        let dz = d.z - p.z
+        if dx * dx + dz * dz < 12.5 && std.f64.abs(d.high.to_f64() - 1.1 - p.y) < 2.0 { return true }
+    } }
+    false
+}
+priv fn Player.get_on(mut p: Player, world: engine.World) {
+    let dx = p.ride.x - p.x
+    let dz = p.ride.z - p.z
+    let parked = p.owned && dx * dx + dz * dz < 5.0 && std.f64.abs(p.ride.y - p.y) < 1.2
+    if !parked {
+        if !p.near_dock() {
+            // No bike here: one's own comes, to get on with the next press (phones have no B).
+            p.call_bike(world)
+            return
+        }
+        // Rolled out the way one looks, or the nearest way that's free.
+        let best = bike.Ride.at(p.x, p.y, p.z, p.yaw)
+        let found = false
+        for away in [0.0f32, 0.5, 1.0, 1.5] {
+            for turn in [0.0f32, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5, 3.14] {
+                if found { break }
+                let (ox, oz) = bike.ahead(p.yaw + turn)
+                if world.ray(p.x, p.y.to_f32() + 0.8, p.z, math.Vec3.new(ox, 0.0, oz), away + 2.4) < away + 2.4 { continue }
+                let x = p.x + (ox * away).to_f64()
+                let z = p.z + (oz * away).to_f64()
+                if !bike.fits(world, p.near.view_of(), x, p.y, z, p.yaw + turn) || !bike.fits(world, p.near.view_of(), x + (ox * 1.2).to_f64(), p.y, z + (oz * 1.2).to_f64(), p.yaw + turn) { continue }
+                best = bike.Ride.at(x, height(world, x, p.y.to_f32(), z).to_f64(), z, p.yaw + turn)
+                found = true
+            }
+        }
+        p.ride = best
+        p.owned = true
+    }
+    let (fx, fz) = bike.ahead(p.ride.yaw)
+    p.ride.speed = std.f32.clamp(p.vx * fx + p.vz * fz, 0.0, 2.5)
+    p.seat_from = Spot { x: p.x - p.ride.x, y: p.y - p.ride.y, z: p.z - p.ride.z }
+    p.ride_before = p.ride
+    p.shown_ride = p.ride
+    p.on_bike = true
+    p.seat = 0.0
+    p.idle_look = 0.4
+    p.facts.mounting = 1
+    p.facts.on_bike = true
+    p.vx = 0.0
+    p.vz = 0.0
+}
+/// A free spot to stand at beside (x, z), facing yaw: left first, as one gets off.
+priv fn Player.beside(p: Player, world: engine.World, yaw: f32, away: f32, right: bool) -> Option<Spot> {
+    let (fx, fz) = bike.ahead(yaw)
+    let first: f32 = if right { -1.0 } else { 1.0 }
+    let y = p.y.to_f32()
+    for k in 0..6u64 {
+        // Left, right, behind, ahead, then farther left and right.
+        let (l, f) = match k { 0 => (first * away, 0.0f32), 1 => (-first * away, 0.0f32), 2 => (0.0f32, -1.5f32), 3 => (0.0f32, 1.5f32), 4 => (first * 1.4, 0.4f32), _ => (-first * 1.4, 0.4f32) }
+        let dx = fz * l + fx * f
+        let dz = -fx * l + fz * f
+        let far = std.f32.sqrt(dx * dx + dz * dz)
+        if world.ray(p.x, y + 0.9, p.z, math.Vec3.new(dx / far, 0.0, dz / far), far + 0.2) < far + 0.2 { continue }
+        let x = p.x + dx.to_f64()
+        let z = p.z + dz.to_f64()
+        let .Some(g) = world.floor_under(x, y + STEP, z, STEP * 2.0) else { continue }
+        let (_, _, left) = shove(world, p.near.view_of(), x, z, g.y + STEP, g.y + TALL, WIDE, 1)
+        if left > 0.01 { continue }
+        return .Some(Spot { x, y: (g.y + world.bank_over(x, g.y, z) * 0.8).to_f64(), z })
+    }
+    .None
+}
+priv fn Player.get_off(mut p: Player, world: engine.World) {
+    let (fx, fz) = bike.ahead(p.ride.yaw)
+    let to = p.beside(world, p.ride.yaw, 0.62, false) ?? Spot { x: p.x, y: p.y, z: p.z }
+    let v = std.f32.min(p.ride.speed, 2.0)
+    p.vx = fx * v
+    p.vz = fz * v
+    p.ride.speed = 0.0
+    p.ride.curve = 0.0
+    p.ride.steer = 0.0
+    p.ride.lean = 0.09
+    p.ride.pedalling = false
+    p.ride.braking = 0.0
+    p.ride.cadence = 0.0
+    p.ride.skid = 0.0
+    p.ride_before = p.ride
+    p.shown_ride = p.ride
+    p.x = to.x
+    p.y = to.y
+    p.z = to.z
+    p.before = to
+    p.seat_from = Spot { x: p.x - p.ride.x, y: p.y - p.ride.y, z: p.z - p.ride.z }
+    p.on_bike = false
+    p.grounded = true
+    p.vy = 0.0
+    p.rise = 0.0
+    p.body_yaw = p.ride.yaw
+    p.facts.mounting = 2
+    p.facts.on_bike = false
+}
+/// Brings the bike beside one, parked.
+priv fn Player.call_bike(mut p: Player, world: engine.World) {
+    if p.seat > 0.01 { return }
+    let .Some(to) = p.beside(world, p.yaw, 0.85, true) else { return }
+    let yaw = p.yaw
+    for turn in [0.0f32, 0.5, -0.5, 1.0, -1.0, 1.57, -1.57] {
+        if bike.fits(world, p.near.view_of(), to.x, to.y, to.z, p.yaw + turn) {
+            yaw = p.yaw + turn
+            break
+        }
+    }
+    p.ride = bike.Ride.at(to.x, to.y, to.z, yaw)
+    p.ride.settle_now(world)
+    p.ride.lean = 0.09
+    p.ride_before = p.ride
+    p.shown_ride = p.ride
+    p.owned = true
+}
+
+// What's seen.
+
+/// Between the last two steps; the camera; the facts.
+priv fn Player.show(mut p: Player, world: engine.World, dt: f32, fov: f32) {
+    let k = p.rest.to_f64()
+    let (a, b) = (p.before, Spot { x: p.x, y: p.y, z: p.z })
+    // (A jump to another place isn't shown as a glide.)
+    let still = std.f64.abs(a.x - b.x) + std.f64.abs(a.z - b.z) > 1.0
+    p.shown = if still { b } else { Spot { x: std.f64.lerp(a.x, b.x, k), y: std.f64.lerp(a.y, b.y, k), z: std.f64.lerp(a.z, b.z, k) } }
+    if p.on_bike { p.shown_ride = p.ride_before.between(p.ride, p.rest) }
+    let v = if p.on_bike { std.f32.abs(p.ride.speed) } else { std.f32.sqrt(p.vx * p.vx + p.vz * p.vz) }
+    // How the ground goes up ahead, from where one is headed.
+    if !p.on_bike && v > 0.2 && p.grounded {
+        let dx = (p.vx / v * 0.35).to_f64()
+        let dz = (p.vz / v * 0.35).to_f64()
+        let y = p.y.to_f32()
+        let up = height(world, p.x + dx, y, p.z + dz) - height(world, p.x - dx, y, p.z - dz)
+        p.climb += (std.f32.clamp(up / 0.7, -0.9, 0.9) - p.climb) * (1.0 - std.f32.exp(-dt * 10.0))
+    } else { p.climb *= std.f32.exp(-dt * 6.0) }
+    // Steps are eased over, faster the faster one goes.
+    p.rise *= std.f32.exp(-dt * (9.0 + v * 1.8))
+    // (Small steps of the spring: it must do the same at 20 frames a second.)
+    let left = dt
+    while left > 0.0 {
+        let h = std.f32.min(left, 0.01)
+        p.dip_speed += (-p.dip * 190.0 - p.dip_speed * 21.0) * h
+        p.dip += p.dip_speed * h
+        left -= h
+    }
+    p.dip = std.f32.clamp(p.dip, -0.22, 0.08)
+    p.seat = std.f32.clamp(p.seat + (if p.on_bike { dt } else { -dt }) / 0.5, 0.0, 1.0)
+    p.effort += ((if p.on_bike && p.ride.pedalling { std.f32.smoothstep(5.0, 9.0, v) + std.f32.max(p.ride.grade, 0.0) * 3.0 } else { 0.0 }) - p.effort) * (1.0 - std.f32.exp(-dt * 2.5))
+    p.effort = std.f32.clamp(p.effort, 0.0, 1.0)
+    p.stride(v, dt)
+    if p.on_bike && !p.third && p.idle_look > 1.1 && v > 1.5 {
+        // The eyes come back to the road, and look into a turn.
+        let to = p.ride.yaw + p.ride.curve * std.f32.min(v, 6.0) * 0.30
+        p.yaw += turn_to(p.yaw, to) * (1.0 - std.f32.exp(-dt * 2.2))
+        p.pitch += (RIDE_PITCH - p.pitch) * (1.0 - std.f32.exp(-dt * 1.4))
+    } else if p.on_bike && p.third && p.idle_look > 1.1 && v > 1.5 { p.yaw += turn_to(p.yaw, p.ride.yaw) * (1.0 - std.f32.exp(-dt * 1.8)) }
+    p.facts.speed = v
+    p.facts.surface = p.under.surface
+    p.facts.wet = p.under.wet
+    p.facts.grounded = p.grounded
+    p.facts.on_bike = p.on_bike
+    p.facts.breath = 1.0 - p.energy
+    p.facts.bank = p.deep
+    if p.on_bike {
+        p.facts.pedalling = p.ride.cadence
+        p.facts.braking = p.ride.braking
+        p.facts.skidding = p.ride.skid
+        p.facts.jolt = if p.ride.jolt > 0.25 { p.ride.jolt } else { 0.0 }
+        p.dip_speed -= p.ride.jolt * dt * 5.0
+    }
+    p.look(world, v, fov, dt)
+}
+/// The ground's height near y, snow and all (y if there's none).
+priv fn height(world: engine.World, x: f64, y: f32, z: f64) -> f32 {
+    if world.footing(x, y + 0.8, z, 1.6) is .Some(f) { f.y + world.bank_over(x, f.y, z) * 0.8 } else { y }
+}
+/// The short way round from one yaw to another.
+fn turn_to(from: f32, to: f32) -> f32 { std.f32.rem_euclid(to - from + 3.1415927, 6.2831853) - 3.1415927 }
+
+/// The legs' rhythm and which way the body faces.
+priv fn Player.stride(mut p: Player, v: f32, dt: f32) {
+    if p.on_bike {
+        p.body_yaw = p.ride.yaw
+        p.gait = 0.0
+        p.twist = 0.0
+        return
+    }
+    p.gait += (v - p.gait) * (1.0 - std.f32.exp(-dt * 12.0))
+    let to = p.body_yaw
+    let back = false
+    if v > 0.25 {
+        let way = std.f32.atan2(-p.vx, -p.vz)
+        to = way
+        if !p.third {
+            // Looking ahead, one steps sideways and backward.
+            let off = turn_to(p.yaw, way)
+            back = std.f32.abs(off) > 1.9
+            if back { off = turn_to(p.yaw, way + 3.1415927) }
+            to = p.yaw + off * 0.75
+        }
+    } else if !p.third {
+        // Standing, the feet follow only a wide turn of the head.
+        let off = turn_to(p.body_yaw, p.yaw)
+        if std.f32.abs(off) > 0.75 { to = p.yaw - std.f32.copysign(0.75, off) }
+    }
+    p.body_yaw += turn_to(p.body_yaw, to) * (1.0 - std.f32.exp(-dt * (if v > 0.25 { 11.0 } else { 14.0 })))
+    p.twist = if p.third { 0.0 } else { std.f32.clamp(turn_to(p.body_yaw, p.yaw), -1.1, 1.1) }
+    if v > 0.12 && p.grounded {
+        let was = p.phase
+        let by = p.rate * dt
+        p.phase += if back { -by } else { by }
+        // The left foot comes down as the clips begin, the right one half way.
+        let one = std.f32.floor(p.phase) != std.f32.floor(was)
+        let two = std.f32.floor(p.phase + 0.5) != std.f32.floor(was + 0.5)
+        if one { p.facts.foot_fall = 1 } else if two { p.facts.foot_fall = 2 }
+        p.phase = std.f32.rem_euclid(p.phase, 1.0)
+    }
+    // Leaning into starts, stops and turns.
+    let (s, c) = std.f32.sin_cos(p.body_yaw)
+    let forward = -s * p.vx - c * p.vz
+    p.lean_ahead += (std.f32.clamp((forward - p.gait) * 0.10, -0.14, 0.14) - p.lean_ahead) * (1.0 - std.f32.exp(-dt * 8.0))
+    let _ = forward
+}
+
+/// The camera: from one's own eyes, or over the shoulder.
+priv fn Player.look(mut p: Player, world: engine.World, v: f32, fov: f32, dt: f32) {
+    let look = engine.Camera { yaw: p.yaw, pitch: p.pitch }
+    let head = look.up().scale(EYE_UP).add(look.forward().scale(EYE_AHEAD))
+    // Subtle: down as each foot lands, over it as it carries.
+    let going = if p.grounded && !p.on_bike { std.f32.smoothstep(0.15, 1.2, v) } else { 0.0 }
+    p.bob += (going - p.bob) * (1.0 - std.f32.exp(-dt * 7.0))
+    let fast = std.f32.smoothstep(1.6, 5.0, v)
+    let (bs, _) = std.f32.sin_cos((p.phase - 0.05) * 12.566371 + 1.5707963)
+    let (ss, _) = std.f32.sin_cos((p.phase + 0.08) * 6.2831853)
+    let up = -bs * std.f32.lerp(0.013, 0.024, fast) * p.bob
+    let right = -ss * std.f32.lerp(0.009, 0.012, fast) * p.bob
+    let r = look.right()
+    let eye = Spot { x: p.shown.x + (head.x + r.x * right).to_f64(), y: p.shown.y + (NECK_UP + head.y + p.rise + p.dip + up).to_f64(), z: p.shown.z + (head.z + r.z * right).to_f64() }
+    let k = std.f32.smoothstep(0.0, 1.0, p.seat).to_f64()
+    let roll: f32 = 0.0
+    if p.seat > 0.0 {
+        let b = p.shown_ride
+        // Where the rider's neck is (see bike.rider), as the bike lies; a little up and back of it, to have the bars and hands in view.
+        // Looking back, it's over the shoulder instead of through it.
+        let away = turn_to(b.yaw, p.yaw)
+        let back = std.f32.smoothstep(0.7, 1.7, std.f32.abs(away))
+        let neck = b.turn().mul_vec3(math.Vec3.new(-0.10 * back * std.f32.sin(away), 1.515 - 0.035 * p.effort + 0.05 * back, -0.185 + 0.07 * p.effort + 0.20 * back))
+        let rider = Spot { x: b.x + (neck.x + head.x).to_f64(), y: b.y + (neck.y + head.y + p.dip * 0.5).to_f64(), z: b.z + (neck.z + head.z).to_f64() }
+        let stood = if p.on_bike { Spot { x: b.x + p.seat_from.x + head.x.to_f64(), y: b.y + p.seat_from.y + (NECK_UP + head.y).to_f64(), z: b.z + p.seat_from.z + head.z.to_f64() } } else { eye }
+        eye = Spot { x: std.f64.lerp(stood.x, rider.x, k), y: std.f64.lerp(stood.y, rider.y, k), z: std.f64.lerp(stood.z, rider.z, k) }
+        roll = -b.lean * 0.22 * k.to_f32() * std.f32.cos(turn_to(b.yaw, p.yaw)) * (1.0 - b.foot)
+    }
+    // Riding, a wider view: the bars at its lower edge.
+    let wide = fov + (0.19 + 0.04 * std.f32.smoothstep(5.0, 9.0, v)) * k.to_f32() + 0.045 * std.f32.smoothstep(3.5, 6.5, v) * (1.0 - k.to_f32())
+    if !p.third {
+        p.back = 0.4
+        p.cam = engine.Camera { x: eye.x, y: eye.y, z: eye.z, yaw: p.yaw, pitch: p.pitch, roll, fov: wide }
+        return
+    }
+    // Over the right shoulder, nearer when something is in the way.
+    let base = if p.on_bike { Spot { x: p.shown_ride.x, y: p.shown_ride.y + 0.1, z: p.shown_ride.z } } else { p.shown }
+    let hy = (base.y + (1.50 + p.rise + p.dip * 0.4).to_f64()).to_f32()
+    let far = p.zoom * (if p.on_bike { 1.35 } else { 1.0 })
+    let out = 0.42 * std.f32.smoothstep(6.0, 1.5, p.zoom)
+    let side = world.ray(base.x, hy, base.z, r, out + 0.25) - 0.25
+    let shoulder = r.scale(std.f32.max(side, 0.0))
+    let sx = base.x + shoulder.x.to_f64()
+    let sz = base.z + shoulder.z.to_f64()
+    let to = look.forward().neg()
+    let clear = far + 0.2
+    for q in 0..5u64 {
+        let o = match q { 0 => math.Vec3.ZERO, 1 => r.scale(0.16), 2 => r.scale(-0.16), 3 => look.up().scale(0.14), _ => look.up().scale(-0.14) }
+        clear = std.f32.min(clear, world.ray(sx + o.x.to_f64(), hy + o.y, sz + o.z.to_f64(), to, clear))
+    }
+    let want = std.f32.clamp(clear - 0.2, 0.25, far)
+    p.back += (want - p.back) * (1.0 - std.f32.exp(-dt * (if want < p.back { 30.0 } else { 4.0 })))
+    p.back = std.f32.min(p.back, std.f32.max(clear - 0.1, 0.25))
+    let x = sx + (to.x * p.back).to_f64()
+    let z = sz + (to.z * p.back).to_f64()
+    let y = hy + to.y * p.back + 0.10
+    if world.floor_under(x, y + 1.2, z, 3.0) is .Some(f) { y = std.f32.max(y, f.y + world.bank_over(x, f.y, z) + 0.22) }
+    p.cam = engine.Camera { x, y: y.to_f64(), z, yaw: p.yaw, pitch: p.pitch, fov: fov + 0.04 * std.f32.smoothstep(4.0, 9.0, v) }
+}
+
+/// Draws the body, the bike, their light and what they leave behind. After update; before People.update, which draws the body.
+pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, night: f32, dt: f32) needs { engine.Host } {
+    if p.owned && p.placed {
+        let b = p.shown_ride
+        let lights = p.on_bike || p.seat > 0.0
+        let look = bike_model.Look { roll: b.roll, crank: b.crank, steer: if p.on_bike { b.steer } else { 0.22 }, spin: std.f32.abs(b.speed) / bike_model.RADIUS
+            flags: (if lights { bike_model.LIGHTS } else { 0.0 }) + (if p.on_bike { 0.0 } else { bike_model.STAND }) }
+        let at = math.Vec3.new(b.x.to_f32(), b.y.to_f32(), b.z.to_f32())
+        p.bikes.add(at, b.turn(), look)
+        if lights && night > 0.05 {
+            let lamp = b.turn().mul_vec3(bike_model.steered(bike_model.HEADLAMP, b.steer))
+            let aim = b.turn().mul_vec3(math.Quat.from_axis_angle(bike_model.AXIS, b.steer).mul_vec3(math.Vec3.new(0.0, -0.12, 1.0))).normalize_or_zero()
+            r.lamps.push(engine.Lamp { x: b.x + lamp.x.to_f64(), y: b.y + lamp.y.to_f64(), z: b.z + lamp.z.to_f64(), reach: 24.0, color: math.Vec3.new(15.0, 15.6, 16.0).scale(night), dir: aim, cone: 0.90, soft: 0.85 })
+            let tail = b.turn().mul_vec3(bike_model.TAIL)
+            let behind = b.turn().mul_vec3(math.Vec3.new(0.0, -0.25, -1.0)).normalize_or_zero()
+            r.lamps.push(engine.Lamp { x: b.x + tail.x.to_f64(), y: b.y + tail.y.to_f64(), z: b.z + tail.z.to_f64(), reach: 3.0, color: math.Vec3.new(0.30, 0.012, 0.010).scale(night), dir: behind, cone: 0.0, soft: 0.9 })
+        }
+    }
+    p.bikes.send(mut r)
+    if !p.placed { return }
+    p.leave_marks(r, dt)
+    p.marks.draw(mut r)
+    let rig = crowd.rig
+    if !rig.ready() { return }
+    p.rate = rig.stride_rate(std.f32.max(p.gait, 0.35))
+    let pose = p.on_foot(world, rig)
+    let k = std.f32.smoothstep(0.0, 1.0, p.seat)
+    // On foot, in the first person: the head where the eyes are, whatever the clip does with it.
+    let turn = math.Quat.from_rotation_y(p.body_yaw + 3.1415927).mul(math.Quat.from_rotation_x(p.lean_ahead))
+    let stood = p.shown
+    if p.seat > 0.0 && p.on_bike { stood = Spot { x: p.shown_ride.x + p.seat_from.x, y: p.shown_ride.y + p.seat_from.y, z: p.shown_ride.z + p.seat_from.z } }
+    let at = Spot { x: stood.x, y: stood.y + (p.rise + p.dip * 0.6).to_f64(), z: stood.z }
+    let own = !p.third && !p.fly
+    if own {
+        let head = turn.mul_vec3(rig.joint(pose, figure.HEAD).p.scale(SIZE))
+        let neck = p.cam.y - stood.y
+        at.x -= head.x.to_f64()
+        at.z -= head.z.to_f64()
+        if p.seat < 0.01 { at.y += ((neck - 0.19).to_f32() - head.y).to_f64() * 0.55 - (p.rise + p.dip * 0.6).to_f64() }
+    }
+    if k > 0.0 {
+        let b = p.shown_ride
+        let seated = bike.rider(rig, b.crank, b.steer, b.foot, p.effort, SIZE)
+        // The head turns with the look, as far as a neck goes.
+        rig.twist(mut seated, figure.HEAD, math.Quat.from_rotation_y(std.f32.clamp(turn_to(b.yaw, p.yaw), -1.0, 1.0) * 0.8))
+        pose.blend(seated, k)
+        at.x = std.f64.lerp(at.x, b.x, k.to_f64())
+        at.y = std.f64.lerp(at.y, b.y, k.to_f64()) + (std.f32.sin(k * 3.1415927) * 0.12).to_f64()
+        at.z = std.f64.lerp(at.z, b.z, k.to_f64())
+        turn = turn.nlerp(b.turn(), k)
+    }
+    body(mut crowd, pose, math.Vec3.new(at.x.to_f32(), at.y.to_f32(), at.z.to_f32()), turn, SIZE, own)
+}
+
+/// Standing, walking, running, in the air: the pose, with the feet on the ground that's there.
+priv fn Player.on_foot(p: Player, world: engine.World, rig: figure.Rig) -> figure.Pose {
+    let pose = rig.pose(figure.IDLE, p.time)
+    let moving = std.f32.smoothstep(0.08, 0.55, p.gait)
+    if moving > 0.0 { pose.blend(rig.stride(p.gait, p.phase), moving) }
+    let up = if p.grounded { 0.0f32 } else { std.f32.smoothstep(0.03, 0.22, p.air) }
+    if up > 0.0 { pose.blend(rig.pose(figure.JUMP, p.time), up * 0.8) }
+    if std.f32.abs(p.twist) > 0.01 {
+        // The chest turns with the eyes, some.
+        for b in [figure.SPINE, figure.SPINE_2, figure.CHEST] { rig.twist(mut pose, b, math.Quat.from_rotation_y(p.twist * 0.22)) }
+        rig.twist(mut pose, figure.HEAD, math.Quat.from_rotation_y(p.twist * 0.3))
+    }
+    if up > 0.0 || p.gait > 3.0 { return pose }
+    // Feet meet the steps and slopes they're over.
+    let (s, c) = std.f32.sin_cos(p.body_yaw + 3.1415927)
+    let base = (p.shown.y + p.rise.to_f64()).to_f32()
+    let lift: [f32; 2] = [0.0, 0.0]
+    for i in 0..2u64 {
+        let foot = rig.joint(pose, if i == 0 { figure.FOOT_L } else { figure.FOOT_R }).p.scale(SIZE)
+        let x = p.shown.x + (c * foot.x + s * foot.z).to_f64()
+        let z = p.shown.z + (-s * foot.x + c * foot.z).to_f64()
+        lift[i] = std.f32.clamp(height(world, x, base, z) - base, -0.34, 0.34)
+    }
+    let low = std.f32.min(std.f32.min(lift[0], lift[1]), 0.0)
+    rig.put_hips(mut pose, rig.joint(pose, figure.HIPS).p.add(math.Vec3.new(0.0, low / SIZE, 0.0)))
+    for i in 0..2u64 {
+        let by = lift[i] - low
+        if std.f32.abs(by) < 0.004 && low > -0.004 { continue }
+        let leg = if i == 0 { figure.LEG_L } else { figure.LEG_R }
+        let foot = rig.joint(pose, leg + 2)
+        rig.reach(mut pose, leg, foot.p.add(math.Vec3.new(0.0, by / SIZE, 0.0)), math.Vec3.new(0.0, 0.0, 1.0))
+        rig.set_turn(mut pose, leg + 2, foot.q)
+    }
+    pose
+}
+
+/// Tracks where there's snow to press, slush off the wheels.
+priv fn Player.leave_marks(mut p: Player, r: engine.Renderer, dt: f32) needs { engine.Host } {
+    let soft = p.under.surface == SNOW || p.under.surface == SLUSH
+    if !p.grounded || p.seat > 0.0 && p.seat < 1.0 {
+        p.last_track = p.shown
+        return
+    }
+    if !p.on_bike {
+        if p.facts.foot_fall != 0 && soft {
+            let (fx, fz) = bike.ahead(p.body_yaw)
+            let side: f32 = if p.facts.foot_fall == 1 { 0.09 } else { -0.09 }
+            let a = math.Vec3.new(p.x.to_f32() + fz * side + fx * 0.05, p.y.to_f32(), p.z.to_f32() - fx * side + fz * 0.05)
+            p.marks.track(r, a, a.add(math.Vec3.new(fx * 0.29, 0.0, fz * 0.29)), 0.115)
+        }
+        p.last_track = p.shown
+        return
+    }
+    let b = p.ride
+    let from = p.last_track
+    let dx = (b.x - from.x).to_f32()
+    let dz = (b.z - from.z).to_f32()
+    let far = std.f32.sqrt(dx * dx + dz * dz)
+    if far > 0.6 {
+        if soft && far < 3.0 { p.marks.track(r, math.Vec3.new(from.x.to_f32(), from.y.to_f32(), from.z.to_f32()), math.Vec3.new(b.x.to_f32(), b.y.to_f32(), b.z.to_f32()), 0.062) }
+        p.last_track = Spot { x: b.x, y: b.y, z: b.z }
+    }
+    // What the wheels pick up flies off behind them.
+    let wet = if p.under.surface == SLUSH { 1.0f32 } else if p.under.surface == SNOW { 0.35 } else { std.f32.max(p.under.wet - 0.45, 0.0) * 0.5 }
+    let many = wet * std.f32.smoothstep(2.0, 8.0, b.speed) * 150.0 * dt * (if r.tier.level == 0 { 0.4 } else { 1.0 }) + b.skid * 40.0 * dt * wet
+    let (fx, fz) = bike.ahead(b.yaw)
+    while many > 0.0 {
+        if (p.marks.chance() + 1.0) * 0.5 < many {
+            let rear = p.marks.chance() > -0.3
+            let on: f32 = if rear { -0.72 } else { 0.40 }
+            let a = p.marks.chance()
+            let c = p.marks.chance()
+            let d = p.marks.chance()
+            let out = a * 0.55
+            let at = math.Vec3.new(b.x.to_f32() + fx * on + fz * a * 0.03, b.y.to_f32() + 0.05, b.z.to_f32() + fz * on - fx * a * 0.03)
+            // Low and to the sides: the fenders catch the rest.
+            let along = b.speed * (0.55 + 0.2 * c) - (if rear { 1.0 } else { 0.0 })
+            p.marks.drop(r, at, math.Vec3.new(fx * along + fz * out * 1.6, 1.2 + d * 0.8 + b.speed * 0.08, fz * along - fx * out * 1.6), 0.011 + 0.010 * (c + 1.0) * (c + 1.0) * 0.5)
+        }
+        many -= 1.0
+    }
+}
+
+/// The body one sees, in the crowd's clothes. To swap it, draw something else here.
+/// at, turn, size: where the figure's model space goes. own: seen from inside its head (left out, with the scarf round it).
+fn body(mut crowd: people.People, pose: figure.Pose, at: math.Vec3, turn: math.Quat, size: f32, own: bool) {
+    crowd.skins.put(crowd.rig, people.PLAYER, crowd.rig.joints(pose))
+    crowd.dress_turned(people.PLAYER, at, turn, people.Outfit { scale: size, scarf: !own }, own)
+}
