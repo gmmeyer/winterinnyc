@@ -155,7 +155,6 @@ fn surface(v: V) -> Surface {
   var c = srgb(v.color.rgb); var s = plain(c, n, v.data.y); s.metal = v.data.z;
   var open = v.data.w; var glow = vec3f(0); var gloss = 1.0; var share = 0.30;
   let stop = u32(max(v.inst.x, 0.0) + 0.5); let second_line = v.inst.x > 40.0 && tag < 40u;
-  let picture = art(second_line, v.uv, ux, uy);
   switch tag {
     case 1u: {  // the platform: terrazzo in big squares, trodden, wet in places, gum
       let g = abs(fract(p.xz / 1.2) - 0.5); let line = 1.0 - band(0.5 - max(g.x, g.y), 0.004, 1.0, px / 1.2);
@@ -197,9 +196,9 @@ fn surface(v: V) -> Surface {
     case 7u: { c = select(vec3f(0.16, 0.10, 0.06), vec3f(0.62, 0.63, 0.66), n.y > 0.5); s.rough = select(0.8, 0.22, n.y > 0.5); s.metal = select(0.0, 1.0, n.y > 0.5); }
     case 8u: { c *= mix(0.5, 1.15, noise(vec2f(p.z * 0.8 + p.x, p.y * 2.0)) * 0.7 + 0.3 * noise(p.zy * 7.0)); gloss = 0.1; }
     case 9u: { c *= mix(0.55, 1.2, noise(vec2f(p.z * 1.6 + floor(p.x * 9.0) * 7.0, p.x * 60.0 + p.y * 60.0))); }
-    case 10u, 27u: { c = srgb(picture.rgb); glow = c * max(v.data.w - 1.0, 0.0); open = min(open, 1.0); s.metal = 0.0; }
+    case 10u, 27u: { c = srgb(art(second_line, v.uv, ux, uy).rgb); glow = c * max(v.data.w - 1.0, 0.0); open = min(open, 1.0); s.metal = 0.0; }
     case 15u: { c = srgb(art(second_line, cell_uv(stop, v.uv) + vec2f(0.0, 480.0 / 2048.0), ux * vec2f(0.25, 0.039), uy * vec2f(0.25, 0.039)).rgb); }
-    case 16u: { c = srgb(picture.rgb) * 0.92; }
+    case 16u: { c = srgb(art(second_line, v.uv, ux, uy).rgb) * 0.92; }
     case 11u, 25u: { glow = c * v.data.w * select(1.0, abs(v.inst.y), tag == 25u); open = 0.0; gloss = 0.0; share = 0.0; }
     case 12u: {  // steps, wet with what comes down on people's boots
       let wet = smoothstep(0.38, 0.62, noise(p.xz * vec2f(2.2, 3.0)) + 0.15 * smoothstep(60.0, 82.0, p.z)); let slush = smoothstep(76.5, 82.0, p.z) * smoothstep(0.42, 0.62, noise(p.xz * 5.0) + 0.25 * smoothstep(0.5, 1.0, abs(p.x)));
@@ -226,7 +225,7 @@ fn surface(v: V) -> Surface {
     }
     case 24u: { s.rough = 0.14 + 0.08 * noise(vec2f(p.y * 3.0, p.z * 3.0)); }
     case 26u: {  // the route: stops still to come are lit, the next one blinks
-      c = srgb(picture.rgb); let many = select(11.0, 9.0, second_line); let u = v.uv.x * many; let k = floor(u); let up = v.inst.y >= 0.0; let at = v.inst.x - select(0.0, 64.0, second_line);
+      c = srgb(art(second_line, v.uv, ux, uy).rgb); let many = select(11.0, 9.0, second_line); let u = v.uv.x * many; let k = floor(u); let up = v.inst.y >= 0.0; let at = v.inst.x - select(0.0, 64.0, second_line);
       let r = length(vec2f((fract(u) - 0.5) * 3.2 / many, (v.uv.y * 16.0 - 7.5 - 0.71875) * 0.20));
       let ahead = select(at - k, k - at, up);
       var on = step(-0.02, ahead); if (ahead > 0.02 && ahead < 1.0) { on = step(0.45, fract(F.cam.w * 1.1)); } if (abs(ahead) < 0.02) { on = 1.0; }

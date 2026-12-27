@@ -32,15 +32,17 @@ fn Kit.new(mut r: engine.Renderer) -> Kit needs { engine.Host } {
     let finish = r.material("subway", engine.MaterialOptions { layout, bind, shadow: false })
     let pane = r.glass_material("subway_glass", engine.MaterialOptions { two_sided: true })
     let detail = std.num.min(level, 1u32)
+    // (What's nearest to whoever rides comes first, and hides the rest before it's worked out.)
+    let cars = made(mut r, finish, car_mesh(detail), 8.2, v3(0.0, 0.8, 0.0))
+    let cabs = made(mut r, finish, cab_mesh(), 2.2, v3(0.0, 0.8, 0.0))
+    let station = made(mut r, finish, station_mesh(detail), 72.0, v3(0.0, 2.0, 6.0))
+    let tunnel = made(mut r, finish, tunnel_mesh(detail), 10.5, v3(0.0, 1.0, PIECE * 0.5))
+    let arms = made(mut r, finish, arms_mesh(), 0.6, v3(0.0, 0.0, 0.0))
+    let plugs = made(mut r, finish, plug_mesh(), 5.0, v3(0.0, MEZZ + 1.0, 0.0))
+    let ways = made(mut r, finish, way_mesh(), 9.0, v3(0.0, MEZZ + 1.0, 0.0))
+    let glass = made(mut r, pane, glass_mesh(), 8.2, v3(0.0, 0.8, 0.0))
     Kit {
-        station: made(mut r, finish, station_mesh(detail), 72.0, v3(0.0, 2.0, 6.0))
-        tunnel: made(mut r, finish, tunnel_mesh(detail), 10.5, v3(0.0, 1.0, PIECE * 0.5))
-        cars: made(mut r, finish, car_mesh(detail), 8.2, v3(0.0, 0.8, 0.0))
-        glass: made(mut r, pane, glass_mesh(), 8.2, v3(0.0, 0.8, 0.0))
-        cabs: made(mut r, finish, cab_mesh(), 2.2, v3(0.0, 0.8, 0.0))
-        arms: made(mut r, finish, arms_mesh(), 0.6, v3(0.0, 0.0, 0.0))
-        plugs: made(mut r, finish, plug_mesh(), 5.0, v3(0.0, MEZZ + 1.0, 0.0))
-        ways: made(mut r, finish, way_mesh(), 9.0, v3(0.0, MEZZ + 1.0, 0.0))
+        station, tunnel, cars, glass, cabs, arms, plugs, ways
         folk: FolkKit.new(mut r, finish)
         level, shown: false
     }
