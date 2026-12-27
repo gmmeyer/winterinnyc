@@ -93,6 +93,35 @@ priv fn Obstacle.push(o: Obstacle, x: f64, z: f64, radius: f32) -> (f32, f32) {
     else { pb = std.f32.copysign(o.half_z - std.f32.abs(b) + radius, b) }
     (pa * c + pb * s, pb * c - pa * s)
 }
+/// Whether the way from (dx, dz) off its middle to (ex, ez) crosses it.
+priv fn Obstacle.across(o: Obstacle, dx: f32, dz: f32, ex: f32, ez: f32) -> bool {
+    let (s, c) = std.f32.sin_cos(o.yaw)
+    let from = [dx * c - dz * s, dx * s + dz * c]
+    let to = [ex * c - ez * s, ex * s + ez * c]
+    let half = [o.half_x, o.half_z]
+    let near: f32 = 0.0
+    let far: f32 = 1.0
+    for k in 0..2u64 {
+        let d = to[k] - from[k]
+        if std.f32.abs(d) < 0.000001 {
+            if std.f32.abs(from[k]) >= half[k] { return false }
+            continue
+        }
+        let a = (-half[k] - from[k]) / d
+        let b = (half[k] - from[k]) / d
+        near = std.f32.max(near, std.f32.min(a, b))
+        far = std.f32.min(far, std.f32.max(a, b))
+    }
+    near < far
+}
+/// Whether a wall or a thing between heights lo and hi stands across the way from (x, z) to (tx, tz), a meter or so.
+pub fn cuts(world: engine.World, things: [Obstacle], x: f64, z: f64, tx: f64, tz: f64, lo: f32, hi: f32) -> bool {
+    for o in things {
+        if o.low > hi || o.high < lo { continue }
+        if o.across((x - o.x).to_f32(), (z - o.z).to_f32(), (tx - o.x).to_f32(), (tz - o.z).to_f32()) { return true }
+    }
+    world.cuts(x, z, tx, tz, lo, hi)
+}
 /// Pushes a circle out of walls and things between heights lo and hi, `times` over so corners settle. Returns the push and
 /// how far the last round still moved it (near 0: it stands free).
 pub fn shove(world: engine.World, things: [Obstacle], x: f64, z: f64, lo: f32, hi: f32, radius: f32, times: u32) -> (f32, f32, f32) {
@@ -324,7 +353,13 @@ pub fn Player.new(mut r: engine.Renderer, x: f64, y: f64, z: f64, yaw: f32, pitc
         bob: 0.0, effort: 0.0, shown: here, shown_ride: bike.Ride {}, time: 0.0, last_track: here, near: [], tiles: [], rate: 0.9
         bikes: bike_model.Bikes.new(mut r), marks: marks.Marks.new(r), led: Led {}, hands: Hands {}, filmed: false }
 }
-pub fn Player.tile(mut p: Player, world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) { if t.lod == 0 { p.tiles.push(posts(world, id, t, data)) } }
+pub fn Player.tile(mut p: Player, world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) {
+    if t.lod != 0 { return }
+    // In the tiles' order, whichever came first.
+    let at: u64 = 0
+    while at < p.tiles.len() && p.tiles[at].id < id { at += 1 }
+    try { p.tiles.insert(at, posts(world, id, t, data))? } catch { std.NotFound { .. } => {} }
+}
 pub fn Player.gone(mut p: Player, id: u32) { p.tiles.retain { t => t.id != id } }
 
 /// Moves the player by a frame. things: cars and people near.
@@ -443,7 +478,7 @@ priv fn Player.place(mut p: Player, world: engine.World) {
     }
     let .Some(top) = world.floor_under(p.x, 400.0, p.z, 500.0) else { return }
     let f = if p.y == 0.0 { top } else { world.floor_under(p.x, p.y.to_f32() + 1.0, p.z, 100.0) ?? top }
-    let built = top.kind == engine.KIND_BUILDINGS || top.kind == engine.KIND_LANDMARKS || top.kind == engine.KIND_CHURCHES
+    let built = top.kind == engine.KIND_BUILDINGS || top.kind == engine.KIND_LANDMARKS || top.kind == engine.KIND_CHURCHES || top.kind == engine.KIND_LANDMARK_PARTS
     p.y = f.y.to_f64()
     if built && top.y > f.y + 2.5 || built && p.y > 0.0 && f.kind == top.kind && top.y - f.y < 0.1 {
         let found = false
@@ -465,8 +500,12 @@ priv fn Player.place(mut p: Player, world: engine.World) {
             }
         }
     }
+    p.clear_of_things(world)
     p.placed = true
     p.grounded = true
+    p.rest = 0.0
+    p.energy = 1.0
+    p.safe_clock = 0.0
     let here = Spot { x: p.x, y: p.y, z: p.z }
     p.before = here
     p.shown = here
@@ -480,13 +519,35 @@ priv fn Player.place(mut p: Player, world: engine.World) {
     p.rise = 0.0
     if p.start_riding {
         p.start_riding = false
-        p.ride = bike.Ride.at(p.x, p.y, p.z, p.yaw)
+        p.gather([])
+        p.ride = bike.Ride.at(p.x, p.y, p.z, bike.room(world, p.near.view_of(), p.x, p.y, p.z, p.yaw))
+        p.yaw = p.ride.yaw
         p.ride_before = p.ride
         p.owned = true
         p.on_bike = true
         p.seat = 1.0
         p.pitch = std.f32.min(p.pitch, RIDE_PITCH)
     }
+}
+/// Steps aside to the nearest free spot of the same ground, if it's in a bike dock or a bench.
+priv fn Player.clear_of_things(mut p: Player, world: engine.World) {
+    p.gather([])
+    let y = p.y.to_f32()
+    let (px, pz, _) = shove(world, p.near.view_of(), p.x, p.z, y + STEP, y + TALL, WIDE, 1)
+    if std.f32.abs(px) + std.f32.abs(pz) < 0.001 { return }
+    for ring in 1..=12u32 { for k in 0..16u32 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() * 0.3926991)
+        let x = p.x + (s * ring.to_f32() * 0.35).to_f64()
+        let z = p.z + (c * ring.to_f32() * 0.35).to_f64()
+        let .Some(g) = world.floor_under(x, y + STEP, z, STEP * 2.0) else { continue }
+        let (ox, oz, _) = shove(world, p.near.view_of(), x, z, g.y + STEP, g.y + TALL, WIDE + 0.1, 1)
+        if std.f32.abs(ox) + std.f32.abs(oz) > 0.001 || cuts(world, [], p.x, p.z, x, z, y + STEP, y + TALL) { continue }
+        p.x = x
+        p.y = g.y.to_f64()
+        p.z = z
+        p.gather([])
+        return
+    } }
 }
 /// Riding, one looks a little down the road.
 const RIDE_PITCH: f32 = -0.36
@@ -688,18 +749,22 @@ priv fn Player.get_on(mut p: Player, world: engine.World) {
         // Rolled out the way one looks, or the nearest way that's free.
         let best = bike.Ride.at(p.x, p.y, p.z, p.yaw)
         let found = false
-        for away in [0.0f32, 0.5, 1.0, 1.5] {
+        for away in [0.0f32, 0.5, 1.0, 1.5, 2.0] {
             for turn in [0.0f32, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, 2.5, -2.5, 3.14] {
                 if found { break }
                 let (ox, oz) = bike.ahead(p.yaw + turn)
                 if world.ray(p.x, p.y.to_f32() + 0.8, p.z, math.Vec3.new(ox, 0.0, oz), away + 2.4) < away + 2.4 { continue }
                 let x = p.x + (ox * away).to_f64()
                 let z = p.z + (oz * away).to_f64()
-                if !bike.fits(world, p.near.view_of(), x, p.y, z, p.yaw + turn) || !bike.fits(world, p.near.view_of(), x + (ox * 1.2).to_f64(), p.y, z + (oz * 1.2).to_f64(), p.yaw + turn) { continue }
+                // There, and all the way ahead.
+                let free = true
+                for on in [0.0f32, 0.4, 0.8, 1.2] { free = free && bike.fits(world, p.near.view_of(), x + (ox * on).to_f64(), p.y, z + (oz * on).to_f64(), p.yaw + turn) }
+                if !free { continue }
                 best = bike.Ride.at(x, height(world, x, p.y.to_f32(), z).to_f64(), z, p.yaw + turn)
                 found = true
             }
         }
+        if !found { best.yaw = bike.room(world, p.near.view_of(), p.x, p.y, p.z, p.yaw) }
         p.ride = best
         p.owned = true
         p.docking = 1
@@ -771,14 +836,9 @@ priv fn Player.get_off(mut p: Player, world: engine.World) {
 /// Brings the bike beside one, parked.
 priv fn Player.call_bike(mut p: Player, world: engine.World) {
     if p.seat > 0.01 { return }
-    let .Some(to) = p.beside(world, p.yaw, 0.85, true) else { return }
-    let yaw = p.yaw
-    for turn in [0.0f32, 0.5, -0.5, 1.0, -1.0, 1.57, -1.57] {
-        if bike.fits(world, p.near.view_of(), to.x, to.y, to.z, p.yaw + turn) {
-            yaw = p.yaw + turn
-            break
-        }
-    }
+    // (With no room beside one, it's where one stands.)
+    let to = p.beside(world, p.yaw, 0.85, true) ?? Spot { x: p.x, y: p.y, z: p.z }
+    let yaw = bike.room(world, p.near.view_of(), to.x, to.y, to.z, p.yaw)
     p.ride = bike.Ride.at(to.x, to.y, to.z, yaw)
     p.ride.settle_now(world)
     p.ride.lean = 0.09
