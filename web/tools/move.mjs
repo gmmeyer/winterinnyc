@@ -193,6 +193,8 @@ async function open(query, among = false) {
 }
 
 // Places.
+/// Rows of bike docks (docks.json): x, y, z, yaw. In the street and on sidewalks, the first two by the quests' own rides.
+const DOCKS = [[565.97, 23.04, -2804.83, 2.6354], [1335.18, 34.49, -2999.43, -2.076], [-1745.93, 5.98, 2384.48, 0.1812], [-519.96, 12.36, 4145.3, -1.9513]]
 const FIFTH = (far, from = 0) => Array.from({ length: Math.ceil((far - from) / 20) }, (_, k) => [-133.2 + 0.4872 * (from + k * 20 + 20), 1445.5 - 0.8733 * (from + k * 20 + 20)])
 // (Around a slab the city's data leaves on the drive over the transverse road.)
 const PARK = [[473,-852],[484,-874],[496,-895],[506,-916],[518,-937],[529,-958],[538,-980],[548,-1001],[562,-1021],[575,-1041],[580,-1064],[569,-1084],[551,-1100],[533,-1116],[516,-1132],[500,-1150],[487,-1170],[476,-1192],[468,-1214],[468,-1238],[475,-1261],[484,-1283],[496,-1304],[510,-1324],[524,-1343],[539,-1362],[554,-1380],[572,-1396],[586,-1415],[603,-1432],[621,-1448],[639,-1464],[658,-1479],[670,-1499],[688,-1517],[704,-1533],[718,-1553],[728,-1574],[738,-1596],[741,-1620],[751,-1642],[758,-1664],[767,-1687]]
@@ -278,6 +280,40 @@ const parts = {
   bumps: ok => blunder(ok, [349, 574, 60, true], 'on the bike', 3),
   jams: ok => blunder(ok, [349, 574, 60, true], 'on the bike among cars and people', 4, true),
   pockets: ok => each([[349, 574], [247.2, 733], [1009, -2830], [994, -2835], [341, 553]], (at, k) => pocket(ok, at, k + 1, rates[k % rates.length])),
+  /// At the bike docks: walks out from among them every way, takes a bike, rides, and brings it back.
+  async docks(ok) {
+    await each(DOCKS.flatMap((d, k) => [[...d, rates[k % rates.length]]]), async ([x, y, z, yaw, fps]) => {
+      const say = t => `by the docks at ${x}, ${z}, ${fps} fps: ${t}`, front = [Math.sin(yaw), Math.cos(yaw)], right = [front[1], -front[0]]
+      const at = (along, ahead) => [x + right[0] * along + front[0] * ahead, z + right[1] * along + front[1] * ahead], deg = v => v * 180 / Math.PI
+      let least = 99, where = '', jump = 0
+      const [px, pz] = at(0.4, 2.6), p = await open(`at=${px},${y + 1.6},${pz},${deg(yaw)},0&walk`)
+      for (const along of [0, 0.4, 0.8, 1.2]) for (const ahead of [0.9, -0.3]) {
+        await p.to(...at(along, ahead), 0, fps)
+        // The best of four ways out from there.
+        let far = 0
+        for (let turn = 0; turn < 4 && far < 1.5; turn++) {
+          const r = await p.run({ fps, seconds: 2.5, keys: ['W'], look: deg(yaw) + 180 * (ahead < 0) + 180 + turn * 90, settle: true, walls: true })
+          far = Math.max(far, Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z)); jump = Math.max(jump, r.maxJump)
+        }
+        if (far < least) { least = far; where = `${along}, ${ahead}` }
+      }
+      ok(say('always a way out from among them'), least > 1.5 && jump < 0.3, `at least ${n(least)} m (from ${where}), moved ${n(jump, 3)} m at once`)
+      await p.to(px, pz, deg(yaw), fps)
+      const on = await p.run({ fps, seconds: 1.5, steps: [[0.2, 'E']], settle: true })
+      ok(say('takes a bike'), !!on.to.bike, `on it at ${n(on.to.x, 1)}, ${n(on.to.z, 1)}`)
+      await p.run({ fps, seconds: 2, keys: ['S'] })
+      const ride = await p.run({ fps, seconds: 8, path: [at(6, 6)], near: 3, among: true })
+      const gone = Math.hypot(ride.to.x - on.to.x, ride.to.z - on.to.z)
+      ok(say('rides away on it'), gone > 2.5, `${n(gone, 1)} m`)
+      const back = await p.run({ fps, seconds: 25, path: [at(-6, 7), at(0.4, 3)], near: 3.2, among: true })
+      const off = await p.run({ fps, seconds: 1.5, steps: [[0.6, 'E']] })
+      ok(say('brings it back'), back.done && !off.to.bike && Math.hypot(off.to.x - x, off.to.z - z) < 8, `${back.done ? '' : 'NOT BACK, '}at ${n(off.to.x, 1)}, ${n(off.to.z, 1)}`)
+      let free = 0
+      for (let turn = 0; turn < 4 && free < 1.5; turn++) { const r = await p.run({ fps, seconds: 2, keys: ['W'], look: deg(yaw) + 180 + turn * 90 }); free = Math.max(free, Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z)) }
+      ok(say('and walks off'), free > 1.5, `${n(free, 1)} m`)
+      await p.close()
+    })
+  },
   async river(ok) {
     await each(['', '&bike'], async bike => {
       const p = await open(`at=-1020,4,-910,90,0&walk${bike}`)
