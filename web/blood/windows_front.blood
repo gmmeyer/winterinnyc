@@ -1,0 +1,155 @@
+/// The five windows from the sidewalk: a row of old department store fronts put before plainer shops, a stage behind each pane.
+///
+/// The row's space: x to the right of whoever looks at it, z out over the sidewalk, y up from the pavement. A window's own space
+/// is the same, from its middle.
+namespace windows
+
+const STONE: [f32; 4] = [0.86, 0.80, 0.69, 1.0]
+const PLINTH: [f32; 4] = [0.13, 0.12, 0.13, 1.0]
+const GOLD: [f32; 4] = [0.90, 0.68, 0.32, 1.0]
+const LAMP: [f32; 4] = [1.0, 0.78, 0.46, 1.0]
+const PINE: [f32; 4] = [0.07, 0.20, 0.12, 1.0]
+const BERRY: [f32; 4] = [0.74, 0.06, 0.10, 1.0]
+const SNOW: [f32; 4] = [0.93, 0.96, 1.0, 1.0]
+const INK: [f32; 4] = [0.06, 0.09, 0.19, 1.0]
+const BARE: [f32; 4] = [0.0, 0.0, 0.0, 0.0]
+
+const O_PAINT: [f32; 4] = [0.0, 0.45, 0.0, 0.5]
+const O_STONE: [f32; 4] = [1.0, 0.66, 0.0, 0.8]
+const O_POLISHED: [f32; 4] = [3.0, 0.22, 0.10, 0.0]
+const O_GILT: [f32; 4] = [3.0, 0.34, 0.85, 0.2]
+/// Behind glass no snow falls: matte paint, cloth, wood, brass.
+const FLAT: [f32; 4] = [0.0, 0.85, 0.0, 0.0]
+const FELT: [f32; 4] = [4.0, 0.92, 0.0, 0.0]
+const PLANK: [f32; 4] = [2.0, 0.70, 0.0, 0.0]
+const TIN: [f32; 4] = [3.0, 0.34, 0.75, 0.0]
+const FIRS: [f32; 4] = [5.0, 0.85, 0.0, 0.0]
+/// Lit: a sky of gauze with a lamp behind it, a small window, a bulb.
+const GAUZE: [f32; 4] = [6.0, 0.95, 0.0, 0.16]
+const PANE: [f32; 4] = [6.0, 0.4, 0.0, 0.62]
+const BULB: [f32; 4] = [6.0, 0.3, 0.0, 1.5]
+
+/// From one window's middle to the next, half an opening, its sill and its head, and how far the row stands out from the wall.
+const STEP: f32 = 5.2
+const HALF: f32 = 2.12
+const SILL: f32 = 0.62
+const HEAD: f32 = 3.24
+const OUT: f32 = 1.72
+const LONG: f32 = 13.2
+
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+fn ry(a: f32) -> math.Quat { math.Quat.from_rotation_y(a) }
+fn rx(a: f32) -> math.Quat { math.Quat.from_rotation_x(a) }
+fn rz(a: f32) -> math.Quat { math.Quat.from_rotation_z(a) }
+fn middle(k: u64) -> f32 { (k.to_f32() - 2.0) * STEP }
+
+/// The stores. (None of them ever was one.)
+const NAMES: [str; 5] = ["BRINDLEMERE", "OSTERVANE", "PUMPERNELL", "QUILL AND LARK", "TOLLIVANT"]
+const PAINTS: [[f32; 4]; 5] = [[0.08, 0.22, 0.17, 1.0], [0.10, 0.15, 0.31, 1.0], [0.34, 0.07, 0.12, 1.0], [0.22, 0.11, 0.27, 1.0], [0.09, 0.09, 0.11, 1.0]]
+
+fn slab(mut m: engine.Mesh, x: f32, y: f32, z: f32, x2: f32, y2: f32, z2: f32, color: [f32; 4], data: [f32; 4]) { m.box(v3(x, y, z), v3(x2, y2, z2), color, data) }
+/// A rope of fir from a to b, hanging by `sag`, with bulbs and here and there a berry.
+fn rope(mut m: engine.Mesh, a: math.Vec3, b: math.Vec3, sag: f32, fat: f32, phone: bool) {
+    let n = std.num.max((b.sub(a).length() / (if phone { 0.20 } else { 0.11 })).to_u32(), 2)
+    let last = a
+    for k in 1..=n {
+        let t = k.to_f32() / n.to_f32()
+        let p = a.lerp(b, t).sub(v3(0.0, sag * 4.0 * t * (1.0 - t), 0.0))
+        let r = fat * (0.82 + 0.36 * places.rand(k * 7 + n))
+        m.tube(last, p, r, fat * 0.7, 6, PINE, [5.0, 0.8, 0.0, 0.35])
+        if k % 3 == 0 { places.lightpoint(mut m, p.add(v3(0.0, -0.02, fat * 1.05)), 0.020, LAMP, BULB) }
+        if k % 4 == 1 { places.orb(mut m, p.add(v3(fat * 0.4, fat * 0.3, fat * 0.8)), v3(0.022, 0.022, 0.022), 5, 3, BERRY, O_PAINT) }
+        last = p
+    }
+}
+/// A big flat bow with its tails hanging, facing out.
+fn bow(mut m: engine.Mesh, at: math.Vec3, size: f32) {
+    for s in [-1.0f32, 1.0] {
+        places.orb(mut m, at.add(v3(s * size * 0.52, size * 0.10, 0.0)), v3(size * 0.50, size * 0.30, size * 0.12), 9, 5, BERRY, FELT)
+        let (p, q) = (at.add(v3(s * size * 0.08, -size * 0.1, 0.02)), at.add(v3(s * size * 0.52, -size * 1.45, 0.03)))
+        m.quad(p.sub(v3(size * 0.13, 0.0, 0.0)), q.sub(v3(size * 0.16, 0.0, 0.0)), q.add(v3(size * 0.16, size * 0.12, 0.0)), p.add(v3(size * 0.13, 0.0, 0.0)), BERRY, FELT)
+    }
+    places.orb(mut m, at.add(v3(0.0, 0.0, size * 0.06)), v3(size * 0.17, size * 0.19, size * 0.14), 7, 5, [0.60, 0.04, 0.07, 1.0], FELT)
+}
+
+fn front_mesh(phone: bool) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let up = v3(0.0, 1.0, 0.0)
+    // Ends and plinth, then piers between the windows, and what's over them in three steps.
+    slab(mut m, -LONG, -1.0, -0.6, LONG, SILL - 0.14, OUT - 0.04, PLINTH, O_POLISHED)
+    for s in [-1.0f32, 1.0] { slab(mut m, if s < 0.0 { -LONG } else { LONG - 0.12 }, SILL - 0.14, -0.6, if s < 0.0 { -LONG + 0.12 } else { LONG }, 5.5, OUT - 0.06, STONE, O_STONE) }
+    slab(mut m, -LONG, HEAD + 0.10, -0.6, LONG, 5.5, OUT - 0.10, STONE, O_STONE)
+    slab(mut m, -LONG - 0.10, 5.5, -0.6, LONG + 0.10, 5.72, OUT + 0.14, STONE, O_STONE)
+    slab(mut m, -LONG - 0.02, 5.72, -0.6, LONG + 0.02, 5.90, OUT - 0.02, STONE, O_STONE)
+    let teeth: u32 = if phone { 44 } else { 110 }
+    for k in 0..teeth {
+        let x = -LONG + 0.12 + k.to_f32() * (2.0 * LONG - 0.24) / (teeth - 1).to_f32()
+        slab(mut m, x - 0.055, 5.36, OUT - 0.12, x + 0.055, 5.5, OUT + 0.04, STONE, O_STONE)
+    }
+    for k in 0..6u32 {
+        let x = (k.to_f32() - 2.5) * STEP
+        let (l, r) = (std.f32.max(x - 0.36, -LONG + 0.02), std.f32.min(x + 0.36, LONG - 0.02))
+        slab(mut m, l, SILL - 0.14, 0.0, r, HEAD + 0.12, OUT, STONE, O_STONE)
+        slab(mut m, l - 0.03, SILL - 0.14, OUT - 0.10, r + 0.03, SILL + 0.10, OUT + 0.05, STONE, O_STONE)
+        slab(mut m, l - 0.04, HEAD - 0.06, OUT - 0.10, r + 0.04, HEAD + 0.10, OUT + 0.07, GOLD, O_GILT)
+        // A lantern on each pier, with a sprig and a bow under it.
+        let c = v3((l + r) * 0.5, 2.36, OUT + 0.20)
+        m.tube(c.add(v3(0.0, 0.36, -0.2)), c.add(v3(0.0, 0.36, 0.0)), 0.018, 0.018, 5, PLINTH, O_GILT)
+        m.tube(c.add(v3(0.0, 0.18, 0.0)), c.add(v3(0.0, 0.36, 0.0)), 0.125, 0.02, 6, PLINTH, O_POLISHED)
+        m.tube(c.add(v3(0.0, -0.17, 0.0)), c.add(v3(0.0, 0.18, 0.0)), 0.075, 0.105, 6, LAMP, [6.0, 0.4, 0.0, 0.55])
+        m.tube(c.add(v3(0.0, -0.22, 0.0)), c.add(v3(0.0, -0.16, 0.0)), 0.05, 0.09, 6, PLINTH, O_POLISHED)
+        bow(mut m, c.add(v3(0.0, -0.52, -0.15)), 0.21)
+    }
+    for k in 0..5u64 {
+        let x = middle(k)
+        let paint = PAINTS[k]
+        // The painted frame with a gilt bead, the name on its board, a rope of fir over it.
+        for s in [-1.0f32, 1.0] {
+            slab(mut m, x + s * (HALF + 0.05) - 0.075, SILL - 0.1, OUT - 0.20, x + s * (HALF + 0.05) + 0.075, HEAD, OUT - 0.02, paint, O_PAINT)
+            slab(mut m, x + s * (HALF - 0.035) - 0.012, SILL, OUT - 0.10, x + s * (HALF - 0.035) + 0.012, HEAD - 0.08, OUT - 0.03, GOLD, O_GILT)
+        }
+        slab(mut m, x - HALF - 0.1, SILL - 0.16, OUT - 0.22, x + HALF + 0.1, SILL, OUT + 0.02, paint, O_PAINT)
+        slab(mut m, x - HALF - 0.1, HEAD - 0.08, OUT - 0.22, x + HALF + 0.1, HEAD + 0.1, OUT - 0.02, paint, O_PAINT)
+        slab(mut m, x - HALF, SILL, OUT - 0.10, x + HALF, SILL + 0.024, OUT - 0.03, GOLD, O_GILT)
+        slab(mut m, x - STEP * 0.5 + 0.44, 3.62, 0.0, x + STEP * 0.5 - 0.44, 4.72, OUT + 0.02, paint, O_PAINT)
+        for y in [3.62f32, 4.68] { slab(mut m, x - STEP * 0.5 + 0.40, y, 0.0, x + STEP * 0.5 - 0.40, y + 0.045, OUT + 0.055, GOLD, O_GILT) }
+        let n = std.bytes.of_str(NAMES[k]).len().to_f32()
+        show.letters(mut m, NAMES[k], v3(x + 0.0, 4.24, OUT + 0.035), v3(1.0, 0.0, 0.0), up, std.f32.min(3.72 / n * 7.0 / 6.0, 0.42), GOLD, [6.0, 0.4, 0.0, 0.34])
+        rope(mut m, v3(x - STEP * 0.5 + 0.42, 3.60, OUT + 0.06), v3(x, 3.60, OUT + 0.06), 0.20, 0.062, phone)
+        rope(mut m, v3(x, 3.60, OUT + 0.06), v3(x + STEP * 0.5 - 0.42, 3.60, OUT + 0.06), 0.20, 0.062, phone)
+        bow(mut m, v3(x, 3.56, OUT + 0.12), 0.24)
+        // Snow blown into the corners of the pane, as painted there every year.
+        for s in [-1.0f32, 1.0] {
+            for j in 0..7u32 {
+                let f = j.to_f32() / 7.0
+                let g = (j + 1).to_f32() / 7.0
+                let (a, b) = (0.44 * (1.0 - f) * (1.0 - f), 0.44 * (1.0 - g) * (1.0 - g))
+                let edge = x + s * (HALF - 0.05)
+                let c = [v3(edge - s * 0.55 * f, SILL + 0.02, OUT - 0.115), v3(edge - s * 0.55 * g, SILL + 0.02, OUT - 0.115), v3(edge - s * 0.55 * g, SILL + 0.03 + b, OUT - 0.115), v3(edge - s * 0.55 * f, SILL + 0.03 + a, OUT - 0.115)]
+                if s < 0.0 { m.quad(c[0], c[1], c[2], c[3], SNOW, FLAT) } else { m.quad(c[1], c[0], c[3], c[2], SNOW, FLAT) }
+            }
+        }
+        box_stage(mut m, x, k)
+        // Footlights along the glass, hidden from the street by the sill: only their glow is seen.
+        if !phone { for j in 0..13u32 { places.round_light(mut m, v3(x + (j.to_f32() - 6.0) * 0.31, HEAD - 0.12, OUT - 0.26), 0.022, LAMP, BULB) } }
+    }
+    m
+}
+/// The walls of a stage: narrower and lower at the back, so it looks deeper than it is.
+fn box_stage(mut m: engine.Mesh, x: f32, k: u64) {
+    let wall: [f32; 4] = match k { 0 => [0.36, 0.20, 0.12, 1.0], 1 => [0.10, 0.17, 0.38, 1.0], 2 => [0.07, 0.24, 0.33, 1.0], 3 => [0.50, 0.08, 0.12, 1.0], _ => [0.15, 0.12, 0.28, 1.0] }
+    let floor: [f32; 4] = match k { 0 => [0.40, 0.25, 0.14, 1.0], 3 => [0.33, 0.19, 0.12, 1.0], 2 => [0.72, 0.84, 0.92, 1.0], _ => SNOW }
+    let finish: [f32; 4] = if k == 0 || k == 3 { PLANK } else if k == 2 { [3.0, 0.16, 0.25, 0.0] } else { FLAT }
+    let (a, b, w, n) = (OUT - 0.12, 0.06f32, HALF + 0.06, BACK)
+    let (f0, f1, c0, c1) = (SILL - 0.02, SILL + RISE, HEAD, HEAD - 0.20)
+    m.quad(v3(x - w, f0, a), v3(x + w, f0, a), v3(x + n, f1, b), v3(x - n, f1, b), floor, finish)
+    m.quad(v3(x - w, f0, a), v3(x - n, f1, b), v3(x - n, c1, b), v3(x - w, c0, a), wall, if k == 0 { PLANK } else { FELT })
+    m.quad(v3(x + n, f1, b), v3(x + w, f0, a), v3(x + w, c0, a), v3(x + n, c1, b), wall, if k == 0 { PLANK } else { FELT })
+    m.quad(v3(x - n, c1, b), v3(x + n, c1, b), v3(x + w, c0, a), v3(x - w, c0, a), [wall[0] * 0.5, wall[1] * 0.5, wall[2] * 0.5, 1.0], FELT)
+    m.quad(v3(x - n, f1, b), v3(x + n, f1, b), v3(x + n, c1, b), v3(x - n, c1, b), wall, if k == 0 { PLANK } else if k == 3 { FELT } else { GAUZE })
+}
+/// Half as wide at the back, and how much higher the floor is there.
+const BACK: f32 = 1.74
+const RISE: f32 = 0.24
+/// The floor of a stage at z.
+fn floor_at(z: f32) -> f32 { std.f32.lerp(SILL + RISE, SILL - 0.02, std.f32.clamp((z - 0.06) / (OUT - 0.18), 0.0, 1.0)) }

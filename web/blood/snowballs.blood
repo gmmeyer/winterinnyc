@@ -83,6 +83,9 @@ pub struct Snowballs {
     looked: f32
     age: f32
     cocoa: f32
+    /// For the album: hit by one, and hit a lamp post with one, since it last asked.
+    got: bool
+    rang: bool
     sip: f32
     called: bool
     chat: f32
@@ -95,7 +98,7 @@ pub fn Snowballs.new() -> Snowballs {
     for _k in 0..BALLS { balls.push(Ball {}) }
     Snowballs { step: CALLING, playing: false, wins: 0, games: 0, clock: 0.0, grace: 0.0, since_me: 0.0, helped: false, won: false, phone: false, ready: false, built: false, flew: false, sled_y: 0.0, things: Things.new(), team: [], balls
         hats: [Fallen {}; 6], marks: [], seed: 41, posts: [], posts_x: 0.0, posts_z: 0.0, posts_in: 0.0, cars: [], folk: [], hit_folk: [], hands: IDLE, t: 0.0, power: 0.0, thrown: 0, holding: false, eager: false
-        tucked: false, snow: [0.0; 6], looked: 0.0, age: 0.0, cocoa: 0.0, sip: 0.0, called: false, chat: 0.0, mocked: 0.0, sounds: Sounds {}, models: .None }
+        tucked: false, snow: [0.0; 6], looked: 0.0, age: 0.0, cocoa: 0.0, got: false, rang: false, sip: 0.0, called: false, chat: 0.0, mocked: 0.0, sounds: Sounds {}, models: .None }
 }
 /// At most this many in the air.
 const BALLS: u64 = 12
@@ -743,6 +746,8 @@ fn Snowballs.struck(mut q: Snowballs, mut s: quests.Stage, mut me: player.Player
         }
         .Post => {
             let o = q.things.posts[j]
+            // (A street lamp's pole: posts() in player.blood gives them this girth and height, and look_round stretches both.)
+            if b.by == ME && o.round && std.f32.abs(o.half_x - 0.112) < 0.002 && o.high - o.low > 9.2 { q.rang = true }
             let n = if o.round { v3(p.x - o.x, 0.0, p.z - o.z).normalize_or_zero() } else { dir.neg() }
             q.splash(mut s, p.sub(n.scale(BALL)), n, dir)
         }
@@ -774,6 +779,7 @@ fn Snowballs.struck(mut q: Snowballs, mut s: quests.Stage, mut me: player.Player
             let body = q.things.bodies[j]
             q.marks.push(Mark { kind: BURST, p, d: dir.scale(-0.6).add(v3(0.0, 0.35, 0.0)), size: 1.15 })
             if body.who == ME {
+                q.got = true
                 q.snow[place_of(me.yaw + 3.1415927, body.x, body.z, (p.y - body.y) / body.tall, p, v)] = SPLAT
                 me.dip_speed -= 0.55
                 let _ = s.play_here(q.sounds.coat, 0.6, 1.0)

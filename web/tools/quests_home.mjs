@@ -160,7 +160,7 @@ export async function home(me, name, { check, sleep }) {
   const q = await me.until('over', q => !q.quests.some(k => k.active) && q.quests.some(k => k.progress === 'Merry Christmas'), 25000)
   await sleep(500); await me.picture('06_after')
   check(!q.goal && !q.quests.some(k => k.active), `${name}: over, and nothing asked`)
-  await me.walk(...house(0.05, -1.05), 0.5); await me.turn(HOUSE + Math.PI); await me.offered('Go out'); await me.act(); await sleep(1600); await me.picture('07_out')
+  await me.walk(...house(0.05, -1.05), 0.25); await me.turn(HOUSE + Math.PI); await me.offered('Go out'); await me.act(); await sleep(1600); await me.picture('07_out')
   check((await me.quest()).quests.length >= 2, `${name}: the city is open, the list is there`)
   return done()
 }

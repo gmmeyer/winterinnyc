@@ -1,0 +1,319 @@
+/// Quest 13, the holiday windows: Rosalba sells chestnuts across from five store windows on Fifth Avenue, and hasn't once been able to
+/// leave her cart to see them. One looks at all five for her and tells her which was best.
+///
+///     windows_front.blood    the row of store fronts
+///     windows_scenes.blood   what stands still behind the glass
+///     windows_works.blood    what moves there, and how
+///     windows_stage.blood    the cart, whoever stops to look, light and steam
+///
+/// Anyone can buy chestnuts, or just look; neither asks anything of one.
+namespace windows
+
+const ASKING: u32 = 0
+const LOOKING: u32 = 1
+const DONE: u32 = 2
+
+/// The middle of the row, where the wall meets the sidewalk, and which way it faces: the east side of Fifth, 49th to 50th.
+const FRONT_X: f64 = 699.36
+const FRONT_Z: f64 = -25.91
+const FRONT_YAW: f32 = -2.0769
+/// The cart, in the row's space, and where she stands: at the curb, facing the windows.
+const CART: (f32, f32) = (8.4, 5.75)
+const SHE: (f32, f32) = (8.46, 6.55)
+/// How long one stops before a window has been seen (s), and nuts in a cone.
+const STOP: f32 = 2.6
+const NUTS: u32 = 6
+/// A sale, second by second: a hand to the pan, the cone held out, taken.
+const SCOOPED: f32 = 1.1
+const OFFERED: f32 = 1.9
+const TAKEN: f32 = 2.4
+const OVER: f32 = 3.2
+
+struct Sounds { on: bool = false, organ: u32 = 0, works: u32 = 0, roast: u32 = 0, crack: u32 = 0, paper: u32 = 0 }
+
+pub struct Windows {
+    step: u32
+    times: u32
+    /// Bit k: window k has been looked at; how long each has been, this time round; the best one (0: none told yet, else k + 1).
+    seen: u32
+    long: [f32; 5]
+    best: u32
+    pick: u64
+    stopped: f32
+    /// Nuts left in the hand's cone, how far one is on its way to the mouth, and a sale going on.
+    nuts: u32
+    bite: f32
+    sale: f32
+    holding: bool
+    greeted: bool
+    asked: bool
+    said: f32
+    ground: f32
+    time: f32
+    frame: u64
+    organ: quests.Heard
+    works: quests.Heard
+    roast: quests.Heard
+    sounds: Sounds
+    models: Option<Models>
+}
+pub fn Windows.new() -> Windows {
+    Windows { step: ASKING, times: 0, seen: 0, long: [0.0; 5], best: 0, pick: 0, stopped: 0.0, nuts: 0, bite: 0.0, sale: -1.0, holding: false, greeted: false, asked: false, said: 0.0, ground: 0.0, time: 0.0, frame: 0
+        organ: quests.Heard {}, works: quests.Heard {}, roast: quests.Heard {}, sounds: Sounds {}, models: .None }
+}
+pub fn Windows.card() -> quests.Card {
+    let (x, z) = outside(12.6, 4.1)
+    quests.Card { id: "windows", name: "Five windows", place: "Fifth Avenue at 49th Street", about: "Hot chestnuts, and what's behind the glass", x, z, yaw: -50.0 }
+}
+pub fn Windows.progress(w: Windows) -> str {
+    match w.step { LOOKING => if w.count() == 5 { "All five seen: tell Rosalba" } else { "${w.count()} of 5 windows" }, DONE => "Done, and they go on turning", _ => "" }
+}
+fn Windows.keep(w: Windows, mut s: quests.Stage) needs { engine.Host } { s.keep("windows", [1, w.step, w.times, w.seen, w.best, if s.active == quests.WINDOWS { 1 } else { 0 }]) }
+pub fn Windows.load(mut w: Windows, mut s: quests.Stage, kept: [u32]) {
+    if kept.len() < 6 || kept[0] != 1 || kept[1] > DONE { return }
+    w.step = kept[1]
+    w.times = kept[2]
+    w.seen = kept[3] & 31
+    w.best = std.num.min(kept[4], 5)
+    w.greeted = true
+    if kept[5] == 1 && w.step == LOOKING { s.active = quests.WINDOWS }
+}
+pub fn Windows.leave(mut w: Windows, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    if w.holding { me.hands.right.carry = .None }
+    w.holding = false
+    w.nuts = 0
+    w.bite = 0.0
+    w.sale = -1.0
+    w.asked = false
+    w.keep(mut s)
+}
+fn Windows.count(w: Windows) -> u32 {
+    let n: u32 = 0
+    for k in 0..5u32 { if w.seen & (1u32 << k) != 0 { n += 1 } }
+    n
+}
+
+/// From the row's space to the world, and back.
+fn outside(x: f32, z: f32) -> (f64, f64) {
+    let (s, c) = std.f32.sin_cos(FRONT_YAW)
+    (FRONT_X + (c * x + s * z).to_f64(), FRONT_Z + (c * z - s * x).to_f64())
+}
+fn before(x: f64, z: f64) -> (f32, f32) {
+    let (s, c) = std.f32.sin_cos(FRONT_YAW)
+    let (dx, dz) = ((x - FRONT_X).to_f32(), (z - FRONT_Z).to_f32())
+    (c * dx - s * dz, s * dx + c * dz)
+}
+
+/// Whether the row stands before any of this place on the wall, `half` meters to each side of it: what shops there hang
+/// out (props.blood) isn't put up.
+pub fn covers(x: f64, z: f64, half: f32) -> bool {
+    if std.f64.abs(x - FRONT_X) > 20.0 || std.f64.abs(z - FRONT_Z) > 20.0 { return false }
+    let (u, v) = before(x, z)
+    std.f32.abs(u) < LONG + 0.1 + std.f32.min(half, 5.0) && v > -2.0 && v < 2.6
+}
+
+const WHAT: [str; 5] = ["the bears", "the little train", "the foxes", "the paper sea", "the old street"]
+/// What somebody beside one says at a window.
+fn overheard(k: u64) -> (str, str) {
+    match k {
+        0 => ("A boy in a red hat", "The second one hit his thumb! Wait. Wait for it. He does it every time.")
+        1 => ("A woman with a pram", "That's the last train home. Everybody on it has a seat, have you noticed?")
+        2 => ("A small girl", "The littlest fox falls down. But she gets up. I counted, she ALWAYS gets up.")
+        3 => ("An old man", "It's all paper. The whale too. I've come every winter to see how he does it, and I still don't know.")
+        _ => ("A man with a newspaper", "My grandmother lived on that street. Third door, left side. She'd have waved.")
+    }
+}
+/// And what Rosalba makes of it.
+fn told(k: u64) -> (str, str) {
+    match k {
+        0 => ("Four bears with four hammers? And one hits his thumb!", "That's my Gino all over. Forty years a carpenter, and never the nail.")
+        1 => ("A train that goes round the whole village, with its lamps on.", "I came here on a train like that. I'll think of it going round, now, when it's slow.")
+        2 => ("Foxes. On skates. In scarves!", "And the little one gets up again. Good. You tell her from me, good.")
+        3 => ("A whole sea made of paper, and a ship on it.", "So that's what the old man stands there for. I thought he was waiting for somebody.")
+        _ => ("With the lamps lit, and a sleigh going by?", "Then it's just as it was. Thank you. That's the one I'd have picked.")
+    }
+}
+
+pub fn Windows.update(mut w: Windows, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    w.time = s.time.to_f32()
+    let far = quests.away(me, FRONT_X, FRONT_Z)
+    let on = s.active == quests.WINDOWS
+    if on && far > 160.0 { s.hide_goal = true }
+    w.eat(mut s, mut me, on)
+    w.sing(s, me, far)
+    if far > 60.0 { w.sale = -1.0; return }
+    if w.ground == 0.0 {
+        let (x, z) = outside(0.0, 3.2)
+        if world.terrain_under(x, 60.0, z, 75.0) is .Some(f) { w.ground = f.y }
+        return
+    }
+    if !w.sounds.on {
+        w.sounds = Sounds { on: true, organ: engine.Host.sound_load("audio/windows_organ.m4a#loop=20.16"), works: engine.Host.sound_load("audio/windows_clockwork.m4a#loop=4"), roast: engine.Host.sound_load("audio/windows_roast.m4a#loop=3")
+            crack: s.sound("windows_crack"), paper: s.sound("market_paper") }
+    }
+    if on { s.goal(if w.count() == 5 { "Tell Rosalba, at the cart, which window was best" } else if w.count() == 0 { "Stop at each of the five windows, and have a good look" } else { "Look at the windows (${w.count()} of 5)" }) }
+    let (x, z) = before(me.x, me.z)
+    w.at_window(mut s, me, on, x, z)
+    w.at_cart(mut s, me, on)
+    w.selling(mut s)
+}
+
+/// Whichever window one has stopped at.
+fn Windows.at_window(mut w: Windows, mut s: quests.Stage, me: player.Player, on: bool, x: f32, z: f32) needs { engine.Host } {
+    w.said -= s.dt
+    let k = std.f32.floor(x / STEP + 2.5).to_i32()
+    // (A player's yaw 0 looks along -z: facing the row is having its yaw.)
+    let turn = std.f32.cos(me.yaw - FRONT_YAW)
+    if k < 0 || k > 4 || z < OUT || z > 5.6 || turn < 0.55 || me.facts.speed > 0.5 || me.on_bike || me.fly {
+        w.stopped = 0.0
+        return
+    }
+    let j = k.to_u64()
+    if std.f32.abs(x - middle(j)) > HALF + 0.3 { return }
+    w.stopped += s.dt
+    w.long[j] += s.dt
+    if w.stopped < STOP { return }
+    let bit = 1u32 << k.to_u32()
+    if on && w.seen & bit == 0 {
+        w.seen = w.seen | bit
+        let _ = s.play_here(w.sounds.crack, 0.10, 1.7)
+        let (who, line) = overheard(j)
+        if s.quiet() { s.say(who, line) }
+        w.keep(mut s)
+    } else if !on && s.active == quests.NONE && s.quiet() && w.said <= 0.0 && w.stopped > 5.0 {
+        // Just looking: somebody says it anyway, once in a while.
+        let (who, line) = overheard(j)
+        s.say(who, line)
+        w.said = 75.0
+    }
+}
+
+fn Windows.at_cart(mut w: Windows, mut s: quests.Stage, me: player.Player, on: bool) needs { engine.Host } {
+    let (x, z) = outside(CART.0, CART.1)
+    if !quests.at(me, x, z, 2.6) {
+        if quests.away(me, x, z) > 7.0 { w.asked = false }
+        return
+    }
+    if w.sale >= 0.0 || !s.quiet() { return }
+    if on && w.count() == 5 {
+        // The one looked at longest is offered first; Q thinks again.
+        if !w.asked {
+            w.asked = true
+            w.pick = 0
+            for k in 0..5u64 { if w.long[k] > w.long[w.pick] { w.pick = k } }
+        }
+        if s.can_use("Another one") { w.pick = (w.pick + 1) % 5 }
+        if s.prompt("Tell her about ${WHAT[w.pick]}") {
+            let (a, b) = told(w.pick)
+            s.say("Rosalba", a)
+            s.say("Rosalba", b)
+            s.say("Rosalba", "Here, the hot ones from underneath. No, put your money away.")
+            w.best = w.pick.to_u32() + 1
+            w.step = DONE
+            w.times += 1
+            w.long = [0.0; 5]
+            w.asked = false
+            w.sale = 0.0
+            s.end()
+            w.keep(mut s)
+        }
+        return
+    }
+    let busy = me.hands.right.carry != .None && !w.holding
+    if w.nuts == 0 && !busy {
+        if s.prompt("Buy hot chestnuts") {
+            w.sale = 0.0
+            if !w.greeted { s.say("Rosalba", "Chestnuts! Careful, blow on the first one. Everybody burns their tongue on the first one.") }
+            else { s.say("Rosalba", if w.step == DONE { "For my eyes across the street? The biggest ones." } else { "Cold hands? These will see to that." }) }
+            w.greeted = true
+        }
+        return
+    }
+    if on { return }
+    if !w.asked {
+        if s.prompt("Ask about the windows") {
+            w.asked = true
+            if w.step == DONE { s.say("Rosalba", "They change them a little every week, I'm told. I still only see the backs of people looking.") }
+            else {
+                s.say("Rosalba", "Five of them, all moving, and I've stood here since Thanksgiving seeing nothing but hats.")
+                s.say("Rosalba", "I can't leave the coals. You go. Look at them properly, and tell me which is the best.")
+            }
+            w.greeted = true
+        }
+    } else if s.prompt(if w.step == LOOKING { "Go on looking for her" } else { "Go and look for her" }) {
+        if w.step != LOOKING {
+            w.seen = 0
+            w.long = [0.0; 5]
+            w.step = LOOKING
+        }
+        s.begin(quests.WINDOWS)
+        s.say("Rosalba", "Take your time. That's what they're for.")
+        w.asked = false
+        w.keep(mut s)
+    }
+}
+fn Windows.selling(mut w: Windows, mut s: quests.Stage) needs { engine.Host } {
+    if w.sale < 0.0 { return }
+    let was = w.sale
+    w.sale += s.dt
+    if was < 0.25 && w.sale >= 0.25 { let _ = s.play_here(w.sounds.roast, 0.22, 1.1) }
+    if was < SCOOPED && w.sale >= SCOOPED { let _ = s.play_here(w.sounds.paper, 0.4, 1.15) }
+    if was < TAKEN && w.sale >= TAKEN { w.nuts = NUTS }
+    if w.sale > OVER { w.sale = -1.0 }
+}
+/// One at a time, out of the shell.
+fn Windows.eat(mut w: Windows, mut s: quests.Stage, mut me: player.Player, on: bool) needs { engine.Host } {
+    // (Something else needs the hand: a snowball, a cup.)
+    let other = s.active != quests.WINDOWS && s.active != quests.NONE
+    if w.nuts > 0 && other { w.nuts = 0 }
+    // (While one tells her about them, Q is for thinking of another window.)
+    if w.nuts > 0 && !(on && w.asked) && s.can_use("Eat one") && w.bite <= 0.0 { w.bite = 0.001 }
+    if w.bite > 0.0 {
+        let was = w.bite
+        w.bite += s.dt
+        if was < 0.35 && w.bite >= 0.35 { let _ = s.play_here(w.sounds.crack, 0.30, 0.95 + 0.02 * w.nuts.to_f32()) }
+        if was < 0.95 && w.bite >= 0.95 {
+            w.nuts -= 1
+            if w.nuts == 0 { s.say("", "That was the last one. The paper goes in a pocket, still warm.") }
+        }
+        if w.bite > 1.7 { w.bite = 0.0 }
+    }
+    let has = w.nuts > 0 || w.bite > 0.0 || w.sale > OFFERED
+    if has || w.holding {
+        me.hands.right.carry = if has { .Cup } else { .None }
+        me.hands.right.lift = if w.bite > 0.0 { std.f32.smoothstep(0.1, 0.7, w.bite) * (1.0 - std.f32.smoothstep(1.1, 1.65, w.bite)) } else { 0.0 }
+        w.holding = has
+    }
+}
+/// The organ inside the fronts, their clockwork close to, and the coals: heard as far as they carry.
+fn Windows.sing(mut w: Windows, s: quests.Stage, me: player.Player, far: f32) needs { engine.Host } {
+    if !w.sounds.on { return }
+    let (x, z) = before(me.x, me.z)
+    // From the nearest of the glass; softer under talk, and shut out indoors.
+    let (nx, nz) = outside(std.f32.clamp(x, -LONG + 1.0, LONG - 1.0), OUT)
+    let k: f32 = if s.room is .Some(_) || s.indoors || me.fly || far > 80.0 { 0.0 } else if s.quiet() { 1.0 } else { 0.55 }
+    w.organ.keep(s, w.sounds.organ, 0.20 * k, nx, nz, 11.0, true)
+    w.works.keep(s, w.sounds.works, 0.12 * k * std.f32.smoothstep(7.0, 1.5, z - OUT), nx, nz, 4.0, true)
+    let (cx, cz) = outside(CART.0, CART.1)
+    w.roast.keep(s, w.sounds.roast, 0.17 * k, cx, cz, 4.0, true)
+}
+pub fn Windows.near(w: Windows, x: f64, z: f64, mut things: Vec<player.Obstacle>) {
+    if w.ground == 0.0 || std.f64.abs(x - FRONT_X) > 24.0 || std.f64.abs(z - FRONT_Z) > 24.0 { return }
+    for (along, off, half_x, half_z, tall) in [(0.0f32, OUT * 0.5, LONG, OUT * 0.5, 5.6f32), (CART.0, CART.1, 0.80, 0.44, 1.3), (SHE.0, SHE.1, 0.25, 0.25, 1.7)] {
+        let (ox, oz) = outside(along, off)
+        things.push(player.Obstacle { x: ox, z: oz, half_x, half_z, yaw: FRONT_YAW, low: w.ground - 1.0, high: w.ground + tall })
+    }
+}
+
+test "the row's space goes to the world and back, and the cart faces the glass" {
+    for (x, z) in [(0.0f32, 0.0f32), (8.4, 5.75), (-10.0, 2.0)] {
+        let (a, b) = outside(x, z)
+        let (u, v) = before(a, b)
+        assert(std.f32.abs(u - x) < 0.01 && std.f32.abs(v - z) < 0.01)
+    }
+    // Out over the sidewalk is west by south; to the right of whoever looks at the glass is south.
+    let (x, z) = outside(0.0, 5.0)
+    assert(x < FRONT_X && z < FRONT_Z)
+    let (_, z) = outside(5.0, 0.0)
+    assert(z > FRONT_Z)
+}

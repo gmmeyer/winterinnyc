@@ -1,0 +1,242 @@
+/// Drawing the windows: the fronts and stages, Rosalba and her cart, who stops to look, the light on it all, steam.
+namespace windows
+
+const EACH: u32 = 6
+const WISPS: u32 = 8
+const PAPER: [f32; 4] = [0.0, 0.85, 0.0, 0.0]
+const NEWS: [f32; 4] = [0.88, 0.84, 0.74, 1.0]
+const NUT: [f32; 4] = [0.30, 0.14, 0.07, 1.0]
+
+struct Models { front: u64, scenes: u64, works: Works, cart: quests.Thing, cone: quests.Thing, nut: quests.Thing, steam: u32, steam_bind: u32, steam_buffer: u32, wisps: Vec<f32> }
+
+fn Models.new(mut r: engine.Renderer, ground: f32) -> Models needs { engine.Host } {
+    let phone = r.tier.level == 0
+    let material = r.material("places_material", engine.MaterialOptions { two_sided: true })
+    let at = v3(FRONT_X.to_f32(), ground, FRONT_Z.to_f32())
+    let part = engine.Part { mesh: engine.upload(front_mesh(phone)), material }
+    let front = r.set_new(engine.SetSpec { levels: [engine.Level { far: 300.0, parts: [part] }], center: v3(0.0, 2.6, 0.8), radius: 14.0, shadow_far: 110.0 })
+    let out: Vec<f32> = []
+    engine.Inst.standing(at, FRONT_YAW).push_to(mut out)
+    r.set_block(front, 0, move out)
+    // The five stages in one mesh: what's in them can't be told from farther off.
+    let all = engine.Mesh.new()
+    for k in 0..5u64 { join(mut all, scenery(k, phone), v3(middle(k), 0.0, 0.0)) }
+    let part = engine.Part { mesh: engine.upload(all), material }
+    let scenes = r.set_new(engine.SetSpec { levels: [engine.Level { far: 90.0, parts: [part] }], center: v3(0.0, 2.0, 0.8), radius: 13.0, shadow_far: 0.0 })
+    let out: Vec<f32> = []
+    engine.Inst.standing(at, FRONT_YAW).push_to(mut out)
+    r.set_block(scenes, 0, move out)
+    let layout = engine.Host.layout_new("[{'at':'v','read':1}]")
+    let buffer = engine.Host.buffer_new(WISPS * 32, engine.STORAGE | engine.COPY_DST)
+    Models { front, scenes, works: Works.new(mut r, material, at), cart: quests.Thing.new(mut r, material, cart_mesh(phone), 1.8, 90.0), cone: quests.Thing.new(mut r, material, cone_mesh(), 0.2, 30.0), nut: quests.Thing.new(mut r, material, nut_mesh(), 0.03, 14.0)
+        steam: r.veil_pipeline("market_steam", layout), steam_bind: engine.Host.bind_new(layout, [0, engine.BUF, buffer, 0]), steam_buffer: buffer, wisps: [] }
+}
+/// Adds another's shapes, moved.
+fn join(mut m: engine.Mesh, other: engine.Mesh, by: math.Vec3) {
+    let first = m.count()
+    let words = other.vertices.len() / other.count().to_u64()
+    for k in 0..other.count().to_u64() {
+        for j in 0..words {
+            let v = other.vertices[k * words + j]
+            m.vertices.push(if j < 3 { std.f32.to_bits(std.f32.from_bits(v) + (if j == 0 { by.x } else if j == 1 { by.y } else { by.z })) } else { v })
+        }
+    }
+    for i in other.indices { m.indices.push(i + first) }
+}
+
+/// Her cart: red and gilt on two wheels, a drum of coals under a broad pan, paper cones, a lantern. Its front is +z.
+fn cart_mesh(phone: bool) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let red: [f32; 4] = [0.56, 0.08, 0.09, 1.0]
+    let n: u32 = if phone { 12 } else { 22 }
+    slab(mut m, -0.70, 0.42, -0.34, 0.70, 0.90, 0.34, red, O_PAINT)
+    slab(mut m, -0.76, 0.90, -0.40, 0.76, 0.95, 0.40, [0.42, 0.27, 0.16, 1.0], [2.0, 0.6, 0.0, 0.3])
+    for y in [0.44f32, 0.86] { slab(mut m, -0.71, y, 0.335, 0.71, y + 0.025, 0.352, GOLD, O_GILT) }
+    show.letters(mut m, "CHESTNUTS", v3(0.0, 0.67, 0.348), v3(1.0, 0.0, 0.0), v3(0.0, 1.0, 0.0), 0.17, GOLD, O_GILT)
+    // Wheels with spokes, a shaft to push it by, two legs.
+    for s in [-1.0f32, 1.0] {
+        for k in 0..n {
+            let (s0, c0) = std.f32.sin_cos(k.to_f32() * 6.2831853 / n.to_f32())
+            let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() * 6.2831853 / n.to_f32())
+            m.tube(v3(s * 0.77, 0.34 + s0 * 0.33, c0 * 0.33), v3(s * 0.77, 0.34 + s1 * 0.33, c1 * 0.33), 0.018, 0.018, 5, PLINTH, O_POLISHED)
+        }
+        for k in 0..8u32 {
+            let (sn, cs) = std.f32.sin_cos(k.to_f32() * 0.7854)
+            m.tube(v3(s * 0.77, 0.34, 0.0), v3(s * 0.77, 0.34 + sn * 0.32, cs * 0.32), 0.012, 0.010, 4, GOLD, O_PAINT)
+        }
+        m.tube(v3(s * 0.74, 0.34, 0.0), v3(s * 0.81, 0.34, 0.0), 0.045, 0.045, 8, GOLD, O_GILT)
+        m.tube(v3(s * 0.55, 0.0, -0.30), v3(s * 0.55, 0.45, -0.30), 0.022, 0.022, 5, PLINTH, O_POLISHED)
+    }
+    // The drum, coals seen through its slots, the pan and what's roasting in it.
+    m.tube(v3(-0.22, 0.95, 0.0), v3(-0.22, 1.13, 0.0), 0.27, 0.29, n, [0.13, 0.12, 0.12, 1.0], O_POLISHED)
+    for k in 0..10u32 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() * 0.6283 + 0.3)
+        m.box(v3(-0.22 + c * 0.283 - 0.026, 1.00, s * 0.283 - 0.026), v3(-0.22 + c * 0.283 + 0.026, 1.055, s * 0.283 + 0.026), [1.0, 0.30, 0.08, 1.0], [6.0, 0.5, 0.0, 0.9])
+    }
+    m.tube(v3(-0.22, 1.13, 0.0), v3(-0.22, 1.19, 0.0), 0.33, 0.37, n, [0.20, 0.19, 0.19, 1.0], O_POLISHED)
+    places.disk(mut m, v3(-0.22, 1.145, 0.0), 0.33, n, [0.10, 0.09, 0.09, 1.0], PAPER)
+    for k in 0..(if phone { 26u32 } else { 74u32 }) {
+        let a = k.to_f32() * 2.399963
+        let d = 0.31 * std.f32.sqrt(k.to_f32() / (if phone { 26.0 } else { 74.0 }))
+        nut_at(mut m, v3(-0.22 + std.f32.cos(a) * d, 1.165 + 0.012 * places.rand(k), std.f32.sin(a) * d), a * 3.0, k % 3 == 0)
+    }
+    // Cones in a rack, a tin for coins, a lantern on a pole.
+    for k in 0..4u32 { m.tube(v3(0.26 + 0.11 * k.to_f32(), 0.95, 0.14), v3(0.28 + 0.11 * k.to_f32(), 1.14, 0.16), 0.008, 0.048, 9, NEWS, PAPER) }
+    m.tube(v3(0.52, 0.95, -0.14), v3(0.52, 1.05, -0.14), 0.055, 0.055, 10, [0.16, 0.34, 0.30, 1.0], O_POLISHED)
+    m.tube(v3(0.68, 0.95, -0.30), v3(0.68, 1.98, -0.30), 0.016, 0.014, 6, PLINTH, O_POLISHED)
+    m.tube(v3(0.68, 1.96, -0.30), v3(0.52, 1.96, -0.22), 0.010, 0.010, 5, PLINTH, O_POLISHED)
+    m.tube(v3(0.52, 1.72, -0.22), v3(0.52, 1.88, -0.22), 0.055, 0.075, 6, LAMP, [6.0, 0.4, 0.0, 0.9])
+    m.tube(v3(0.52, 1.88, -0.22), v3(0.52, 1.97, -0.22), 0.090, 0.012, 6, PLINTH, O_POLISHED)
+    m
+}
+/// One, split where it was cut.
+fn nut_at(mut m: engine.Mesh, at: math.Vec3, a: f32, open: bool) {
+    let (s, c) = std.f32.sin_cos(a)
+    places.orb(mut m, at, v3(0.021, 0.015, 0.018), 7, 4, NUT, [0.0, 0.36, 0.0, 0.0])
+    if open { places.orb(mut m, at.add(v3(c * 0.004, 0.008, s * 0.004)), v3(0.011, 0.009, 0.007), 6, 3, [0.92, 0.76, 0.46, 1.0], PAPER) }
+}
+fn nut_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    nut_at(mut m, v3(0.0, 0.0, 0.0), 0.6, true)
+    m
+}
+/// A twist of newspaper, held where a cup would be.
+fn cone_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.tube(v3(0.0, -0.105, 0.0), v3(0.0, 0.058, 0.0), 0.006, 0.050, 14, NEWS, PAPER)
+    m.quad(v3(0.049, 0.056, 0.0), v3(0.016, 0.052, 0.047), v3(0.022, 0.098, 0.052), v3(0.058, 0.084, 0.0), NEWS, PAPER)
+    for k in 0..4u32 { m.tube(v3(0.0, -0.045 + 0.024 * k.to_f32(), 0.0), v3(0.0, -0.041 + 0.024 * k.to_f32(), 0.0), 0.0195 + 0.0065 * k.to_f32(), 0.0208 + 0.0065 * k.to_f32(), 12, [0.55, 0.52, 0.47, 1.0], PAPER) }
+    m
+}
+
+pub fn Windows.draw(mut w: Windows, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32) needs { engine.Host } {
+    let cam = me.cam
+    let (x, z) = before(cam.x, cam.z)
+    let away = std.f32.hypot(std.f32.max(std.f32.abs(x) - LONG, 0.0), z)
+    if w.ground == 0.0 || s.room is .Some(_) { return }
+    if w.models is .None {
+        if away > 130.0 { return }
+        w.models = .Some(Models.new(mut r, w.ground))
+    }
+    w.frame += 1
+    if away > 100.0 { return }
+    let .Some(a) = std.mem.take(mut w.models) else { return }
+    let phone = r.tier.level == 0
+    // The stages' own light, by day too; and a little of it on the sidewalk.
+    let k = std.f32.smoothstep(100.0, 70.0, away)
+    for j in 0..5u64 {
+        let tint = [v3(1.0, 0.74, 0.46), v3(0.84, 0.88, 1.0), v3(0.80, 0.95, 1.0), v3(1.0, 0.84, 0.66), v3(1.0, 0.82, 0.62)][j]
+        let p = a.works.on(j, v3(0.0, HEAD - 0.62, OUT - 0.22))
+        r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: 3.6, color: tint.scale(k * std.f32.lerp(9.0, 2.6, night)) })
+        if night > 0.03 {
+            let q = a.works.on(j, v3(0.0, 2.3, OUT + 1.0))
+            r.lamps.push(engine.Lamp { x: q.x.to_f64(), y: q.y.to_f64(), z: q.z.to_f64(), reach: 5.0, color: v3(1.0, 0.72, 0.42).scale(k * night * 1.5) })
+        }
+    }
+    if away < SEEN && x > -LONG - 30.0 && x < LONG + 30.0 { a.works.run(mut r, w.time) }
+    a.wisps.clear()
+    if away < 60.0 { w.folk(mut a, mut r, mut crowd, me, night, phone) }
+    w.in_hand(mut a, me)
+    a.cart.send(mut r)
+    a.cone.send(mut r)
+    a.nut.send(mut r)
+    if a.wisps.len() > 0 {
+        engine.Host.buffer_f32(a.steam_buffer, 0, a.wisps.view_of())
+        r.veils.push(engine.Veil { pipeline: a.steam, bind: a.steam_bind, vertices: 4, instances: (a.wisps.len() / 8).to_u32() * EACH })
+    }
+    w.models = .Some(move a)
+}
+fn Models.wisp(mut a: Models, at: math.Vec3, size: f32, amount: f32) {
+    if a.wisps.len() >= (WISPS * 8).to_u64() { return }
+    for v in [at.x, at.y, at.z, size, 0.0, 0.0, 0.0, amount] { a.wisps.push(v) }
+}
+/// From the row's space, off the middle.
+fn Windows.place(w: Windows, x: f32, y: f32, z: f32) -> math.Vec3 {
+    let (a, b) = outside(x, z)
+    v3(a.to_f32(), w.ground + y, b.to_f32())
+}
+
+/// Rosalba, and whoever has stopped at the glass.
+fn Windows.folk(w: Windows, mut a: Models, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32, phone: bool) {
+    let cam = me.cam
+    let t = w.time
+    let ready = crowd.rig.ready()
+    let (px, pz) = (me.x.to_f32(), me.z.to_f32())
+    let cart = w.place(CART.0, 0.0, CART.1)
+    // Its front to the sidewalk: that's toward the glass.
+    let back = FRONT_YAW + 3.1415927
+    a.cart.put(cart, ry(back), 1.0, places.WHITE)
+    let pan = cart.add(ry(back).mul_vec3(v3(-0.22, 1.18, 0.0)))
+    a.wisp(pan, 0.15, 0.24)
+    a.wisp(pan.add(v3(0.08, 0.02, 0.05)), 0.11, 0.20)
+    let flicker = 1.0 + 0.10 * std.f32.sin(t * 9.0) + 0.06 * std.f32.sin(t * 23.0)
+    r.lamps.push(engine.Lamp { x: pan.x.to_f64(), y: (pan.y + 0.12).to_f64(), z: pan.z.to_f64(), reach: 2.6, color: v3(1.6, 0.55, 0.16).scale(flicker * (0.2 + 0.4 * night)) })
+    if night > 0.03 {
+        let l = cart.add(ry(back).mul_vec3(v3(0.50, 1.78, 0.02)))
+        r.lamps.push(engine.Lamp { x: l.x.to_f64(), y: l.y.to_f64(), z: l.z.to_f64(), reach: 4.6, color: v3(1.7, 1.0, 0.48).scale(night * 0.45) })
+    }
+    let at = w.place(SHE.0, 0.0, SHE.1)
+    let look = people.Outfit { coat: 0x3d4f3a, skin: 0xc68e63, cut: 1, hat: 3, scarf: true, seed: 0.71, scale: 0.90, width: 1.08 }
+    let give = if w.sale >= 0.0 { ease(SCOOPED, OFFERED, w.sale) * (1.0 - ease(TAKEN, OVER, w.sale)) } else { 0.0 }
+    let scoop = if w.sale >= 0.0 { ease(0.0, 0.4, w.sale) * (1.0 - ease(SCOOPED - 0.2, SCOOPED + 0.3, w.sale)) } else { 0.0 }
+    let pose: Option<figure.Pose> = .None
+    if ready && (w.sale >= 0.0 || crowd.due(at, cam, w.frame)) {
+        let p = people.standing(crowd.rig, t)
+        let turn = market.round_to(back, std.f32.atan2(px - at.x, pz - at.z))
+        let near = std.f32.hypot(px - at.x, pz - at.z) < 6.0 && std.f32.abs(turn) < 1.6
+        // Stirring the pan with a paddle, a warm of the hands now and then.
+        let warm = ease(0.70, 0.78, wrap(t / 11.0)) * (1.0 - ease(0.93, 1.0, wrap(t / 11.0)))
+        let stir = v3(0.16 + 0.07 * std.f32.cos(t * 2.1), 1.20, 0.52 + 0.06 * std.f32.sin(t * 2.1)).lerp(v3(0.14, 1.32, 0.42), std.f32.max(warm, scoop * 0.2))
+        let other = v3(-0.22, 1.06, 0.34).lerp(v3(-0.02, 1.32, 0.42), warm).lerp(v3(-0.06, 1.30, 0.62), give)
+        market.hand(crowd.rig, mut p, true, stir, 0.3)
+        market.hand(crowd.rig, mut p, false, other, 0.2)
+        market.head(crowd.rig, mut p, if near { turn } else { 0.4 * std.f32.sin(t * 0.23) }, if near && scoop < 0.3 { 0.04 } else { 0.30 })
+        pose = .Some(p)
+    }
+    crowd.act(r, cam, at, back, look, move pose)
+    if w.sale > SCOOPED && w.sale < TAKEN {
+        let from = at.add(ry(back).mul_vec3(v3(-0.06, 1.26, 0.70).scale(look.scale)))
+        a.cone.put(from, ry(back), 1.0, places.WHITE)
+        a.nuts(from, ry(back), NUTS)
+        a.wisp(from.add(v3(0.0, 0.07, 0.0)), 0.040, 0.20)
+    }
+    // At the glass: (x, out from it, yaw off straight on, who, small).
+    let there: [(f32, f32, f32, u32, f32); 7] = [(-11.3, 1.15, 0.24, 33, 0.92), (-10.75, 1.0, 0.10, 47, 0.66), (0.95, 1.05, -0.24, 61, 0.60), (1.55, 1.35, -0.30, 18, 0.95), (3.45, 1.25, 0.10, 83, 0.93), (-3.4, 1.45, -0.2, 29, 0.97), (11.4, 1.30, -0.22, 74, 0.94)]
+    for k in 0..(if phone { 3u64 } else { 7u64 }) {
+        let (x, out, turn, key, size) = there[k]
+        let small = size < 0.7
+        let at = w.place(x, 0.0, OUT + out)
+        let who = people.Outfit { hold: 0, bag: if k % 3 == 0 { 2 } else { 0 }, scale: size, hat: if small { 3 } else { people.Outfit.of(key).hat }, ..people.Outfit.of(key) }
+        let yaw = back + turn
+        let pose: Option<figure.Pose> = .None
+        if ready && crowd.due(at, cam, w.frame) {
+            let f = k.to_f32()
+            let p = people.standing(crowd.rig, t + f * 3.1)
+            if small {
+                // Hands on the glass, or one arm out: look, look!
+                let point = ease(0.45, 0.52, wrap(t / 8.0 + f * 0.37)) * (1.0 - ease(0.80, 0.90, wrap(t / 8.0 + f * 0.37)))
+                market.hand(crowd.rig, mut p, false, v3(-0.16, 1.30, 0.34).lerp(v3(-0.10, 1.66, 0.56), point), 0.0)
+                market.hand(crowd.rig, mut p, true, v3(0.16, 1.28, 0.34), 0.0)
+            }
+            market.head(crowd.rig, mut p, 0.30 * std.f32.sin(t * 0.31 + f * 1.7) - turn * 0.6, if small { -0.20 } else { 0.14 + 0.08 * std.f32.sin(t * 0.4 + f) })
+            pose = .Some(p)
+        }
+        crowd.act(r, cam, at, yaw, who, move pose)
+    }
+}
+/// Nuts heaped in a cone.
+fn Models.nuts(mut a: Models, at: math.Vec3, turn: math.Quat, n: u32) {
+    for k in 0..n {
+        let b = k.to_f32() * 2.399963
+        let up = k.to_f32() / NUTS.to_f32()
+        a.nut.put(at.add(turn.mul_vec3(v3(std.f32.cos(b) * 0.026 * (1.0 - up * 0.5), 0.048 + 0.020 * up, std.f32.sin(b) * 0.026 * (1.0 - up * 0.5)))), turn.mul(ry(b)), 1.0, places.WHITE)
+    }
+}
+fn Windows.in_hand(w: Windows, mut a: Models, me: player.Player) {
+    if !w.holding || !me.hands.right.holds() || me.hands.right.carry != .Cup || w.sale >= 0.0 && w.sale < TAKEN { return }
+    let (at, turn) = me.hands.right.grip()
+    a.cone.put(at, turn, 1.0, places.WHITE)
+    let left = if w.bite > 0.25 && w.bite < 0.95 && w.nuts > 0 { w.nuts - 1 } else { w.nuts }
+    a.nuts(at, turn, left)
+    if left > 0 { a.wisp(at.add(turn.mul_vec3(v3(0.0, 0.06, 0.0))), 0.030, 0.06 + 0.03 * left.to_f32()) }
+}

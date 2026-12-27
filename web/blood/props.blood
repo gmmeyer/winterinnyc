@@ -208,6 +208,8 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
         let right = v3(c, 0.0, -s)
         let it = engine.Inst { seed, ..engine.Inst.standing(pos, yaw) }
         let pick = salted(seed, 1.0)
+        // (Signs, awnings and canopies behind a quest's own store fronts.)
+        if p[8] > 15.5 && p[8] < 18.5 && windows.covers(t.x + p[0].to_f64(), t.z + p[2].to_f64(), width * 0.5) { continue }
         match std.f32.round(p[8]).to_i32() {
             3 => stand(mut out[TOWER], tower_of(it, height, width, variant))
             4 => if variant == 0 {

@@ -34,6 +34,8 @@ export async function small(me, name, check) {
   check(t.mine(q) && !t.mine(q).active && !q.goal, `${name}: after a reload done, and nothing on: "${t.mine(q)?.progress}"`)
   const list = await t.listed()
   check(list.under, `${name}: in the list under "Small things"`)
+  // (stamps.ts has theirs from 8 on, in this order.)
+  check(await me.page.evaluate(k => winter.album().days[k] > 0, 8 + Object.keys(NAMES).indexOf(which)), `${name}: and its stamp is in the album`)
   check(!me.bad.length, `${name}: no errors ${me.bad.slice(0, 4).join(' | ')}`)
   await me.context.close()
 }

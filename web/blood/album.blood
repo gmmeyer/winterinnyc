@@ -1,0 +1,437 @@
+/// The album: small things worth a stamp. It only watches: nothing here changes the walk, but for the two answers the street
+/// gives (somebody waves back at a bell, a car throws up slush: album_street.blood).
+///
+/// A stamp is a number here and a picture, a title and a line in host/stamps.ts, in the same order. Numbers are never changed or
+/// used again: what's saved is `album:1,<day>,<day>,...`, the day each was earned (days since 1970; 0 not yet, EARLIER before there
+/// was an album), as long as it was when it was saved. New stamps go at the end.
+/// What takes more than one walk (the rinks, Broadway) is kept as bits in `strolls:1,...`.
+namespace album
+
+// Quests: 0..15, in the order of QUESTS below. Then the rest.
+const RIVERS: u64 = 16
+const FIFTH: u64 = 17
+const BROADWAY: u64 = 18
+const TREE: u64 = 19
+const ARCH: u64 = 20
+const MALL: u64 = 21
+const RINKS: u64 = 22
+const BRIDGE: u64 = 23
+const DAWN: u64 = 24
+const MIDNIGHT: u64 = 25
+const WEATHERS: u64 = 26
+const PRINTS: u64 = 27
+const COCOA: u64 = 28
+const STILL: u64 = 29
+const WINDOW: u64 = 30
+const BELL: u64 = 31
+const KILOMETER: u64 = 32
+const SPLASHED: u64 = 33
+const SUBWAY: u64 = 34
+const LAMP: u64 = 35
+const AFTER_YOU: u64 = 36
+const DOCKED: u64 = 37
+// Secret ones: the page says no more than that they're there.
+const FLAKE: u64 = 38
+const FELL: u64 = 39
+const COLLAR: u64 = 40
+const SMALL_HOURS: u64 = 41
+const BREATHLESS: u64 = 42
+const BOOK: u64 = 43
+pub const COUNT: u64 = 44
+/// The day of what was done before the album was.
+const EARLIER: u32 = 1
+
+/// The quests a stamp is given for, by the name their progress is saved under. (Home has two: the tree, and Christmas Eve.)
+const QUESTS: [str; 16] = ["market", "skating", "show", "home", "snowballs", "lighting", "carols", "home", "mitten", "parcels", "push", "stoop", "snowman", "sledding", "windows", "photo"]
+const EVE: u64 = 7
+const SMALL: u64 = 8
+/// Whether quest stamp k is earned, from what its quest saved. A small one says how often it was finished in its third number.
+fn finished(k: u64, n: [u32]) -> bool {
+    if n.len() < 3 { return false }
+    match k {
+        0 => home.earned(0, n), 1 => home.earned(1, n), 2 => home.earned(2, n), 4 => home.earned(3, n), 5 => home.earned(4, n), 6 => home.earned(5, n)
+        3 => n[1] == 4, EVE => n.len() > 8 && n[8] > 0, _ => n[2] >= 1
+    }
+}
+/// How many of the small quests have been finished at least once: so many paper snowflakes hang in the parlor's windows.
+pub fn small_done(s: quests.Stage) -> [bool; 8] {
+    let out = [false; 8]
+    for k in 0..8u64 { out[k] = finished(SMALL + k, s.kept(QUESTS[SMALL + k]).view_of()) }
+    out
+}
+
+/// What only others know this frame.
+pub struct Seen {
+    pub hour: f32
+    /// The weather chosen (0 clear .. 3 storm), and how hard it's snowing now.
+    pub kind: u32
+    /// (Flurries are 0.12: flakes one can see count as snow.)
+    pub falling: f32
+    pub wet: f32
+    /// A train went by under the stairs near here; a rented bike was handed back.
+    pub train: bool = false
+    pub docked: bool = false
+    /// A cup of something hot in the hand; down on the ice; hit by a snowball; hit a lamp post with one.
+    pub cocoa: bool = false
+    pub fell: bool = false
+    pub hit: bool = false
+    pub lamp: bool = false
+    /// In the parlor (its window is within reach and faced), or in a room of a quest's own.
+    pub parlor: bool = false
+    pub window: bool = false
+    pub away: bool = false
+}
+
+/// Uptown along the avenues, and across town to the east.
+const UP: (f64, f64) = (0.4848, -0.8746)
+const EAST: (f64, f64) = (0.8746, 0.4848)
+/// Broadway, from Bowling Green to the city line, a mark every nine hundred meters or so.
+const MARKS: [(f64, f64); 26] = [(-2345.0, 5887.0), (-1899.0, 5109.0), (-1440.0, 4371.0), (-956.0, 3607.0), (-495.0, 2827.0), (-329.0, 1931.0), (-227.0, 1078.0), (-88.0, 247.0), (256.0, -671.0)
+    (286.0, -1572.0), (336.0, -2475.0), (759.0, -3367.0), (1199.0, -4146.0), (1512.0, -4990.0), (1978.0, -5835.0), (2368.0, -6552.0), (2800.0, -7318.0), (3267.0, -8160.0), (3695.0, -8933.0)
+    (3966.0, -9793.0), (4319.0, -10583.0), (4622.0, -11392.0), (5100.0, -12033.0), (5946.0, -12486.0), (6635.0, -13186.0), (7071.0, -13938.0)]
+const PARK_X: f64 = 1051.0
+const PARK_Z: f64 = -714.0
+/// Stretches of Fifth along the park.
+const BLOCKS: u32 = 14
+const RINK_SPOTS: [(f64, f64); 3] = [(598.0, -71.0), (165.0, 471.0), (931.0, -1086.0)]
+/// Looked at so often (s).
+const TICK: f32 = 0.12
+
+pub struct Album {
+    days: Vec<u32>
+    /// Bits: rinks seen, weathers walked in, stretches of Fifth, marks on Broadway.
+    rinks: u32
+    skies: u32
+    blocks: u32
+    marks: u32
+    today: u32
+    /// Earned and not yet said.
+    waiting: Vec<u64>
+    say_in: f32
+    given: u32
+    keeps: u32
+    told: bool
+    sound: u32
+    splash: u32
+    /// The visitor has taken a step: the page is open and somebody's there.
+    out: bool
+    tick: f32
+    x: f64
+    z: f64
+    /// Meters since the last jump from place to place, on foot in the dawn and in the storm, in this weather, on the Mall, on a ride nobody was touched on.
+    since: f32
+    dawn: f32
+    storm: f32
+    sky: u32
+    under: f32
+    mall: f32
+    ride: f32
+    /// Seconds standing still, looking up, at the window, looking back at one's prints.
+    still: f32
+    up: f32
+    pane: f32
+    back: f32
+    /// Which rivers this walk has been to: 1 the Hudson, 2 the East.
+    banks: u32
+    river_in: f32
+    /// The last footprints in fresh snow, the newest last.
+    prints: Vec<(f64, f64)>
+    print_age: f32
+    /// Where one stood and which way one looked while a car went by, and how long ago.
+    passed: Option<(f64, f64, f32)>
+    passed_ago: f32
+    /// Slush in the air: seconds until a car may splash one again.
+    dry_in: f32
+    thrown: Vec<Drop>
+}
+pub fn Album.new() -> Album {
+    Album { days: [], rinks: 0, skies: 0, blocks: 0, marks: 0, today: EARLIER, waiting: [], say_in: 0.0, given: 0, keeps: 0, told: false, sound: 0, splash: 0, out: false, tick: 0.0, x: 0.0, z: 0.0
+        since: 0.0, dawn: 0.0, storm: 0.0, sky: 9, under: 0.0, mall: 0.0, ride: 0.0, still: 0.0, up: 0.0, pane: 0.0, back: 0.0, banks: 0, river_in: 0.0, prints: [], print_age: 0.0
+        passed: .None, passed_ago: 0.0, dry_in: 0.0, thrown: [] }
+}
+
+/// What was saved. Numbers it doesn't know (a later version's) stay where they are; anything unreadable is an empty album.
+pub fn Album.load(mut a: Album, mut s: quests.Stage, n: [u32], strolls: [u32]) {
+    a.days = []
+    if n.len() > 0 && n[0] == 1 { for k in 1..n.len() { a.days.push(n[k]) } }
+    while a.days.len() < COUNT { a.days.push(0) }
+    if strolls.len() >= 5 && strolls[0] == 1 {
+        a.rinks = strolls[1] & 7
+        a.skies = strolls[2] & 15
+        a.blocks = strolls[3] & ((1u32 << BLOCKS) - 1)
+        a.marks = strolls[4] & 0x3ffffff
+    }
+    // Quests done before there was an album, or before their stamp was: given now, all at once and without fuss.
+    for k in 0..QUESTS.len() {
+        if a.days[k] == 0 && finished(k, s.kept(QUESTS[k]).view_of()) {
+            a.days[k] = EARLIER
+            a.given += 1
+        }
+    }
+    a.keeps = s.keeps
+    a.told = false
+}
+fn Album.keep(a: Album, mut s: quests.Stage) needs { engine.Host } {
+    let n: Vec<u32> = [1]
+    for d in a.days { n.push(d) }
+    s.keep("album", n.view_of())
+    s.keep("strolls", [1, a.rinks, a.skies, a.blocks, a.marks])
+}
+pub fn Album.has(a: Album, k: u64) -> bool { k < a.days.len() && a.days[k] != 0 }
+fn Album.earn(mut a: Album, mut s: quests.Stage, k: u64) needs { engine.Host } {
+    if a.has(k) { return }
+    a.days[k] = a.today
+    a.waiting.push(k)
+    if a.waiting.len() == 1 { a.say_in = std.f32.max(a.say_in, 0.8) }
+    a.told = false
+    a.keep(mut s)
+}
+fn bits(n: u32) -> u32 { let c: u32 = 0; let m = n; while m != 0 { c += m & 1; m = m >> 1 }; c }
+
+/// Tells the page: the days, and how far the long ones have come ("number:done:of").
+fn Album.tell(mut a: Album, mut s: quests.Stage) needs { engine.Host } {
+    a.told = true
+    s.stamps = 0
+    for d in a.days { if d != 0 { s.stamps += 1 } }
+    let all = "album="
+    for k in 0..COUNT {
+        if k > 0 { all.push(",") }
+        all.push("${a.days[k]}")
+    }
+    all.push("|$RINKS:${bits(a.rinks)}:3,$WEATHERS:${bits(a.skies)}:4,$FIFTH:${bits(a.blocks)}:$BLOCKS,$BROADWAY:${bits(a.marks)}:26")
+    engine.Host.page(all)
+}
+
+/// Once a frame, after the player has moved.
+pub fn Album.update(mut a: Album, mut s: quests.Stage, me: player.Player, world: engine.World, mut crowd: people.People, cars: traffic.Traffic, f: Seen) needs { engine.Host } {
+    if a.days.len() < COUNT { while a.days.len() < COUNT { a.days.push(0) } }
+    let dt = s.dt
+    if s.today != 0 { a.today = s.today }
+    if !a.told { a.tell(mut s) }
+    // A quest has written something down: is it finished?
+    if a.keeps != s.keeps {
+        for k in 0..QUESTS.len() { if a.days[k] == 0 && finished(k, s.kept(QUESTS[k]).view_of()) { a.earn(mut s, k) } }
+        a.keeps = s.keeps
+    }
+    a.announce(mut s, f.away)
+    if me.fly { return }
+    // What lasts a frame.
+    if me.facts.bell && crowd.rung(me.x, me.y, me.z, me.yaw) { a.earn(mut s, BELL) }
+    if f.train && a.still > 0.8 { a.earn(mut s, SUBWAY) }
+    if f.docked { a.earn(mut s, DOCKED) }
+    if f.lamp { a.earn(mut s, LAMP) }
+    if f.hit { a.earn(mut s, COLLAR) }
+    if f.fell { a.earn(mut s, FELL) }
+    if s.read {
+        s.read = false
+        a.earn(mut s, BOOK)
+    }
+    let foot = !me.on_bike
+    if foot && me.facts.foot_fall != 0 && me.facts.surface == player.SNOW {
+        if a.prints.len() >= 14 { let _ = a.prints.try_remove(0) }
+        a.prints.push((me.x, me.z))
+        a.print_age = 0.0
+    }
+    a.print_age += dt
+    if me.on_bike {
+        // Nobody within an elbow's reach, and no car or wall run into.
+        if crowd.near(me.x, me.z, 0.62).len() > 0 || me.facts.jolt > 1.0 && cars.near(me.x, me.z, 2.2).len() > 0 { a.ride = 0.0 }
+    } else { a.ride = 0.0 }
+    a.tick += dt
+    if a.tick < TICK { return }
+    let t = a.tick
+    a.tick = 0.0
+    a.look(mut s, me, world, cars, f, t)
+}
+
+/// A few times a second: where one is, and what for.
+fn Album.look(mut a: Album, mut s: quests.Stage, me: player.Player, world: engine.World, cars: traffic.Traffic, f: Seen, t: f32) needs { engine.Host } {
+    let foot = !me.on_bike
+    let gone = quests.away(me, a.x, a.z)
+    a.x = me.x
+    a.z = me.z
+    // Taken there, not walked.
+    if gone > 14.0 * t + 2.0 {
+        a.since = 0.0
+        a.banks = 0
+        a.dawn = 0.0
+        a.storm = 0.0
+        a.mall = 0.0
+        a.ride = 0.0
+        a.prints.clear()
+        a.passed = .None
+        gone = 0.0
+    }
+    a.since += gone
+    if me.facts.speed > 0.6 { a.out = true }
+    let outdoors = !f.away && !f.parlor
+    let slow = me.facts.speed < 0.25
+    a.still = if slow && a.out { a.still + t } else { 0.0 }
+    if f.parlor {
+        a.pane = if f.window && slow && f.falling > 0.06 { a.pane + t } else { 0.0 }
+        if a.pane > 4.0 { a.earn(mut s, WINDOW) }
+    }
+    if !outdoors { return }
+
+    // The hour and the weather.
+    let h = f.hour
+    if foot {
+        a.dawn = if h > 6.4 && h < 7.9 { a.dawn + gone } else { 0.0 }
+        if a.dawn > 60.0 { a.earn(mut s, DAWN) }
+        a.storm = if f.kind == 3 && f.falling > 0.5 && (h > 23.5 || h < 0.75) { a.storm + gone } else { 0.0 }
+        if a.storm > 40.0 { a.earn(mut s, MIDNIGHT) }
+        if h > 3.0 && h < 5.0 && a.since > 12.0 && quests.away(me, 13.0, -67.0) < 130.0 { a.earn(mut s, SMALL_HOURS) }
+    }
+    if f.kind != a.sky {
+        a.sky = f.kind
+        a.under = 0.0
+    }
+    a.under += gone
+    if a.under > 25.0 && a.skies & (1u32 << a.sky) == 0 {
+        a.skies = a.skies | (1u32 << a.sky)
+        a.more(mut s, WEATHERS, bits(a.skies) == 4)
+    }
+    if f.falling > 0.06 {
+        if f.cocoa && foot { a.earn(mut s, COCOA) }
+        if a.still > 60.0 && foot { a.earn(mut s, STILL) }
+        a.up = if me.pitch > 0.9 && slow && a.out { a.up + t } else { 0.0 }
+        if a.up > 3.5 { a.earn(mut s, FLAKE) }
+    }
+    if me.facts.breath > 0.97 { a.earn(mut s, BREATHLESS) }
+
+    // One's own prints: a dozen steps in the snow, then a look back down at them.
+    let looking = false
+    if foot && slow && a.prints.len() >= 12 && a.print_age < 25.0 && me.pitch < -0.12 {
+        let (px, pz) = a.prints[a.prints.len() - 9]
+        looking = quests.away(me, px, pz) > 2.5 && quests.at(me, px, pz, 14.0)
+    }
+    a.back = if looking { a.back + t } else { 0.0 }
+    if a.back > 0.9 { a.earn(mut s, PRINTS) }
+
+    // Places.
+    for k in 0..3u64 {
+        let (x, z) = RINK_SPOTS[k]
+        if a.rinks & (1u32 << k.to_u32()) == 0 && quests.away(me, x, z) < 42.0 && a.since > 4.0 {
+            a.rinks = a.rinks | (1u32 << k.to_u32())
+            a.more(mut s, RINKS, a.rinks == 7)
+        }
+    }
+    if foot {
+        if quests.away(me, 579.5, -81.4) < 17.0 && me.pitch > 0.3 { a.earn(mut s, TREE) }
+        let arch = places.by_arch(0.0, 0.0, 0.0)
+        if quests.away(me, arch.x.to_f64(), arch.z.to_f64()) < 4.2 { a.earn(mut s, ARCH) }
+        // The Mall: along it and across it, from where the elms meet overhead.
+        let (dx, dz) = ((me.x - 1036.0).to_f32(), (me.z + 1322.0).to_f32())
+        let (along, across) = (dx * 0.4848 - dz * 0.8746, dx * 0.8746 + dz * 0.4848)
+        a.mall = if std.f32.abs(across) < 22.0 && along > -160.0 && along < 260.0 { a.mall + gone } else { 0.0 }
+        if a.mall > 50.0 { a.earn(mut s, MALL) }
+    }
+    if me.y > 40.0 && a.since > 15.0 && quests.away(me, -905.0, 5820.0) < 70.0 { a.earn(mut s, BRIDGE) }
+    let (px, pz) = (me.x - PARK_X, me.z - PARK_Z)
+    let up = (px * UP.0 + pz * UP.1).to_f32()
+    let over = (px * EAST.0 + pz * EAST.1).to_f32()
+    if up > 0.0 && up < 4180.0 && std.f32.abs(over) < 24.0 && a.since > 30.0 {
+        let k = std.num.min((up / 4180.0 * BLOCKS.to_f32()).to_u32(), BLOCKS - 1)
+        if a.blocks & (1u32 << k) == 0 {
+            a.blocks = a.blocks | (1u32 << k)
+            a.more(mut s, FIFTH, bits(a.blocks) == BLOCKS)
+        }
+    }
+    if me.on_bike {
+        a.ride += gone
+        if a.ride > 1000.0 { a.earn(mut s, KILOMETER) }
+        if a.since > 20.0 {
+            for k in 0..26u64 {
+                let bit = 1u32 << k.to_u32()
+                if a.marks & bit == 0 && quests.away(me, MARKS[k].0, MARKS[k].1) < 32.0 {
+                    a.marks = a.marks | bit
+                    a.more(mut s, BROADWAY, bits(a.marks) == 26)
+                }
+            }
+        }
+    }
+    a.river_in -= t
+    if a.river_in <= 0.0 && !a.has(RIVERS) {
+        a.river_in = 1.0
+        a.banks = a.banks | river(world, me)
+        if a.banks == 3 { a.earn(mut s, RIVERS) }
+    }
+    a.traffic(mut s, me, cars, f, t)
+}
+/// One more of a long one: the last gives the stamp, the others are only written down.
+fn Album.more(mut a: Album, mut s: quests.Stage, k: u64, all: bool) needs { engine.Host } {
+    a.told = false
+    if all { a.earn(mut s, k) } else { a.keep(mut s) }
+}
+
+/// Which river one stands by: next to no ground for a hundred meters and more, on that side of the island.
+fn river(world: engine.World, me: player.Player) -> u32 {
+    let up = me.x * UP.0 + me.z * UP.1
+    let east = me.x * EAST.0 + me.z * EAST.1
+    // The island's middle, and its east bank: Brooklyn's side of the river isn't this walk's.
+    let middle = if up < -6000.0 { 800.0 } else if up < -4000.0 { 900.0 } else if up < 6000.0 { 400.0 } else { -500.0 }
+    let last = if up < -5600.0 { 1700.0 } else if up < -3400.0 { 3000.0 } else if up < 5000.0 { 2250.0 } else { 1900.0 }
+    if me.y > 40.0 || east > last || up > 11500.0 { return 0 }
+    let side: f64 = if east > middle { 1.0 } else { -1.0 }
+    if world.terrain_under(me.x, me.y.to_f32() + 1.0, me.z, 40.0) is .None { return 0 }
+    // (A pier may stick out.)
+    let land: u32 = 0
+    for d in [40.0f64, 70.0, 100.0, 130.0] {
+        if world.terrain_under(me.x + EAST.0 * d * side, me.y.to_f32() + 30.0, me.z + EAST.1 * d * side, 90.0) is .Some(_) { land += 1 }
+    }
+    if land > 1 { return 0 }
+    if side > 0.0 { 2 } else { 1 }
+}
+
+/// The one quiet line, when nobody's speaking; what the first look at old progress gave, in one of its own.
+fn Album.announce(mut a: Album, mut s: quests.Stage, away: bool) needs { engine.Host } {
+    a.say_in -= s.dt
+    if !a.out { return }
+    if a.sound == 0 {
+        a.sound = s.sound("album_stamp")
+        a.splash = s.sound("album_splash")
+        a.say_in = std.f32.max(a.say_in, 2.5)
+    }
+    if a.waiting.len() == 0 && a.given == 0 { return }
+    if !s.quiet() || away || s.dark > 0.0 || s.filming() > 0.0 {
+        a.say_in = std.f32.max(a.say_in, 1.2)
+        return
+    }
+    if a.say_in > 0.0 { return }
+    let _ = s.play_here(a.sound, 0.34, 1.0)
+    if a.given > 0 {
+        engine.Host.page("stamp=all|${a.given}")
+        a.given = 0
+        a.keep(mut s)
+    } else if a.waiting.len() > 3 {
+        engine.Host.page("stamp=some|${a.waiting.len()}")
+        a.waiting.clear()
+    } else {
+        engine.Host.page("stamp=${a.waiting[0]}")
+        let _ = a.waiting.try_remove(0)
+    }
+    a.say_in = 7.0
+}
+
+test "old saves, broken ones and later ones" {
+    let s = quests.Stage.new()
+    let a = Album.new()
+    // A later version's: longer. Nothing is lost.
+    let long: Vec<u32> = [1]
+    for k in 0..60u32 { long.push(20000 + k) }
+    a.load(mut s, long.view_of(), [])
+    assert(a.days.len() == 60 && a.has(BOOK) && a.days[59] == 20059)
+    // An older one's: shorter.
+    a = Album.new()
+    a.load(mut s, [1, 20000, 0, 20001], [1, 9, 15, 3, 4])
+    assert(a.days.len() == COUNT && a.has(0) && !a.has(1) && a.has(2) && !a.has(BOOK) && a.rinks == 1 && a.skies == 15)
+    // Not ours at all.
+    a = Album.new()
+    a.load(mut s, [7, 7, 7], [3])
+    assert(!a.has(0) && a.given == 0 && a.rinks == 0)
+}
+test "which quests are finished" {
+    assert(finished(0, [1, 3, 0, 0, 0, 0]) && !finished(0, [1, 2, 0, 0, 0, 0]))
+    assert(finished(3, [1, 4, 0]) && !finished(3, [1, 3, 0]) && !finished(EVE, [1, 4, 0]))
+    assert(finished(SMALL, [1, 0, 2]) && !finished(SMALL, [1, 2, 0]) && !finished(SMALL, []))
+}

@@ -29,7 +29,7 @@ fn Home.make(mut h: Home, mut r: engine.Renderer) needs { engine.Host } {
         firs.push([])
         strings.push([])
     }
-    h.models = .Some(Models { firs, strings, fir: wood, room, stuff, ornaments, inside: [], phone: r.tier.level == 0
+    h.models = .Some(Models { firs, strings, fir: wood, room, stuff, ornaments, inside: [], keeps: [], phone: r.tier.level == 0
         stand: quests.Thing.new(mut r, stuff, stand_mesh(), 9.0, 170.0), needle: quests.Thing.new(mut r, stuff, needle_mesh(), 0.03, 7.0)
         dot: quests.Thing.new(mut r, stuff, dot_mesh(), 0.02, 9.0), cross: quests.Thing.new(mut r, stuff, cross_mesh(), 0.5, 40.0)
         window: quests.Thing.new(mut r, room, window_mesh(), 5.2, 130.0) })
@@ -69,6 +69,7 @@ pub fn Home.draw(mut h: Home, mut s: quests.Stage, mut r: engine.Renderer, world
     let within = h.inside && x > X0 - 0.3 && x < X1 + 0.3 && z < Z1 + 0.2 && z > Z0 - 0.3 && y > -0.3 && y < HIGH + 0.3
     s.indoors = within
     if within { h.draw_room(mut a, mut r, mut crowd, me, night) }
+    if within || house < 45.0 { h.draw_album(mut a, mut r, within, s.stamps) }
     // From the street: warm windows, with the tree in them.
     if !within && h.step >= STANDING && house < 130.0 {
         a.window.put(HOUSE.world(v3(0.0, 0.0, PANE_Z)), HOUSE.turn(0.0), 1.0, [0.0, if h.guests { 1.0 } else { 0.0 }, 0.0, 1.0])

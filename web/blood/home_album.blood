@@ -1,0 +1,171 @@
+/// Of the album, in the parlor: a low table before the sofa with the book lying open on it, and in the windows a paper snowflake for
+/// every small quest that has been finished.
+namespace home
+
+/// The table's middle, and half its size (x, z).
+const TABLE_X: f32 = 0.62
+const TABLE_Z: f32 = -4.32
+const TABLE_HALF_X: f32 = 0.27
+const TABLE_HALF_Z: f32 = 0.50
+const TABLE_TOP: f32 = 0.42
+/// Pages like slate, written on in white.
+const PAGE: [f32; 4] = [0.20, 0.235, 0.28, 1.0]
+const CHALK: [f32; 4] = [0.80, 0.82, 0.82, 1.0]
+const CARD: [f32; 4] = [0.0, 0.92, 0.0, 0.0]
+/// Stamps' inks, as host/stamps.ts has them.
+const INKS: [[f32; 4]; 5] = [[0.13, 0.27, 0.36, 1.0], [0.70, 0.20, 0.17, 1.0], [0.16, 0.36, 0.30, 1.0], [0.80, 0.56, 0.20, 1.0], [0.36, 0.42, 0.55, 1.0]]
+
+/// The table with everything on it but the stamps. The book is read from the room's side: its right is the house's -z.
+fn table_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let (x, z) = (TABLE_X, TABLE_Z)
+    m.box(v3(x - TABLE_HALF_X, TABLE_TOP - 0.032, z - TABLE_HALF_Z), v3(x + TABLE_HALF_X, TABLE_TOP, z + TABLE_HALF_Z), NUT, TIMBER)
+    m.box(v3(x - TABLE_HALF_X + 0.04, 0.15, z - TABLE_HALF_Z + 0.05), v3(x + TABLE_HALF_X - 0.04, 0.17, z + TABLE_HALF_Z - 0.05), NUT, TIMBER)
+    for sx in [-1.0f32, 1.0] { for sz in [-1.0f32, 1.0] {
+        m.tube(v3(x + sx * 0.25, 0.0, z + sz * 0.47), v3(x + sx * 0.23, TABLE_TOP - 0.03, z + sz * 0.45), 0.013, 0.021, 9, NUT, TIMBER)
+    } }
+    // Old books and a magazine or two on the shelf.
+    m.box(v3(x - 0.12, 0.171, z - 0.34), v3(x + 0.12, 0.205, z - 0.16), [0.22, 0.33, 0.30, 1.0], PAINTED)
+    m.box(v3(x - 0.11, 0.205, z - 0.33), v3(x + 0.11, 0.232, z - 0.17), [0.68, 0.55, 0.32, 1.0], PAINTED)
+    let b = engine.Mesh.new()
+    b.box(v3(-0.262, 0.0, -0.172), v3(0.262, 0.007, 0.172), [0.40, 0.09, 0.10, 1.0], PAINTED)
+    for s in [-1.0f32, 1.0] {
+        // Leaves lie in a low curve away from the fold.
+        let was: (f32, f32) = (0.0, 0.010)
+        for (k, high) in [(1u32, 0.024f32), (2, 0.029), (3, 0.028), (4, 0.024), (5, 0.018)] {
+            let now = (k.to_f32() * 0.0494, high)
+            let (a, c) = (v3(s * was.0, was.1, -0.160), v3(s * now.0, now.1, -0.160))
+            let (d, e) = (v3(s * now.0, now.1, 0.160), v3(s * was.0, was.1, 0.160))
+            b.quad(a, c, d, e, PAGE, CARD)
+            was = now
+        }
+        b.quad(v3(s * 0.247, 0.007, -0.160), v3(s * 0.247, 0.018, -0.160), v3(s * 0.247, 0.018, 0.160), v3(s * 0.247, 0.007, 0.160), [0.62, 0.60, 0.54, 1.0], CARD)
+        for e in [-0.160f32, 0.160] { b.quad(v3(s * 0.02, 0.007, e), v3(s * 0.247, 0.007, e), v3(s * 0.247, 0.018, e), v3(s * 0.05, 0.024, e), [0.62, 0.60, 0.54, 1.0], CARD) }
+        // A word on top of each page, and a line under every place for a stamp.
+        b.box(v3(s * 0.125 - 0.050, 0.0296, -0.145), v3(s * 0.125 + 0.046, 0.0300, -0.139), CHALK, CARD)
+        for j in 0..6u64 {
+            let p = stamp_at(j + (if s > 0.0 { 6 } else { 0 }))
+            b.box(v3(p.x - 0.019, 0.0296, p.z + 0.030), v3(p.x + 0.012 + 0.008 * places.rand(j.to_u32() + 5), 0.0300, p.z + 0.0325), CHALK, CARD)
+        }
+    }
+    // A white pencil in the fold, stamps yet to be put in, and the hand stamp that does the postmarks.
+    b.tube(v3(0.31, 0.006, 0.12), v3(0.36, 0.006, -0.05), 0.004, 0.004, 6, CHALK, PAINTED)
+    b.tube(v3(0.36, 0.006, -0.05), v3(0.363, 0.006, -0.062), 0.004, 0.0008, 6, NUT, TIMBER)
+    b.tube(v3(-0.36, 0.0, 0.03), v3(-0.36, 0.018, 0.03), 0.019, 0.019, 16, BRASS, METAL)
+    b.tube(v3(-0.36, 0.018, 0.03), v3(-0.36, 0.060, 0.03), 0.009, 0.012, 12, NUT, TIMBER)
+    places.orb(mut b, v3(-0.36, 0.070, 0.03), v3(0.016, 0.014, 0.016), 14, 8, NUT, TIMBER)
+    b.box(v3(-0.42, 0.0, -0.13), v3(-0.31, 0.012, -0.05), [0.16, 0.16, 0.18, 1.0], GLOSS)
+    b.box(v3(-0.412, 0.0121, -0.122), v3(-0.318, 0.0125, -0.058), [0.34, 0.10, 0.10, 1.0], CARD)
+    join(mut m, b, v3(x + 0.03, TABLE_TOP, z), math.Quat.from_rotation_y(1.5707963))
+    m
+}
+/// Where the j-th of the twelve on the open pages is stuck, in the book's space: three across, two down, left page first.
+fn stamp_at(j: u64) -> math.Vec3 {
+    let (page, k) = (j / 6, j % 6)
+    v3((if page == 0 { -0.248 } else { 0.0 }) + 0.058 + 0.066 * (k % 3).to_f32(), 0.0302, -0.082 + 0.108 * (k / 3).to_f32())
+}
+/// A stamp: a cream card, and on it a picture in the instance's ink.
+fn stamp_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.box(v3(-0.020, 0.0, -0.0255), v3(0.020, 0.0006, 0.0255), [0.90, 0.87, 0.78, 1.0], CARD)
+    m.box(v3(-0.0165, 0.0006, -0.022), v3(0.0165, 0.0009, 0.022), [1.0, 1.0, 1.0, 0.0], CARD)
+    places.disk(mut m, v3(0.004, 0.0011, -0.008), 0.0065, 12, [0.90, 0.87, 0.78, 1.0], CARD)
+    for (x, s) in [(-0.008f32, 0.013f32), (0.007, 0.009)] { places.triangle(mut m, v3(x - s * 0.7, 0.0011, 0.019), v3(x + s * 0.7, 0.0011, 0.019), v3(x, 0.0011, 0.019 - s * 1.7), [0.90, 0.87, 0.78, 1.0], CARD) }
+    m
+}
+
+const PAPER_WHITE: [f32; 4] = [0.95, 0.95, 0.93, 1.0]
+/// One of a flake's six arms: x across, y out from the middle, 0..1.
+@derive(Copy)
+struct Arm { c: math.Vec3, turn: math.Quat, r: f32 }
+fn Arm.at(q: Arm, x: f32, y: f32) -> math.Vec3 { q.c.add(q.turn.mul_vec3(v3(x * q.r, y * q.r, 0.0))) }
+/// A strip of paper from one point to another, w wide.
+fn Arm.strip(q: Arm, mut m: engine.Mesh, x0: f32, y0: f32, x1: f32, y1: f32, w: f32) {
+    let (dx, dy) = (x1 - x0, y1 - y0)
+    let d = std.f32.max(std.f32.hypot(dx, dy), 0.0001)
+    let (nx, ny) = (-dy / d * w * 0.5, dx / d * w * 0.5)
+    m.quad(q.at(x0 - nx, y0 - ny), q.at(x1 - nx, y1 - ny), q.at(x1 + nx, y1 + ny), q.at(x0 + nx, y0 + ny), PAPER_WHITE, CARD)
+}
+/// A snowflake cut out of paper, hanging by its thread from the origin: `k` is which. Six arms the same, as folding and scissors make them.
+fn flake_mesh(k: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let r = 0.105 + 0.022 * places.rand(k * 7 + 1)
+    let drop = 0.16 + 0.05 * (k % 3).to_f32()
+    m.tube(v3(0.0, 0.0, 0.0), v3(0.0, -drop, 0.0), 0.0007, 0.0007, 4, [0.80, 0.80, 0.78, 1.0], CARD)
+    let c = v3(0.0, -drop - r, 0.0)
+    let (ring, thick) = (0.20 + 0.16 * places.rand(k * 7 + 2), 0.085 + 0.03 * places.rand(k * 7 + 3))
+    let (first, second) = (0.46 + 0.08 * places.rand(k * 7 + 4), 0.70 + 0.06 * places.rand(k * 7 + 5))
+    let lean = 0.55 + 0.35 * places.rand(k * 7 + 6)
+    for a in 0..6u32 {
+        let turn = math.Quat.from_rotation_z(a.to_f32() * 1.0471976)
+        let q = Arm { c, turn, r }
+        // The middle's ring, a sixth of it; the arm; two pairs of branches; and what the arm ends in.
+        let (px, py) = (ring * 0.57735, ring)
+        q.strip(mut m, -px * 1.06, py, px * 1.06, py, thick)
+        q.strip(mut m, 0.0, if k % 2 == 0 { 0.0f32 } else { ring }, 0.0, 0.92, thick * 0.95)
+        for s in [-1.0f32, 1.0] {
+            q.strip(mut m, 0.0, first, s * 0.30, first + 0.30 * lean, thick * 0.9)
+            q.strip(mut m, 0.0, second, s * 0.20, second + 0.20 * lean, thick * 0.8)
+            if k % 3 == 0 { m.quad(q.at(s * 0.30, first + 0.30 * lean - 0.075), q.at(s * 0.375, first + 0.30 * lean), q.at(s * 0.30, first + 0.30 * lean + 0.075), q.at(s * 0.225, first + 0.30 * lean), PAPER_WHITE, CARD) }
+        }
+        let wide = if k % 3 == 1 { 0.13f32 } else { 0.085 }
+        m.quad(q.at(0.0, 0.80), q.at(wide, 0.90), q.at(0.0, 1.0), q.at(-wide, 0.90), PAPER_WHITE, CARD)
+        if k % 4 == 2 { m.quad(q.at(0.0, 0.0), q.at(0.10, 0.17), q.at(0.0, 0.34), q.at(-0.10, 0.17), PAPER_WHITE, CARD) }
+    }
+    m
+}
+/// Where the j-th hangs: how far across its window (0..1), and how far under the window's top (m).
+const HANGING: [(u64, f32, f32); 8] = [(0, 0.50, 0.10), (1, 0.46, 0.16), (0, 0.76, 0.42), (1, 0.74, 0.50), (0, 0.27, 0.56), (1, 0.24, 0.62), (0, 0.56, 0.86), (1, 0.55, 0.98)]
+
+struct Keeps { table: quests.Thing, stamp: quests.Thing, flakes: Vec<quests.Thing> }
+fn Models.album(mut a: Models, mut r: engine.Renderer) -> Keeps needs { engine.Host } {
+    let flakes: Vec<quests.Thing> = []
+    for k in 0..8u32 { flakes.push(quests.Thing.new(mut r, a.stuff, flake_mesh(k), 0.5, 45.0)) }
+    Keeps { table: quests.Thing.new(mut r, a.stuff, table_mesh(), 5.2, 14.0), stamp: quests.Thing.new(mut r, a.stuff, stamp_mesh(), 0.05, 6.0), flakes }
+}
+/// inside: seen from the room; else from the street, against the lit panes.
+fn Home.draw_album(h: Home, mut a: Models, mut r: engine.Renderer, inside: bool, stamps: u32) needs { engine.Host } {
+    let any = inside
+    for f in h.flakes { if f { any = true } }
+    if !any { return }
+    if a.keeps.len() == 0 {
+        let made = a.album(mut r)
+        a.keeps.push(move made)
+    }
+    for k in mut a.keeps {
+        for j in 0..8u64 {
+            if !h.flakes[j] { continue }
+            let (which, across, under) = HANGING[j]
+            let at = if inside {
+                let w = WINDOWS[which]
+                v3(std.f32.lerp(w.0, w.1, across), TOP - under, -0.375)
+            } else {
+                let w = PANES[which]
+                v3(std.f32.lerp(w.0, w.1, across), w.3 - under, PANE_Z + 0.012)
+            }
+            let sway = if inside { 0.16 * std.f32.sin(h.time * 0.43 + j.to_f32() * 1.9) + 0.07 * std.f32.sin(h.time * 0.91 + j.to_f32()) } else { 0.0 }
+            k.flakes[j].put(HOUSE.world(at), HOUSE.turn(sway), 1.0, places.WHITE)
+        }
+        if inside {
+            k.table.put(HOUSE.world(places.ZERO), HOUSE.turn(0.0), 1.0, places.WHITE)
+            let turn = math.Quat.from_rotation_y(1.5707963)
+            for j in 0..std.num.min(stamps, 12).to_u64() {
+                let p = v3(TABLE_X + 0.03, TABLE_TOP, TABLE_Z).add(turn.mul_vec3(stamp_at(j)))
+                let ink = INKS[(j * 7 + 2) % 5]
+                k.stamp.put(HOUSE.world(p), HOUSE.turn(1.5707963 + 0.10 * (places.rand(j.to_u32() + 60) - 0.5)), 1.0, ink)
+            }
+        }
+        for f in mut k.flakes { f.send(mut r) }
+        k.table.send(mut r)
+        k.stamp.send(mut r)
+    }
+}
+/// Offers the book, when one stands by the table and looks at it.
+fn Home.by_album(h: Home, mut s: quests.Stage, me: player.Player, here: math.Vec3) needs { engine.Host } {
+    let book = v3(TABLE_X, 0.0, TABLE_Z)
+    let _ = h
+    if here.distance(book) < 1.35 && faces(me, here, book) > 0.6 && s.prompt("Open the album") {
+        s.read = true
+        engine.Host.page("open=album")
+    }
+}

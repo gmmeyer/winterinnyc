@@ -1,13 +1,15 @@
 // The page: the opening sign, the little that's on screen while walking, the settings sheet, and keys and mouse.
 import type { Sound } from './sound'
-import { keepPlace, savePrefs, TIERS, touchFirst, type Prefs } from './prefs'
+import { keepPlace, savePrefs, today, TIERS, touchFirst, type Prefs } from './prefs'
 import { clock, Corners, PLACES, temperature, type Spot } from './where'
 import { makeTouch } from './touch'
 import { makeQuests } from './quests'
+import { makeAlbum } from './album'
+import { makePhoto } from './photo'
 
 // Input kinds: 1 key down, 2 key up, 3 look (pixels), 4 stick (-1..1), 5 wheel, 6 button (named by code),
 // 7 pointer lock (x 0/1), 8 set (code SET.*, x, y)
-const SET = { hour: 1, weather: 2, go: 3, yaw: 4, sensitivity: 5, leave: 6 }
+const SET = { hour: 1, weather: 2, go: 3, yaw: 4, sensitivity: 5, leave: 6, today: 7 }
 type Setup = {
   base: string; tier: number; prefs: Prefs; sound: Sound
   send: (kind: number, code: number, x: number, y: number) => void
@@ -29,7 +31,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
   // What the engine last said.
   const state = { hour: 14.6, x: 0, z: 0, yaw: 0, mode: 'walk', weather: 1, awaiting: -1 }
   let started = false, ready = false, total = 0, fadeAt = 0, openedAt = 0, travelling = 0
-  const playing = () => started && !sheet.open && !travelling
+  const playing = () => started && !sheet.open && !album.isOpen() && !travelling
   if (touchFirst) document.body.classList.add('touch')
   addEventListener('touchstart', () => document.body.classList.add('touch'), { once: true, passive: true })
 
@@ -150,8 +152,19 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
 
   const quests = makeQuests({ hud, send, playing, go: spot => { go(spot); lock() }, leave: k => send(8, SET.leave, k, 0) })
 
+  // (J, the settings, or the real book in the parlor.)
+  const photo = makePhoto(hud)
+  const album = makeAlbum({
+    hud, may: () => started && !travelling,
+    before: () => { close(); release(); if (document.pointerLockElement) document.exitPointerLock() },
+    after: () => { canvas.focus(); show_again() },
+  })
+  $('#open-album').addEventListener('click', () => album.open())
+  const say_today = () => send(8, SET.today, today(), 0)
+  setInterval(say_today, 60000)
+
   function open() {
-    if (!started || sheet.open) return
+    if (!started || sheet.open || album.isOpen()) return
     release()
     openedAt = performance.now()
     setTime(Math.floor(state.hour * 4) / 4)
@@ -176,13 +189,14 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
 
   // ---- Keys and mouse ----
   addEventListener('keydown', e => {
-    if (!started || sheet.open) return
+    if (!started || sheet.open || album.isOpen()) return
     if (e.code === 'Escape') { if (!e.repeat) open(); e.preventDefault(); return }
     // Leave the browser's shortcuts, and a focused button's own keys, alone.
     if (e.metaKey || (e.ctrlKey && e.code !== 'ControlLeft')) return
     if (e.target instanceof HTMLButtonElement && (e.code === 'Space' || e.code === 'Enter')) return
     const c = codeOf(e)
     if (!c || travelling) return
+    if (e.code === 'KeyJ') { if (!e.repeat) album.open(); e.preventDefault(); return }
     if (!e.repeat) { send(1, c, 0, 0); if (c === 86) otherView(); quests.key(e.code) }
     if (e.code !== 'Tab') e.preventDefault()
   })
@@ -218,6 +232,11 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
     // A line from the engine: "state=hour,x,z,yaw,mode,weather,tiles awaited".
     show(line: string) {
       const [key, value] = line.split('=')
+      if (key === 'album') return album.tell(value)
+      if (key === 'stamp') return album.stamped(value)
+      if (key === 'photo') return photo.show(value)
+      // (Not now: we're inside a frame, and the engine takes no keys in one.)
+      if (key === 'open') return void setTimeout(() => album.open())
       if (key !== 'state') return quests.show(key, line.slice(key.length + 1))
       const f = value.split(',')
       state.hour = Number(f[0]); state.x = Number(f[1]); state.z = Number(f[2]); state.yaw = Number(f[3])
@@ -229,9 +248,12 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
       if (document.body.dataset.mode !== state.mode) show_mode()
       if (started && !bare) show_where()
     },
+    /** A frame has been drawn: a picture may have been asked of it. */
+    drawn: photo.develop,
     // Everything's here: offer the walk.
     ready() {
       ready = true
+      say_today()
       progress(1)
       if (skip) return start()
       cover.classList.add('ready')
@@ -244,6 +266,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
     // What's known of the game, for tools and tests.
     state: () => ({ ...state, open: sheet.open, travelling: !!travelling, view: prefs.view }),
     quests: quests.state,
+    album: album.state,
     // Still behind a curtain: take tiles faster.
     covered: () => !started || !!travelling,
     stats(report: object) { if (!debug.isConnected) hud.append(debug); debug.textContent = JSON.stringify(report, null, 1) },

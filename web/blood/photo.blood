@@ -1,0 +1,327 @@
+/// Quest 14, the photograph: by the rink a family of four wants one picture with everybody in it, and the tree behind them. One holds
+/// up their camera, finds them and the star in its frame, says something funny, and takes it. The page keeps the picture itself
+/// (host/photo.ts) in the album, in this browser and nowhere else.
+///
+///     photo_stage.blood      the family, their camera, its flash
+namespace photo
+
+const ASKING: u32 = 0
+const ASKED: u32 = 1
+const DONE: u32 = 2
+
+/// The plaza's own space, as the big tree's quest has it (lighting.blood): its middle, x away from the tree, z along the rink's end.
+const MID_X: f64 = 597.94
+const MID_Z: f64 = -71.36
+const COS: f32 = 0.8746197
+const SIN: f32 = -0.4848096
+const TREE: (f32, f32) = (-21.0, 0.17)
+const STAR: f32 = 22.9
+/// Where they stand, their backs to the tree.
+const FAMILY: (f32, f32) = (18.8, -5.0)
+/// Father, mother, grandmother, the boy: to the right as one faces them, toward one, how tall.
+const FOUR: [(f32, f32, f32); 4] = [(-0.50, -0.12, 1.03), (0.06, -0.10, 0.97), (0.58, 0.06, 0.87), (-0.24, 0.44, 0.66)]
+/// The picture is upright, two by three; so much of the view it takes in, up and down, whatever the screen (tangent of half of it).
+const TALL: f32 = 0.4877
+/// And so much of the screen: of its height at most, of its width at most. The page (photo.css) draws its frame by the same rule.
+pub const HIGH: f32 = 0.80
+pub const WIDE: f32 = 0.92
+/// Seconds they laugh, and the best of it.
+const LAUGHED: f32 = 6.5
+
+struct Sounds { on: bool = false, laugh: u32 = 0, shutter: u32 = 0 }
+
+pub struct Photo {
+    step: u32
+    times: u32
+    asked: bool
+    met: bool
+    /// Their camera is in one's hand; held up; how far up (0..1).
+    ours: bool
+    up: bool
+    raised: f32
+    /// Who's in the frame (bit k), and the star; for how long it's been just so.
+    in_it: u32
+    star: bool
+    steady: f32
+    hint: str
+    /// Taken so far; since the last (s, -1: none); how good the best was (0..3).
+    taken: u32
+    since: f32
+    best: u32
+    /// The flash is on and the shutter open (s, -1: not): a few frames, for the edges to settle in the new light.
+    open: f32
+    /// Which joke is next, and seconds into laughing at one (-1: not).
+    joke: u32
+    laugh: f32
+    laughs: bool
+    /// Turned to whoever has the camera, 0..1.
+    posed: f32
+    shown: str
+    aspect: f32
+    ground: f32
+    time: f32
+    frame: u64
+    sounds: Sounds
+    models: Option<Models>
+}
+pub fn Photo.new() -> Photo {
+    Photo { step: ASKING, times: 0, asked: false, met: false, ours: false, up: false, raised: 0.0, in_it: 0, star: false, steady: 0.0, hint: "", taken: 0, since: -1.0, best: 0, open: -1.0, joke: 0, laugh: -1.0, laughs: false, posed: 0.0
+        shown: "", aspect: 1.6, ground: 0.0, time: 0.0, frame: 0, sounds: Sounds {}, models: .None }
+}
+pub fn Photo.card() -> quests.Card {
+    let (x, z) = spot(FAMILY.0 + 4.2, FAMILY.1 - 0.5)
+    quests.Card { id: "photo", name: "All four of them", place: "By the big tree", about: "A family that always has one person missing from its pictures", x, z, yaw: 57.0 }
+}
+pub fn Photo.progress(w: Photo) -> str { match w.step { ASKED => "They'd still like one", DONE => "Taken. It's in your album", _ => "" } }
+fn Photo.keep(w: Photo, mut s: quests.Stage) needs { engine.Host } { s.keep("photo", [1, w.step, w.times, w.joke]) }
+pub fn Photo.load(mut w: Photo, kept: [u32]) {
+    if kept.len() < 4 || kept[0] != 1 || kept[1] > DONE { return }
+    w.step = kept[1]
+    w.times = kept[2]
+    w.joke = kept[3] % 3
+    w.met = true
+}
+/// The camera goes back to them, wherever one is.
+pub fn Photo.leave(mut w: Photo, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    w.put_down(mut me)
+    me.hands.right.lift = 0.0
+    w.tell("left")
+    w.shown = ""
+    w.asked = false
+    w.keep(mut s)
+}
+fn Photo.put_down(mut w: Photo, mut me: player.Player) {
+    if w.ours && !w.up { me.hands.right.carry = .None }
+    w.ours = false
+    w.up = false
+    w.taken = 0
+    w.best = 0
+    w.since = -1.0
+    w.open = -1.0
+}
+/// What the page is to do: the frame over the view, taking the picture, keeping it.
+fn Photo.tell(mut w: Photo, what: str) needs { engine.Host } {
+    if w.shown == what { return }
+    w.shown = what.clone()
+    engine.Host.page("photo=$what")
+}
+
+fn spot(x: f32, z: f32) -> (f64, f64) { (MID_X + (COS * x + SIN * z).to_f64(), MID_Z + (COS * z - SIN * x).to_f64()) }
+/// The way they face (an object's yaw): from the tree through them.
+fn facing() -> f32 {
+    let (dx, dz) = (FAMILY.0 - TREE.0, FAMILY.1 - TREE.1)
+    std.f32.atan2(COS * dx + SIN * dz, COS * dz - SIN * dx)
+}
+/// Somebody's place in the world. (Their right is the left of whoever looks at them.)
+fn stands(k: u64) -> (f64, f64) {
+    let (x, z) = spot(FAMILY.0, FAMILY.1)
+    let (s, c) = std.f32.sin_cos(facing())
+    let (side, out, _) = FOUR[k]
+    (x + (c * side + s * out).to_f64(), z + (c * out - s * side).to_f64())
+}
+
+/// How far from the middle of the picture a point is, across and up: beyond 1 it isn't in it.
+fn within(c: engine.Camera, x: f64, y: f64, z: f64) -> (f32, f32) {
+    let to = v3((x - c.x).to_f32(), (y - c.y).to_f32(), (z - c.z).to_f32())
+    let deep = to.dot(c.forward())
+    if deep < 0.3 { return (9.0, 9.0) }
+    (to.dot(c.right()) / deep / (TALL * 2.0 / 3.0), to.dot(c.up()) / deep / TALL)
+}
+/// Finds them in the frame.
+fn Photo.find(mut w: Photo, c: engine.Camera) {
+    w.in_it = 0
+    for k in 0..4u64 {
+        let (x, z) = stands(k)
+        let (a, b) = within(c, x, (w.ground + 1.62 * FOUR[k].2).to_f64(), z)
+        if std.f32.abs(a) < 0.90 && std.f32.abs(b) < 0.90 { w.in_it = w.in_it | (1u32 << k.to_u32()) }
+    }
+    let (x, z) = spot(TREE.0, TREE.1)
+    let (a, b) = within(c, x, (w.ground + STAR).to_f64(), z)
+    w.star = std.f32.abs(a) < 0.94 && std.f32.abs(b) < 0.96
+}
+fn says(in_it: u32, star: bool, near: f32, laughing: bool) -> str {
+    if in_it == 0 { return "Find the family, with the tree behind them" }
+    if in_it != 15 { return if near < 3.6 { "A step or two back: somebody is missing" } else { "Get all four of them in" } }
+    if !star { return if near < 3.6 { "A step or two back, for the star" } else { "Look up a little: the star should be in it" } }
+    if laughing { "Now!" } else { "Everybody's in, and the star. Say something funny?" }
+}
+
+/// What one says, who answers, and what.
+fn joke(k: u32) -> (str, str, str) {
+    match k {
+        0 => ("Everybody say: wet socks!", "Tobe", "WET SOCKS!")
+        1 => ("Who ate the last gingerbread man?", "Grandma", "I did. I'd do it again.")
+        _ => ("I think that star just winked at Grandma.", "Grandma", "Well, about time somebody did.")
+    }
+}
+
+pub fn Photo.update(mut w: Photo, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    w.time = s.time.to_f32()
+    let on = s.active == quests.PHOTO
+    let (x, z) = spot(FAMILY.0, FAMILY.1)
+    let far = quests.away(me, x, z)
+    w.raised = std.f32.clamp(w.raised + (if w.up { s.dt } else { -s.dt }) / 0.35, 0.0, 1.0)
+    if far > 60.0 && !on { return }
+    if w.ground == 0.0 {
+        if world.terrain_under(x, 60.0, z, 75.0) is .Some(f) { w.ground = f.y }
+        return
+    }
+    if !w.sounds.on { w.sounds = Sounds { on: true, laugh: s.sound("photo_laugh"), shutter: s.sound("photo_shutter") } }
+    w.posed = std.f32.clamp(w.posed + (if on && w.ours { s.dt } else { -s.dt }) / 0.9, 0.0, 1.0)
+    if w.laugh >= 0.0 {
+        w.laugh += s.dt
+        if w.laugh > LAUGHED { w.laugh = -1.0 }
+    }
+    // It starts once the answer's been heard.
+    if w.laughs && s.quiet() {
+        w.laughs = false
+        w.laugh = 0.0
+        let _ = s.play(w.sounds.laugh, 0.55, x, z)
+    }
+    if on { w.taking(mut s, mut me, far) } else { w.asking(mut s, me, x, z) }
+}
+fn Photo.asking(mut w: Photo, mut s: quests.Stage, me: player.Player, x: f64, z: f64) needs { engine.Host } {
+    if quests.away(me, x, z) > 8.0 { w.asked = false }
+    if s.active != quests.NONE || !quests.at(me, x, z, 4.0) || !s.quiet() || me.hands.right.carry != .None { return }
+    if !w.asked {
+        if s.prompt("Talk to the family") {
+            w.asked = true
+            if w.step == DONE { s.say("Ngozi", "It's you! That picture is on my mother's refrigerator already. One more, for the other side of it?") }
+            else {
+                if !w.met { s.say("Ngozi", "Excuse me, hello! Would you take one of us? All four of us?") }
+                s.say("Ngozi", "In every picture we have, somebody is missing. It's whoever held the camera.")
+                s.say("Tobe", "And the TREE. With the STAR.")
+            }
+            w.met = true
+        }
+    } else if s.prompt("Take their picture") {
+        s.begin(quests.PHOTO)
+        s.say("Ngozi", "Here. Go back a few steps, then hold it up. The button is on top.")
+        if w.step == ASKING { w.step = ASKED }
+        w.asked = false
+        w.ours = true
+        w.keep(mut s)
+    }
+}
+fn Photo.taking(mut w: Photo, mut s: quests.Stage, mut me: player.Player, far: f32) needs { engine.Host } {
+    if !w.ours { s.end(); return }
+    if far > 45.0 {
+        s.say("", "Their camera is still in your hand. You run it back to them.")
+        w.leave(mut s, mut me)
+        s.end()
+        return
+    }
+    if s.riding || me.fly {
+        w.up = false
+        w.open = -1.0
+    }
+    if w.since >= 0.0 { w.since += s.dt }
+    if w.up { w.looking(mut s, far) }
+    else {
+        w.tell(if w.taken > 0 && w.since < 6.0 { "print" } else { "" })
+        s.goal(if w.taken == 0 { if far < 3.6 { "Go back a few steps, then hold the camera up" } else { "Hold the camera up" } } else if w.best >= 2 { "Give them their camera back" } else { "Take another, or give the camera back" })
+        if w.taken > 0 && quests.at(me, spot(FAMILY.0, FAMILY.1).0, spot(FAMILY.0, FAMILY.1).1, 4.0) && s.quiet() && s.prompt("Give the camera back") {
+            s.say("Ngozi", if w.best == 3 { "Oh, look at that. Look at Mama's FACE. That's the one." } else { "All four of us! Do you know how long that took?" })
+            s.say("Grandma", "You should have one too. You're the only one who isn't in it.")
+            w.tell("keep")
+            w.shown = ""
+            w.put_down(mut me)
+            w.step = DONE
+            w.times += 1
+            s.end()
+            w.keep(mut s)
+            return
+        }
+        if w.since < 0.0 || w.since > 1.6 {
+            if s.can_use(if w.taken > 0 { "One more" } else { "Hold it up" }) {
+                w.up = true
+                s.hush()
+                w.steady = 0.0
+                w.hint = ""
+            }
+        }
+    }
+    me.hands.right.carry = if w.up || w.raised > 0.3 { .None } else { .Cup }
+    me.hands.right.lift = if me.third { 0.0 } else { 0.22 }
+}
+/// Through the finder.
+fn Photo.looking(mut w: Photo, mut s: quests.Stage, far: f32) needs { engine.Host } {
+    let all = w.in_it == 15 && w.star
+    // (A hint waits until it's been so for a moment: hands aren't still.)
+    let now = says(w.in_it, w.star, far, w.laugh >= 0.0)
+    if now == w.hint { w.steady += s.dt } else { w.hint = now.clone(); w.steady = 0.0 }
+    if w.steady > 0.35 || now == "Now!" { s.goal(now) }
+    if w.raised < 0.9 { return }
+    w.tell(if all { "up|1" } else { "up|0" })
+    if !w.laughs && w.laugh < 0.0 && w.open < 0.0 && s.quiet() && w.in_it != 0 && s.prompt("Say something funny") {
+        let (line, who, answer) = joke(w.joke)
+        s.say("You", line)
+        s.say(who, answer)
+        w.joke = (w.joke + 1) % 3
+        w.laughs = true
+    }
+    if w.open < 0.0 {
+        if s.can_use("Take it") {
+            let _ = s.play_here(w.sounds.shutter, 0.5, 1.0)
+            w.open = 0.0
+        }
+        return
+    }
+    w.open += s.dt
+    if w.open < 0.13 { return }
+    w.open = -1.0
+    let good = (if w.in_it == 15 { 1u32 } else { 0u32 }) + (if w.star { 1u32 } else { 0u32 }) + (if w.laugh > 0.2 { 1u32 } else { 0u32 })
+    w.tell("take|$good")
+    w.best = std.num.max(w.best, good)
+    w.taken += 1
+    w.since = 0.0
+    w.up = false
+    w.laughs = false
+    s.hush()
+    if w.in_it == 0 { s.say("Tobe", "I think that was the floor.") }
+    else if w.in_it != 15 { s.say("Ngozi", "Is everybody in it? Let me see. No... that's three and a scarf. One more?") }
+    else if !w.star { s.say("Tobe", "The star's cut off! Please can we do it again?") }
+    else if good < 3 { s.say("Chidi", "Very nice. We look like we're waiting for a bus. One more? Make us laugh.") }
+    else { s.say("Tobe", "Did you get it? Did you get Grandma? She was LAUGHING!") }
+}
+/// The camera at one's eye: the view is a little wider or narrower, so that the picture takes in the same on any screen, and one's own
+/// eyes again if they weren't. After Player.update.
+pub fn Photo.film(mut w: Photo, mut me: player.Player) {
+    if me.fly { return }
+    if w.raised > 0.0 {
+        let k = std.f32.smoothstep(0.0, 1.0, w.raised)
+        let share = std.f32.min(HIGH, WIDE * 1.5 * w.aspect)
+        let c = me.cam
+        let fov = std.f32.lerp(c.fov, 2.0 * std.f32.atan(TALL / share), k)
+        if me.third {
+            let (sin, cos) = std.f32.sin_cos(me.yaw)
+            let d = k.to_f64()
+            me.cam = engine.Camera { x: std.f64.lerp(c.x, me.x - (sin * 0.34).to_f64(), d), y: std.f64.lerp(c.y, me.y + 1.60, d), z: std.f64.lerp(c.z, me.z - (cos * 0.34).to_f64(), d), fov, ..c }
+        } else { me.cam = engine.Camera { fov, roll: c.roll * (1.0 - k), ..c } }
+    }
+    if w.up { w.find(me.cam) }
+}
+pub fn Photo.near(w: Photo, x: f64, z: f64, mut things: Vec<player.Obstacle>) {
+    let (a, b) = spot(FAMILY.0, FAMILY.1)
+    if w.ground == 0.0 || std.f64.abs(x - a) > 12.0 || std.f64.abs(z - b) > 12.0 { return }
+    for k in 0..4u64 {
+        let (x, z) = stands(k)
+        things.push(player.Obstacle { x, z, half_x: 0.24, half_z: 0.24, yaw: facing(), low: w.ground - 1.0, high: w.ground + 1.7 })
+    }
+}
+
+test "from a few steps back, looking up a little, all four and the star are in the picture" {
+    let w = Photo.new()
+    w.ground = 21.7
+    let (x, z) = spot(FAMILY.0 + 5.0, FAMILY.1 - 0.6)
+    let (tx, tz) = spot(TREE.0, TREE.1)
+    let yaw = std.f64.atan2(x - tx, z - tz).to_f32()
+    let c = engine.Camera { x, y: 23.32, z, yaw, pitch: 0.07 }
+    w.find(c)
+    assert(w.in_it == 15 && w.star)
+    // Level, the star is cut off; turned round, nobody's there.
+    w.find(engine.Camera { pitch: -0.12, ..c })
+    assert(w.in_it == 15 && !w.star)
+    w.find(engine.Camera { yaw: yaw + 3.0, ..c })
+    assert(w.in_it == 0 && !w.star)
+}

@@ -96,6 +96,8 @@ pub struct Audio {
     plow_at: f32
     /// Seconds until the beds are next set (ten times a second is plenty).
     mix_in: f32
+    /// A train has just gone by under the stairs near here (the album clears it).
+    train: bool
 }
 
 priv fn load(name: str) -> u32 needs { engine.Host } { engine.Host.sound_load("audio/$name.m4a") }
@@ -121,7 +123,7 @@ pub fn Audio.new() -> Audio needs { engine.Host } {
         horns: set_of("horn", 5), sirens: set_of("siren", 2), bells: set_of("bike_bell", 2), birds: set_of("bird", 4)
         rumble: load("train_rumble"), brake: load("bike_brake"), kickstand: load("bike_kickstand")
         loops, stairs: [], seed: 0x5eed1234, was_bike: false, was_braking: false, was_skidding: false
-        horn_in: 6.0, siren_in: 35.0, train_in: 4.0, bird_in: 5.0, plow_in: 25.0, plow_at: -1.0, mix_in: 0.0
+        horn_in: 6.0, siren_in: 35.0, train_in: 4.0, bird_in: 5.0, plow_in: 25.0, plow_at: -1.0, mix_in: 0.0, train: false
     }
 }
 
@@ -292,6 +294,7 @@ priv fn Audio.events(mut a: Audio, f: Facts, park: bool, dt: f32) needs { engine
         if near < 18.0 && f.height < 8.0 {
             play(a.rumble, 0.5 - near * 0.018, a.between(0.94, 1.05), pan)
             a.train_in = a.between(25.0, 75.0)
+            a.train = true
         }
     }
     a.bird_in -= dt

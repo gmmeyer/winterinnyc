@@ -31,6 +31,24 @@ export function takePlace(): Place | undefined {
   } catch { return undefined }
 }
 
+/** Photographs taken in the game, the newest first: small pictures that never leave this browser. */
+export type Photo = { day: number; src: string }
+const PHOTOS = 3
+export const savedPhotos = (): Photo[] => {
+  try {
+    const all = JSON.parse(localStorage.getItem('winter.photos') ?? '[]')
+    return Array.isArray(all) ? all.filter(p => p && Number.isFinite(p.day) && typeof p.src === 'string' && p.src.startsWith('data:image/')).slice(0, PHOTOS) : []
+  } catch { return [] }
+}
+export function savePhoto(photo: Photo) {
+  // Full (a browser gives a page some 5 MB): let the oldest go.
+  for (let keep = PHOTOS - 1; keep >= 0; keep--) {
+    try { return localStorage.setItem('winter.photos', JSON.stringify([photo, ...savedPhotos().slice(0, keep)])) } catch { /* try with fewer; none in a private window */ }
+  }
+}
+/** Today by the visitor's own calendar, as days since 1970. */
+export const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 60000) / 86400000)
+
 /** How far quests have come: the engine's own words (blood/quests.blood), kept as they are. `&eve` in the address is for looking
  *  at how it all ends: every quest done, and nothing of it remembered. */
 const eve = new URLSearchParams(location.search).has('eve')

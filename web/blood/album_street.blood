@@ -1,0 +1,54 @@
+/// What the street does back: a car goes by close and throws up slush, or goes first because one let it.
+namespace album
+
+/// Slush in the air: thrown a few drops a frame, so it's a spray and not a puff.
+struct Drop { at: math.Vec3, v: math.Vec3, wait: f32, size: f32 }
+
+fn Album.traffic(mut a: Album, mut s: quests.Stage, me: player.Player, cars: traffic.Traffic, f: Seen, t: f32) needs { engine.Host } {
+    a.dry_in -= t
+    a.passed_ago += t
+    if a.passed is .Some(p) {
+        // Off the curb and across, the way one was looking.
+        let (sn, cs) = std.f32.sin_cos(p.2)
+        if a.passed_ago > 10.0 { a.passed = .None }
+        else if -sn * (me.x - p.0).to_f32() - cs * (me.z - p.1).to_f32() > 3.4 {
+            a.passed = .None
+            a.earn(mut s, AFTER_YOU)
+        }
+    }
+    if me.on_bike { return }
+    let wet = f.wet > 0.45 || f.falling > 0.3 || me.facts.surface == player.SLUSH
+    let (sn, cs) = std.f32.sin_cos(me.yaw)
+    for c in cars.near(me.x, me.z, 7.0) {
+        let v = std.f32.hypot(c.vx, c.vz)
+        if v < 2.0 { continue }
+        let (dx, dz) = (c.x - me.x.to_f32(), c.z - me.z.to_f32())
+        let (ux, uz) = (c.vx / v, c.vz / v)
+        // From the car's side to one's coat, and how far along.
+        let side = std.f32.abs(dx * uz - dz * ux) - c.half_width
+        let along = std.f32.abs(dx * ux + dz * uz)
+        let ahead = (-sn * dx - cs * dz) / std.f32.max(std.f32.hypot(dx, dz), 0.1)
+        if a.still > 0.7 && ahead > 0.55 && std.f32.abs(std.f32.hypot(dx, dz)) < 6.5 {
+            a.passed = .Some((me.x, me.z, me.yaw))
+            a.passed_ago = 0.0
+        }
+        if wet && a.dry_in <= 0.0 && v > 6.5 && side < 2.6 && along < c.half_length * 0.6 && std.f32.abs(me.y.to_f32() - c.y) < 1.0 {
+            a.dry_in = 75.0
+            let toward = math.Vec3.new(-uz, 0.0, ux).scale(if dx * -uz + dz * ux < 0.0 { 1.0 } else { -1.0 })
+            for k in 0..110u32 {
+                let (p, q, w) = (places.rand(k * 3 + 1), places.rand(k * 3 + 2), places.rand(k * 3 + 3))
+                let at = math.Vec3.new(c.x, c.y + 0.12 + 0.35 * w, c.z).add(toward.scale(c.half_width)).add(math.Vec3.new(ux, 0.0, uz).scale(c.half_length * (p * 1.6 - 1.0)))
+                a.thrown.push(Drop { at, v: toward.scale(1.8 + 3.0 * q).add(math.Vec3.new(ux, 0.0, uz).scale(v * 0.22)).add(math.Vec3.new(0.0, 2.4 + 3.4 * w, 0.0)), wait: k.to_f32() * 0.0025, size: 1.012 + 0.050 * places.rand(k * 7 + 5) * places.rand(k * 5 + 2) })
+            }
+            let _ = s.play_here(a.splash, 0.55, 1.0)
+            a.earn(mut s, SPLASHED)
+        }
+    }
+}
+/// The drops that are due, into the player's own spray (marks.blood).
+pub fn Album.draw(mut a: Album, r: engine.Renderer, mut me: player.Player, dt: f32) needs { engine.Host } {
+    if a.thrown.len() == 0 { return }
+    for d in mut a.thrown { d.wait -= dt }
+    for d in a.thrown { if d.wait <= 0.0 { me.marks.drop(r, d.at, d.v, d.size) } }
+    a.thrown.retain { d => d.wait > 0.0 }
+}
