@@ -77,9 +77,13 @@
   #album h2{font-size:21px}
   #album-close{padding:0 12px}
 }
+/* Where a leaf is longer than the screen, its foot fades: there's more below. */
+@media (max-width:560px),(max-height:480px){
+  .leaf:not(.photos)::after{content:'';position:sticky;bottom:-10px;flex:none;height:36px;margin-bottom:-10px;pointer-events:none;background:linear-gradient(rgb(44 52 62 / 0),#2c343e 85%)}
+}
 @media (max-width:560px){
   .places{grid-template-columns:1fr;grid-template-rows:none;grid-auto-rows:auto;gap:12px}
-  .places .stamp,.frame{width:88px}
+  .places .stamp,.frame{width:80px}
   #close-up{flex-direction:column}
   #close-up .stamp{width:min(240px,62%);max-height:none}
 }
