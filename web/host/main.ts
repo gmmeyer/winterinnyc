@@ -113,10 +113,10 @@ async function start() {
     return [w, h]
   }
   const [w, h] = size()
-  // Start: ?at=x,y,z,yaw,pitch looks from there (flying); otherwise on foot. ?time=14.5 ?weather=snow
+  // Start: ?at=x,y,z,yaw,pitch looks from there (flying; with &walk, on foot); otherwise on foot at Fifth Avenue. ?time=14.5 ?weather=snow
   const at = (params.get('at') ?? '').split(',').map(Number)
   const kept = takePlace()
-  const options = new Float32Array([tier, scale, w, h, at.length > 2 ? 1 : 0, ...[0, 1, 2, 3, 4].map(k => at[k] || 0),
+  const options = new Float32Array([tier, scale, w, h, at.length > 2 ? params.has('walk') ? 2 : 1 : 0, ...[0, 1, 2, 3, 4].map(k => at[k] || 0),
     kept?.hour ?? Number(params.get('time') ?? 14.6), kept?.weather ?? ['clear', 'flurries', 'snow', 'storm'].indexOf(params.get('weather') ?? 'flurries'),
     params.has('still') ? 1 : 0, params.has('bike') ? 1 : 0, Number(params.get('fov') ?? 0), 0])
   const city = await index

@@ -33,7 +33,7 @@ fn clear_sky(dir: vec3f, sun: vec3f) -> vec3f {
 // Night's sky over the city: sodium and LED light on the haze, brighter low down and under clouds.
 fn city_glow(dir: vec3f) -> vec3f {
   let low = exp(-max(dir.y, 0.0) * 3.2);
-  return mix(vec3f(0.010, 0.013, 0.024), vec3f(0.085, 0.062, 0.046), low * 0.8 + 0.2 * F.air.z) * F.sun_color.w;
+  return mix(vec3f(0.010, 0.013, 0.024), vec3f(0.052, 0.043, 0.038), low * 0.8 + 0.2 * F.air.z) * F.sun_color.w;
 }
 fn cloud_cover(dir: vec3f) -> f32 {
   if (dir.y < 0.01) { return F.air.z; }
@@ -51,6 +51,7 @@ fn sky_light(dir: vec3f) -> vec3f {
   let through = sunny * (0.030 + 0.075 * max(sun.y, 0.0) + 0.05 * pow(sat(dot(dir, sun)), 6.0) * (1.0 - 0.8 * F.air.z));
   let shape = fbm(dir.xz / (max(dir.y, 0.0) + 0.12) * 3.1 + 4.0);
   let zenith = clear_sky(vec3f(0, 1, 0), sun);
-  let cloud = (through * 0.5 + zenith * 0.45) * mix(1.1, 0.72, F.air.z * shape) * mix(0.9, 1.08, sat(dir.y));
+  var cloud = (through * 0.5 + zenith * 0.45) * mix(1.1, 0.72, F.air.z * shape) * mix(0.9, 1.08, sat(dir.y));
+  cloud = mix(cloud, luma(cloud) * vec3f(0.95, 1.0, 1.06), mix(0.5, 0.85, F.air.z));   // droplets scatter every color alike
   return mix(day, cloud, cover * 0.96) + city_glow(dir) * (1.0 + cover);
 }
