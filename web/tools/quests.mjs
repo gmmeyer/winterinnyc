@@ -3,10 +3,13 @@
 // goes on. Checks every step and takes pictures. The parts run side by side, a browser each; about a minute.
 //   node tools/quests.mjs OUTDIR [keys] [touch] [leave] [skate] [skate-touch] [skate-leave] [show_keys] [show_touch] [show_leave] [show_whole]
 //     [tree] [tree_touch] [tree_back] [tree_leave] [eve] [lights-keys] [lights-touch] [lights-leave] [carols-keys] [carols-touch] [carols-leave]
-//     [snow-keys] [snow-touch] [snow-leave] [snow-throws]
+//     [snow-keys] [snow-touch] [snow-leave] [snow-throws] [mitten-keys] [mitten-touch] [mitten-leave] [parcels-keys]
+//     [push-keys] [push-touch] [stoop-keys] [stoop-touch] [stoop-leave] [snowman-keys] [snowman-touch] [snowman-leave] [snowman-dress] [snowman-dress_touch]
+//     [sled-keys] [sled-touch] [sled-leave]
 // (needs WINTER_CITY in a git worktree, as shot.mjs does). keys, touch, leave: Nora's list. skate*: the rink. show_*: the Merriwick; its show is
 // skipped through from the first scene to the last, but in show_whole (four minutes, by name only), which sits through it. tree*, eve: a tree home
 // and Christmas Eve (quests_home.mjs). snow-*: the snowball fight (quests_snow.mjs).
+// mitten-, parcels-, push-, stoop-, snowman-, sled-: the small ones met by chance (quests_small.mjs).
 // lights-: the big tree (quests_lighting.mjs). carols-: the choir (quests_carols.mjs).
 // Env: TIME=17 WEATHER=snow (what the pictures show), VIEW=third, UPRIGHT=1 (the phone held so).
 // The player walks by real keys or touches; only the turning (keys) is handed to the engine as so much mouse.
@@ -19,8 +22,9 @@ import { lighting } from './quests_lighting.mjs'
 import { carols } from './quests_carols.mjs'
 import { snowballs, throws } from './quests_snow.mjs'
 import { home } from './quests_home.mjs'
+import { small } from './quests_small.mjs'
 const [out = '/tmp/winter-quests', ...asked] = process.argv.slice(2)
-const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'show_keys', 'show_touch', 'show_leave', 'tree', 'tree_touch', 'tree_back', 'tree_leave', 'eve', 'lights-keys', 'lights-touch', 'lights-leave', 'carols-keys', 'carols-touch', 'carols-leave', 'snow-keys', 'snow-touch', 'snow-leave', 'snow-throws']
+const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'show_keys', 'show_touch', 'show_leave', 'tree', 'tree_touch', 'tree_back', 'tree_leave', 'eve', 'lights-keys', 'lights-touch', 'lights-leave', 'carols-keys', 'carols-touch', 'carols-leave', 'snow-keys', 'snow-touch', 'snow-leave', 'snow-throws', 'mitten-keys', 'mitten-touch', 'mitten-leave', 'parcels-keys', 'push-keys', 'push-touch', 'stoop-keys', 'stoop-touch', 'stoop-leave', 'snowman-keys', 'snowman-touch', 'snowman-leave', 'snowman-dress', 'snowman-dress_touch', 'sled-keys', 'sled-touch', 'sled-leave']
 mkdirSync(out, { recursive: true })
 const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
 // URL= uses a server that's already running.
@@ -51,8 +55,9 @@ async function visit({ touch, viewport }, name) {
   let held = ''
   const me = {
     page, bad, context, touch, fingers,
-    async load() {
-      await page.goto(`${url}?cover&time=${process.env.TIME ?? 16.6}&weather=${process.env.WEATHER ?? 'flurries'}`)
+    /** (`more`: a place to begin at, "&walk&at=x,0,z,yaw,pitch".) */
+    async load(more = '') {
+      await page.goto(`${url}?cover&time=${process.env.TIME ?? 16.6}&weather=${process.env.WEATHER ?? 'flurries'}${more}`)
       await page.waitForSelector('#walk:not([hidden])', { timeout: 60000 })
       await (touch ? page.tap('#walk') : page.click('#walk'))
       await sleep(700)
@@ -461,7 +466,9 @@ Object.assign(SCREENS, { skate: SCREENS.keys, 'skate-touch': SCREENS.touch, 'ska
 const todo = [...parts]
 await Promise.all(Array.from({ length: Number(process.env.JOBS ?? 4) }, async () => { for (let part; (part = todo.shift());) {
   try {
-    if (part === 'snow-throws') await throws(launch, url, check, out)
+    const little = /^(mitten|parcels|push|stoop|snowman|sled)-(\w+)$/.exec(part)
+    if (little) await small(await visit(SCREENS[little[2].endsWith('touch') ? 'touch' : little[2]] ?? SCREENS.keys, part), part, check)
+    else if (part === 'snow-throws') await throws(launch, url, check, out)
     else if (part.startsWith('snow-')) await snowballs(await visit(SCREENS[part.slice(5)], part), part, check)
     else if (part.startsWith('lights-')) await lighting(await visit(SCREENS[part.slice(7)], part), part, check)
     else if (part.startsWith('carols-')) await carols(await visit(SCREENS[part.slice(7)], part), part, check)

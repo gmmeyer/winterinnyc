@@ -1,0 +1,54 @@
+/// Marks small quests leave on the ground and that stay: a child's footprints, snow nobody has shovelled, salt, the groove of a
+/// snowball being rolled, a sled's runners. Sent to the GPU once each; shaders/prints.wgsl draws them.
+namespace errands
+
+pub const PRINT: u32 = 0
+pub const DUST: u32 = 1
+pub const SALT: u32 = 2
+pub const GROOVE: u32 = 3
+pub const RUNNERS: u32 = 4
+
+/// A ring of marks: when it's full the oldest go.
+pub struct Tracks { pipeline: u32, bind: u32, buffer: u32, room: u32, next: u32, used: u32 }
+pub fn Tracks.new(r: engine.Renderer, room: u32) -> Tracks needs { engine.Host } {
+    let layout = engine.Host.layout_new("[{'at':'v','read':1}]")
+    let buffer = engine.Host.buffer_new(room * 32, engine.STORAGE | engine.COPY_DST)
+    Tracks { pipeline: r.veil_pipeline("prints", layout), bind: engine.Host.bind_new(layout, [0, engine.BUF, buffer, 0]), buffer, room, next: 0, used: 0 }
+}
+/// From p along d, `wide` across. Later ones lie on top. Returns its number, for `again`.
+pub fn Tracks.lay(mut t: Tracks, kind: u32, p: math.Vec3, d: math.Vec3, wide: f32) -> u32 needs { engine.Host } {
+    let k = t.next
+    t.again(k, kind, p, d, wide)
+    t.next = (t.next + 1) % t.room
+    t.used = std.num.max(t.used, k + 1)
+    k
+}
+/// Changes one that's there (a track still growing).
+pub fn Tracks.again(t: Tracks, k: u32, kind: u32, p: math.Vec3, d: math.Vec3, wide: f32) needs { engine.Host } {
+    engine.Host.buffer_f32(t.buffer, k * 32, [p.x, p.y, p.z, wide, d.x, d.y, d.z, kind.to_f32() + 0.1])
+}
+pub fn Tracks.clear(mut t: Tracks) {
+    t.next = 0
+    t.used = 0
+}
+pub fn Tracks.draw(t: Tracks, mut r: engine.Renderer) {
+    if t.used > 0 { r.veils.push(engine.Veil { pipeline: t.pipeline, bind: t.bind, vertices: 4, instances: t.used }) }
+}
+
+/// Steam over something hot in a hand: at, how big, how much. Six wisps each (shaders/market_steam.wgsl).
+pub struct Steam { pipeline: u32, bind: u32, buffer: u32, all: Vec<f32> }
+const CUPS: u64 = 6
+pub fn Steam.new(r: engine.Renderer) -> Steam needs { engine.Host } {
+    let layout = engine.Host.layout_new("[{'at':'v','read':1}]")
+    let buffer = engine.Host.buffer_new(CUPS.to_u32() * 32, engine.STORAGE | engine.COPY_DST)
+    Steam { pipeline: r.veil_pipeline("market_steam", layout), bind: engine.Host.bind_new(layout, [0, engine.BUF, buffer, 0]), buffer, all: [] }
+}
+pub fn Steam.puff(mut s: Steam, at: math.Vec3, size: f32, much: f32) {
+    if s.all.len() < CUPS * 8 { for v in [at.x, at.y, at.z, size, 0.0, 0.0, 0.0, much] { s.all.push(v) } }
+}
+pub fn Steam.draw(mut s: Steam, mut r: engine.Renderer) needs { engine.Host } {
+    if s.all.len() == 0 { return }
+    engine.Host.buffer_f32(s.buffer, 0, s.all.view_of())
+    r.veils.push(engine.Veil { pipeline: s.pipeline, bind: s.bind, vertices: 4, instances: (s.all.len() / 8).to_u32() * 6 })
+    s.all.clear()
+}

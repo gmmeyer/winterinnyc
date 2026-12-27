@@ -1,0 +1,511 @@
+/// Sledding: Marisol's arm is broken but her sled isn't, so somebody has to take it down Pilgrim Hill for her. Lean to steer, put one's
+/// feet down to slow, fly a little over the bumps other children have built; straw bales wrap the trees, and falling off is only snow.
+/// Then its rope in one's hand, up again, to tell her about it.
+namespace snowplay
+
+/// The hill's own space: s down the run from its top, o to the right of it (m). Five degrees east of north.
+const TOP_X: f64 = 1492.0
+const TOP_Z: f64 = -1657.0
+const DOWN: f32 = 0.0872665
+const SLED_HOME: (f32, f32) = (-0.4, 0.6)
+const SLED_FOOT: (f32, f32) = (66.0, 0.0)
+const MARI: (f32, f32) = (-0.9, 1.9)
+/// Bumps: where, how high, and how far they reach along the run and across it.
+const BUMPS: [[f32; 4]; 2] = [[27.0, 0.6, 0.30, 0.95], [44.5, -0.9, 0.40, 1.10]]
+const ACROSS_BUMP: f32 = 1.75
+/// Trees and lamps by the run, as the tiles have them, and whether straw is stacked before them.
+const POSTS: [[f32; 3]; 17] = [
+    [4.5, 10.2, 0.0], [6.6, -5.7, 0.0], [7.5, 3.8, 1.0], [13.8, -10.4, 0.0], [19.1, -6.5, 1.0], [40.6, -5.7, 1.0], [41.9, 11.3, 1.0], [48.7, 4.1, 1.0], [69.5, -9.0, 0.0], [69.7, 9.2, 0.0]
+    [69.7, 5.4, 1.0], [73.5, -3.8, 1.0], [74.5, -8.5, 0.0], [81.0, 2.3, 1.0], [80.7, -6.9, 0.0], [87.8, -0.8, 0.0], [87.2, -3.3, 0.0]
+]
+const BALES: u64 = 8
+
+fn on_hill(s: f32, o: f32) -> (f64, f64) {
+    let (sin, cos) = std.f32.sin_cos(DOWN)
+    (TOP_X + (sin * s + cos * o).to_f64(), TOP_Z + (sin * o - cos * s).to_f64())
+}
+fn off_hill(x: f64, z: f64) -> (f32, f32) {
+    let (sin, cos) = std.f32.sin_cos(DOWN)
+    let (dx, dz) = ((x - TOP_X).to_f32(), (z - TOP_Z).to_f32())
+    (sin * dx - cos * dz, cos * dx + sin * dz)
+}
+/// A turn that lays something along the run (its +z downhill) on the ground there.
+fn slope(world: engine.World, s: f32, o: f32) -> math.Quat {
+    let h: [f32; 4] = [0.0; 4]
+    let spots: [(f32, f32); 4] = [(1.8, 0.0), (-1.8, 0.0), (0.0, 2.4), (0.0, -2.4)]
+    for k in 0..4u64 {
+        let (x, z) = on_hill(s + spots[k].0, o + spots[k].1)
+        h[k] = errands.ground(world, x.to_f32(), z.to_f32()) ?? 0.0
+    }
+    // (Downhill is +z, and right of it is -x.)
+    let up = v3((h[2] - h[3]) / 4.8, 1.0, -(h[0] - h[1]) / 3.6).normalize_or_zero()
+    math.Quat.from_rotation_y(PI - DOWN).mul(math.Quat.from_rotation_arc(v3(0.0, 1.0, 0.0), up))
+}
+/// How much snow has been heaped on the run there.
+fn heaped(s: f32, o: f32) -> f32 {
+    let h: f32 = 0.0
+    for b in BUMPS {
+        let (u, w) = ((s - b[0]) / b[3], (o - b[1]) / ACROSS_BUMP)
+        h += b[2] * std.f32.exp(-u * u - w * w)
+    }
+    h
+}
+
+/// The sled on the snow, or a little over it.
+@derive(Copy)
+struct Ride {
+    s: f32
+    o: f32
+    /// Its heading, to the right of straight down; its speed; how far the rider leans (-1..1, right positive).
+    h: f32 = 0.0
+    v: f32 = 0.0
+    lean: f32 = 0.0
+    /// Over the ground: on a bump, or in the air for `air` seconds.
+    rise: f32 = 0.0
+    vy: f32 = 0.0
+    air: f32 = 0.0
+    /// What happened in this frame: came down after so long in the air; ran into something, this fast.
+    landed: f32 = 0.0
+    hit: f32 = 0.0
+}
+/// lean, push, brake: what the rider does; gs, go: how the ground rises along s and o.
+fn Ride.step(mut q: Ride, lean: f32, push: bool, brake: f32, gs: f32, go: f32, dt: f32) {
+    q.lean += (lean - q.lean) * (1.0 - std.f32.exp(-dt * 5.5))
+    let (sin, cos) = std.f32.sin_cos(q.h)
+    if q.air <= 0.0 {
+        // Trodden smooth down the middle; deep at the sides and at the foot, where it ends by itself.
+        let deep = ease(57.0, 72.0, q.s) + ease(9.0, 13.0, std.f32.abs(q.o)) + ease(-3.0, -8.0, q.s)
+        let held = 9.81 * (0.026 + 0.27 * deep + 0.34 * brake + 0.016 * std.f32.abs(q.lean)) + 0.0045 * q.v * q.v
+        let pull = -9.81 * (gs * cos + go * sin) + (if push && q.v < 2.3 { 1.5 } else { 0.0 })
+        // (Standing still, the runners stick: it wants a push.)
+        q.v = if q.v < 0.02 && pull <= held + 1.4 { 0.0 } else { std.f32.max(q.v + (pull - held) * dt, 0.0) }
+        // Its nose falls away downhill, a little.
+        q.h = std.f32.clamp(q.h + (q.lean * 0.62 * ease(0.2, 2.4, q.v) - (go * cos - gs * sin) * 1.1 * ease(0.2, 1.5, q.v)) * dt, -1.35, 1.35)
+    }
+    let go_s = q.v * cos * dt
+    let go_o = q.v * sin * dt
+    q.s += go_s
+    q.o += go_o
+    let floor = heaped(q.s, q.o)
+    let was = q.rise
+    q.vy -= 9.81 * dt
+    let free = q.rise + q.vy * dt
+    if free > floor + 0.0004 {
+        q.rise = free
+        q.air += dt
+    } else {
+        if q.air > 0.08 { q.landed = std.f32.max(q.landed, q.air) }
+        q.air = 0.0
+        q.rise = floor
+        q.vy = std.f32.clamp((floor - was) / dt, -2.0, 3.0)
+    }
+    if q.rise < 0.35 { for k in 0..POSTS.len() {
+        let straw = POSTS[k][2] > 0.0
+        let (ds, d_o) = (q.s - (POSTS[k][0] - (if straw { 0.45 } else { 0.0 })), q.o - POSTS[k][1])
+        let room: f32 = if straw { 0.95 } else { 0.70 }
+        let d = std.f32.max(std.f32.hypot(ds, d_o), 0.01)
+        if d < room {
+            q.hit = std.f32.max(q.hit, q.v)
+            q.s += ds / d * (room - d)
+            q.o += d_o / d * (room - d)
+            q.v = 0.0
+        }
+    } }
+}
+const RATE: f32 = 120.0
+
+const HERS: u32 = 0
+const LENT: u32 = 1
+const BACK: u32 = 2
+const SIGNED: u32 = 3
+
+const STANDS: u32 = 0
+const SITS: u32 = 1
+const SPILLS: u32 = 2
+const PULLS: u32 = 3
+
+const SPILL: f32 = 2.7
+const ROPE: f32 = 1.45
+const LINKS: u64 = 10
+
+struct SledModels { sled: quests.Thing, saucer: quests.Thing, bale: quests.Thing, bump: quests.Thing, link: quests.Thing, cast: quests.Thing, drops: marks.Marks, tracks: errands.Tracks }
+
+pub struct Sled {
+    step: u32
+    times: u32
+    met: bool
+    asked: bool
+    near: f32
+    mode: u32
+    /// Seconds in this mode, and what's left over of a step.
+    t: f32
+    rest: f32
+    ride: Ride
+    /// The ground under the sled, its slope along and across the run, and how the sled lies.
+    y: f32
+    grade: (f32, f32)
+    pitch: f32
+    /// Sat down where (s); the longest it flew, and whether one fell off, this time.
+    from: f32
+    flew: f32
+    fell: bool
+    still: f32
+    laid: (f32, f32)
+    puff: f32
+    sign: f32
+    told: u32
+    pose: Option<figure.Pose>
+    voice: quests.Heard
+    sounds: (u32, u32, u32)
+    /// Her cast, from her feet, as she was last posed; the children: how far they've had to move aside.
+    cast: (math.Vec3, math.Quat)
+    aside: [f32; 3]
+    base: [f32; 12]
+    /// How the bumps lie.
+    tilt: [math.Quat; 2]
+    clock: f32
+    models: Option<SledModels>
+}
+pub fn Sled.new() -> Sled {
+    Sled { step: HERS, times: 0, met: false, asked: false, near: 1000.0, mode: STANDS, t: 0.0, rest: 0.0, ride: Ride { s: SLED_HOME.0, o: SLED_HOME.1 }, y: 0.0, grade: (0.0, 0.0), pitch: 0.0, from: 0.0, flew: 0.0, fell: false, still: 0.0, laid: (0.0, 0.0), puff: 0.0, sign: -1.0, told: 0
+        pose: .None, voice: quests.Heard {}, sounds: (0, 0, 0), cast: (math.Vec3.ZERO, math.Quat.IDENTITY), aside: [0.0; 3], base: [0.0; 12], tilt: [math.Quat.IDENTITY; 2], clock: 0.0, models: .None }
+}
+pub fn Sled.card() -> quests.Card { quests.Card { id: "sledding", name: "Sledding", place: "Pilgrim Hill, Central Park", about: "A broken arm, a good sled, and the hill just waiting", x: 1493.2, z: -1653.4, yaw: -10.0 } }
+pub fn Sled.progress(p: Sled) -> str { if p.step == LENT { "The sled is yours to steer" } else if p.step == BACK { "Now up again" } else if p.times > 0 { "You've signed the cast" } else { "" } }
+fn Sled.keep(p: Sled, mut s: quests.Stage) needs { engine.Host } { s.keep("sledding", [1, p.step, p.times, if s.active == quests.SLEDDING { 1 } else { 0 }]) }
+pub fn Sled.load(mut p: Sled, mut s: quests.Stage, n: [u32]) {
+    if n.len() < 3 || n[0] != 1 { return }
+    p.met = true
+    p.step = std.num.min(n[1], SIGNED)
+    p.times = n[2]
+    p.asked = p.step > HERS
+    if p.step == BACK { p.ride = Ride { s: SLED_FOOT.0, o: SLED_FOOT.1 } }
+    if p.step == LENT || p.step == BACK { errands.on_again(mut s, n, quests.SLEDDING) }
+}
+pub fn Sled.leave(mut p: Sled, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    p.stand(mut me)
+    if p.sign >= 0.0 { p.finish(mut s) }
+    me.hands.right.carry = .None
+    me.hands.right.lift = 0.0
+    p.voice.stop(0.2)
+    p.keep(mut s)
+}
+/// Off it, or the rope down.
+fn Sled.stand(mut p: Sled, mut me: player.Player) {
+    if p.mode == SITS || p.mode == SPILLS { me.let_go() }
+    if p.mode == PULLS { me.hands.right.carry = .None }
+    p.mode = STANDS
+    p.t = 0.0
+    p.ride = Ride { s: p.ride.s, o: p.ride.o, h: p.ride.h }
+}
+fn Sled.home(mut p: Sled) { p.ride = Ride { s: SLED_HOME.0, o: SLED_HOME.1, h: 0.12 } }
+fn Sled.finish(mut p: Sled, mut s: quests.Stage) needs { engine.Host } {
+    p.step = SIGNED
+    p.times += 1
+    p.sign = -1.0
+    p.home()
+    if s.active == quests.SLEDDING { s.end() }
+    p.keep(mut s)
+}
+/// The way it faces (as Player.yaw).
+fn Sled.yaw(p: Sled) -> f32 { -(DOWN + p.ride.h) }
+fn Sled.at(p: Sled) -> math.Vec3 {
+    let (x, z) = on_hill(p.ride.s, p.ride.o)
+    v3(x.to_f32(), p.y + p.ride.rise, z.to_f32())
+}
+fn mari() -> (f64, f64) { on_hill(MARI.0, MARI.1) }
+pub fn Sled.near(p: Sled, x: f64, z: f64, mut things: Vec<player.Obstacle>) {
+    if p.near > 130.0 { return }
+    for q in POSTS { if q[2] > 0.0 {
+        let (bx, bz) = on_hill(q[0] - 0.75, q[1])
+        if std.f64.abs(bx - x) + std.f64.abs(bz - z) < 12.0 { things.push(player.Obstacle { x: bx, z: bz, half_x: 0.52, half_z: 0.27, yaw: -DOWN }) }
+    } }
+}
+
+pub fn Sled.update(mut p: Sled, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    let (s0, o0) = off_hill(me.x, me.z)
+    // From the whole length of the run.
+    p.near = std.f32.hypot(s0 - std.f32.clamp(s0, 0.0, 70.0), o0)
+    if p.near > 260.0 || me.fly { return }
+    if p.sounds.0 == 0 && p.near < 60.0 {
+        p.sounds = (engine.Host.sound_load("audio/sled_run.m4a#loop=2.6"), s.sound("sled_bump"), s.sound("snowman_pat"))
+    }
+    let on = s.active == quests.SLEDDING
+    p.t += s.dt
+    p.clock -= s.dt
+    if p.clock <= 0.0 {
+        p.clock = 1.0
+        let k: u64 = 0
+        for q in POSTS { if q[2] > 0.0 {
+            let (x, z) = on_hill(q[0] - 0.75, q[1])
+            if errands.ground(world, x.to_f32(), z.to_f32()) is .Some(y) { p.base[k] = y }
+            k += 1
+        } }
+        for b in 0..2u64 {
+            let (x, z) = on_hill(BUMPS[b][0], BUMPS[b][1])
+            if errands.ground(world, x.to_f32(), z.to_f32()) is .Some(y) { p.base[BALES + b] = y }
+            p.tilt[b] = slope(world, BUMPS[b][0], BUMPS[b][1])
+        }
+        let (x, z) = mari()
+        if errands.ground(world, x.to_f32(), z.to_f32()) is .Some(y) { p.base[BALES + 2] = y }
+    }
+    p.lie(world)
+    if p.y == 0.0 || p.base[BALES + 2] == 0.0 { return }
+    let (mx, mz) = mari()
+    let hers = quests.away(me, mx, mz)
+    if !p.met && hers < 13.0 {
+        p.met = true
+        p.keep(mut s)
+    }
+    let at = p.at()
+    p.voice.keep(s, p.sounds.0, 0.62 * ease(0.3, 6.5, p.ride.v) * (if p.ride.air > 0.0 { 0.15 } else { 1.0 }), at.x.to_f64(), at.z.to_f64(), 8.0, true)
+    if !on {
+        if hers < 3.6 && s.quiet() && quests.at(me, mx, mz, 3.6) { p.ask(mut s) }
+        return
+    }
+    match p.mode {
+        SITS => { p.riding(mut s, mut me, world) }
+        SPILLS => { p.spill(mut s, mut me, world) }
+        PULLS => { p.pull(mut s, mut me, hers) }
+        _ => { p.standing(mut s, mut me, hers) }
+    }
+    if p.sign >= 0.0 { p.signing(mut s, mut me) }
+}
+/// The ground under the sled.
+fn Sled.lie(mut p: Sled, world: engine.World) {
+    let h: [f32; 5] = [0.0; 5]
+    let spots: [(f32, f32); 5] = [(0.0, 0.0), (1.2, 0.0), (-1.2, 0.0), (0.0, 1.2), (0.0, -1.2)]
+    for k in 0..5u64 {
+        let (x, z) = on_hill(p.ride.s + spots[k].0, p.ride.o + spots[k].1)
+        let .Some(y) = errands.ground(world, x.to_f32(), z.to_f32()) else { return }
+        h[k] = y
+    }
+    // (An average over its length: the ground's triangles have edges.)
+    p.y = (h[0] * 2.0 + h[1] + h[2]) * 0.25
+    p.grade = ((h[1] - h[2]) / 2.4, (h[3] - h[4]) / 2.4)
+}
+fn Sled.ask(mut p: Sled, mut s: quests.Stage) needs { engine.Host } {
+    if p.step == LENT || p.step == BACK {
+        if s.prompt("Go on sledding") { s.begin(quests.SLEDDING); p.keep(mut s) }
+        return
+    }
+    if !p.asked {
+        if s.prompt("Say hello") {
+            p.asked = true
+            s.say("Marisol", "My arm's broken. The sled isn't.")
+            s.say("Marisol", "It's been looking at that hill all week. Somebody has to take it.")
+        }
+    } else if s.prompt(if p.times > 0 { "One more run" } else { "Borrow the sled" }) {
+        s.begin(quests.SLEDDING)
+        p.step = LENT
+        p.home()
+        p.told = 0
+        p.fell = false
+        p.flew = 0.0
+        s.say("Marisol", if p.times > 0 { "Go on. It likes you." } else { "Lean the way you want to go. Feet down to stop. And do the bumps!" })
+        p.keep(mut s)
+    }
+}
+fn Sled.standing(mut p: Sled, mut s: quests.Stage, mut me: player.Player, hers: f32) needs { engine.Host } {
+    if p.sign >= 0.0 { return }
+    let at = p.at()
+    let (x, z) = (at.x.to_f64(), at.z.to_f64())
+    let low = p.ride.s > 50.0
+    s.goal(if low { "Take the rope: up again, to Marisol" } else { "The sled is ready" })
+    if quests.away(me, x, z) > 3.0 || p.t < 0.3 { return }
+    if s.prompt(if low { "Take the rope" } else { "Sit down on the sled" }) {
+        if low { p.mode = PULLS; p.t = 0.0 } else { p.sit(mut me) }
+    } else if !low && p.ride.s > 3.0 && s.can_use("Take the rope") { p.mode = PULLS; p.t = 0.0 }
+}
+fn Sled.sit(mut p: Sled, mut me: player.Player) {
+    me.hands.right.carry = .None
+    p.mode = SITS
+    p.t = 0.0
+    p.rest = 0.0
+    p.still = 0.0
+    p.from = p.ride.s
+    // Turned to look down the hill.
+    p.ride = Ride { s: p.ride.s, o: p.ride.o, h: std.f32.clamp(p.ride.h, -0.3, 0.3) }
+    p.laid = (p.ride.s, p.ride.o)
+}
+fn Sled.riding(mut p: Sled, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    let was = p.yaw()
+    let ready = p.t > 0.6
+    let push = ready && (s.ahead > 0.4)
+    let brake = std.f32.max(-s.ahead, 0.0)
+    p.ride.landed = 0.0
+    p.ride.hit = 0.0
+    p.rest = std.f32.min(p.rest + s.dt * RATE, 14.0)
+    while p.rest >= 0.999 {
+        p.rest -= 1.0
+        p.ride.step(s.aside, push, brake, p.grade.0, p.grade.1, 1.0 / RATE)
+    }
+    p.lie(world)
+    let q = p.ride
+    p.flew = std.f32.max(p.flew, q.landed)
+    let at = p.at()
+    let (x, z) = (at.x.to_f64(), at.z.to_f64())
+    if q.landed > 0.12 {
+        let _ = s.play_here(p.sounds.1, std.f32.min(0.25 + q.landed * 0.9, 0.7), 1.0)
+        me.dip_speed -= 1.2
+        p.puff = std.f32.max(p.puff, 0.5)
+    }
+    // Into the straw, or down crooked: off one goes.
+    if q.hit > 1.3 || q.landed > 0.20 && std.f32.abs(q.lean) > 0.80 {
+        p.mode = SPILLS
+        p.t = 0.0
+        p.fell = true
+        p.puff = 1.0
+        p.ride.v = 0.0
+        p.ride.rise = heaped(q.s, q.o)
+        p.ride.vy = 0.0
+        p.ride.air = 0.0
+        let _ = s.play_here(p.sounds.2, 0.6, 0.8)
+        return
+    }
+    s.goal(if q.v > 0.4 { if q.s > 60.0 { "And out it runs" } else { "Lean to steer. Feet down to stop" } } else { "Down you go" })
+    let stopped = q.v < 0.12 && ready
+    if stopped { p.clear(s.dt) }
+    p.still = if stopped { p.still + s.dt } else { 0.0 }
+    if stopped && q.s < 58.0 && s.prompt("Push off") { p.ride.v = 1.7; p.still = 0.0; let _ = s.play_here(p.sounds.2, 0.25, 1.2) }
+    if p.still > 0.7 && q.s >= 58.0 || p.still > 0.25 && brake > 0.4 && ready {
+        if q.s - p.from > 25.0 || q.s > 50.0 {
+            if p.step == LENT { p.step = BACK; p.keep(mut s) }
+            if s.quiet() { s.say("", if p.flew > 0.2 { "Snow down your collar, and your stomach still up at the second bump." } else { "It's very quiet down here. Snow down your collar. A long way up, somebody is jumping." }) }
+        }
+        p.stand(mut me)
+        return
+    }
+    let yaw = p.yaw()
+    // The look goes round with it.
+    me.yaw += market.round_to(was, yaw)
+    if p.t < 0.8 {
+        me.yaw += market.round_to(me.yaw, yaw) * (1.0 - std.f32.exp(-s.dt * 6.0))
+        me.pitch = near_to(me.pitch, -0.34, 5.0, s.dt)
+    }
+    let k = if p.t < 0.6 { 1.0 - std.f32.exp(-s.dt * 8.0) } else { 1.0 }
+    let (sin, cos) = std.f32.sin_cos(yaw)
+    let (sx, sz) = ((x - (-sin * 0.34).to_f64()), (z - (-cos * 0.34).to_f64()))
+    me.lead(player.Lead { x: me.x + (sx - me.x) * k.to_f64(), y: me.y + (at.y.to_f64() - me.y) * k.to_f64(), z: me.z + (sz - me.z) * k.to_f64(), yaw: me.body_yaw + market.round_to(me.body_yaw, yaw) * k
+        vx: -sin * q.v, vz: -cos * q.v, eye: -0.70, surface: player.SNOW, look: 1.5, roll: -0.13 * q.lean * ease(0.3, 4.0, q.v), far: 1.1 }, p.pose.clone())
+}
+/// Shuffled aside, so that nothing stands before its nose.
+fn Sled.clear(mut p: Sled, dt: f32) {
+    for b in POSTS {
+        let (ds, d_o) = (b[0] - p.ride.s, p.ride.o - b[1])
+        if ds < -0.6 || ds > 2.6 || std.f32.abs(d_o) > 1.45 { continue }
+        p.ride.o = near_to(p.ride.o, b[1] + (if d_o > 0.0 { 1.6 } else { -1.6 }), 2.2, dt)
+        p.ride.h = near_to(p.ride.h, 0.0, 2.2, dt)
+        p.ride.rise = heaped(p.ride.s, p.ride.o)
+    }
+}
+/// Over the nose into the snow, a moment on one's back looking at the sky, and up.
+fn Sled.spill(mut p: Sled, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    let side: f32 = if p.ride.lean < 0.0 { -1.0 } else { 1.0 }
+    let far = 1.5 * ease(0.0, 0.7, p.t)
+    let (x, z) = on_hill(p.ride.s - 0.3 * far, p.ride.o + side * far)
+    let y = errands.ground(world, x.to_f32(), z.to_f32()) ?? me.y.to_f32()
+    let down = ease(0.0, 0.45, p.t) * (1.0 - ease(1.7, SPILL, p.t))
+    me.pitch = near_to(me.pitch, if p.t < 1.7 { 0.55 } else { -0.1 }, 3.0, s.dt)
+    s.goal("Only snow")
+    if p.t > 0.9 { p.clear(s.dt) }
+    p.laid = (p.ride.s, p.ride.o)
+    let k = 1.0 - std.f32.exp(-s.dt * 9.0)
+    me.lead(player.Lead { x: me.x + (x - me.x) * k.to_f64(), y: me.y + (y.to_f64() + (0.35 * std.f32.sin(PI * ease(0.0, 0.5, p.t))).to_f64() - me.y) * k.to_f64(), z: me.z + (z - me.z) * k.to_f64(), yaw: me.body_yaw
+        eye: -1.22 * down, surface: player.SNOW, look: 1.5, roll: side * 0.55 * ease(0.0, 0.3, p.t) * (1.0 - ease(0.4, 1.3, p.t)), far: 0.6 }, p.pose.clone())
+    if p.t > SPILL {
+        p.stand(mut me)
+        if p.ride.s > 50.0 && p.step == LENT { p.step = BACK; p.keep(mut s) }
+        if s.quiet() { s.say("", "Snow in the collar, snow in both ears, and nothing else the matter.") }
+    }
+}
+/// Its rope in one's hand: it comes along behind.
+fn Sled.pull(mut p: Sled, mut s: quests.Stage, mut me: player.Player, hers: f32) needs { engine.Host } {
+    if me.on_bike { p.stand(mut me); return }
+    me.hands.right.carry = .Bag
+    me.hands.right.lift = 0.0
+    let (ps, po) = off_hill(me.x, me.z)
+    let (ds, d_o) = (ps - p.ride.s, po - p.ride.o)
+    let d = std.f32.hypot(ds, d_o)
+    if d > ROPE {
+        let by = d - ROPE
+        p.ride.s += ds / d * by
+        p.ride.o += d_o / d * by
+        p.ride.h += market.round_to(p.ride.h, std.f32.atan2(d_o, ds)) * (1.0 - std.f32.exp(-by * 3.0))
+        p.ride.v = near_to(p.ride.v, std.f32.min(by / std.f32.max(s.dt, 0.001), 3.0), 6.0, s.dt)
+    } else { p.ride.v = near_to(p.ride.v, 0.0, 9.0, s.dt) }
+    p.ride.rise = heaped(p.ride.s, p.ride.o)
+    s.goal(if p.step == BACK { "Up to Marisol, and tell her" } else { "Up again, or down from here" })
+    let (mx, mz) = mari()
+    if p.step == BACK && p.ride.s < 34.0 && p.told & 1 == 0 {
+        p.told |= 1
+        s.say("Marisol", "Did it fly? DID IT FLY?")
+    }
+    if p.step == BACK && hers < 3.4 {
+        if quests.at(me, mx, mz, 3.4) && s.prompt("Tell her about it") {
+            p.stand(mut me)
+            p.sign = 0.0
+            s.hush()
+            s.say("Marisol", if p.fell { "You fell off! I SAW you! I've fallen off there twice. It's the best part." } else if p.flew > 0.16 { "I saw! There was daylight under it! I saw daylight!" } else { "You went all the way to the trees! It never goes that far for me." })
+            if p.times == 0 { s.say("Marisol", "Everybody who takes it down has to sign. Here. There's room by the elbow.") }
+        }
+    } else if p.ride.s < 50.0 && p.t > 0.6 && s.can_use("Sit down on it") { p.sit(mut me) }
+}
+/// One's name on her cast.
+fn Sled.signing(mut p: Sled, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    let (mx, mz) = mari()
+    let away = quests.away(me, mx, mz)
+    if p.times > 0 {
+        if s.quiet() || away > 12.0 { p.finish(mut s) }
+        return
+    }
+    s.goal("Sign the cast")
+    if away > 16.0 { me.hands.right.carry = .None; me.hands.right.lift = 0.0; p.finish(mut s); return }
+    if p.sign <= 0.0 {
+        if s.speaking() < 2.0 && away < 3.8 && s.prompt("Sign her cast") { p.sign = 0.01; s.hush() }
+        return
+    }
+    p.sign += s.dt
+    me.hands.right.carry = .Palm
+    me.hands.right.to = v3(-0.12 + 0.05 * std.f32.sin(p.sign * 3.1), 0.02 + 0.02 * std.f32.sin(p.sign * 17.0), 0.56)
+    me.hands.right.lift = ease(0.1, 0.6, p.sign) * (1.0 - ease(2.4, 2.9, p.sign))
+    if p.sign > 3.0 {
+        me.hands.right.carry = .None
+        me.hands.right.lift = 0.0
+        s.say("Marisol", "There. Now my arm's been down the hill, too.")
+        s.say("Marisol", "You can have it again any time. We're here till my mother says the word soup.")
+        p.finish(mut s)
+    }
+}
+
+test "a run down the hill is the same at any frame rate, and stops by itself before the trees" {
+    let ends: Vec<Ride> = []
+    for fps in [30.0f32, 60.0, 144.0] {
+        let q = Ride { s: 0.0, o: 0.0, v: 1.7 }
+        let rest: f32 = 0.0
+        let t: f32 = 0.0
+        while t < 40.0 {
+            t += 1.0 / fps
+            rest += RATE / fps
+            while rest >= 0.999 {
+                rest -= 1.0
+                q.step(0.0, false, 0.0, if q.s < 60.0 { -0.11 } else { -0.03 }, 0.0, 1.0 / RATE)
+            }
+        }
+        assert q.v == 0.0 && q.s > 60.0 && q.s < 80.0 && q.landed > 0.1
+        ends.push(q)
+    }
+    assert std.f32.abs(ends[0].s - ends[1].s) < 0.05 && std.f32.abs(ends[0].s - ends[2].s) < 0.05
+}
+test "leaning right goes right, and feet down stop it" {
+    let q = Ride { s: 0.0, o: 0.0, v: 4.0 }
+    for _k in 0..120 { q.step(1.0, false, 0.0, -0.1, 0.0, 1.0 / RATE) }
+    assert q.o > 0.4 && q.h > 0.2
+    for _k in 0..360 { q.step(0.0, false, 1.0, -0.1, 0.0, 1.0 / RATE) }
+    assert q.v == 0.0
+}
+test "a place on the hill comes back to itself" {
+    let (x, z) = on_hill(31.0, -4.5)
+    let (s, o) = off_hill(x, z)
+    assert std.f32.abs(s - 31.0) < 0.001 && std.f32.abs(o + 4.5) < 0.001
+}

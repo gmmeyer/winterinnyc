@@ -63,6 +63,7 @@
 
 /* The list, in the settings. */
 #quests{display:grid;gap:8px}
+#quests .small-things{margin:14px 2px 2px;font:600 15px/1.2 var(--signface);color:#cbd5df}
 .quest{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 14px;border-radius:6px;background:rgb(255 255 255 / .07)}
 .quest div{flex:1 1 100%;font-size:14px;line-height:1.4;color:#cbd5df}
 .quest b{display:block;font:600 18px/1.25 var(--signface);color:var(--snow)}
