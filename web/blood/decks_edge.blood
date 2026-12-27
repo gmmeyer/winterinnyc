@@ -267,7 +267,7 @@ fn Decks.edge_draw(mut d: Decks, s: quests.Stage, r: engine.Renderer, mut crowd:
 }
 test "June's way is as long as we say, and ends at the point" {
     let (x, z, _) = way(TO_GLASS)
-    assert !on_glass(x, z, 0.0) && on_glass(x + 0.9, z + 0.5, 0.0)
+    assert !on_glass(x, z, 0.0) && on_glass(x + 1.2, z + 0.5, 0.0)
     let (x, z, _) = way(TO_NAME)
     assert on_glass(x, z, 0.0)
     let total: f32 = 0.0
