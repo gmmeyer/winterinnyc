@@ -151,7 +151,7 @@ fn dimensions(set: u64) -> (f32, f32, f32, f32) {
 }
 fn Places.ensure(mut p: Places, mut r: engine.Renderer, set: u64) needs { engine.Host } {
     if p.sets[set] != NO_SET { return }
-    if p.material.surface == 0 { p.material = r.material("places", .{ two_sided: true }) }
+    if p.material.surface == 0 { p.material = r.material("places_material", .{ two_sided: true }) }
     let (y, radius, near, far) = dimensions(set)
     let no_shadow = set == STAR || set == CRYSTAL || set == MANHOLE || set == WREATH || set == STRING
     let mat = if no_shadow { engine.Material { shadow: 0, ..p.material } } else { p.material }
