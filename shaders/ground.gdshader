@@ -41,7 +41,7 @@
 // stone) don't. Close to the camera the ground goes back to its own colors:
 // the photo is blurry at eye level and has the morning's shadows baked in.
 shader_type spatial;
-render_mode cull_disabled, ambient_light_disabled;
+render_mode cull_disabled;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -97,15 +97,15 @@ uniform vec2 aerial_near_fade = vec2(25.0, 110.0);
 uniform float park_greening = 0.4;
 
 uniform vec3 pavement_color : source_color = vec3(0.53, 0.52, 0.49);
-uniform vec3 road_color : source_color = vec3(0.27, 0.28, 0.31);
-uniform vec3 park_color : source_color = vec3(0.36, 0.55, 0.26);
+uniform vec3 road_color : source_color = vec3(0.21, 0.215, 0.23);
+uniform vec3 park_color : source_color = vec3(0.42, 0.40, 0.27);
 uniform vec3 seawall_color : source_color = vec3(0.58, 0.56, 0.51);
 uniform vec3 sand_color : source_color = vec3(0.89, 0.80, 0.60);
-uniform vec3 marsh_color : source_color = vec3(0.50, 0.55, 0.32);
+uniform vec3 marsh_color : source_color = vec3(0.60, 0.53, 0.38);
 uniform vec3 concrete_color : source_color = vec3(0.77, 0.75, 0.70);
 uniform vec3 cable_color : source_color = vec3(0.80, 0.82, 0.85);
 uniform vec3 stone_color : source_color = vec3(0.76, 0.68, 0.53);
-uniform vec3 yard_color : source_color = vec3(0.42, 0.56, 0.30);
+uniform vec3 yard_color : source_color = vec3(0.43, 0.41, 0.29);
 // The tree canopy map: how much of each square is under trees (0..1, a
 // single channel, not a color), and the world x/z rectangle it covers
 // (left, top, width, height in meters), set by CityStreamer once it loads.
@@ -120,7 +120,7 @@ uniform vec4 canopy_rect = vec4(0.0, 0.0, 1.0, 1.0);
 // few pixels they calm to their average, darkened by woods_far_shade (the
 // shaded sides a flat surface no longer has).
 uniform float woods_albedo = 0.85;
-uniform vec3 woods_gap : source_color = vec3(0.10, 0.19, 0.08);
+uniform vec3 woods_gap : source_color = vec3(0.70, 0.73, 0.78);
 uniform float woods_bump = 1.1;
 uniform float woods_far_shade = 0.5;
 // Crowns' spacing in the woods pattern, and the size of stands of lighter
@@ -164,7 +164,7 @@ uniform float sign_glow_strength = 0.85;
 // clumps about shrub_clump meters across, each bulging by shrub_bump (the
 // sun lights one side), in greens that change along the bed, with flowers
 // in some stretches.
-uniform vec3 shrubs_color : source_color = vec3(0.25, 0.42, 0.18);
+uniform vec3 shrubs_color : source_color = vec3(0.22, 0.30, 0.18);
 uniform float shrub_clump = 0.55;
 uniform float shrub_bump = 0.9;
 // Pavers in pedestrian plazas: dark gray concrete (a touch warm, so they stay
@@ -374,7 +374,7 @@ vec3 shrubs(vec2 p, float rise, vec3 face, vec3 color, inout vec3 normal) {
 	// A speckle of leaves catching the light.
 	c *= 1.0 + (hash(floor(p * 9.0)) - 0.5) * 0.3 * visible(0.11, pixel);
 	// Flowers in some stretches: dots of one color on the clumps.
-	float flowering = smoothstep(0.58, 0.68, value_noise(p / 9.0 + 21.0));
+	float flowering = 0.0;  // (winter)
 	if (flowering > 0.0) {
 		vec2 cell = floor(p * 4.0);
 		vec2 spot = fract(p * 4.0) - 0.5 - (vec2(hash(cell + 1.7), hash(cell + 5.1)) - 0.5) * 0.5;
@@ -416,8 +416,8 @@ vec3 ground_detail(int kind, vec2 p, float extra, vec2 footprint, vec3 face, vec
 // The trees' foliage tones (shaders/tree.gdshader's FOLIAGE and CONIFER, in
 // sRGB): mid, dark, light, conifer, red; and the share of a wood's crowns in
 // each (props.py's CANOPY_TONES, with conifers' patches).
-const vec3 WOODS_TONES[5] = vec3[](vec3(0.40, 0.47, 0.32), vec3(0.31, 0.40, 0.26), vec3(0.49, 0.56, 0.34),
-		vec3(0.24, 0.34, 0.29), vec3(0.38, 0.24, 0.26));
+const vec3 WOODS_TONES[5] = vec3[](vec3(0.47, 0.43, 0.40), vec3(0.40, 0.36, 0.34), vec3(0.54, 0.50, 0.46),
+		vec3(0.24, 0.32, 0.28), vec3(0.45, 0.39, 0.36));
 const float WOODS_SHARES[5] = float[](0.5, 0.28, 0.11, 0.08, 0.03);
 
 // Parks, yards and marshes under trees: shade up close, woods seen from
@@ -611,6 +611,69 @@ vec3 wall_surface(int kind, vec2 p, vec2 footprint, vec3 color) {
 	return color;
 }
 
+// Winter on ground that faces the sky: returns how much of it is snow (0..1);
+// darkens and wets what isn't (`wet`, 0..1: a mirror-like film), and gives
+// the snow's surface its shape in `normal` (world). p: world x/z.
+float winter_ground(int kind, vec2 p, vec2 footprint, inout vec3 color, inout vec3 normal, out float wet) {
+	float pixel = max(footprint.x, footprint.y);
+	float fine = visible(0.35, pixel);
+	wet = 0.0;
+	float snow = 0.0;
+	float relief = 0.0;
+	if (kind == PARK || kind == YARD || kind == MARSH || kind == SAND || kind == SHRUBS) {
+		// Lying deep, with tufts and leaves poking through here and there.
+		float thin = value_noise(p * 0.09 + 2.0) * 0.55 + value_noise(p * 1.7) * 0.3 + value_noise(p * 9.0) * 0.15 * fine;
+		snow = 1.0 - smoothstep(0.55, 0.70, thin * (1.35 - 0.55 * snow_cover)) * (kind == SHRUBS ? 1.0 : 0.65);
+		snow *= smoothstep(0.05, 0.5, snow_cover);
+		relief = 1.0;
+	} else if (kind == ROAD || kind == COBBLES) {
+		snow = road_snow(p) * snow_cover * (kind == COBBLES ? 0.9 : 0.8);
+		// Meltwater: dark and shiny in the low spots, dried white with salt between.
+		float damp = smoothstep(0.34, 0.62, value_noise(p * 0.13 + 8.0) * 0.6 + value_noise(p * 0.9 + 2.0) * 0.4);
+		wet = damp * smoothstep(0.0, 0.4, snow_cover);
+		float salt = (1.0 - damp) * (0.55 + 0.45 * value_noise(p * vec2(1.3, 1.9))) * snow_cover;
+		color = mix(color * mix(1.0, 0.55, wet), vec3(0.24, 0.24, 0.245), salt * 0.55);
+		relief = 0.35;
+	} else if (kind == PAVEMENT || kind == PAVERS || kind == WALKWAY || kind == CONCRETE) {
+		// Shovelled and salted: concrete, dark where wet, with trodden snow
+		// left in patches and along the joints.
+		float left = value_noise(p * 0.21 + 21.0) * 0.45 + value_noise(p * 0.95 + 4.0) * 0.35 + value_noise(p * 4.3) * 0.2;
+		float open = value_noise(p * 0.017 + 6.0);  // some fronts are shovelled better
+		snow = smoothstep(0.50, 0.64, left + (open - 0.5) * 0.35) * smoothstep(0.1, 0.8, snow_cover) * 0.9;
+		wet = smoothstep(0.42, 0.62, value_noise(p * 0.45 + 13.0) * 0.6 + left * 0.4) * 0.75 * smoothstep(0.0, 0.5, snow_cover);
+		float salt = (1.0 - wet) * value_noise(p * 2.1 + 9.0) * snow_cover;
+		color = mix(color * mix(1.0, 0.6, wet), vec3(0.42, 0.42, 0.42), salt * 0.3);
+		relief = 0.5;
+	} else {
+		return 0.0;
+	}
+	// Fresh snow on top of everything while it's falling hard.
+	snow = max(snow, smoothstep(0.55, 1.0, snowfall) * 0.85 * (0.7 + 0.3 * value_noise(p * 1.1)));
+	wet *= 1.0 - snow;
+	if (snow > 0.01) {
+		// Trodden and driven-on snow is gray; parks stay clean but for paths of feet.
+		vec3 clean = snow_color(vec3(p.x, 0.0, p.y));
+		bool street = kind == ROAD || kind == COBBLES;
+		float dirt = street ? 0.65 : (relief < 1.0 ? 0.3 : 0.04);
+		dirt *= 0.6 + 0.8 * value_noise(p * 1.3 + 30.0);
+		clean = mix(clean, vec3(0.30, 0.285, 0.27), clamp(dirt, 0.0, 1.0));
+		// Glints off single crystals.
+		float crystals = step(0.9965, hash(floor(p * 160.0))) * visible(0.02, pixel) * (1.0 - night);
+		color = mix(color, clean + crystals * 0.5, snow);
+		// Drifts and footfalls, from the slope of the noise that shapes them.
+		float d = 0.05;
+		vec2 slope = vec2(0.0);
+		float drifts = visible(1.6, pixel);
+		slope += (vec2(value_noise((p + vec2(0.3, 0.0)) * 0.5), value_noise((p + vec2(0.0, 0.3)) * 0.5)) - value_noise(p * 0.5)) * 1.3 * drifts;
+		if (fine > 0.0) {
+			float feet = value_noise(p * 3.6);
+			slope += (vec2(value_noise((p + vec2(d, 0.0)) * 3.6), value_noise((p + vec2(0.0, d)) * 3.6)) - feet) * 2.4 * fine;
+		}
+		normal = normalize(normal - vec3(slope.x, 0.0, slope.y) * (snow * max(relief, 0.4)));
+	}
+	return snow;
+}
+
 void vertex() {
 	aerial_uv = aerial_uv_of(VERTEX);
 }
@@ -657,6 +720,28 @@ void fragment() {
 		color = wall_surface(kind, UV, footprint, color);
 	}
 
+	// Winter. (Woods seen from afar are bare trees over snow already.)
+	float wet = 0.0;
+	float snow = 0.0;
+	vec3 winter_position = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz + world_offset;
+	if (snow_cover > 0.0) {
+		if (world_normal.y > 0.7 && (kind < STEEL || kind >= SHRUBS || kind == WALKWAY) && kind != CABLE && kind != STONE && kind != SEAWALL) {
+			vec3 bare = color;
+			vec3 snowy_normal = shading_normal;
+			snow = winter_ground(kind, winter_position.xz, max(fwidth(winter_position.xz), vec2(1e-4)), color, snowy_normal, wet);
+			if (kind == PARK || kind == YARD || kind == MARSH) {
+				float under_trees = smoothstep(0.1, 0.7, cover) * smoothstep(woods_distance.x, woods_distance.y, length(VERTEX));
+				color = mix(color, bare, under_trees * 0.75);
+			}
+			shading_normal = normalize(snowy_normal);
+			NORMAL = normalize((VIEW_MATRIX * vec4(shading_normal, 0.0)).xyz);
+		} else {
+			float exposure = kind == RAIL ? 0.75 - 0.6 * band(abs(UV.y), 0.66, 0.80, footprint.y) : 0.9;
+			snow = snow_amount(world_normal, winter_position, exposure);
+			color = mix(color, snow_color(winter_position), snow);
+		}
+	}
+
 	if (kind == PARK) {
 		float detail = clamp(dot(photo, vec3(0.2126, 0.7152, 0.0722)) / 0.08, 0.25, 1.2);
 		photo = mix(photo, park_color * detail, park_greening);
@@ -669,8 +754,12 @@ void fragment() {
 	// (tools/citygen/shade.py), else 0.
 	float unseen_sky = (UV2.x - float(kind)) * 40.0;
 	float occlusion = unseen_sky > 0.5 ? mix(sky_light.x, sky_light.y, (unseen_sky - 1.0) / 15.0) : 1.0;
-	EMISSION = ALBEDO * toon_ambient(shading_normal, occlusion);
-	toon_glint = kind == CABLE ? 0.3 : (kind == STEEL ? 0.12 : 0.0);
+	TOON_AMBIENT(shading_normal, occlusion);
+	EMISSION = vec3(0.0);
+	toon_glint = (kind == CABLE ? 0.3 : (kind == STEEL ? 0.12 : 0.0)) * (1.0 - snow);
+	// Meltwater mirrors the street (screen-space reflections).
+	ROUGHNESS = mix(0.95, 0.12, wet);
+	SPECULAR = mix(0.0, 0.5, wet);
 
 	if (city_lights > 0.0) {
 		float distance_to_camera = length(VERTEX);

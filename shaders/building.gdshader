@@ -61,11 +61,13 @@
 // called from one place, wall_texture() from few, the painters passing along
 // what they need. See "Shader compile time" in docs/ROADMAP.md.
 shader_type spatial;
-render_mode ambient_light_disabled;
+render_mode cull_back;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
 #include "res://shaders/aerial.gdshaderinc"
+
+const vec3 SNOW_WHITE = vec3(0.80, 0.84, 0.90);
 
 // Building types (UV2.x % 64), in the order facades.py numbers them.
 const int HOUSE = 0;
@@ -1181,6 +1183,7 @@ vec2 fire_escape(vec2 p, vec2 footprint, float floor_height, float bay, float si
 // window at night.
 Surface facade(Facade f, vec3 wall, vec2 p, vec2 footprint, int archetype, int flags, float floor_height, float seed,
 		float below_top, out WindowLight lights) {
+	float sill_snow = 0.0;
 	bool landmark = (flags & LANDMARK) != 0;
 	bool front = (flags & FRONT) != 0 || merged_blocks;
 	bool street = (flags & FRONT) != 0 && !merged_blocks;
@@ -1291,6 +1294,14 @@ Surface facade(Facade f, vec3 wall, vec2 p, vec2 footprint, int archetype, int f
 			float sill_stone = centered_stripes(q.x - 0.5, (width + 0.16) / f.bay, fq.x)
 					* stripes(q.y - (sill - 0.1) / floor_height, 0.1 / floor_height, fq.y);
 			color = mix(color, f.trim, (lintel + sill_stone) * present);
+		}
+		if (snow_cover > 0.0 && f.windows != RIBBON) {
+			// Snow on the window sill, deeper toward one side (most windows).
+			float lying = mix(0.75, step(w3, 0.85), detail) * snow_cover;
+			float deep = 0.05 + 0.07 * lying * mix(0.6, 1.0, smoothstep(-0.5 * width, 0.5 * width, bx * (w1 > 0.5 ? 1.0 : -1.0)));
+			float ledge = centered_stripes(q.x - 0.5, (width + (f.lintels ? 0.16 : 0.0)) / f.bay, fq.x)
+					* stripes(q.y - sill / floor_height, deep / floor_height, fq.y);
+			sill_snow = ledge * present * lying * upper;
 		}
 		if (f.piers) {
 			// Spandrels between stacked windows, piers between the stacks.
@@ -1404,6 +1415,10 @@ Surface facade(Facade f, vec3 wall, vec2 p, vec2 footprint, int archetype, int f
 		glow *= 1.0 - ground;
 		s.emission = ground_emission * ground;
 	}
+
+	color = mix(color, SNOW_WHITE, sill_snow);
+	glass *= 1.0 - sill_snow;
+	glow *= 1.0 - sill_snow;
 
 	// Fire escapes on old walk-ups' street fronts.
 	if (street && (flags & FIRE_ESCAPES) != 0) {
@@ -2989,6 +3004,28 @@ void fragment() {
 				* lights.amount;
 	}
 
+	// Snow on roofs, parapets' tops, cornices and steps, and blown against the
+	// feet of the walls; roofs melt bare in patches round vents and over leaks.
+	vec3 world_position = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz + world_offset;
+	bool roof_part = (flags & ROOF) != 0;
+	float exposure = 1.0;
+	if (roof_part && (flags & SIGNS) == 0) {
+		exposure = mix(1.0, 0.25, smoothstep(0.72, 0.84, value_noise(world_position.xz * 0.23 + seed * 31.0)));
+	}
+	bool steps = roof_part && flags >= FRONT_PART;
+	if (steps) {
+		exposure = mix(0.25, 1.0, smoothstep(0.35, 0.7, value_noise(world_position.xz * 1.3)));  // shovelled
+	}
+	float snow = snow_amount(world_normal, world_position, exposure);
+	if (!roof_part && !landmark) {
+		float capped = (flags & (PARAPET | PARAPET_INSIDE)) != 0 ? band(below_top, -1.0, 0.09, footprint.y) : 0.0;
+		float drift = band(UV.y, -2.0, 0.10 + 0.28 * value_noise(UV * vec2(0.6, 0.0) + seed * 9.0) - 0.12, footprint.y);
+		snow = max(snow, max(capped, drift * 0.8) * smoothstep(0.1, 0.7, snow_cover));
+	}
+	s.albedo = mix(s.albedo, snow_color(world_position), snow);
+	s.glass *= 1.0 - snow;
+	s.emission *= 1.0 - snow;
+
 	// Glass reflects the sky, more at grazing angles.
 	float n_dot_v = clamp(dot(world_normal, world_view), 0.0, 1.0);
 	float fresnel = mix(0.3, 1.0, pow(1.0 - n_dot_v, 3.0));
@@ -2996,7 +3033,8 @@ void fragment() {
 	vec3 reflection = sky_reflection(reflect(-world_view, world_normal)) * mirror;
 
 	ALBEDO = toon_night_albedo(s.albedo * (1.0 - 0.6 * mirror));
-	EMISSION = ALBEDO * toon_ambient(world_normal, occlusion) + s.emission + reflection;
+	TOON_AMBIENT(world_normal, occlusion);
+	EMISSION = s.emission + reflection;
 	toon_glint = s.glass;
 
 	// Street lights reach landmarks' walls whose UV.y is the height above ground.

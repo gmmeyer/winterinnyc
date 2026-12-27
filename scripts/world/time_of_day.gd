@@ -32,7 +32,9 @@ extends Node
 ## ?sun_dir=az,el (LightingOverrides) the sun keeps that direction while up.
 
 ## Where the clock starts without ?time: the scene's afternoon.
-const DEFAULT_CLOCK := 15.5
+const DEFAULT_CLOCK := 14.75
+## The day of the year without ?date: a week into January.
+const WINTER_DATE := "01-07"
 ## What T steps through, in the order they come: dawn, day, dusk, night.
 const PRESETS: Array[float] = [6.75, 15.5, 19.15, 22.5]
 
@@ -244,6 +246,10 @@ var city_lights := 0.0
 ## The weather (?weather): "clear" or "overcast", and how overcast (0..1).
 var weather := "clear"
 var overcast := 0.0
+## Falling snow in the air, as extra fog density (Winter).
+var _haze := 0.0
+## Materials' values under a clear sky: [material, uniform] -> value.
+var _clear_values := {}
 ## The sun's arc (see DECLINATION; ?date changes it).
 var declination := DECLINATION
 var solar_noon := SOLAR_NOON
@@ -285,7 +291,7 @@ func _ready() -> void:
 	var time := LaunchOptions.get_string("time")
 	if not time.is_empty():
 		clock = parse_clock(time)
-	var date := LaunchOptions.get_string("date")
+	var date := LaunchOptions.get_string("date", WINTER_DATE)
 	if not date.is_empty():
 		_set_date(date)
 	day_length = maxf(LaunchOptions.get_string("daylength", "0").to_float(), 0.0)
@@ -294,7 +300,7 @@ func _ready() -> void:
 			if _material_value(material, key) != null:
 				material.set_shader_parameter(key, DUSK_MATERIALS[key])
 	if LaunchOptions.get_string("weather") == "overcast":
-		_set_overcast()
+		set_weather(1.0)
 	_apply()
 	if not LaunchOptions.has("fog"):
 		_keep_fog.call_deferred()
@@ -475,7 +481,7 @@ func _apply() -> void:
 	var env := world_environment.environment
 	env.fog_light_color = look.fog_color
 	if _fog > 0.0:
-		env.fog_density = _fog * look.fog
+		env.fog_density = _fog * look.fog + _haze
 	env.ambient_light_color = look.ambient_color
 	env.ambient_light_energy = look.ambient_energy
 	env.tonemap_exposure = look.exposure
@@ -524,21 +530,27 @@ static func _blend(a: Dictionary, b: Dictionary, t: float) -> Dictionary:
 	return out
 
 
-## Turns the day overcast (see OVERCAST...): the sky's deck of cloud, faint
-## shadows, the materials' gray ambient (and thicker fog: OVERCAST_FOG).
-func _set_overcast() -> void:
-	weather = "overcast"
-	overcast = 1.0
+## Sets how overcast it is (0..1) and how much thicker falling snow makes the
+## air (fog density): the sky's deck of cloud, faint shadows, the materials'
+## gray ambient, thicker fog (OVERCAST_FOG).
+func set_weather(amount: float, haze := 0.0) -> void:
+	overcast = clampf(amount, 0.0, 1.0)
+	weather = "overcast" if overcast > 0.5 else "clear"
+	_haze = haze
 	if _sky:
 		_sky.set_shader_parameter("overcast", overcast)
 	sun.shadow_opacity = lerpf(1.0, OVERCAST_SHADOW_OPACITY, overcast)
 	for material in _city_materials():
 		for key: String in OVERCAST_MATERIALS:
-			var value: Variant = _material_value(material, key)
+			var id := [material, key]
+			if not _clear_values.has(id):
+				_clear_values[id] = _material_value(material, key)
+			var value: Variant = _clear_values[id]
 			if value == null:
 				continue
 			var target: Variant = OVERCAST_MATERIALS[key]
 			material.set_shader_parameter(key, lerp(value, target if target is Color else value * target, overcast))
+	_apply()
 
 
 ## Takes the fog Quality's preset has set (after every node's _ready) as the

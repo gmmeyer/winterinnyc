@@ -12,6 +12,7 @@ shader_type spatial;
 global uniform float night;
 global uniform float dusk;
 global uniform float city_lights;
+global uniform float snow_cover;
 
 uniform vec3 deep_color : source_color = vec3(0.04, 0.10, 0.13);
 uniform vec3 sky_tint : source_color = vec3(0.34, 0.40, 0.46);
@@ -87,6 +88,42 @@ void fragment() {
 	}
 	ROUGHNESS = 0.2;
 	SPECULAR = 0.5;
+	// Drifting ice: broken plates riding the tide in the rivers, in long belts.
+	if (snow_cover > 0.0) {
+		vec2 q = world_xz + vec2(0.35, 0.8) * TIME * 0.12;
+		float belts = value_noise(q * 0.0045 + 3.0) * 0.65 + value_noise(q * 0.021) * 0.35;
+		float amount = smoothstep(0.52, 0.70, belts) * smoothstep(0.3, 0.9, snow_cover);
+		if (amount > 0.0) {
+			// Plates: cells of a jittered grid with dark leads between them.
+			vec2 cell_at = q / 5.5;
+			vec2 home = floor(cell_at);
+			float first = 9.0;
+			float second = 9.0;
+			float pick = 0.0;
+			for (int j = -1; j <= 1; j++) {
+				for (int i = -1; i <= 1; i++) {
+					vec2 cell = home + vec2(float(i), float(j));
+					vec2 center = cell + 0.5 + (vec2(hash(cell), hash(cell + 7.7)) - 0.5) * 0.9;
+					float r = length(cell_at - center);
+					if (r < first) {
+						second = first;
+						first = r;
+						pick = hash(cell + 31.0);
+					} else if (r < second) {
+						second = r;
+					}
+				}
+			}
+			float pixels = pixel_size / 5.5;
+			float lead = mix(0.06, 0.4, 1.0 - amount);
+			float plate = smoothstep(lead - pixels, lead + 0.05 + pixels, second - first) * step(pick, amount * 1.1);
+			plate = mix(amount * 0.55, plate, 1.0 - smoothstep(0.25, 0.7, pixels));
+			ALBEDO = mix(ALBEDO, vec3(0.62, 0.68, 0.74) * mix(0.75, 1.1, hash(home + 3.0) * 0.4 + 0.6 * pick), plate);
+			EMISSION *= 1.0 - plate;
+			ROUGHNESS = mix(ROUGHNESS, 0.85, plate);
+			NORMAL = normalize(mix(NORMAL, (VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz, plate));
+		}
+	}
 
 	// The same exponential fog the environment applies, plus the fade-out.
 	float distance = length(VERTEX);

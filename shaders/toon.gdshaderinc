@@ -19,8 +19,8 @@
 
 // Ambient light from the sky (faces pointing up) and bounced off the ground
 // (faces pointing down); walls get the mix, a cool gray as in photos.
-uniform vec3 ambient_sky : source_color = vec3(0.66, 0.72, 0.86);
-uniform vec3 ambient_ground : source_color = vec3(0.78, 0.76, 0.73);
+uniform vec3 ambient_sky : source_color = vec3(0.64, 0.72, 0.88);
+uniform vec3 ambient_ground : source_color = vec3(0.80, 0.81, 0.84);
 uniform float ambient_energy = 0.75;
 // Extra fill on walls (up to this much more at vertical), standing in for
 // the light that sunlit streets and facades bounce into the shade.
@@ -45,9 +45,9 @@ uniform float night_desaturation : hint_range(0.0, 1.0) = 0.45;
 uniform float toon_softness : hint_range(0.0, 1.0) = 0.1;
 // How much plain Lambert falloff is kept on the sunlit side, so lit faces at
 // different angles still differ (0 = every lit face the same).
-uniform float toon_lambert : hint_range(0.0, 1.0) = 0.4;
+uniform float toon_lambert : hint_range(0.0, 1.0) = 0.8;
 // The shadow map's soft edge is squeezed into this range to crisp it up.
-uniform vec2 shadow_edge = vec2(0.2, 0.8);
+uniform vec2 shadow_edge = vec2(0.0, 1.0);
 // Sun glints on glass: strength and tightness.
 uniform float glint_strength = 3.0;
 uniform float glint_power = 400.0;
@@ -72,6 +72,13 @@ vec3 toon_ambient(vec3 world_normal, float occlusion) {
 	}
 	return ambient;
 }
+
+// Hands the ambient light to the renderer (so ambient occlusion, SSIL and
+// screen-space effects act on it) instead of adding it as emission. The
+// shader must not have render_mode ambient_light_disabled.
+#define TOON_AMBIENT(world_normal, occlusion) \
+	IRRADIANCE = vec4(toon_ambient(world_normal, occlusion), 1.0); \
+	SPECULAR = 0.0
 
 void light() {
 	float n_dot_l = dot(NORMAL, LIGHT);

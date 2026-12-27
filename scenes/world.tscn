@@ -12,17 +12,14 @@
 [ext_resource type="PackedScene" path="res://scenes/hero/hero.tscn" id="10_hero"]
 [ext_resource type="Script" path="res://scripts/camera/third_person_camera.gd" id="11_hero_camera"]
 [ext_resource type="Script" path="res://scripts/hero/player_input.gd" id="12_player_input"]
-[ext_resource type="Script" path="res://scripts/combat/combat_effects.gd" id="13_effects"]
 [ext_resource type="Script" path="res://scripts/npc/crowd_manager.gd" id="14_crowd"]
-[ext_resource type="Script" path="res://scripts/npc/encounter_director.gd" id="15_encounters"]
 [ext_resource type="Script" path="res://scripts/ui/game_hud.gd" id="16_game_hud"]
-[ext_resource type="Script" path="res://scripts/net/player_sync.gd" id="17_player_sync"]
-[ext_resource type="Script" path="res://scripts/ui/coop_panel.gd" id="18_coop_panel"]
 [ext_resource type="Shader" path="res://shaders/sky.gdshader" id="19_sky"]
 [ext_resource type="Shader" path="res://shaders/tree.gdshader" id="20_tree"]
 [ext_resource type="Shader" path="res://shaders/water_tower.gdshader" id="21_water_tower"]
 [ext_resource type="Shader" path="res://shaders/markings.gdshader" id="22_markings"]
 [ext_resource type="Script" path="res://scripts/world/time_of_day.gd" id="23_time_of_day"]
+[ext_resource type="Script" path="res://scripts/world/winter.gd" id="60_winter"]
 [ext_resource type="Shader" path="res://shaders/street_light.gdshader" id="24_street_light"]
 [ext_resource type="Shader" path="res://shaders/street_light_glow.gdshader" id="25_street_light_glow"]
 [ext_resource type="Shader" path="res://shaders/street_light_pool.gdshader" id="26_street_light_pool"]
@@ -52,7 +49,18 @@ fog_sun_scatter = 0.1
 fog_density = 0.0001
 fog_sky_affect = 0.0
 adjustment_enabled = true
-adjustment_saturation = 1.1
+adjustment_saturation = 1.05
+ssao_enabled = true
+ssao_radius = 2.2
+ssao_intensity = 2.4
+ssr_enabled = true
+ssr_max_steps = 96
+ssr_fade_in = 0.1
+ssr_fade_out = 2.0
+glow_enabled = true
+glow_intensity = 0.5
+glow_bloom = 0.03
+glow_hdr_threshold = 1.0
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_building"]
 shader = ExtResource("5_building")
@@ -96,17 +104,14 @@ size = Vector2(80000, 80000)
 [sub_resource type="SphereShape3D" id="SphereShape3D_camera"]
 radius = 0.25
 
-[node name="World" type="Node3D" node_paths=PackedStringArray("hero", "hero_camera", "free_camera", "player_input", "city", "encounters", "players", "hud", "coop_panel", "time_of_day")]
+[node name="World" type="Node3D" node_paths=PackedStringArray("hero", "hero_camera", "free_camera", "player_input", "city", "hud", "time_of_day")]
 script = ExtResource("9_game")
 hero = NodePath("Hero")
 hero_camera = NodePath("HeroCamera")
 free_camera = NodePath("FreeCamera")
 player_input = NodePath("PlayerInput")
 city = NodePath("City")
-encounters = NodePath("Encounters")
-players = NodePath("Players")
 hud = NodePath("HUD")
-coop_panel = NodePath("HUD/CoopPanel")
 time_of_day = NodePath("TimeOfDay")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." node_paths=PackedStringArray("sun", "city")]
@@ -128,6 +133,10 @@ sun = NodePath("../Sun")
 world_environment = NodePath("../WorldEnvironment")
 city = NodePath("../City")
 ocean = NodePath("../Ocean")
+
+[node name="Winter" type="Node3D" parent="." node_paths=PackedStringArray("time_of_day")]
+script = ExtResource("60_winter")
+time_of_day = NodePath("../TimeOfDay")
 
 [node name="City" type="Node3D" parent="."]
 script = ExtResource("1_city")
@@ -151,9 +160,6 @@ script = ExtResource("3_ocean")
 
 [node name="Hero" parent="." instance=ExtResource("10_hero")]
 
-[node name="Effects" type="Node3D" parent="."]
-script = ExtResource("13_effects")
-
 [node name="Crowd" type="Node3D" parent="." node_paths=PackedStringArray("city", "hero")]
 script = ExtResource("14_crowd")
 city = NodePath("../City")
@@ -167,15 +173,6 @@ crowd = NodePath("../Crowd")
 [node name="Trains" type="Node3D" parent="." node_paths=PackedStringArray("city")]
 script = ExtResource("41_trains")
 city = NodePath("../City")
-
-[node name="Encounters" type="Node3D" parent="." node_paths=PackedStringArray("city", "hero")]
-script = ExtResource("15_encounters")
-city = NodePath("../City")
-hero = NodePath("../Hero")
-
-[node name="Players" type="Node" parent="." node_paths=PackedStringArray("hero")]
-script = ExtResource("17_player_sync")
-hero = NodePath("../Hero")
 
 [node name="Audio" type="Node" parent="." node_paths=PackedStringArray("time_of_day")]
 script = ExtResource("50_audio")
@@ -193,13 +190,13 @@ target = NodePath("../Hero")
 [node name="SpringArm" type="SpringArm3D" parent="HeroCamera"]
 collision_mask = 1
 shape = SubResource("SphereShape3D_camera")
-spring_length = 4.5
+spring_length = 2.9
 margin = 0.2
 
 [node name="Camera" type="Camera3D" parent="HeroCamera/SpringArm"]
 current = true
-fov = 70.0
-near = 0.3
+fov = 65.0
+near = 0.06
 far = 40000.0
 
 [node name="FreeCamera" type="Camera3D" parent="."]
@@ -212,7 +209,7 @@ script = ExtResource("2_camera")
 
 [node name="HUD" type="CanvasLayer" parent="."]
 
-[node name="GameHud" type="Control" parent="HUD" node_paths=PackedStringArray("hero", "encounters", "players", "city")]
+[node name="GameHud" type="Control" parent="HUD" node_paths=PackedStringArray("hero", "city")]
 layout_mode = 3
 anchors_preset = 15
 anchor_right = 1.0
@@ -222,8 +219,6 @@ grow_vertical = 2
 mouse_filter = 2
 script = ExtResource("16_game_hud")
 hero = NodePath("../../Hero")
-encounters = NodePath("../../Encounters")
-players = NodePath("../../Players")
 city = NodePath("../../City")
 
 [node name="DebugLabel" type="Label" parent="HUD" node_paths=PackedStringArray("city", "hero", "free_camera", "time_of_day")]
@@ -237,12 +232,3 @@ city = NodePath("../../City")
 hero = NodePath("../../Hero")
 free_camera = NodePath("../../FreeCamera")
 time_of_day = NodePath("../../TimeOfDay")
-
-[node name="CoopPanel" type="Control" parent="HUD"]
-layout_mode = 3
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-script = ExtResource("18_coop_panel")

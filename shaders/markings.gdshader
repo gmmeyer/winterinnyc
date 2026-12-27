@@ -20,7 +20,7 @@
 // Lighting is the shared toon model (toon.gdshaderinc), facing up like the road;
 // at night paint picks up the street lights like the road around it.
 shader_type spatial;
-render_mode cull_disabled, ambient_light_disabled;
+render_mode cull_disabled;
 
 #include "res://shaders/patterns.gdshaderinc"
 #include "res://shaders/toon.gdshaderinc"
@@ -34,7 +34,7 @@ uniform vec3 white_paint : source_color = vec3(0.89, 0.88, 0.83);
 uniform vec3 yellow_paint : source_color = vec3(0.96, 0.74, 0.22);
 // What shows between and around the paint where a pixel is only partly
 // painted: the ground shader's road color.
-uniform vec3 asphalt : source_color = vec3(0.27, 0.28, 0.31);
+uniform vec3 asphalt : source_color = vec3(0.21, 0.215, 0.23);
 // Paint fades out between these distances from the camera (m); past them its
 // tile stops drawing it (CityStreamer.MARKINGS_RANGE).
 uniform vec2 fade_distance = vec2(550.0, 700.0);
@@ -88,6 +88,13 @@ void fragment() {
 	float scuffs = smoothstep(0.6, 0.72, value_noise(p * 0.9 + 3.0) * 0.6 + value_noise(p * 4.5) * 0.4);
 	paint *= 1.0 - 0.6 * scuffs * visible(0.3, pixel);
 
+	// Winter: worn by plows and salt, and gone under slush and packed snow.
+	vec2 at = scene_xz + world_offset.xz;
+	paint *= mix(1.0, 0.62, snow_cover) * (1.0 - snow_cover * road_snow(at));
+	if (paint < 0.03) {
+		discard;
+	}
+
 	vec3 color = kind == YELLOW ? yellow_paint : white_paint;
 	color *= 0.95 + 0.07 * value_noise(p * 0.05);
 	ALBEDO = toon_night_albedo(mix(asphalt, color, paint));
@@ -95,7 +102,8 @@ void fragment() {
 	// (UV2.x past the kind, as ground.gdshader has it; tools/citygen/shade.py).
 	float unseen_sky = (UV2.x - float(kind)) * 40.0;
 	float occlusion = unseen_sky > 0.5 ? mix(sky_light.x, sky_light.y, (unseen_sky - 1.0) / 15.0) : 1.0;
-	EMISSION = ALBEDO * toon_ambient(vec3(0.0, 1.0, 0.0), occlusion);
+	TOON_AMBIENT(vec3(0.0, 1.0, 0.0), occlusion);
+	EMISSION = vec3(0.0);
 	toon_glint = 0.0;
 	if (city_lights > 0.0) {
 		float distance_to_camera = length(VERTEX);

@@ -52,4 +52,16 @@ vec3 snow_color(vec3 world_position) {
 	return vec3(0.80, 0.84, 0.90) * mix(0.93, 1.04, drift);
 }
 
+// How much packed snow and slush (0..1) is left on a plowed street here
+// (world x/z): thin streaks and patches, more on some blocks than others.
+// The ground and the paint on it share it.
+float road_snow(vec2 p) {
+	float block = winter_noise(p * 0.011 + 3.0);
+	// Streaks along Manhattan's grid (29 degrees east of north), both ways.
+	vec2 g = vec2(0.8746 * p.x + 0.4848 * p.y, -0.4848 * p.x + 0.8746 * p.y);
+	float streaks = max(winter_noise(g * vec2(1.1, 0.09)), winter_noise(g * vec2(0.09, 1.1) + 17.0));
+	float patches = winter_noise(p * 0.33 + 5.0) * 0.55 + winter_noise(p * 2.7) * 0.45;
+	return smoothstep(0.62, 0.82, streaks * 0.55 + patches * 0.45 + (block - 0.5) * 0.3);
+}
+
 #endif
