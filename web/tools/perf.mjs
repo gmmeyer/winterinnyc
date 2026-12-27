@@ -16,6 +16,8 @@ const VIEWS = {
   fifth: 'at=-127,14.2,1445,3.8,4&time=13.5&weather=clear',
   times: 'at=13,16.1,-67,159.5,10&time=19&weather=clear',
 }
+// VIEWS='tree=at=...&time=16.8 other=...' for views of your own.
+if (process.env.VIEWS) { for (const k in VIEWS) delete VIEWS[k]; for (const s of process.env.VIEWS.split(' ')) VIEWS[s.slice(0, s.indexOf('='))] = s.slice(s.indexOf('=') + 1) }
 let builds = process.argv.slice(2).map(s => [s.slice(0, s.indexOf('=')), s.slice(s.indexOf('=') + 1)]), server
 if (!builds.length) {
   const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
