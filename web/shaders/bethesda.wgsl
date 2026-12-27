@@ -8,8 +8,9 @@ fn trodden(q: vec2f) -> f32 {
   var t = 1.0 - smoothstep(1.4, 3.3, abs(r - 17.9));
   t = max(t, (1.0 - smoothstep(1.5, 3.4, side.x)) * step(15.0, abs(q.y)));
   t = max(t, (1.0 - smoothstep(0.7, 2.3, abs(q.y))) * step(15.0, side.x));
-  let a = vec2f(10.8, 14.2); let d = vec2f(17.6, 41.0) - a;
-  t = max(t, 1.0 - smoothstep(1.2, 2.9, length(side - a - d * sat(dot(side - a, d) / dot(d, d)))));
+  // (From the ring through the opening in the balustrade to the foot of the stairs.)
+  let a = vec2f(9.6, 14.0); let d = vec2f(8.8, 29.2) - a; let e = vec2f(17.8, 41.2) - vec2f(8.8, 29.2);
+  t = max(t, 1.0 - smoothstep(1.0, 2.7, min(length(side - a - d * sat(dot(side - a, d) / dot(d, d))), length(side - vec2f(8.8, 29.2) - e * sat(dot(side - vec2f(8.8, 29.2), e) / dot(e, e))))));
   t = max(t, (1.0 - smoothstep(1.3, 3.2, abs(q.y - 48.9))) * step(side.x, 12.3));
   t = max(t, (1.0 - smoothstep(1.3, 3.1, abs(q.y - 61.5))) * step(56.0, q.y));
   t = max(t, (1.0 - smoothstep(1.3, 3.1, abs(side.x - 17.6))) * step(38.0, q.y));
@@ -25,7 +26,7 @@ fn snow_depth(q: vec2f, t: f32) -> f32 {
 // The pool's: drifted, highest toward the monument and the north-west, hollowed by the wind.
 fn pool_depth(q: vec2f) -> f32 {
   let r = length(q);
-  return (0.10 + 0.13 * noise(q * 0.33 + 2.0) + 0.05 * noise(q * vec2f(0.9, 1.9)) + 0.10 * smoothstep(5.0, 2.0, r) + 0.07 * smoothstep(11.0, 14.2, r)) * smoothstep(0.05, 0.6, F.weather.x);
+  return (0.05 + 0.24 * noise(q * 0.36 + 2.0) + 0.09 * noise(q * vec2f(0.9, 1.9)) + 0.10 * smoothstep(5.0, 2.0, r) + 0.07 * smoothstep(11.0, 14.2, r)) * smoothstep(0.05, 0.6, F.weather.x);
 }
 fn deform(i: VIn, inst: Inst, time: f32, before: bool) -> Local {
   var l = Local(i.p, i.n.xyz);
@@ -55,14 +56,19 @@ fn herringbone(m: vec2f) -> vec2f {
   else if (k == 3) { e = min(g, f.y); } else { e = min(g, 1.0 - f.y); id.y -= 1.0; }
   return vec2f(e * 0.1, hash(id));
 }
-// Leaves and tendrils in low relief (0..1): scrolls turning in and out of each other, with buds in them.
+// Leaves, buds and tendrils in relief (0..1), as thick as they grow: two sizes of leaves over a winding stem.
+fn leaves(p: vec2f, seed: f32) -> f32 {
+  let id = floor(p); let r = vec3f(hash(id + seed), hash(id + seed + 17.0), hash(id + seed + 43.0));
+  let q = p - id - 0.5 - (r.xy - 0.5) * 0.30; let a = r.z * 6.2832; let l = vec2f(dot(q, vec2f(cos(a), sin(a))), dot(q, vec2f(-sin(a), cos(a))));
+  let along = sat((l.x + 0.44) / 0.88); let wide = 0.30 * sin(PI * pow(along, 0.75)) * (0.86 + 0.14 * cos(l.x * 44.0));
+  let body = sat(1.0 - abs(l.y) / max(wide, 0.02)); let vein = smoothstep(0.0, 0.05, abs(l.y)) * (0.80 + 0.20 * cos((l.x - abs(l.y)) * 38.0));
+  return sqrt(body) * (0.55 + 0.45 * vein) * step(0.12, r.x);
+}
 fn foliage(p: vec2f) -> f32 {
-  let g = p * 2.3; let id = floor(g); let q = g - id - 0.5; let turn = select(-1.0, 1.0, modulo(id.x + id.y, 2.0) > 0.5);
-  let r = length(q) + 1e-4; let a = atan2(q.y, q.x) * turn;
-  let vine = smoothstep(0.35, 0.9, cos(a - 8.5 * r + 1.0)) * smoothstep(0.62, 0.42, r);
-  let leaf = smoothstep(0.30, 0.0, abs(r - 0.30 - 0.12 * cos(5.0 * a + 2.0))) * (0.55 + 0.45 * cos(17.0 * a + 26.0 * r));
-  let bud = smoothstep(0.13, 0.05, r) * (0.75 + 0.25 * cos(6.0 * a));
-  return sat(max(max(vine, leaf * 0.72), bud));
+  let bend = 0.10 * sin(p.y * 9.0) + 0.05 * sin(p.y * 21.0 + 1.0);
+  let stem = smoothstep(0.024, 0.008, abs(fract((p.x + bend) * 2.1) - 0.5) / 2.1) * 0.7;
+  let small = leaves(p * 11.0 + 3.7, 5.0) * 0.62;
+  return max(max(leaves(p * 5.6, 0.0), small), stem);
 }
 fn ring(r: f32, at: f32, wide: f32, fp: f32) -> f32 { return band(r, at - 0.5 * wide, at + 0.5 * wide, fp); }
 
@@ -77,7 +83,7 @@ fn surface(v: V) -> Surface {
   if (abs(ln.y) < 0.6) { st = vec2f(select(p.x, p.z, abs(ln.x) > abs(ln.z)), p.y); }
   st.x += v.inst.y;
   let stone = scan(M_STONE, st);
-  let white = scan(M_SNOW_CLUMPS, v.world.xz + vec2f(0.0, v.world.y * 0.7));
+  let white = scan(M_SNOW_CLUMPS, select(v.world.xz, st, abs(ln.y) < 0.6));
   var c = srgb(v.color.rgb); var open = v.color.a; var rough = 0.86; var metal = 0.0; var glow = vec3f(0); var h = 0.0; var kind = K_PLAIN;
   var snow = snow_amount(face, v.world, v.data.y);   // lying on it
   var packed = 0.0;                                   // how grey and trodden that is
@@ -93,7 +99,7 @@ fn surface(v: V) -> Surface {
       c = mix(c, c * vec3f(0.40, 0.37, 0.34), smoothstep(0.44, 0.86, old) * 0.80);
       let damp = smoothstep(0.55, 0.0, p.y + 0.8 * old) * step(p.y, 2.0);
       c = mix(c, c * vec3f(0.62, 0.72, 0.48), damp * 0.55 * open);
-      h = stone.height * 0.004 - blocks.x * 0.006 * wall; c *= 1.0 - blocks.x * 0.45 * wall;
+      h = stone.height * 0.004 - blocks.x * 0.006 * wall; c *= 1.0 - blocks.x * 0.30 * wall;
       if (tag == 3u) {
         var f = foliage(st + select(vec2f(0), vec2f(0.0, p.x), own == 5.0));
         if (own == 4.0) {
@@ -103,7 +109,7 @@ fn surface(v: V) -> Surface {
           f = inside * (0.35 + 0.65 * max(smoothstep(-0.2, 0.9, cos(a * 26.0 - q.y * 34.0)), smoothstep(0.08, 0.02, a) * 0.9));
           f = max(f, smoothstep(0.05, 0.02, abs(q.y - 0.05 - 0.10 * a)) * step(a, 0.42));
         }
-        let near = visible(0.035, fp); let edge = select(1.0, 0.75, own == 1.0);
+        let near = visible(0.02, fp); let edge = select(1.0, 0.75, own == 1.0);
         h += f * 0.034 * near * edge; c *= mix(1.0, mix(0.42, 1.18, f), mix(0.55, 1.0, near)); open *= mix(0.80, 1.0, f);
         snow = max(snow, 0.55 * smoothstep(0.55, 0.9, f) * smoothstep(0.1, 0.6, ln.y + 0.25) * cover * v.data.y);
       }
@@ -158,9 +164,9 @@ fn surface(v: V) -> Surface {
         let g = q * vec2f(2.6, 2.6); let id = floor(g); let s = vec3f(hash(id), hash(id + 31.0), hash(id + 77.0)); let ang = s.x * 6.2832; let f = (g - id - 0.5 - (s.yz - 0.5) * 0.36) / 2.6;
         let foot = vec2f(dot(f, vec2f(cos(ang), sin(ang))), dot(f, vec2f(-sin(ang), cos(ang))));
         let many = smoothstep(0.02, 0.5, t + (noise(q * 0.5 + 60.0) - 0.42) * 0.9);
-        let dent = smoothstep(1.15, 0.75, length(foot / vec2f(0.145, 0.055))) * step(s.y, many) * (1.0 - 0.8 * falling);
+        let dent = smoothstep(1.35, 0.45, length(foot / vec2f(0.150, 0.062))) * step(s.y, many) * (1.0 - 0.8 * falling);
         let lie = snow_depth(q, t);
-        h = mix(h, (left * 0.016 + white.height * 0.012) * (1.0 - deep) + lie * 0.0 - dent * 0.030 * deep + white.height * 0.022 * deep + 0.02 * noise(q * 5.0) * deep, snow * visible(0.03, fp));
+        h = mix(h, (left * 0.016 + white.height * 0.012) * (1.0 - deep) + lie * 0.0 - dent * 0.034 * deep + white.height * 0.013 * deep + 0.02 * noise(q * 5.0) * deep, snow * visible(0.03, fp));
         open *= 1.0 - 0.45 * dent * deep * snow;
       } else {
         // In the hall: worn, a little wet from boots, wetter by the arches.
@@ -209,7 +215,7 @@ fn surface(v: V) -> Surface {
       c = mix(c, srgb(vec3f(0.80, 0.72, 0.56)), ring(e, 0.045, 0.05, fp) + ring(e, 0.255, 0.03, fp));
       c *= 0.80 + 0.28 * noise(q * 1.4 + own * 7.0); rough = 0.7; snow = 0.0;
     }
-    case 8u: { snow = 1.0; h = (white.height * 0.016 + 0.010 * noise(st * 9.0)) * visible(0.02, fp); }
+    case 8u: { snow = 1.0; h = (white.height * 0.010 + 0.010 * noise(st * 9.0)) * visible(0.02, fp); }
     case 9u: { c = vec3f(0.62, 0.72, 0.78) * (0.8 + 0.4 * noise(vec2f(p.y * 60.0, v.seed))); rough = 0.10; kind = K_GLASS; snow = 0.0; glow = ice_light(face, v.rel) ; }
     case 10u: { c *= 0.85 + 0.3 * noise(st * 6.0); rough = 0.42; metal = 0.4; }
     case 11u: {
@@ -226,7 +232,7 @@ fn surface(v: V) -> Surface {
       let spots = noise(q * 1.9 + 6.0) * 0.5 + noise(q * 6.0) * 0.3 + noise(q * 17.0) * 0.2;
       let left = smoothstep(0.50, 0.62, spots + 0.42 * (v.uv.y - 0.45) + 0.55 * (1.0 - t));
       let blown = smoothstep(0.56, 0.72, spots + 0.30 * (1.0 - v.uv.y) - 0.18 + 0.16 * (1.0 - t));
-      snow = mix(blown * 0.8, left, top) * cover; packed = t * 0.6;
+      snow = mix(blown * 0.35, left, top) * cover; packed = t * 0.6;
       let wet = 0.5 * cover; c *= 1.0 - 0.42 * wet; rough = mix(0.85, 0.42, wet);
       h = (left * 0.018 + white.height * 0.012) * top * visible(0.03, fp); open *= mix(0.62 + 0.38 * v.uv.y, 1.0, top);
       c *= mix(1.0, 1.22, top * smoothstep(0.14, 0.02, v.uv.y));
@@ -240,12 +246,17 @@ fn surface(v: V) -> Surface {
       let run = noise(vec2f(p.x * 7.0 + p.z * 5.0, p.y * 1.1)) * 0.6 + noise(vec2f(p.x * 19.0 - p.z * 13.0, p.y * 3.0)) * 0.4;
       let cloud = noise(p.xy * 3.1 + p.z * 2.0) * 0.6 + noise(p.zy * 8.0 + p.x * 5.0) * 0.4;
       let green = smoothstep(0.38, 0.95, sky * 0.55 + run * 0.45 + cloud * 0.35 - 0.12 + 0.22 * max(face.y, 0.0));
-      c = mix(srgb(vec3f(0.155, 0.148, 0.120)), srgb(vec3f(0.27, 0.345, 0.295)), green * 0.80);
-      c = mix(c, srgb(vec3f(0.42, 0.52, 0.455)), smoothstep(0.62, 0.92, run) * green * 0.45);
+      c = mix(srgb(vec3f(0.155, 0.148, 0.120)), srgb(vec3f(0.265, 0.315, 0.280)), green * 0.80);
+      c = mix(c, srgb(vec3f(0.42, 0.495, 0.445)), smoothstep(0.62, 0.92, run) * green * 0.45);
       c *= 0.72 + 0.42 * sky; rough = mix(0.36, 0.62, green); metal = mix(0.75, 0.15, green);
       if (own == 0.0) {
         snow = smoothstep(0.30, 0.62, v.data.y + (noise(p.xz * 13.0 + p.y * 9.0) - 0.5) * 0.45 + (noise(p.xz * 41.0 + p.y * 30.0) - 0.5) * 0.18) * cover;
-        h = 0.0012 * noise(vec2f(p.x * 60.0 + p.z * 50.0, p.y * 60.0)) * visible(0.02, fp) + 0.012 * snow * visible(0.02, fp);
+        // Finer folds in the angel's dress than her mesh has, falling from the belt and blown back.
+        let dress = smoothstep(5.72, 5.95, p.y) * smoothstep(6.95, 6.75, p.y) * smoothstep(0.10, 0.16, length(p.xz));
+        let round = atan2(p.x, p.z + 0.1); let swing = round * 4.6 + 2.2 * (6.9 - p.y) * p.x + 0.55 * noise(vec2f(round * 1.6, p.y * 0.9));
+        let fold = 0.5 - 0.32 * abs(sin(swing * PI)) - 0.13 * abs(sin(swing * 2.0 * PI + 0.8));
+        c *= mix(1.0, 0.72 + 0.9 * fold, dress * visible(0.05, fp));
+        h = 0.040 * fold * dress * visible(0.03, fp) + 0.0012 * noise(vec2f(p.x * 60.0 + p.z * 50.0, p.y * 60.0)) * visible(0.02, fp) + 0.012 * snow * visible(0.02, fp); h *= 1.0 - 0.7 * snow;
       } else {
         let a = atan2(p.z, p.x);
         if (own == 1.0) { let f = abs(cos(a * 28.0)); h = 0.022 * sqrt(f) * smoothstep(0.4, 0.9, length(p.xz)); c *= 0.55 + 0.6 * f; }

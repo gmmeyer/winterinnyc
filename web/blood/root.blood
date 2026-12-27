@@ -223,6 +223,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     g.me.draw(mut g.renderer, g.world, mut g.people, light.night, dt)
     g.quests.album.draw(g.renderer, mut g.me, dt)
     g.quests.draw(mut g.renderer, g.world, mut g.people, g.me, mut g.places, light.night, dt)
+    if !inside { g.bethesda.people(g.renderer, g.world, mut g.people, g.me, dt) }
     if inside { g.people.only_cast(mut g.renderer) } else { g.streets(cam, light, dt) }
     g.renderer.draw(g.world, cam, g.hour, light, weather, dt)
     if inside { g.sounds.shut_out() } else { g.hear(cam, dt) }

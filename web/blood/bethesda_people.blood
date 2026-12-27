@@ -1,5 +1,126 @@
-/// Who is on Bethesda Terrace.
+/// Who is on Bethesda Terrace: some sit on the fountain's rim, some take its picture, others stroll round it, through the arcade and on the stairs.
+/// They're the quests' kind of people (people_cast.blood), so they come after the quests' own each frame.
 namespace bethesda
 
-struct Folk { ready: bool = false }
-fn Folk.new() -> Folk { Folk {} }
+/// Ways to walk (x, z), each round and round; which side of the plaza's step people take is up to the openings.
+const ROUND: [(f32, f32); 12] = [(18.3, 0.0), (15.8, 9.2), (9.2, 15.8), (0.0, 18.3), (-9.2, 15.8), (-15.8, 9.2), (-18.3, 0.0), (-15.8, -9.2), (-9.2, -15.8), (0.0, -18.3), (9.2, -15.8), (15.8, -9.2)]
+const MALL_WAY: [(f32, f32); 14] = [(3.2, 122.0), (3.1, 104.0), (3.1, 68.0), (3.3, 52.0), (3.0, 40.0), (3.6, 26.0), (7.6, 18.4), (2.0, 19.8), (-2.4, 20.4), (-3.0, 30.0), (-3.3, 52.0), (-3.1, 68.0), (-3.1, 104.0), (-3.2, 122.0)]
+const STAIR_WAY: [(f32, f32); 12] = [(17.2, 66.3), (17.0, 41.0), (12.6, 34.4), (8.6, 30.0), (8.2, 25.0), (12.0, 15.6), (13.4, 14.8), (9.6, 25.4), (10.0, 30.4), (13.8, 33.8), (18.6, 40.8), (18.8, 66.3)]
+/// A walker: the way (0 round, 1 the Mall's, 2 and 3 the stairs' east and west; negative: backward), where on it, how far to the side, how fast, who.
+const WALKERS: [(i32, f32, f32, f32, u32); 13] = [(0, 0.10, 0.0, 1.05, 3101), (0, 0.10, 0.62, 1.05, 3120), (1, 0.30, 0.0, 1.22, 3133), (2, 0.22, 0.0, 1.12, 3144), (1, 0.62, 0.1, 1.15, 3158), (3, 0.70, 0.0, 1.18, 3163)
+    (0, 0.55, 1.3, 1.24, 3177), (1, 0.63, 0.75, 1.15, 3189), (3, 0.24, 0.1, 1.08, 3194), (2, 0.66, 0.0, 1.20, 3205), (1, 0.05, 0.2, 1.26, 3211), (0, 0.80, 0.5, 1.16, 3228), (2, 0.665, 0.65, 1.20, 3231)]
+/// Standing: x, z, the point they look at, and what they do: 0 looks, 1 takes a picture, 2 has it taken.
+const STANDING: [(f32, f32, f32, f32, u32, u32); 7] = [(-3.6, 19.6, 0.0, 0.0, 1, 3302), (7.4, 21.2, 7.0, 16.2, 1, 3315), (7.0, 16.25, 7.4, 21.2, 2, 3326), (-6.2, -26.0, 4.0, -60.0, 0, 3331), (-5.4, -26.1, 0.0, -60.0, 0, 3340), (4.2, 53.6, 1.0, 0.0, 1, 3352), (-8.4, 53.4, -2.0, 0.0, 0, 3367)]
+
+struct Folk { along: Vec<f32>, high: Vec<f32>, pace: Vec<f32> }
+fn Folk.new() -> Folk {
+    let f = Folk { along: [], high: [], pace: [] }
+    for w in WALKERS { f.along.push(w.1 * 100.0); f.high.push(-1000.0); f.pace.push(w.3) }
+    // (As a share of the way until it's measured, below.)
+    f
+}
+fn corner_of(way: i32, k: u64) -> (f32, f32) {
+    match way {
+        0 => ROUND[k % 12]
+        1 => MALL_WAY[k % 14]
+        2 => STAIR_WAY[k % 12]
+        _ => { let (x, z) = STAIR_WAY[k % 12]; (-x, z) }
+    }
+}
+fn corners_of(way: i32) -> u64 { if way == 1 { 14 } else { 12 } }
+fn way_long(way: i32) -> f32 {
+    let sum: f32 = 0.0
+    for k in 0..corners_of(way) { let ((a, b), (c, d)) = (corner_of(way, k), corner_of(way, k + 1)); sum += std.f32.hypot(c - a, d - b) }
+    sum
+}
+/// Where one is after `s` meters of a way, and which way that goes.
+fn way_at(way: i32, s: f32) -> (f32, f32, f32, f32) {
+    let left = s
+    for k in 0..corners_of(way) {
+        let ((a, b), (c, d)) = (corner_of(way, k), corner_of(way, k + 1))
+        let long = std.f32.hypot(c - a, d - b)
+        if left <= long { let t = left / long; return (a + (c - a) * t, b + (d - b) * t, (c - a) / long, (d - b) / long) }
+        left -= long
+    }
+    let (a, b) = corner_of(way, 0)
+    (a, b, 0.0, 1.0)
+}
+/// Someone holding a phone up before their eyes with both hands, looking a little up.
+fn picture_pose(g: figure.Rig, t: f32, up: f32) -> figure.Pose {
+    let p = people.standing(g, t)
+    let sway = 0.008 * std.f32.sin(t * 1.3)
+    market.hand(g, mut p, true, v3(0.065, 1.50 + up * 0.10 + sway, 0.37), 0.9)
+    market.hand(g, mut p, false, v3(-0.055, 1.49 + up * 0.10 + sway, 0.36), 0.9)
+    market.head(g, mut p, 0.0, -0.10 - up * 0.22)
+    p
+}
+
+pub fn Bethesda.people(mut b: Bethesda, r: engine.Renderer, world: engine.World, mut crowd: people.People, me: player.Player, dt: f32) {
+    let cam = me.cam
+    let (dx, dz) = (cam.x - unpack.BETHESDA_X, cam.z - unpack.BETHESDA_Z)
+    if !b.solid || dx * dx + dz * dz > 170.0 * 170.0 || !world.has_solid(SOLID) { return }
+    let phone = r.tier.level == 0
+    let ready = crowd.rig.ready()
+    let t = r.time.to_f32()
+    // On the rim, their feet on its step.
+    for k in 0..(if phone { 2u64 } else { SEATS.len() }) {
+        let (s, c) = std.f32.sin_cos(SEATS[k])
+        let look = people.Outfit { bag: 0, hold: if k == 4 { 1 } else { 0 }, ..people.Outfit.of(3400 + k.to_u32() * 7) }
+        let yaw = YAW + std.f32.atan2(c, s)
+        let hips = if ready { crowd.rig.joint(crowd.rig.pose(figure.SIT, 0.0), figure.HIPS).p } else { v3(0.0, 0.5, 0.0) }
+        let r0 = 14.92 - hips.z * look.scale
+        let at = place(v3(c * r0, RIM_Y + (0.105 - hips.y) * look.scale, s * r0))
+        let pose: Option<figure.Pose> = .None
+        if ready && crowd.due(at, cam, r.frame) {
+            let p = crowd.rig.pose(if k == 1 || k == 2 { figure.SIT_TALK } else { figure.SIT }, t + k.to_f32() * 3.7)
+            if k == 1 || k == 2 { market.head(crowd.rig, mut p, (if k == 1 { -0.7 } else { 0.7 }) + 0.15 * std.f32.sin(t * 0.7), 0.05) }
+            else { market.head(crowd.rig, mut p, 0.6 * std.f32.sin(t * 0.21 + k.to_f32() * 2.0), if k == 4 { 0.35 } else { -0.03 }) }
+            pose = .Some(p)
+        }
+        crowd.act(r, cam, at, yaw, look, move pose)
+    }
+    for k in 0..(if phone { 3u64 } else { STANDING.len() }) {
+        let (x, z, tx, tz, does, who) = STANDING[k]
+        let y: f32 = if z > 45.0 { COURT } else if x * x + z * z < 15.55 * 15.55 { 0.155 } else { 0.0 }
+        let at = place(v3(x, y, z))
+        let look = people.Outfit { hold: if does == 1 { 1 } else { 0 }, ..people.Outfit.of(who) }
+        let pose: Option<figure.Pose> = .None
+        if ready && crowd.due(at, cam, r.frame) {
+            let own = t + k.to_f32() * 5.3
+            pose = .Some(if does == 1 { picture_pose(crowd.rig, own, if tz == 0.0 { 1.0 } else { 0.1 }) } else {
+                let p = people.standing(crowd.rig, own)
+                if does == 2 { market.hand(crowd.rig, mut p, true, v3(0.42 + 0.05 * std.f32.sin(own * 5.0), 1.72, 0.16), 1.2) }
+                market.head(crowd.rig, mut p, if does == 2 { 0.0 } else { 0.35 * std.f32.sin(own * 0.31) }, if does == 2 { 0.0 } else { -0.10 })
+                p
+            })
+        }
+        crowd.act(r, cam, at, YAW + std.f32.atan2(tx - x, tz - z), look, move pose)
+    }
+    for k in 0..(if phone { 4u64 } else { WALKERS.len() }) {
+        let (way, share, aside, speed, who) = WALKERS[k]
+        let long = way_long(way)
+        if b.folk.high[k] < -900.0 { b.folk.along[k] = share * long }
+        let (x, z, ax, az) = way_at(way, b.folk.along[k])
+        let (x1, z1, bx, bz) = way_at(way, std.f32.rem_euclid(b.folk.along[k] + 0.9, long))
+        let turn = math.Vec2.new(ax + bx, az + bz).normalize_or_zero()
+        let at = place(v3(x - az * aside, 0.0, z + ax * aside))
+        // Waits for whoever stands before them.
+        let ahead = place(v3(x1 - bz * aside, 0.0, z1 + bx * aside))
+        let (px, pz) = ((me.x - ahead.x.to_f64()).to_f32(), (me.z - ahead.z.to_f64()).to_f32())
+        let free = me.fly || px * px + pz * pz > 0.8 || std.f32.abs(me.y.to_f32() - b.folk.high[k]) > 1.5
+        b.folk.pace[k] += ((if free { speed } else { 0.0 }) - b.folk.pace[k]) * (1.0 - std.f32.exp(-dt * 5.0))
+        b.folk.along[k] = std.f32.rem_euclid(b.folk.along[k] + b.folk.pace[k] * dt, long)
+        let from = if b.folk.high[k] < -900.0 { 24.5f32 } else { b.folk.high[k] + 0.7 }
+        // (Under the drive nobody starts from its top.)
+        if b.folk.high[k] < -900.0 && z > 52.0 && z < 84.0 && way == 1 { from = PLAZA_Y + 2.0 }
+        if world.floor_under(at.x.to_f64(), from, at.z.to_f64(), 9.0) is .Some(f) {
+            b.folk.high[k] = if b.folk.high[k] < -900.0 { f.y } else { b.folk.high[k] + (f.y - b.folk.high[k]) * (1.0 - std.f32.exp(-dt * 11.0)) }
+        } else { continue }
+        let feet = v3(at.x, b.folk.high[k], at.z)
+        let look = people.Outfit { hold: if who % 5 == 0 { 2 } else { 0 }, ..people.Outfit.of(who) }
+        let stride = b.folk.along[k] / 1.42 + share * 3.0
+        let pose: Option<figure.Pose> = .None
+        if ready && crowd.due(feet, cam, r.frame) { pose = .Some(if b.folk.pace[k] > 0.25 { crowd.rig.stride(b.folk.pace[k], stride) } else { people.standing(crowd.rig, t) }) }
+        crowd.act(r, cam, feet, YAW + std.f32.atan2(turn.x, turn.y), look, move pose)
+    }
+}

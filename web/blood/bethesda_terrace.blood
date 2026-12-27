@@ -229,7 +229,7 @@ fn side_stairs(mut b: Build, mut p: Pieces, s: f32) {
             let high0 = std.f32.min(COURT + 0.35 + (z - FOOT) * RISE / TREAD, mid + 0.4)
             let high1 = std.f32.min(COURT + 0.35 + (z + 2.5 - FOOT) * RISE / TREAD, mid + 0.4)
             let q = [v3(s * 12.3, low, z), v3(s * 12.3, low, z + 2.5), v3(s * 12.3, high1, z + 2.5), v3(s * 12.3, high0, z)]
-            for j in 0..4u64 { let (e, f) = (q[j], q[(j + 1) % 4]); if f.sub(e).length() > 0.3 { b.m.tube(e, f, 0.05, 0.05, 5, SANDSTONE.c(), SANDSTONE.d()) } }
+            for j in 0..4u64 { let (e, f) = (q[j], q[(j + 1) % 4]); if f.sub(e).length() > 0.3 { b.m.tube(e, f, 0.045, 0.045, 5, SANDSTONE.c(), [T_SANDSTONE, 0.25, 0.0, 0.0]) } }
         }
         let caps: Vec<math.Vec3> = []
         for k in 0..top.len() - 1 { let n = std.num.max((top[k + 1].sub(top[k]).length() / 0.4).to_u32(), 1u32); for j in 0..n { caps.push(top[k].lerp(top[k + 1], j.to_f32() / n.to_f32()).add(v3(0.0, 0.05, 0.0))) } }
@@ -237,6 +237,7 @@ fn side_stairs(mut b: Build, mut p: Pieces, s: f32) {
     }
     b.pier(mut p, URN, v3(c, COURT, FOOT - 0.75), 0.4)
     b.pier(mut p, URN, v3(c, UPPER, FRONT + 0.75), 0.2)
+    b.pier(mut p, PIER, v3(c, UPPER, second + half + 1.1), 0.2)
     scroll(mut b, c, FOOT - 1.42)
     // Snow left at the sides of the steps, and where it slid from the walls.
     for (z0, y0, z1, y1) in [(FOOT + 0.2, COURT + 0.10, landing, mid + 0.05), (second + 0.1, mid + 0.10, second + half, UPPER + 0.05)] {

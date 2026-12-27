@@ -28,8 +28,8 @@ fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
 struct Paint { color: [f32; 3], tag: f32, open: f32 = 1.0, snow: f32 = 1.0, rise: f32 = 0.0, own: f32 = 0.0 }
 fn Paint.c(p: Paint) -> [f32; 4] { [p.color[0], p.color[1], p.color[2], p.open] }
 fn Paint.d(p: Paint) -> [f32; 4] { [p.tag, p.snow, p.rise, p.own] }
-const SANDSTONE: Paint = Paint { color: [0.635, 0.555, 0.445], tag: T_SANDSTONE }
-const CARVED: Paint = Paint { color: [0.66, 0.58, 0.465], tag: T_CARVED }
+const SANDSTONE: Paint = Paint { color: [0.625, 0.535, 0.435], tag: T_SANDSTONE }
+const CARVED: Paint = Paint { color: [0.65, 0.56, 0.455], tag: T_CARVED }
 const SNOW: Paint = Paint { color: [0.9, 0.92, 0.95], tag: T_SNOW }
 const IRON: Paint = Paint { color: [0.07, 0.075, 0.075], tag: T_IRON }
 
@@ -313,5 +313,23 @@ fn Build.floor(mut b: Build, u0: f32, z0: f32, u1: f32, z1: f32, y: f32, paint: 
             b.m.tri(p, q + 1, p + 1)
         }
     }
-    b.hit(v3(u0, y, z0), v3(u0, y, z1), v3(u1, y, z1), v3(u1, y, z0), PAVED)
+    // (Snow underfoot where nobody walks, stone where they do: near enough what the shader shows.)
+    if paint.snow == 0.0 { b.hit(v3(u0, y, z0), v3(u0, y, z1), v3(u1, y, z1), v3(u1, y, z0), PAVED); return }
+    let (su, sz) = (std.num.max(((u1 - u0) / 2.0).to_u32(), 1u32), std.num.max(((z1 - z0) / 2.0).to_u32(), 1u32))
+    for j in 0..sz {
+        for i in 0..su {
+            let (a, c) = (u0 + (u1 - u0) * i.to_f32() / su.to_f32(), u0 + (u1 - u0) * (i + 1).to_f32() / su.to_f32())
+            let (e, f) = (z0 + (z1 - z0) * j.to_f32() / sz.to_f32(), z0 + (z1 - z0) * (j + 1).to_f32() / sz.to_f32())
+            b.hit(v3(a, y, e), v3(a, y, f), v3(c, y, f), v3(c, y, e), if trodden((a + c) * 0.5, (e + f) * 0.5) { PAVED } else { PACKED })
+        }
+    }
+}
+/// Where people have walked the snow away: bethesda.wgsl's trodden() without its rags.
+fn trodden(x: f32, z: f32) -> bool {
+    let u = std.f32.abs(x)
+    let r = std.f32.hypot(x, z)
+    if std.f32.abs(r - 17.9) < 2.3 || u < 2.4 && std.f32.abs(z) > 15.0 || std.f32.abs(z) < 1.5 && u > 15.0 { return true }
+    if u < 12.3 && std.f32.abs(z - 48.9) < 2.2 || z > 56.0 && std.f32.abs(z - 61.5) < 2.2 || z > 38.0 && std.f32.abs(u - 17.6) < 2.2 { return true }
+    let way = if z < 29.2 { 9.6 - (z - 14.0) * 0.053 } else { 8.8 + (z - 29.2) * 0.75 }
+    z > 14.0 && z < 41.2 && std.f32.abs(u - way) < 2.0
 }

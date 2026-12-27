@@ -53,8 +53,8 @@ def main():
     lift = lambda m, y: (m[0] + np.array([0, y, 0]), m[1])
     shades = S.join(disc(5.22, 1.30), disc(2.80, 2.2))
     out = [b'', b'']
-    for level, (nb, nr, ng, fine) in enumerate([(26000, 900, 20000, 2), (5200, 300, 4600, 1), (1100, 90, 900, 0)]):
-        parts = [lift(S.simplify(*body, nb, 7 if level else 3), ANGEL_Y), lift(S.simplify(*rock, nr), ANGEL_Y), lift(S.simplify(*group, ng), GROUP_Y)]
+    for level, (nb, nr, ng, fine) in enumerate([(27000, 900, 25000, 2), (5200, 300, 4600, 1), (1100, 90, 900, 0)]):
+        parts = [lift(S.simplify(*body, nb, 7 if level else 3), ANGEL_Y), lift(S.simplify(*rock, nr), ANGEL_Y), lift(S.simplify(*group, ng, 7 if level else 3), GROUP_Y)]
         parts += [lift(A.wing(s, fine), ANGEL_Y) for s in (1, -1)]
         v, f = S.join(*parts)
         n = S.normals(v, f)

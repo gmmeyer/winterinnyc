@@ -131,11 +131,11 @@ pub fn Bethesda.update(mut b: Bethesda, mut r: engine.Renderer, mut world: engin
             r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: 9.0, color: v3(1.0, 0.72, 0.42).scale(1.1 + 2.6 * night) })
         }
         if night > 0.02 {
-            // Two soft lights on the angel.
-            for s in [-1.0f32, 1.0] {
-                let p = place(v3(s * 4.2, 0.25, 6.4))
-                let dir = place(v3(0.0, 6.4, 0.0)).sub(p).normalize_or_zero()
-                r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: 15.0, color: v3(1.0, 0.86, 0.66).scale(13.0 * night), dir, cone: 0.86, soft: 0.10 })
+            // Soft lights in the stone bowl and in the snow, on the children and the angel.
+            for (x, y, z, power) in [(-1.75f32, 3.0f32, 1.0f32, 3.4f32), (1.75, 3.0, 1.0, 3.4), (-6.0, 0.3, 8.6, 9.0), (6.0, 0.3, 8.6, 9.0)] {
+                let p = place(v3(x, y, z))
+                let dir = place(v3(0.0, 6.9, 0.0)).sub(p).normalize_or_zero()
+                r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: if y > 1.0 { 7.0 } else { 17.0 }, color: v3(1.0, 0.86, 0.66).scale(power * night), dir, cone: if y > 1.0 { 0.55 } else { 0.955 }, soft: if y > 1.0 { 0.35 } else { 0.03 } })
             }
         }
     }
@@ -206,7 +206,7 @@ fn put(mut out: Vec<f32>, t: engine.TileInfo, data: Vec<f32>, like: u64, at: mat
     }
 }
 
-/// The tile's traffic without the turnaround the city's data has up on the terrace (a drive to nowhere, 1.2 m over the real one), and the drive's
+/// The tile's traffic without the turnaround the city's data has up on the terrace (and a drive from it through the arcade to the Lake), and the drive's
 /// own lanes down on it: the lanes' points and indices.
 pub fn lanes(t: engine.TileInfo, data: [f32], index: [u32]) -> (Vec<f32>, Vec<u32>) {
     let points: Vec<f32> = data.to_vec()
@@ -220,7 +220,7 @@ pub fn lanes(t: engine.TileInfo, data: [f32], index: [u32]) -> (Vec<f32>, Vec<u3
         let k = i.to_u64() * 10
         let (x, z) = ((t.x + data[k].to_f64() - unpack.BETHESDA_X).to_f32(), (t.z + data[k + 2].to_f64() - unpack.BETHESDA_Z).to_f32())
         let (u, w) = (x * unpack.BETHESDA_C + z * unpack.BETHESDA_S, z * unpack.BETHESDA_C - x * unpack.BETHESDA_S)
-        if std.f32.abs(u) < 8.0 && w > 55.0 && w < 108.0 && data[k + 1] > 22.3 { bad = true }
+        if std.f32.abs(u) < 8.0 && w > 55.0 && w < 108.0 && data[k + 1] > 22.3 || std.f32.abs(u) < 24.0 && w > -30.0 && w < 68.0 { bad = true }
         if std.f32.abs(u) < 24.0 && w > 68.0 && w < 82.0 { points[k + 1] = std.f32.min(points[k + 1], 21.62) }
     }
     if !bad { for k in run { kept.push(k) } }
