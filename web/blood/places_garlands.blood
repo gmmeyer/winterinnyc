@@ -1,0 +1,74 @@
+namespace places
+
+// Selected avenues in docs/winter_places.json, using the actual streamed lamp-post points.
+const DECORATED_BLOCKS: [[f64; 2]; 5] = [
+    [973.3, -552.4], [815.5, -267.6], [586.4, 148.8], [429.2, -212.2], [1109.2, -477.2]
+]
+struct PostTile { id: u32, posts: Vec<math.Vec3>, shown: bool = false }
+fn post_key(id: u32) -> u64 { SITES.len() + id.to_u64() }
+
+pub fn Places.tile(mut p: Places, id: u32, tile: engine.TileInfo, data: [f32]) {
+    if tile.lod != 0 { return }
+    let posts: Vec<math.Vec3> = []
+    for k in 0..data.len() / 10 {
+        let point = data[k * 10..k * 10 + 10]
+        if point[8] != 4.0 || point[3] < 3.15 { continue }
+        let x = tile.x + point[0].to_f64()
+        let z = tile.z + point[2].to_f64()
+        for a in DECORATED_BLOCKS {
+            let dx = x - a[0]
+            let dz = z - a[1]
+            if std.f64.abs(dx * 0.8746 + dz * 0.4848) > 17.5 || std.f64.abs(-dx * 0.4848 + dz * 0.8746) > 67.0 { continue }
+            posts.push(v3(x.to_f32(), point[1] + std.f32.min(2.48, point[3] - 1.60), z.to_f32()))
+            break
+        }
+    }
+    if posts.len() > 0 { p.posts.push(PostTile { id, posts }) }
+}
+pub fn Places.gone(mut p: Places, mut r: engine.Renderer, id: u32) {
+    p.posts.retain { a => a.id != id }
+    if p.sets[GARLAND] != NO_SET { r.set_drop(p.sets[GARLAND], post_key(id)) }
+}
+fn Places.wrap_posts(mut p: Places, mut r: engine.Renderer, cam: engine.Camera) needs { engine.Host } {
+    let far: f64 = if r.tier.level == 0 { 82.0 } else { 173.0 }
+    let changed = p.posts.find_index { t =>
+        t.posts.find_index { at => away(at.x.to_f64(), at.z.to_f64(), cam) < far * far } is .Some(_)
+    }
+    if changed is .Some(_) { p.ensure(mut r, GARLAND) }
+    if p.sets[GARLAND] == NO_SET { return }
+    let set = p.sets[GARLAND]
+    for k in 0..p.posts.len() {
+        let t = p.posts[k]
+        let reach = far + (if t.shown { 36.0 } else { 0.0 })
+        let near = t.posts.find_index { at => away(at.x.to_f64(), at.z.to_f64(), cam) < reach * reach } is .Some(_)
+        if near == t.shown { continue }
+        let key = post_key(t.id)
+        if !near { r.set_drop(set, key); p.posts[k].shown = false; continue }
+        let words: Vec<f32> = []
+        for at in t.posts {
+            engine.Inst.standing(at, GRID_YAW).push_to(mut words)
+        }
+        r.set_block(set, key, move words)
+        p.posts[k].shown = true
+    }
+}
+
+fn post_garland() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let n: u32 = 32
+    for k in 0..n {
+        let t = k.to_f32() / n.to_f32()
+        let u = (k + 1).to_f32() / n.to_f32()
+        let a = polar(0.170, t * TAU * 3.0, 1.2 * t)
+        let b = polar(0.170, u * TAU * 3.0, 1.2 * u)
+        m.tube(a, b, 0.089, 0.089, 6, NEEDLES[(k % 5).to_u64()], FIR)
+        if k % 2 == 0 {
+            round_light(mut m, polar(0.259, t * TAU * 3.0, 1.2 * t), 0.027, WARM, BULB)
+        }
+    }
+    let p = v3(0.0, 0.63, 0.24)
+    for s in [-1.0f32, 1.0] {
+        orb(mut m, p.add(v3(s * 0.13, 0.0, 0.0)), v3(0.14, 0.075, 0.043), 8, 5, RED, CLOTH)
+    }
+    m
+}

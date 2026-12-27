@@ -1,0 +1,236 @@
+/// Winter attractions and street furniture, staged as the player approaches their streamed ground.
+namespace places
+
+const SPRUCE: u64 = 0
+const SMALL_SPRUCE: u64 = 1
+const STAR: u64 = 2
+const STALL: u64 = 3
+const KIOSK: u64 = 4
+const STACK: u64 = 5
+const MANHOLE: u64 = 6
+const HALAL: u64 = 7
+const PRETZEL: u64 = 8
+const COFFEE: u64 = 9
+const RACK: u64 = 10
+const SELLER_FIR: u64 = 11
+const WREATH: u64 = 12
+const ANGEL: u64 = 13
+const FLAG: u64 = 14
+const SNOWMAN: u64 = 15
+const ROCK_ICE_SET: u64 = 16
+const BRYANT_ICE_SET: u64 = 17
+const WOLLMAN_ICE_SET: u64 = 18
+const ROCK_PLAZA: u64 = 19
+const CRYSTAL: u64 = 20
+const STRING: u64 = 21
+const POOL: u64 = 22
+const FLOODLIGHT: u64 = 23
+const RAMP: u64 = 24
+const GARLAND: u64 = 25
+const SET_COUNT: u64 = 26
+const NO_SET: u64 = 999
+
+@derive(Copy)
+struct Puff { at: math.Vec3, height: f32, spread: f32, vapor: f32 }
+@derive(Copy)
+struct Pane { at: math.Vec3, yaw: f32, width: f32, height: f32 }
+
+struct Batch {
+    used: bool = false
+    words: Vec<Vec<f32>>
+    lamps: Vec<engine.Lamp>
+    puffs: Vec<Puff>
+    panes: Vec<Pane>
+    deck: Option<engine.Deck> = .None
+}
+fn Batch.new() -> Batch {
+    let words: Vec<Vec<f32>> = []
+    for _k in 0..SET_COUNT { words.push([]) }
+    Batch { words, lamps: [], puffs: [], panes: [] }
+}
+fn Batch.place(mut b: Batch, set: u64, inst: engine.Inst) {
+    inst.push_to(mut b.words[set])
+}
+fn Batch.add(mut b: Batch, set: u64, p: math.Vec3, yaw: f32) {
+    b.place(set, engine.Inst.standing(p, yaw))
+}
+fn Batch.lamp(mut b: Batch, at: math.Vec3, reach: f32, color: math.Vec3) {
+    b.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach, color })
+}
+fn Batch.steam(mut b: Batch, at: math.Vec3, height: f32, spread: f32, vapor: f32) {
+    b.puffs.push(Puff { at, height, spread, vapor })
+}
+
+pub struct Places {
+    phase: f32 = 0.0
+    sets: Vec<u64>
+    active: Vec<bool>
+    posts: Vec<PostTile>
+    batches: Vec<Batch>
+    material: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
+    vapor: Layer = Layer {}
+    glass: Layer = Layer {}
+}
+pub fn Places.new() -> Places {
+    let sets: Vec<u64> = []
+    let active: Vec<bool> = []
+    let batches: Vec<Batch> = []
+    for _k in 0..SET_COUNT { sets.push(NO_SET) }
+    for _k in 0..SITES.len() { active.push(false); batches.push(Batch.new()) }
+    Places { sets, active, batches, posts: [] }
+}
+
+fn ground(world: engine.World, x: f64, z: f64, ceiling: f32) -> Option<math.Vec3> {
+    let f = world.terrain_under(x, ceiling, z, 75.0)?
+    .Some(v3(x.to_f32(), f.y, z.to_f32()))
+}
+fn rest(world: engine.World, at: math.Vec3, x: f32, z: f32, yaw: f32) -> Option<math.Vec3> {
+    let p = at_offset(at, x, 0.0, z, yaw)
+    ground(world, p.x.to_f64(), p.z.to_f64(), at.y + 2.8)
+}
+fn away(x: f64, z: f64, cam: engine.Camera) -> f64 {
+    let dx = x - cam.x
+    let dz = z - cam.z
+    dx * dx + dz * dz
+}
+
+fn model(set: u64, detail: u32) -> engine.Mesh {
+    match set {
+        SPRUCE => spruce(detail, true, true)
+        SMALL_SPRUCE => spruce(detail, false, false)
+        STAR => star(detail)
+        STALL => shop(false, detail)
+        KIOSK => shop(true, detail)
+        STACK => stack(detail)
+        MANHOLE => manhole()
+        HALAL => cart(0, detail)
+        PRETZEL => cart(1, detail)
+        COFFEE => cart(2, detail)
+        RACK => rack()
+        SELLER_FIR => seller_fir(detail)
+        WREATH => wreath(detail)
+        ANGEL => angel(detail)
+        FLAG => flag(detail)
+        SNOWMAN => snowman(detail)
+        ROCK_ICE_SET => rink_mesh(ROCK_ICE, 2, true)
+        BRYANT_ICE_SET => rink_mesh(bryant_outline().view_of(), 4, false)
+        WOLLMAN_ICE_SET => rink_mesh(WOLLMAN_ICE, 7, false)
+        ROCK_PLAZA => plaza()
+        CRYSTAL => chandelier(detail)
+        POOL => pool()
+        FLOODLIGHT => floodlight()
+        RAMP => ramp_mesh()
+        GARLAND => post_garland()
+        _ => strings(detail)
+    }
+}
+fn dimensions(set: u64) -> (f32, f32, f32, f32) {
+    // Center above the base, bounding radius, first LOD distance, final distance.
+    match set {
+        SPRUCE | SMALL_SPRUCE | SELLER_FIR => (11.5, 14.0, 93.0, 405.0)
+        STAR | CRYSTAL => (0.0, 4.45, 100.0, 370.0)
+        STALL | KIOSK => (1.4, 2.13, 42.0, 230.0)
+        STACK => (1.5, 1.7, 41.0, 220.0)
+        HALAL | PRETZEL | COFFEE => (1.35, 2.7, 45.0, 175.0)
+        ANGEL => (1.18, 1.75, 45.0, 195.0)
+        FLAG => (3.85, 4.5, 62.0, 228.0)
+        RACK => (0.8, 2.65, 0.0, 140.0)
+        WREATH => (0.0, 0.8, 23.0, 125.0)
+        MANHOLE => (0.0, 0.4, 0.0, 75.0)
+        SNOWMAN => (0.7, 1.15, 45.0, 135.0)
+        POOL => (0.28, 4.03, 0.0, 230.0)
+        FLOODLIGHT => (2.95, 3.75, 0.0, 230.0)
+        RAMP => (0.0, 1.48, 0.0, 160.0)
+        GARLAND => (0.6, 0.68, 0.0, 172.0)
+        ROCK_ICE_SET => (0.35, 22.0, 0.0, 300.0)
+        BRYANT_ICE_SET => (0.4, 33.0, 0.0, 300.0)
+        WOLLMAN_ICE_SET => (0.4, 46.0, 0.0, 345.0)
+        ROCK_PLAZA => (2.2, 28.0, 0.0, 300.0)
+        _ => (0.0, 13.5, 44.0, 160.0)
+    }
+}
+fn Places.ensure(mut p: Places, mut r: engine.Renderer, set: u64) needs { engine.Host } {
+    if p.sets[set] != NO_SET { return }
+    if p.material.surface == 0 { p.material = r.material("places", .{ two_sided: true }) }
+    let (y, radius, near, far) = dimensions(set)
+    let no_shadow = set == STAR || set == CRYSTAL || set == MANHOLE || set == WREATH || set == STRING
+    let mat = if no_shadow { engine.Material { shadow: 0, ..p.material } } else { p.material }
+    let levels: Vec<engine.Level> = []
+    if near > 0.0 && r.tier.level > 0 {
+        let mesh = engine.upload(model(set, 1))
+        levels.push(engine.Level { far: near, parts: [engine.Part { mesh, material: mat }] })
+    }
+    let mesh = engine.upload(model(set, 0))
+    levels.push(engine.Level { far, parts: [engine.Part { mesh, material: mat }] })
+    p.sets[set] = r.set_new(engine.SetSpec { levels, center: v3(0.0, y, 0.0), radius, shadow_far: if set == SPRUCE { 85.0 } else { 65.0 } })
+}
+
+pub fn Places.update(mut p: Places, mut r: engine.Renderer, mut world: engine.World, cam: engine.Camera, night: f32, dt: f32) needs { engine.Host } {
+    p.phase -= dt
+    if p.phase <= 0.0 {
+        p.phase = 0.20
+        let phone = r.tier.level == 0
+        let load: f64 = if phone { 180.0 } else { 345.0 }
+        let limit = load + 48.0
+        let builds: u32 = 0
+        for k in 0..SITES.len() {
+            let s = SITES[k]
+            let d2 = away(s.x, s.z, cam)
+            let range = if k < PLACE_COUNT { load } else { load * 0.64 }
+            if p.active[k] && d2 > limit * limit {
+                for set in 0..SET_COUNT {
+                    if p.batches[k].words[set].len() != 0 { r.set_drop(p.sets[set], k) }
+                }
+                let _ = world.decks.remove(k)
+                p.active[k] = false
+                p.batches[k] = Batch.new()
+            }
+            if p.active[k] || d2 > range * range || builds >= 2 { continue }
+            let base = if k == LION_0_SITE || k == LION_1_SITE { 25.0 } else { 39.0 }
+            let .Some(floor) = world.floor_under(s.x, base, s.z, 75.0) else { continue }
+            let at = v3(s.x.to_f32(), floor.y, s.z.to_f32())
+            if !site_loaded(world, s, if k < PLACE_COUNT { 68.0 } else { 36.0 }) { continue }
+            let b = Batch.new()
+            if k < PLACE_COUNT { landmark(mut b, world, k, at, phone) }
+            else { street(mut b, world, s, at, phone) }
+            if !b.used { continue }
+            for set in 0..SET_COUNT {
+                if b.words[set].len() == 0 { continue }
+                p.ensure(mut r, set)
+                r.set_block(p.sets[set], k, b.words[set].clone())
+            }
+            if move b.deck is .Some(deck) { world.decks.insert(k, move deck) }
+            b.deck = .None
+            p.active[k] = true
+            p.batches[k] = move b
+            builds += 1
+        }
+        p.wrap_posts(mut r, cam)
+        p.update_layers(r, cam)
+    }
+    if night > 0.025 {
+        let far: f64 = if r.tier.level == 0 { 75.0 } else { 139.0 }
+        for b in p.batches {
+            for l in b.lamps {
+                if away(l.x, l.z, cam) < far * far {
+                    r.lamps.push(engine.Lamp { color: l.color.scale(night), ..l })
+                }
+            }
+        }
+    }
+    p.vapor.draw(mut r, if r.tier.level == 0 { 7 } else { 14 })
+    p.glass.draw(mut r, 1)
+}
+
+/// A site occupies a small rectangle, which can straddle a tile boundary.
+fn site_loaded(world: engine.World, s: Site, radius: f64) -> bool {
+    for dz in [-radius, radius] {
+        for dx in [-radius, radius] {
+            let i = std.f64.floor((s.x + dx) / 500.0).to_i32()
+            let j = std.f64.floor((s.z + dz) / 500.0).to_i32()
+            let id = world.find(0, i, j)
+            if id != engine.NONE && world.solids.get_view(id.to_u64()) is .None { return false }
+        }
+    }
+    true
+}

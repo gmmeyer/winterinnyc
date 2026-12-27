@@ -1,0 +1,169 @@
+namespace places
+
+fn shop(glass: bool, detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let frame = if glass { GREEN } else { TIMBER }
+    let width: f32 = 2.72
+    let edge = width * 0.5
+    for x in [-edge, edge] {
+        for z in [-1.01f32, 1.01f32] {
+            box_at(mut m, v3(x, 1.19, z), v3(0.085, 2.38, 0.09), frame, PAINT)
+        }
+        box_at(mut m, v3(x, 0.42, 0.0), v3(0.07, 0.84, 2.05), frame, WOOD)
+        box_at(mut m, v3(x, 0.91, 0.0), v3(0.086, 0.09, 2.05), frame, PAINT)
+        box_at(mut m, v3(x, 2.28, 0.0), v3(0.085, 0.10, 2.05), frame, PAINT)
+        if !glass { box_at(mut m, v3(x, 1.60, 0.0), v3(0.052, 1.31, 1.96), frame, WOOD) }
+    }
+    box_at(mut m, v3(0.0, 0.06, 0.0), v3(width, 0.12, 2.08), frame, WOOD)
+    box_at(mut m, v3(0.0, 1.19, -1.02), v3(width, 2.38, 0.078), frame, WOOD)
+    box_at(mut m, v3(0.0, 0.43, 0.87), v3(width, 0.85, 0.24), frame, WOOD)
+    box_at(mut m, v3(0.0, 0.92, 0.96), v3(width + 0.10, 0.09, 0.35), frame, WOOD)
+    box_at(mut m, v3(0.0, 2.28, 1.03), v3(width, 0.12, 0.10), frame, PAINT)
+    let roof = if glass { 2.64f32 } else { 2.76 }
+    for j in 0..16 {
+        let x = -1.48 + j.to_f32() * 0.185
+        let c = if glass { frame } else { if j % 2 == 0 { WHITE } else { RED } }
+        m.quad(v3(x, 2.32, 1.25), v3(x + 0.185, 2.32, 1.25), v3(x + 0.185, roof, 0.0), v3(x, roof, 0.0), c, if glass { PAINT } else { CLOTH })
+        m.quad(v3(x, roof, 0.0), v3(x + 0.185, roof, 0.0), v3(x + 0.185, 2.32, -1.20), v3(x, 2.32, -1.20), c, if glass { PAINT } else { CLOTH })
+        if !glass {
+            let low = 2.17 + 0.035 * (j % 2).to_f32()
+            m.quad(v3(x, low, 1.25), v3(x + 0.185, low, 1.25), v3(x + 0.185, 2.33, 1.25), v3(x, 2.33, 1.25), c, CLOTH)
+        }
+    }
+    for s in [-1.0f32, 1.0f32] {
+        triangle(mut m, v3(s * edge, 2.32, 1.22), v3(s * edge, 2.32, -1.20), v3(s * edge, roof, 0.0), frame, PAINT)
+    }
+    let count: u32 = if detail == 0 { 5 } else { 11 }
+    for k in 0..count {
+        round_light(mut m, v3(-1.22 + 2.44 * k.to_f32() / (count - 1).to_f32(), 2.18, 1.13), 0.031, WARM, BULB)
+    }
+    box_at(mut m, v3(0.0, 2.17, -0.30), v3(1.98, 0.036, 0.075), WARM, PANEL)
+    for level in 0..2 {
+        let y = 1.03 + level.to_f32() * 0.35
+        box_at(mut m, v3(0.0, y, -0.72), v3(2.64, 0.05, 0.41), TIMBER, WOOD)
+        for j in 0..count {
+            let x = -1.19 + 2.38 * j.to_f32() / (count - 1).to_f32()
+            let h = 0.12 + 0.20 * rand(j * 3 + level.to_u32())
+            let color: [f32; 4] = if j % 3 == 0 { BRASS } else { [0.76, 0.70, 0.52, 0.0] }
+            box_at(mut m, v3(x, y + h * 0.5, -0.70 + rand(j) * 0.19), v3(0.12 + rand(j + 1) * 0.10, h, 0.19), color, PAINT)
+            if detail > 0 && j % 2 == 1 {
+                let p = v3(x, 0.978, 0.90)
+                box_at(mut m, p.add(v3(0.0, 0.057, 0.0)), v3(0.17, 0.11, 0.14), CREAM, WOOD)
+                round_light(mut m, p.add(v3(0.0, 0.12, 0.0)), 0.035, color, PAINT)
+            }
+        }
+    }
+    if glass {
+        for x in [-0.93f32, 0.0, 0.93] { box_at(mut m, v3(x, 1.60, 1.045), v3(0.048, 1.28, 0.049), frame, PAINT) }
+        for x in [-edge, edge] {
+            box_at(mut m, v3(x, 1.61, 0.04), v3(0.049, 1.29, 0.048), frame, PAINT)
+        }
+        box_at(mut m, v3(0.0, 1.66, 1.052), v3(width, 0.050, 0.049), frame, PAINT)
+        box_at(mut m, v3(0.0, 2.42, 1.16), v3(0.99, 0.20, 0.06), GREEN, PAINT)
+        sign(mut m, "WINTER SHOP", v3(0.0, 2.42, 1.197), 0.082, CREAM, PAINT)
+    }
+    m
+}
+
+fn stack(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let orange: [f32; 4] = [1.0, 0.33, 0.046, 1.0]
+    let sides: u32 = if detail == 0 { 10 } else { 20 }
+    for j in 0..7 {
+        let y = j.to_f32() * 0.40 + 0.10
+        let c = if j % 2 == 0 { orange } else { WHITE }
+        m.tube(v3(0.0, y, 0.0), v3(0.0, y + 0.40, 0.0), 0.215, 0.215, sides, c, PAINT)
+    }
+    m.tube(v3(0.0, 2.87, 0.0), v3(0.0, 3.0, 0.0), 0.217, 0.226, sides, orange, PAINT)
+    m.tube(v3(0.0, 3.0, 0.0), v3(0.0, 2.70, 0.0), 0.195, 0.192, sides, DARK, METAL)
+    m.tube(ZERO, v3(0.0, 0.10, 0.0), 0.42, 0.26, sides, DARK, METAL)
+    disk(mut m, v3(0.0, 2.72, 0.0), 0.195, sides, DARK, UNLIT)
+    for s in [-1.0f32, 1.0f32] {
+        box_at(mut m, v3(s * 0.30, 0.056, 0.0), v3(0.41, 0.10, 0.14), DARK, METAL)
+    }
+    if detail > 0 {
+        box_at(mut m, v3(0.0, 1.49, 0.218), v3(0.165, 0.11, 0.014), WHITE, PAINT)
+        sign(mut m, "CON ED", v3(0.0, 1.49, 0.226), 0.031, DARK, UNLIT)
+    }
+    m
+}
+
+fn manhole() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let rim: [f32; 4] = [0.32, 0.29, 0.27, 1.0]
+    m.tube(v3(0.0, -0.02, 0.0), v3(0.0, 0.018, 0.0), 0.342, 0.342, 22, rim, METAL)
+    disk(mut m, v3(0.0, 0.018, 0.0), 0.342, 22, rim, COVER)
+    disk(mut m, v3(0.0, 0.021, 0.0), 0.311, 22, DARK, COVER)
+    m
+}
+
+fn cart(kind: u32, detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let blue: [f32; 4] = [0.085, 0.26, 0.62, 1.0]
+    let yellow: [f32; 4] = [1.0, 0.73, 0.068, 1.0]
+    let food = if kind == 0 { RED } else { if kind == 1 { blue } else { GREEN } }
+    let main = if kind == 0 { yellow } else { if kind == 1 { CREAM } else { RED } }
+    box_at(mut m, v3(0.0, 0.65, 0.0), v3(2.10, 0.91, 1.04), SILVER, METAL)
+    box_at(mut m, v3(0.0, 1.12, 0.0), v3(2.20, 0.073, 1.12), SILVER, METAL)
+    box_at(mut m, v3(0.0, 0.76, 0.523), v3(1.83, 0.47, 0.023), food, UNLIT)
+    box_at(mut m, v3(0.0, 0.985, 0.538), v3(1.85, 0.055, 0.012), main, PAINT)
+    sign(mut m, if kind == 0 { "HALAL FOOD" } else { if kind == 1 { "PRETZELS" } else { "HOT COFFEE" } },
+        v3(0.0, 0.81, 0.541), 0.19, main, UNLIT)
+    if detail > 0 {
+        sign(mut m, if kind == 0 { "CHICKEN  RICE  GYRO" } else { if kind == 1 { "ROASTED NUTS" } else { "BAGELS  TEA" } },
+            v3(0.0, 0.617, 0.542), 0.090, main, UNLIT)
+        box_at(mut m, v3(0.64, 1.49, 0.46), v3(0.55, 0.34, 0.043), WHITE, PAINT)
+        sign(mut m, "HOT FRESH", v3(0.64, 1.52, 0.484), 0.058, food, UNLIT)
+        sign(mut m, if kind == 0 { "LUNCH" } else { "SNACKS" }, v3(0.64, 1.40, 0.484), 0.066, DARK, UNLIT)
+    }
+    for s in [-1.0f32, 1.0f32] {
+        for x in [-0.78f32, 0.78] {
+            let p = v3(x, 0.23, s * 0.54)
+            orb(mut m, p, v3(0.23, 0.23, 0.067), 12, 5, DARK, UNLIT)
+            orb(mut m, p.add(v3(0.0, 0.0, s * 0.057)), v3(0.093, 0.093, 0.027), 8, 4, SILVER, METAL)
+        }
+    }
+    let hot = v3(-0.47, 1.22, 0.0)
+    box_at(mut m, hot, v3(0.93, 0.13, 0.64), DARK, METAL)
+    for j in 0..5 {
+        box_at(mut m, v3(-0.77 + j.to_f32() * 0.14, 1.30, 0.0), v3(0.09, 0.045, 0.48),
+            if kind == 0 { BRASS } else { TIMBER }, WOOD)
+    }
+    for x in [0.10f32, 0.27, 0.42] {
+        m.tube(v3(x, 1.16, 0.31), v3(x, 1.32, 0.31), 0.046, 0.038, 8, if x > 0.3 { CREAM } else { food }, PAINT)
+    }
+    let post = v3(0.31, 0.0, -0.34)
+    m.tube(post.add(v3(0.0, 1.14, 0.0)), post.add(v3(0.0, 2.83, 0.0)), 0.026, 0.026, 7, SILVER, METAL)
+    round_light(mut m, post.add(v3(0.0, 2.11, 0.0)), 0.061, WARM, BULB)
+    for j in 0..8 {
+        let a = j.to_f32() * TAU / 8.0
+        let b = (j + 1).to_f32() * TAU / 8.0
+        let c = if j % 2 == 0 { food } else { main }
+        let p = post.add(polar(1.47, a, 2.27))
+        let q = post.add(polar(1.47, b, 2.27))
+        let i = post.add(polar(0.75, a, 2.64))
+        let k = post.add(polar(0.75, b, 2.64))
+        m.quad(p, i, k, q, c, CLOTH)
+        triangle(mut m, i, post.add(v3(0.0, 2.82, 0.0)), k, c, CLOTH)
+        m.quad(q, p, p.sub(v3(0.0, 0.14, 0.0)), q.sub(v3(0.0, 0.14, 0.0)), c, CLOTH)
+        if detail > 0 { m.tube(post.add(v3(0.0, 2.72, 0.0)), p, 0.012, 0.008, 4, DARK, METAL) }
+    }
+    m
+}
+
+fn rack() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    for x in [-2.30f32, 0.0, 2.30] {
+        for s in [-1.0f32, 1.0] {
+            box_at(mut m, v3(x, 0.051, 0.0), v3(0.11, 0.102, 1.45), TIMBER, WOOD)
+            m.tube(v3(x, 0.08, s * 0.72), v3(x, 1.44, s * 0.29), 0.048, 0.048, 5, TIMBER, WOOD)
+        }
+    }
+    for s in [-1.0f32, 1.0] {
+        box_at(mut m, v3(0.0, 0.21, s * 0.67), v3(4.80, 0.09, 0.14), TIMBER, WOOD)
+        box_at(mut m, v3(0.0, 1.27, s * 0.35), v3(4.80, 0.09, 0.11), TIMBER, WOOD)
+    }
+    box_at(mut m, v3(-0.37, 1.52, 0.02), v3(1.18, 0.34, 0.06), TIMBER, WOOD)
+    sign(mut m, "FRESH TREES", v3(-0.37, 1.52, 0.052), 0.11, CREAM, UNLIT)
+    m
+}
