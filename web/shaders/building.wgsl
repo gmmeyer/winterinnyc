@@ -15,7 +15,7 @@ const ICE = vec3f(0.79,0.83,0.88);
 struct Face {
   p: vec2f, dx: vec2f, dy: vec2f, fp: vec2f, px: f32,
   n: vec3f, t: vec3f, eye: vec2f, sun: vec2f, // tangent offsets per meter out from the wall
-  h: f32, seed: f32, detail: f32, fine: f32,
+  h: f32, seed: f32, detail: f32, fine: f32, frontage: vec2f,
 }
 struct Style {
   wall: vec3f, trim: vec3f, frame: vec3f, layer: i32, system: i32,
@@ -159,7 +159,8 @@ fn occupied(k: u32, office: bool) -> f32 {
   let h = select(hour,hour+24.0,hour < 6.0);
   let home = 0.045 + 0.18*smoothstep(6.0,7.0,h)*(1.0-smoothstep(8.0,9.5,h))
                    + 0.39*smoothstep(16.5,20.0,h)*(1.0-smoothstep(23.0,26.5,h));
-  let work = 0.085 + smoothstep(6.5,8.5,h)*(0.47*(1.0-smoothstep(17.0,19.5,h))+0.12*(1.0-smoothstep(19.5,23.0,h)));
+  let work = 0.021 + smoothstep(6.5,8.5,h)*(0.45*(1.0-smoothstep(16.7,19.5,h))
+                                             +0.17*(1.0-smoothstep(18.75,23.5,h)));
   if (office) { return work; }
   if (k == LOFT) { return mix(home,work,0.4); }
   if (k == HOTEL) { return 0.12+0.75*home; }
@@ -171,14 +172,21 @@ fn illumination(k: u32, cell: vec2f, seed: f32, resolve: vec2f) -> vec3f {
   let office = k >= OFFICE && k <= TOWER;
   let share = sat(occupied(k,office)*(0.57+0.86*hash(vec2f(seed*279.0,3))));
   let row = hash(vec2f(cell.y,seed*293.0+11.0));
-  let odds = sat(share * select(0.7+0.6*row,select(0.44,2.12,row<0.33),office));
-  let suite = vec2f(floor((cell.x+floor(row*2.0))/select(2.0,3.0+floor(seed*3.0),office)),cell.y)+seed*91.3;
+  let odds = sat(share * select(0.7+0.6*row,select(0.36+row*0.32,1.46+row,row<0.39),office));
+  let suite = vec2f(floor((cell.x+floor(row*2.0))/select(2.0,2.0+floor(2.0*row),office)),cell.y)+seed*91.3;
   let on = smoothstep(hash(suite)-0.008,hash(suite)+0.008,odds);
   let c = hash(suite+19.7);
   var lamp = mix(vec3f(1,0.455,0.176),vec3f(1,0.793,0.535),c);
-  if (office) { lamp = mix(vec3f(0.74,0.88,1.0),vec3f(1.0,0.79,0.61),c); }
+  if (office) {
+    // A tenant shares a lamp temperature but meeting rooms and hallways
+    // run at different levels. Leave a few desks dark inside bright suites.
+    let task = hash(cell+seed*63.1+81.3);
+    let temp = smoothstep(0.13,0.86,c*0.68+row*0.32);
+    lamp = mix(vec3f(0.47,0.73,1.0),vec3f(1.0,0.56,0.255),temp);
+    lamp *= (0.31+0.52*task)*smoothstep(0.035,0.18,task);
+  }
   else if (c > 0.934) { lamp = vec3f(0.38,0.61,0.89); }
-  let mean = select(vec3f(1,0.63,0.36),vec3f(0.88,0.86,0.79),office);
+  let mean = select(vec3f(1,0.63,0.36),vec3f(0.412,0.377,0.32),office);
   let expected = mix(share,odds,resolve.y);
   return mix(mean*expected*0.67,lamp*on*(0.48+0.89*hash(cell+seed*57.0+71.7)),min(resolve.x,resolve.y));
 }
@@ -290,6 +298,20 @@ fn glazing(d: Face, k: u32, cell: vec2f, pane: vec2f, size: vec2f, radiance: vec
         room = mix(room,vec3f(0.61,0.48,0.35)*(1.0+0.36*fold),shade*d.detail);
       }
     }
+  }
+  if (office && !shop) {
+    // At street level the ceiling occupies much of the glass. Continue to
+    // resolve its light strips beyond the range of full room intersection.
+    let uv = local+0.5;
+    let ceil_depth = (1.0-uv.y)*size.y/max(0.08,-d.eye.y);
+    let ceiling = smoothstep(0.0,0.48,-d.eye.y)*(1.0-smoothstep(3.0,6.5,ceil_depth));
+    let pitch = vec2f((pane.x-ceil_depth*d.eye.x)/size.x,ceil_depth/2.45);
+    let fp = d.fp/max(0.3,-d.eye.y);
+    let fixture = rect(fract(pitch+vec2f(0.5,0))-0.5,vec2f(0.31,0.055),fp);
+    let strip = ceiling*(0.12+1.63*fixture)*(1.0-d.fine);
+    let falloff = mix(1.0,0.35+0.88*smoothstep(0.08,0.84,uv.y),visible(size.y,d.px));
+    let jamb = 1.0-0.45*smoothstep(0.39,0.5,abs(local.x))*d.detail;
+    room = room*falloff*jamb+vec3f(strip*(1.0-shade)*d.detail);
   }
   let tint = mix(vec3f(0.024,0.039,0.045),vec3f(0.036,0.046,0.064),d.seed);
   let glass = tint*(0.67+0.86*room) + room*(shade*d.detail*0.165);
@@ -437,11 +459,30 @@ fn stoop(d: Face, stone: Surface, part: u32, world: vec3f) -> Surface {
   var s = stone;
   if (part == 4u) { return door(d,s,d.p-vec2f(0.75,0),false); }
   if (part == 1u) {
-    let u = (d.p.y-1.2)/0.28;
-    let nose = stripes(u-0.91,0.09,d.fp.y/0.28)*step(0.0,u);
-    s.color *= 0.79+0.22*d.n.y+0.16*nose;
-    let tread = smoothstep(0.59,0.88,abs(d.p.x-0.94)+0.12*noise(d.p*4.0));
-    return ledge(s,d,snow_amount(d.n,world,1.0)*max(tread,nose));
+    // Project each 28 cm run / 19 cm rise onto the ramp in the viewing
+    // direction. From above the tread takes over, from below only risers show.
+    let steps = d.n.y<0.96;
+    let run = (d.p.y-1.2)/0.28;
+    let t = fract(run);
+    let aa = min(1.0,d.fp.y/0.28);
+    let rise = select(0.0,1.0-sat(d.n.y*d.eye.y),steps);
+    let tread = select(1.0,band(t,rise,1.0,aa),steps);
+    let edge = select(0.0,band(t,0.0,0.12*rise,aa),steps);
+    let lip = select(0.0,band(t,0.12*rise,0.31*rise,aa),steps);
+    let outward = normalize(vec3f(d.n.x,1e-4,d.n.z));
+    let wear = noise(d.p*vec2f(11,19))+0.34*noise(d.p*65.0);
+    let margin = min(d.p.x,d.frontage.y-d.p.x)+0.15*(wear-0.68);
+    let shovel = 1.0-smoothstep(0.16,0.35,margin);
+    let stone_n = normalize(mix(outward,UP,tread+0.38*edge));
+    let near = visible(0.55,d.px);
+    s.normal = normalize(mix(d.n,stone_n,near));
+    s.color *= (0.87+0.14*wear)*(0.59+0.41*tread+0.37*edge-0.35*lip);
+    s.color *= 0.68+0.32*smoothstep(0.04,0.26,margin);
+    s.rough = 0.52+0.29*shovel;
+    let pile = shovel*mix(0.55+0.45*wear,1.0,tread);
+    let dust = smoothstep(0.80,1.11,wear)*0.19*tread;
+    let snow = sat(pile+edge*(0.15+0.28*wear)+dust)*snow_amount(UP,world,1.0);
+    return ledge(s,d,snow);
   }
   let h = select(d.p.y+max(d.p.x-1.2,0.0)*0.679,d.p.y+0.05,part==5u);
   s.color *= 0.88+0.12*smoothstep(-1.0,0.25,h)-0.32*band(h,0.687,0.74,d.fp.y)+0.14*band(h,0.74,0.85,d.fp.y);
@@ -487,35 +528,48 @@ fn cornice(d: Face, f: Style, s: Surface, below: f32) -> Surface {
   return ledge(painted,d,max(band(u,-0.1,0.056,aa),band(u,0.79,0.838,aa)));
 }
 
-// Each four-letter word is four 4x6 stencils, top row first. Reading direction
-// follows the street even on walls whose U axis is reversed.
-fn lettering(d: Face, xy: vec2f, height: f32, word: vec4u) -> f32 {
+// Each cell holds one kerned glyph run (tools/facade_type.py). Keep the same
+// scale on both axes. One texel encodes eight texels' range across the edge.
+@group(0) @binding(5) var type_atlas: texture_2d<f32>;
+
+fn lettering(d: Face, xy: vec2f, height: f32, word: u32) -> f32 {
   let flip = sign(dot(cross(UP,d.n),d.t));
-  let p = xy*vec2f(flip,-1.0)*(6.0/height) + vec2f(9.5,3.0);
-  let fp = d.fp*(6.0/height);
-  let extent = rect(p-vec2f(9.5,3.0),vec2f(9.5,3.0),fp);
-  if (extent == 0.0) { return 0.0; }
-  let column = min(3u,u32(p.x*0.2));
-  let g = p - vec2f(f32(column)*5.0,0);
-  let bit = 23u - min(5u,u32(g.y))*4u - min(3u,u32(g.x));
-  let lit = f32((word[column]>>bit)&1u)*band(g.x,0.0,4.0,fp.x);
-  return extent*mix(0.39,lit,visible(1.7,max(fp.x,fp.y)));
+  let k = 36.0/max(0.001,height);
+  let p = xy*vec2f(flip,-1.0)*k;
+  if (abs(p.x)>=125.0 || abs(p.y)>=22.0) { return 0.0; }
+  let origin = vec2f(f32(word%4u),f32(word/4u))*vec2f(256,48)+vec2f(128,24);
+  let footprint = max(d.px*k,0.8);
+  let sdf = textureSampleLevel(type_atlas,smooth_clamp,(origin+p)/vec2f(1024,960),log2(footprint)-0.7).r;
+  let aa = clamp(footprint*0.071,0.062,0.49);
+  return smoothstep(0.5-aa,0.5+aa,sdf)*visible(height,d.px);
 }
 
+const BAKERY = 0u; const DINER = 1u; const DELI = 2u; const PHARMACY = 3u;
+const CLOTHES = 4u; const BANK = 5u; const BAR = 6u; const LAUNDRY = 7u; const CLEANERS = 8u;
+
 fn shopfront(d: Face, wall: Surface, lobby: bool, boutique: bool) -> Surface {
-  let period = select(6.36,10.2,lobby);
-  let id = floor(d.p.x/period);
+  // Fit complete bays to the measured run, including on partial retail blocks.
+  let span = d.frontage.y;
+  if (span<1.26) { return wall; }
+  let period = span/max(1.0,round(span/select(6.36,10.2,lobby)));
+  let slot = floor(d.frontage.x/period);
+  let id = slot+round(dot(d.n.xz,vec2f(14,9)))+floor((d.p.x-d.frontage.x+0.31)/2.57);
   let r = hash(vec2f(id,613.0*d.seed));
   let b = hash(vec2f(id+0.25,72.0*d.seed));
-  let x = d.p.x-(id+0.5)*period;
+  let store = min(8u,u32(9.0*r));
+  let x = d.frontage.x-(slot+0.5)*period;
   let y = d.p.y;
   let width = 0.5*period-0.19;
   let top = d.h-select(0.68,0.32,lobby);
   let a = d.fp;
   let hour = F.sky_sun.w;
-  let closed = !lobby && (hour>20.0+4.0*b || hour<6.0+3.0*b || r<0.065);
+  var closed = hour>20.0+4.0*b || hour<6.0+3.0*b;
+  if (store==BANK) { closed = hour>18.0 || hour<8.0; }
+  if (store==BAR) { closed = hour>3.0 && hour<14.0; }
+  if (store==DINER || store==LAUNDRY) { closed = b<0.55 && closed; }
+  closed = !lobby && (closed || b<0.045);
   let awning = !lobby && !boutique && b<0.54 && top>2.46;
-  let door_x = select(-1.68,0.0,lobby);
+  let door_x = select(-min(1.68,width-0.82),0.0,lobby || width<1.54);
   let w = select(0.57,1.01,lobby);
   let leaf = abs(x-door_x);
   let entrance = leaf < w;
@@ -543,21 +597,16 @@ fn shopfront(d: Face, wall: Surface, lobby: bool, boutique: bool) -> Surface {
       gate.metal = 0.53;
       s = coat(s,gate,1.0-0.68*gap);
     }
-  } else if (boutique) {
-    // Shop runs on cast-iron fronts are often a single sliver between two
-    // columns. Carry narrow brass trim across them instead of cutting a word.
-    let trim = band(y,top+0.056,top+0.076,a.y)+band(y,top+0.56,top+0.59,a.y);
-    s.color += vec3f(0.58,0.37,0.13)*trim;
-    s.metal = 0.51;
-    s.glow = vec3f(0.12,0.084,0.052)*trim;
   } else if (!lobby) {
-    var word = vec4u(0xe9999eu,0xf8e88fu,0x88888fu,0xe4444eu); // DELI
-    if (r > 0.32) { word = vec4u(0x788887u,0x699f99u,0xf8e888u,0xf8e88fu); } // CAFE
-    if (r > 0.63) { word = vec4u(0x699996u,0xe99e88u,0xf8e88fu,0x9ddbb9u); } // OPEN
-    if (r > 0.79) { word = vec4u(0xe99e99u,0xf8e88fu,0x699f99u,0xe9999eu); } // READ
-    let letters = lettering(d,vec2f(x,y-top-0.32),0.287+0.085*b,word)*step(0.14,b);
-    s.color += vec3f(0.72,0.68,0.56)*letters;
-    s.glow = vec3f(1,0.79,0.51)*letters*select(0.57,0.044,closed);
+    let word = 7u*store+min(6u,u32(7.0*b));
+    let height = min(0.39+0.085*b,(2.0*width-0.20)*0.147);
+    let letters = lettering(d,vec2f(x,y-top-0.332),height,word);
+    let trim = band(y,top+0.056,top+0.076,a.y)+band(y,top+0.593,top+0.61,a.y);
+    let gilt = boutique || store==BAR || store==CLOTHES;
+    let enamel = select(vec3f(0.79,0.78,0.71),vec3f(0.7,0.45,0.18),gilt);
+    s.color += enamel*(letters+trim*select(0.17,0.82,gilt));
+    s.metal = select(0.05,0.58,gilt);
+    s.glow = enamel*letters*select(0.72,0.032,closed);
     s.color *= 1.0-0.43*band(y,top,top+0.062,a.y);
   }
   if (awning && y<top) {
@@ -630,7 +679,7 @@ fn poster(d: Face, xy: vec2f, size: vec2f, id: f32, color: vec3f) -> vec3f {
   let t = F.cam.w*0.31 + id*7.23;
   var ink = vec3f(0.0);
   var copy = vec2f(0.0,-0.24);
-  var word = vec4u(0x789b97u,0x88888fu,0x699996u,0x999bb6u); // GLOW
+  var word = 63u;
   let theme = hash(vec2f(id+0.35,d.seed*152.0));
   if (theme > 0.91) {
     // A continuous spiral of changing width around an off-center vanishing point.
@@ -664,7 +713,7 @@ fn poster(d: Face, xy: vec2f, size: vec2f, id: f32, color: vec3f) -> vec3f {
     let ridge = abs(p.x+0.16)-0.07*noise(p*12.0+id);
     ink = mix(ink,color*0.17+vec3f(0.036,0.028,0.079),smoothstep(-0.01,0.01,0.11-p.y-0.49*ridge));
     ink *= 0.2+0.8*smoothstep(-aa,aa,p.y+0.25-0.27*abs(p.x));
-    word = vec4u(0x78861eu,0x9ddbb9u,0x699996u,0x999bb6u); // SNOW
+    word = 64u;
   } else if (theme < 0.79) {
     // Folded ribbons with a narrow specular edge.
     let u = uv.x+0.32*sin(uv.y*5.3+t)+uv.y*0.37;
@@ -673,7 +722,7 @@ fn poster(d: Face, xy: vec2f, size: vec2f, id: f32, color: vec3f) -> vec3f {
     ink = color*(0.16+0.74*fold)+vec3f(1.0,0.79,0.58)*sheen*0.84;
     ink *= 0.93-0.58*smoothstep(0.21,0.7,length(uv));
     copy.y = 0.02;
-    word = vec4u(0x88888fu,0xe4444eu,0x999966u,0xf8e88fu); // LIVE
+    word = 65u;
   } else {
     // Black and white record with a colored label and a bright typographic band.
     let r = length(p-vec2f(0.046,0.086));
@@ -681,7 +730,7 @@ fn poster(d: Face, xy: vec2f, size: vec2f, id: f32, color: vec3f) -> vec3f {
     ink = mix(color*(0.84-0.45*uv.y),vec3f(0.025+grooves*0.11),sat(0.5+(0.39-r)/aa));
     ink = mix(ink,color,1.0-smoothstep(0.159-aa,0.159+aa,r));
     ink += vec3f(0.94)*band(r,0.016,0.029,aa);
-    word = vec4u(0xe99e88u,0x88888fu,0x699f99u,0x999644u); // PLAY
+    word = 66u;
   }
   let height = select(0.123,0.212,theme>0.54 && theme<0.79)*scale;
   let mark = lettering(d,xy-copy*scale,height,word);
@@ -825,7 +874,19 @@ fn surface(v: V) -> Surface {
   let phone = F.quality.x < 0.5;
   let detail = visible(select(0.52,0.25,phone),px);
   let fine = visible(select(0.22,0.0,phone),px);
-  var d = Face(v.uv,dx,dy,fp,px,n,t,eye,sun,h,seed,detail,fine);
+  var d = Face(v.uv,dx,dy,fp,px,n,t,eye,sun,h,seed,detail,fine,vec2f(0));
+  if (v.uv.y<h && (flags & FRONT)!=0u) {
+    // The flat endpoint and interpolated point define the chord. Project one
+    // radius onto it for half its length. Its arc measures the true frontage.
+    let delta = v.frontage-v.endpoint;
+    let axis = delta/max(length(delta),1e-9);
+    let half_chord = clamp(-dot(v.endpoint,axis),0.0001,1.0);
+    let radius = asin(half_chord)/0.025;
+    let x = radius*length(delta)/half_chord;
+    let forward = dot(axis,vec2f(-v.endpoint.y,v.endpoint.x))>0.0;
+    d.frontage = vec2f(select(2.0*radius-x,x,forward),2.0*radius);
+  }
+  if (flags/FRONT_PART==1u) { d.frontage.y = clamp(v.wall.w/max(1e-6,v.wall.z),1.3,2.1); }
   if (((flags & ROOF) != 0u || n.y > 0.7) && flags < FRONT_PART) { return roof(d,v.world); }
   var k = select(kind,select(WALKUP,SLAB,seed>0.55),kind == 15u);
   if (landmark) {

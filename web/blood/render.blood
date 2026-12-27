@@ -193,7 +193,7 @@ pub struct MaterialOptions {
 
 pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { Host } {
     let layouts = Layouts {
-        frame: Host.layout_new("[{'at':'vfc','uniform':1},{'at':'vfc','sampler':''},{'at':'vfc','sampler':''},{'at':'vf','view':'2d-array'},{'at':'vf','view':'2d-array'}]")
+        frame: Host.layout_new("[{'at':'vfc','uniform':1},{'at':'vfc','sampler':''},{'at':'vfc','sampler':''},{'at':'vf','view':'2d-array'},{'at':'vf','view':'2d-array'},{'at':'f'}]")
         city: Host.layout_new("[{'at':'v','read':1}]")
         inst: Host.layout_new("[{'at':'v','read':1},{'at':'v','read':1},{'at':'v','read':'dynamic'}]")
         cascade: Host.layout_new("[{'at':'v','uniform':'dynamic'}]")
@@ -219,8 +219,11 @@ pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { 
         Host.image_load(detail, k, "materials/d${k}_${tier.scans}.webp")
         Host.image_load(surface, k, "materials/s${k}_${tier.scans}.webp")
     }
+    let type_atlas = Host.texture_new("{'size':[1024,960,1],'format':'rgba8unorm','mips':4,'usage':'TEXTURE_BINDING COPY_DST RENDER_ATTACHMENT'}")
+    Host.image_load(type_atlas, 0, "materials/facade_type.webp")
     let frame_bind = Host.bind_new(l.frame, [0, BUF, frame_buffer, 0, 1, SMP, repeat_sampler, 0, 2, SMP, clamp_sampler, 0,
-        3, TEX, Host.view_new(detail, "{'dimension':'2d-array'}"), 0, 4, TEX, Host.view_new(surface, "{'dimension':'2d-array'}"), 0])
+        3, TEX, Host.view_new(detail, "{'dimension':'2d-array'}"), 0, 4, TEX, Host.view_new(surface, "{'dimension':'2d-array'}"), 0,
+        5, TEX, Host.view_new(type_atlas, ""), 0])
     // Which cascade a shadow pass draws: four numbers, 256 bytes apart.
     let which = Host.buffer_new(1024, UNIFORM | COPY_DST)
     for k in 0..4u32 { Host.buffer_u32(which, k * 256, [k, 0, 0, 0]) }
