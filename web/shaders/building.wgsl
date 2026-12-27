@@ -119,37 +119,35 @@ fn ledge(s: Surface, d: Face, coverage: f32) -> Surface {
 }
 fn stonework(d: Face, f: Style, layer: i32, tint: vec3f) -> Surface {
   var s = plain(tint,d.n,0.85);
-  if (d.detail > 0.0) {
-    // The scans contain 20, 14, 16 and 22 courses. Set the course to about
-    // 70 mm including mortar, even on the reclaimed brick with broad joints.
-    var scale = 1.0;
-    if (layer == M_WORN_BRICK) { scale = 3.0; }
-    if (layer == M_FACTORY_BRICK) { scale = 1.31; }
-    if (layer == M_PAINTED_BRICK) { scale = 1.16; }
-    let sample = scan_grad(layer,d.p*scale+d.seed*17.3,d.dx*scale,d.dy*scale);
-    let relief = d.detail * select(0.68,0.46,layer == M_CONCRETE);
-    let stain = mix(sample.tint,vec3f(luma(sample.tint)),select(0.44,0.82,layer == M_WORN_BRICK));
-    let strength = select(relief,0.38*d.detail,layer == M_WORN_BRICK);
-    s.color *= mix(vec3f(1),stain*(0.45+0.55*sample.ao),strength);
-    s.normal = normalize(d.n + (d.t*sample.slope.x + UP*sample.slope.y)*relief);
-    s.rough = mix(0.85,sample.rough,relief);
-    if (layer == M_STONE) {
-      let courses = select(0.54,0.38,f.base > d.p.y);
-      let row = d.p.y/courses;
-      let joint = centered_stripes(row,0.019/courses,d.fp.y/courses);
-      let ends = centered_stripes(d.p.x/1.26 + 0.5*modulo(floor(row),2.0),0.011,d.fp.x/1.26);
-      s.color *= 1.0 - (0.43*joint + 0.27*ends)*d.detail;
-      s.normal += UP*0.35*band(fract(row),0.02,0.049,d.fp.y/courses)*d.detail;
-    }
-    let runoff = noise(d.p*vec2f(1.73,0.14)+d.seed*23.0);
-    let patina = noise(d.p*vec2f(0.26,0.19)+d.seed*11.0);
-    s.color *= 1.0+d.detail*(0.22*(patina-0.5)-0.24*max(0.0,runoff-0.47));
-    if (d.p.y < 0.8) {
-      let wet = 1.0-smoothstep(0.05,0.51,d.p.y-0.18*runoff);
-      s.color *= 1.0-0.34*wet; s.rough -= 0.15*wet;
-      let tide = band(d.p.y-0.13*runoff-0.085*sample.height,0.035,0.13,d.fp.y);
-      s.color += vec3f(0.17,0.16,0.14)*tide*F.weather.x*sample.tint*d.detail;
-    }
+  // The scans contain 20, 14, 16 and 22 courses. Set the course to about
+  // 70 mm including mortar, even on the reclaimed brick with broad joints.
+  var scale = 1.0;
+  if (layer == M_WORN_BRICK) { scale = 3.0; }
+  if (layer == M_FACTORY_BRICK) { scale = 1.31; }
+  if (layer == M_PAINTED_BRICK) { scale = 1.16; }
+  let sample = scan_grad(layer,d.p*scale+d.seed*17.3,d.dx*scale,d.dy*scale);
+  let relief = d.detail * select(0.68,0.46,layer == M_CONCRETE);
+  let stain = mix(sample.tint,vec3f(luma(sample.tint)),select(0.44,0.82,layer == M_WORN_BRICK));
+  let strength = select(relief,0.38*d.detail,layer == M_WORN_BRICK);
+  s.color *= mix(vec3f(1),stain*(0.45+0.55*sample.ao),strength);
+  s.normal = normalize(d.n + (d.t*sample.slope.x + UP*sample.slope.y)*relief);
+  s.rough = mix(0.85,sample.rough,relief);
+  if (layer == M_STONE) {
+    let courses = select(0.54,0.38,f.base > d.p.y);
+    let row = d.p.y/courses;
+    let joint = centered_stripes(row,0.019/courses,d.fp.y/courses);
+    let ends = centered_stripes(d.p.x/1.26 + 0.5*modulo(floor(row),2.0),0.011,d.fp.x/1.26);
+    s.color *= 1.0 - (0.43*joint + 0.27*ends)*d.detail;
+    s.normal += UP*0.35*band(fract(row),0.02,0.049,d.fp.y/courses)*d.detail;
+  }
+  let runoff = noise(d.p*vec2f(1.73,0.14)+d.seed*23.0);
+  let patina = noise(d.p*vec2f(0.26,0.19)+d.seed*11.0);
+  s.color *= 1.0+d.detail*(0.22*(patina-0.5)-0.24*max(0.0,runoff-0.47));
+  if (d.p.y < 0.8) {
+    let wet = 1.0-smoothstep(0.05,0.51,d.p.y-0.18*runoff);
+    s.color *= 1.0-0.34*wet; s.rough -= 0.15*wet;
+    let tide = band(d.p.y-0.13*runoff-0.085*sample.height,0.035,0.13,d.fp.y);
+    s.color += vec3f(0.17,0.16,0.14)*tide*F.weather.x*sample.tint*d.detail;
   }
   return s;
 }
@@ -208,19 +206,49 @@ fn interior(d: Face, entry: vec2f, room: vec2f, id: f32, office: bool, shop: boo
     let picture = rect(vec2f(x-0.06,y-1.63),vec2f(0.49,0.34),aa);
     value *= 0.51+0.49*smoothstep(0.0,0.66,y);
     value *= 1.0-0.68*door-0.61*picture;
-    if (shop) {
-      let shelf = stripes(y*2.65,0.13,aa.y*2.65);
-      value *= mix(vec3f(0.39,0.23,0.19),vec3f(1.05,0.94,0.73),hash(floor(vec2f(x*2.0,y*2.65))))*(1.0-0.8*shelf);
+    // Pools of light from ceiling spots wash down the wall. Shelving
+    // resolves into individual spines with paper labels and a dark foot.
+    let spot = fract((x+id)*0.55)-0.5;
+    let from_top = max(0.0,room.y-y);
+    value *= 0.49 + 0.87*exp(-3.7*spot*spot-from_top*0.61);
+    if (shop && !office) {
+      let unit = vec2f(x*6.5,y*2.75);
+      let slot = floor(unit);
+      let heights = hash(slot+id*11.0);
+      let u = fract(unit);
+      let cover = band(u.y,0.12,0.63+0.36*heights,aa.y*2.75)*band(u.x,0.03,0.94,aa.x*6.5);
+      let label = band(u.y,0.34,0.5,aa.y*2.75)*cover;
+      let stock = mix(vec3f(0.14,0.08,0.047),vec3f(0.93,0.75,0.39),hash(slot+31.5*id));
+      let shelf = stripes(y*2.75,0.079,aa.y*2.75);
+      let stocked = vec3f(0.095)+stock*cover+vec3f(0.51)*label+vec3f(0.86)*shelf;
+      let shelves = band(y,0.36,room.y-0.64,aa.y)*select(1.0,step(1.09,abs(x)),id>0.46);
+      value *= mix(vec3f(0.72),mix(vec3f(0.38),stocked,visible(0.21,d.px)),shelves);
     }
   }
-  // Furniture on a plane nearer the window. Shops get a display of colored packages.
-  let front = entry-d.eye*select(1.65,0.78,shop);
-  let slot = floor(front.x*2.6)+id*37.0;
-  let item = hash(vec2f(slot,8));
-  let shelf_top = select(0.88+0.48*id,0.7+item*0.86,shop);
-  let block = band(front.y+room.y*0.5,0.0,shelf_top,aa.y)*step(0.8,depth)
-            * select(band(front.x,-1.55,0.56,aa.x)*step(1.65,depth),1.0,shop);
-  return mix(value,select(vec3f(0.14,0.115,0.1),vec3f(0.19+item*0.5,0.16+0.28*id,0.12+0.32*(1.0-item)),shop),block);
+  let front = entry-d.eye*select(1.65,0.96,shop);
+  let y = front.y+room.y*0.5;
+  if (shop && !office) {
+    // Counter, lit lip, bottles and pendants at a separate depth from the back wall.
+    let line = front.x+id*2.8;
+    let display = band(line,-1.13,3.7,aa.x)*step(0.96,depth);
+    let wood = vec3f(0.113,0.068,0.038)*(0.81+0.26*stripes(line*7.5,0.13,aa.x*7.5));
+    value = mix(value,wood,display*band(y,0.0,0.887,aa.y));
+    value += vec3f(0.82,0.62,0.41)*display*band(y,0.85,0.89,aa.y);
+    let item = hash(vec2f(floor(line*5.0),id*37.0));
+    let u = abs(fract(line*5.0)-0.5);
+    let width = mix(0.29,0.084,smoothstep(1.09,1.14,y));
+    let bottle = band(u,-1.0,width,aa.x*5.0)*band(y,0.89,1.17+0.15*item,aa.y)*step(0.39,item);
+    value = mix(value,vec3f(0.025,0.041,0.031)+vec3f(0.29)*u,display*bottle);
+    let lamp = vec2f((fract(line*0.64)-0.5)/0.64,front.y-room.y*0.21);
+    let shade = band(abs(lamp.x),-1.0,0.15-lamp.y*0.61,aa.x)*band(lamp.y,0.0,0.171,aa.y);
+    let cord = band(lamp.x,-0.008,0.008,aa.x)*step(0.12,lamp.y);
+    value *= 1.0-0.91*max(shade,cord);
+    value += vec3f(4.2,3.1,1.7)*rect(lamp+vec2f(0,0.014),vec2f(0.131,0.021),aa);
+    value += vec3f(0.34,0.24,0.15)*exp(-6.0*length(lamp));
+    return value;
+  }
+  let block = band(y,0.0,0.88+0.48*id,aa.y)*band(front.x,-1.55,0.56,aa.x)*step(1.65,depth);
+  return mix(value,vec3f(0.14,0.115,0.1),block);
 }
 fn glazing(d: Face, k: u32, cell: vec2f, pane: vec2f, size: vec2f, radiance: vec3f,
            curtain: bool, shop: bool, sunlit: f32) -> Surface {
@@ -228,7 +256,7 @@ fn glazing(d: Face, k: u32, cell: vec2f, pane: vec2f, size: vec2f, radiance: vec
   let blind = hash(cell+d.seed*67.0+42.0);
   let office = k >= OFFICE && k <= TOWER;
   let local = pane/size;
-  var room = vec3f(0.61);
+  var room = vec3f(select(0.47,0.28,shop));
   var shade = 0.0;
   if (d.detail > 0.0) {
     if (d.fine > 0.0) {
@@ -253,12 +281,16 @@ fn glazing(d: Face, k: u32, cell: vec2f, pane: vec2f, size: vec2f, radiance: vec
     }
   }
   let tint = mix(vec3f(0.024,0.039,0.045),vec3f(0.036,0.046,0.064),d.seed);
-  let glass = tint*(0.51+0.59*room) + room*(shade*d.detail*0.084);
-  let tilt = (vec2f(id,blind)-0.5)*select(0.011,0.023,curtain) + local*0.009;
+  let glass = tint*(0.67+0.86*room) + room*(shade*d.detail*0.165);
+  // Daylight reaching light colored blinds is strongest next to the glass.
+  let transmitted = 1.0-0.42*shade*d.detail;
+  // Bowing between gaskets distorts reflections most near the perimeter.
+  let wave = local*(0.016-0.063*local*local);
+  let tilt = (vec2f(id,blind)-0.5)*select(0.011,0.023,curtain)+wave;
   let n = normalize(d.n+(d.t*tilt.x+UP*tilt.y)*d.detail);
   var s = plain(glass*(0.41+0.59*sunlit),n,0.053+0.028*id*d.detail);
   s.kind = K_GLASS;
-  s.glow = radiance*room;
+  s.glow = radiance*room*transmitted;
   return s;
 }
 
@@ -323,9 +355,11 @@ fn window(d: Face, f: Style, wall: Surface, k: u32, cell: vec2f, at: vec2f,
     s = ledge(s,d,strength*across*frost);
   }
   let resolved = min(resolve.x,resolve.y);
-  let fill = f.width*f.height/(f.bay*d.h);
-  // Blend out the entire motif, including the decision about whether a bay is blank.
-  let area = mix(fill,hole,resolved)*present;
+  // Filter along each axis independently. At an oblique angle, bays can be
+  // subpixel even when the relief between floors is still quite distinct.
+  let filtered = mix(size/vec2f(f.bay,d.h),vec2f(band(p.x,-half_size.x,half_size.x,d.fp.x),
+                                               band(p.y,-half_size.y,half_size.y,d.fp.y)),resolve);
+  let area = mix(filtered.x*filtered.y,hole,resolved)*present;
   if (area > 0.0) {
     let offset = abs(seen)-half_size;
     let reveal_n = select(-sign(seen.y)*UP,-sign(seen.x)*d.t,offset.x>offset.y);
@@ -442,110 +476,6 @@ fn cornice(d: Face, f: Style, s: Surface, below: f32) -> Surface {
   return ledge(painted,d,max(band(u,-0.1,0.056,aa),band(u,0.79,0.838,aa)));
 }
 
-fn facade(d: Face, f: Style, k: u32, flags: u32, below: f32, world: vec3f) -> Surface {
-  let front = (flags & FRONT) != 0u;
-  let part = flags/FRONT_PART;
-  let porch = part != 0u && (flags & SIGNS) == 0u;
-  let base = d.p.y < f.base && f.base > 0.0;
-  let layer = select(f.layer,M_STONE,base || porch);
-  let tint = select(f.wall,f.trim,base || porch);
-  var s = plain(tint,d.n,0.76);
-  if (f.system != CURTAIN || porch) { s = stonework(d,f,layer,tint); }
-  if (porch) { return stoop(d,s,part,world); }
-  if ((flags & INSIDE) != 0u) { return s; }
-  if ((flags & CORNICE) != 0u && (below < clamp(0.36*d.h,1.0,1.6)+d.fp.y || d.n.y < -0.5)) {
-    return cornice(d,f,s,select(below,0.87,d.n.y < -0.5));
-  }
-  if ((flags & PARAPET) != 0u && below < 1.0) {
-    return ledge(s,d,band(below,-0.1,0.074,d.fp.y));
-  }
-  let period = vec2f(f.bay,d.h);
-  let q = d.p/period;
-  let cell = floor(q);
-  let at = vec2f((fract(q.x)-0.5)*f.bay,fract(q.y)*d.h);
-  let resolve = smoothstep(vec2f(1.55),vec2f(4.1),period/d.fp);
-  let upper = d.p.y >= d.h;
-  if (!upper) {
-    let retail = (flags & (RETAIL|SIGNS)) != 0u || k == STORE;
-    let lobby = k == OFFICE || k == MIDCENTURY || k == TOWER || k == HOTEL || k == CONDO;
-    if (front && (retail || lobby)) { return shopfront(d,f,s,!retail); }
-    s.color *= 0.69+0.31*smoothstep(0.39,0.52,d.p.y);
-    s = ledge(s,d,band(d.p.y,0.486,0.52,d.fp.y));
-    if (front && (flags & STOOP) == 0u) {
-      let wide = k >= PREWAR;
-      let space = select(6.4,16.0,wide);
-      let x = (fract(d.p.x/space)-0.5)*space;
-      if (abs(x)<select(0.75,1.21,wide) && d.p.y<3.0) {
-        return door(d,plain(f.trim,d.n,0.74),vec2f(x,d.p.y),wide);
-      }
-    }
-    if (d.p.y < 0.0) { return s; }
-  }
-  let chance = select(f.side,select(1.0,0.46,k == UTILITY),front);
-  let has = step(hash(vec2f(cell.x,d.seed*89.0)),chance);
-  let present = mix(chance,has,resolve.x);
-  if (k == OFFICE && !base) {
-    let pier = band(abs(at.x),0.0,0.55,d.fp.x);
-    s.color = mix(s.color,vec3f(0.082,0.071,0.06),pier*present);
-  }
-  if (k == LOFT && d.detail > 0.0) {
-    let shaft = band(abs(at.x),1.082,1.4,d.fp.x);
-    let cap = band(at.y,0.0,0.21,d.fp.y);
-    s.normal += d.t*shaft*at.x*0.35;
-    s.color *= 1.0+d.detail*(0.2*shaft+0.16*cap-0.3*band(at.y,0.21,0.31,d.fp.y));
-  }
-  if (f.system == CURTAIN) {
-    let mullion = centered_stripes(q.x,0.058/f.bay,d.fp.x/f.bay);
-    s.color = mix(f.wall,f.frame,mullion);
-    s.rough = 0.26; s.metal = 0.32;
-  }
-  if (present > 0.0) { s = window(d,f,s,k,cell,at,resolve,present); }
-  if (front && (flags & ESCAPE) != 0u && d.detail>0.0) { s = escape(d,f,s,below); }
-  if (f.base > 0.0 && abs(d.p.y-f.base)<0.28) {
-    let belt = d.p.y-f.base;
-    s = coat(s,plain(f.trim,d.n,0.71),band(belt,-0.11,0.14,d.fp.y));
-    s = ledge(s,d,band(belt,0.11,0.167,d.fp.y));
-  }
-  return s;
-}
-
-fn surface(v: V) -> Surface {
-  let word = u32(v.code.x+0.5);
-  let flags = word/64u;
-  let kind = word%64u;
-  let landmark = kind >= 16u;
-  let seed = select(fract(v.code.y),0.67,landmark);
-  let h = select(max(2.6,floor(modulo(v.code.y,64.0))*0.1),3.91,landmark);
-  let n = normalize(v.normal);
-  let dx = dpdx(v.uv); let dy = dpdy(v.uv);
-  let fp = max(abs(dx)+abs(dy),vec2f(1e-4));
-  let px = max(fp.x,fp.y);
-  let t0 = normalize(vec3f(n.z,0,-n.x)+vec3f(1e-6,0,0));
-  let t = select(t0,-t0,dot(dpdx(v.rel)*dx.x+dpdy(v.rel)*dy.x,t0)<0.0);
-  let eye = vec2f(dot(-v.rel,t),-v.rel.y)/max(dot(-v.rel,n),0.16*length(v.rel));
-  let sun = vec2f(dot(F.sun.xyz,t),F.sun.y)/max(0.12,dot(F.sun.xyz,n));
-  let phone = F.quality.x < 0.5;
-  let detail = visible(select(0.52,0.25,phone),px);
-  let fine = visible(select(0.22,0.0,phone),px);
-  let d = Face(v.uv,dx,dy,fp,px,n,t,eye,sun,h,seed,detail,fine);
-  if (((flags & ROOF) != 0u || n.y > 0.7) && flags < FRONT_PART) { return roof(d,v.world); }
-  var k = select(kind,select(WALKUP,SLAB,seed>0.55),kind == 15u);
-  if (landmark) {
-    // The few authored landmark faces still in the city mesh use their own type IDs.
-    switch kind {
-      case 18u,19u,23u,29u,30u,36u,39u: { k = OFFICE; }
-      case 26u,27u: { k = TOWER; }
-      case 20u,21u,22u,24u,25u,28u,40u: {
-        var metal = plain(vec3f(0.50,0.54,0.55),n,0.28); metal.metal = 0.78; return metal;
-      }
-      default: { return plain(vec3f(0.47,0.421,0.361),n,0.81); }
-    }
-  }
-  let f = build_style(k,flags,seed,h);
-  var s = facade(d,f,k,flags,below_top(v),v.world);
-  if (!landmark) { s.open = 1.0-0.92*sat(v.wall.x)*(1.0-smoothstep(0.0,v.wall.y,v.uv.y)); }
-  return s;
-}
 // Each four-letter word is four 4x6 stencils, top row first. Reading direction
 // follows the street even on walls whose U axis is reversed.
 fn lettering(d: Face, xy: vec2f, height: f32, word: vec4u) -> f32 {
@@ -561,7 +491,7 @@ fn lettering(d: Face, xy: vec2f, height: f32, word: vec4u) -> f32 {
   return extent*mix(0.39,lit,visible(1.7,max(fp.x,fp.y)));
 }
 
-fn shopfront(d: Face, f: Style, wall: Surface, lobby: bool) -> Surface {
+fn shopfront(d: Face, wall: Surface, lobby: bool, boutique: bool) -> Surface {
   let period = select(6.36,10.2,lobby);
   let id = floor(d.p.x/period);
   let r = hash(vec2f(id,613.0*d.seed));
@@ -571,17 +501,16 @@ fn shopfront(d: Face, f: Style, wall: Surface, lobby: bool) -> Surface {
   let width = 0.5*period-0.19;
   let top = d.h-select(0.68,0.32,lobby);
   let a = d.fp;
-  let night = F.sun_color.w;
   let hour = F.sky_sun.w;
   let closed = !lobby && (hour>20.0+4.0*b || hour<6.0+3.0*b || r<0.065);
-  let awning = !lobby && b<0.54 && top>2.46;
+  let awning = !lobby && !boutique && b<0.54 && top>2.46;
   let door_x = select(-1.68,0.0,lobby);
   let w = select(0.57,1.01,lobby);
   let leaf = abs(x-door_x);
   let entrance = leaf < w;
   var paint = mix(vec3f(0.023,0.035,0.039),vec3f(0.028,0.127,0.093),b);
   if (r > 0.57) { paint = select(vec3f(0.23,0.028,0.019),vec3f(0.018,0.043,0.104),b>0.55); }
-  var s = plain(select(paint,IRON,lobby),d.n,0.48);
+  var s = plain(select(paint,IRON,lobby || boutique),d.n,0.48);
   if (y < top) {
     let bulk = select(0.36,0.095,entrance);
     let clear = band(y,bulk,top-0.077,a.y)*band(x,-width+0.076,width-0.076,a.x);
@@ -589,10 +518,10 @@ fn shopfront(d: Face, f: Style, wall: Surface, lobby: bool) -> Surface {
     let vertical = select(centered_stripes((x-door_x-w)/1.59,0.036,a.x/1.59),
                           select(0.0,band(leaf,-0.1,0.047,a.x),lobby),entrance);
     let light = mix(vec3f(1,0.55,0.227),vec3f(0.86,0.93,1),r);
-    let watt = select(0.24+0.32*b,0.134,lobby);
+    let watt = select(0.135+0.193*b,0.122,lobby);
     let interior_light = light*watt*select(1.0,0.09,closed);
     let seen = vec2f(x,y-0.5*top)-d.eye*0.119;
-    let glass = glazing(d,STORE,vec2f(id,1.0),seen,vec2f(2.0*width,top),interior_light,false,true,0.52);
+    let glass = glazing(d,select(STORE,OFFICE,lobby),vec2f(id,1.0),seen,vec2f(2.0*width,top),interior_light,false,true,0.52);
     s = coat(s,glass,clear*(1.0-max(members,vertical)));
     let pull = band(leaf,0.089,0.126,a.x)*band(y,0.82,1.46,a.y);
     s = coat(s,plain(vec3f(0.58,0.53,0.42),d.n,0.26),pull);
@@ -603,11 +532,19 @@ fn shopfront(d: Face, f: Style, wall: Surface, lobby: bool) -> Surface {
       gate.metal = 0.53;
       s = coat(s,gate,1.0-0.68*gap);
     }
+  } else if (boutique) {
+    // Shop runs on cast-iron fronts are often a single sliver between two
+    // columns. Carry narrow brass trim across them instead of cutting a word.
+    let trim = band(y,top+0.056,top+0.076,a.y)+band(y,top+0.56,top+0.59,a.y);
+    s.color += vec3f(0.58,0.37,0.13)*trim;
+    s.metal = 0.51;
+    s.glow = vec3f(0.12,0.084,0.052)*trim;
   } else if (!lobby) {
     var word = vec4u(0xe9999eu,0xf8e88fu,0x88888fu,0xe4444eu); // DELI
     if (r > 0.32) { word = vec4u(0x788887u,0x699f99u,0xf8e888u,0xf8e88fu); } // CAFE
     if (r > 0.63) { word = vec4u(0x699996u,0xe99e88u,0xf8e88fu,0x9ddbb9u); } // OPEN
-    let letters = lettering(d,vec2f(x,y-top-0.32),0.376,word);
+    if (r > 0.79) { word = vec4u(0xe99e99u,0xf8e88fu,0x699f99u,0xe9999eu); } // READ
+    let letters = lettering(d,vec2f(x,y-top-0.32),0.287+0.085*b,word)*step(0.14,b);
     s.color += vec3f(0.72,0.68,0.56)*letters;
     s.glow = vec3f(1,0.79,0.51)*letters*select(0.57,0.044,closed);
     s.color *= 1.0-0.43*band(y,top,top+0.062,a.y);
@@ -659,4 +596,280 @@ fn escape(d: Face, f: Style, surface_in: Surface, below: f32) -> Surface {
   steel.metal = 0.42;
   s = coat(s,steel,mask.x*d.detail);
   return ledge(s,d,mask.y*d.detail);
+}
+// Times Square. Keep this sequence and the eased eight-second clock in sync
+// with screens.blood, which puts a light in front of the street-facing panels.
+fn screen_color(slot: u32) -> vec3f {
+  switch slot%5u {
+    case 0u: { return vec3f(1,0.026,0.055); }
+    case 1u: { return vec3f(0.025,0.34,1); }
+    case 2u: { return vec3f(0.98,0.30,0.021); }
+    case 3u: { return vec3f(0.46,0.035,0.96); }
+    default: { return vec3f(0.018,0.84,0.72); }
+  }
+}
+fn screen_phase(seed: f32, column: f32, row: f32) -> f32 {
+  return modulo(floor(seed*1024.0)*7.0+column*3.0+row*9.0,13.0);
+}
+fn poster(d: Face, xy: vec2f, size: vec2f, id: f32, color: vec3f) -> vec3f {
+  let scale = min(size.x,size.y);
+  let p = xy/scale;
+  let uv = xy/size;
+  let aa = d.px/scale;
+  let t = F.cam.w*0.31 + id*7.23;
+  var ink = vec3f(0.0);
+  var copy = vec2f(0.0,-0.24);
+  var word = vec4u(0x789b97u,0x88888fu,0x699996u,0x999bb6u); // GLOW
+  let theme = hash(vec2f(id+0.35,d.seed*152.0));
+  if (theme > 0.91) {
+    // A continuous spiral of changing width around an off-center vanishing point.
+    let q = p-vec2f(0.21,-0.084);
+    let r = max(0.001,length(q));
+    let theta = atan2(q.y,q.x);
+    let curve = theta*0.63662+1.91*log(r)-0.23*t;
+    let blade = stripes(curve,0.37,2.1*aa/r);
+    let edge = stripes(curve,0.046,2.1*aa/r);
+    return (color*(0.14+0.89*blade)+vec3f(0.7,0.49,0.35)*edge)*smoothstep(0.015,0.29,r);
+  }
+  if (theme < 0.31) {
+    // A rising planet, atmospheric rim and concentric orbital tracks.
+    let q = p-vec2f(0.14*sin(t),0.15);
+    let r = length(q);
+    let disc = 1.0-smoothstep(0.338-aa,0.338+aa,r);
+    let z = sqrt(max(0.0,0.115-dot(q,q)));
+    let key = sat(dot(vec3f(q,z),vec3f(-1.55,2.48,-0.84)));
+    let rim = exp(-abs(r-0.338)*33.0);
+    ink = color*mix(0.07+0.46*rim,0.025+1.42*key,disc) + vec3f(0.57,0.72,1)*rim*0.67;
+    let rings = length(vec2f(q.x+0.26*q.y,q.y*2.63-q.x*0.71));
+    ink += band(rings,0.55,0.565,aa*2.1)*vec3f(0.77)*step(q.y,0.24);
+    ink += color*0.51*band(rings,0.61,0.675,aa*2.1);
+    copy.y = -0.275;
+  } else if (theme < 0.54) {
+    // Layered winter landscape with a low disc of light.
+    let q = p-vec2f(0.17,0.12);
+    let sun = 1.0-smoothstep(0.182-aa,0.182+aa,length(q));
+    ink = mix(color*0.28,color*1.23+vec3f(0.29,0.16,0.07),sat(0.78-uv.y));
+    ink = mix(ink,vec3f(1.68,1.31,0.86),sun);
+    let ridge = abs(p.x+0.16)-0.07*noise(p*12.0+id);
+    ink = mix(ink,color*0.17+vec3f(0.036,0.028,0.079),smoothstep(-0.01,0.01,0.11-p.y-0.49*ridge));
+    ink *= 0.2+0.8*smoothstep(-aa,aa,p.y+0.25-0.27*abs(p.x));
+    word = vec4u(0x78861eu,0x9ddbb9u,0x699996u,0x999bb6u); // SNOW
+  } else if (theme < 0.79) {
+    // Folded ribbons with a narrow specular edge.
+    let u = uv.x+0.32*sin(uv.y*5.3+t)+uv.y*0.37;
+    let fold = fract(2.35*u+id);
+    let sheen = pow(sat(fold),5.0);
+    ink = color*(0.16+0.74*fold)+vec3f(1.0,0.79,0.58)*sheen*0.84;
+    ink *= 0.93-0.58*smoothstep(0.21,0.7,length(uv));
+    copy.y = 0.02;
+    word = vec4u(0x88888fu,0xe4444eu,0x999966u,0xf8e88fu); // LIVE
+  } else {
+    // Black and white record with a colored label and a bright typographic band.
+    let r = length(p-vec2f(0.046,0.086));
+    let grooves = centered_stripes(37.0*r,0.41,37.0*aa);
+    ink = mix(color*(0.84-0.45*uv.y),vec3f(0.025+grooves*0.11),sat(0.5+(0.39-r)/aa));
+    ink = mix(ink,color,1.0-smoothstep(0.159-aa,0.159+aa,r));
+    ink += vec3f(0.94)*band(r,0.016,0.029,aa);
+    word = vec4u(0xe99e88u,0x88888fu,0x699f99u,0x999644u); // PLAY
+  }
+  let height = select(0.123,0.212,theme>0.54 && theme<0.79)*scale;
+  let mark = lettering(d,xy-copy*scale,height,word);
+  let rule = band(p.y,copy.y-0.118,copy.y-0.109,aa)*band(p.x,-0.166,0.166,aa);
+  return mix(ink,vec3f(1.23,1.19,1.05),max(mark,rule));
+}
+fn display(d: Face, drum: bool) -> Surface {
+  let y = d.p.y-select(d.h,0.0,drum);
+  let column = floor(d.p.x/19.0);
+  let tiers = select(3.0,4.0,d.seed>0.58);
+  let height = select(11.5*tiers/select(tiers,2.0,hash(vec2f(column,d.seed*335.0))>0.67),14.0,drum);
+  let row = floor(y/height);
+  let phase = screen_phase(d.seed,column,row);
+  let t = modulo(F.cam.w*0.125+phase*0.72,5.0);
+  let color = mix(screen_color(u32(t)),screen_color(u32(t)+1u),smoothstep(0.75,1.0,fract(t)));
+  let size = vec2f(19.0,height);
+  let xy = vec2f(d.p.x,y)-(vec2f(column,row)+0.5)*size;
+  let border = size*0.5-abs(xy);
+  let inset = min(border.x,border.y);
+  let detail = visible(5.5,d.px);
+  var ad = color*0.39+0.058;
+  if (detail > 0.0) { ad = mix(ad,poster(d,xy,size,phase,color),detail); }
+  let gap = 0.21+0.39*fract(phase*0.166);
+  let pixels = max(stripes(d.p.x/0.48,0.018,d.fp.x/0.48),stripes(y/0.48,0.018,d.fp.y/0.48));
+  let edge = band(inset,gap-0.137,gap-0.057,d.px)*step(0.55,fract(phase*0.39));
+  let mask = mix(0.89,smoothstep(gap-d.px*0.5,gap+d.px*0.5,inset),detail);
+  var s = plain(vec3f(0.014,0.016,0.021),d.n,0.35);
+  let power = mix(2.85,0.81,F.sun_color.w);
+  s.glow = power*(ad*mask*(1.0-0.36*pixels)+color*edge*1.75);
+  return s;
+}
+fn plaza(d: Face, part: u32, cap: bool, w: vec3f) -> Surface {
+  var s = plain(vec3f(0.215,0.204,0.192),d.n,0.6);
+  if (part == 2u || part == 3u) { // TKTS, illuminated red steps and glass booth
+    s.color = select(vec3f(0.037,0.053,0.065),vec3f(0.47,0.008,0.012),part==2u);
+    s.glow = select(vec3f(0.065,0.035,0.025),vec3f(0.72,0.003,0.004),part==2u);
+    s.kind = K_GLASS; s.rough = 0.14;
+  } else if (part == 5u && !cap) { return display(d,true); }
+  if (cap) { s = ledge(s,d,snow_amount(d.n,w,select(1.0,0.21,part==2u))); }
+  return s;
+}
+
+fn facade(d: Face, f: Style, k: u32, flags: u32, below: f32, world: vec3f) -> Surface {
+  let front = (flags & FRONT) != 0u;
+  let part = flags/FRONT_PART;
+  let porch = part != 0u && (flags & SIGNS) == 0u;
+  let base = d.p.y < f.base && f.base > 0.0;
+  let layer = select(f.layer,M_STONE,base || porch);
+  let tint = select(f.wall,f.trim,base || porch);
+  var s = plain(tint,d.n,0.76);
+  if (d.detail > 0.0 && (f.system != CURTAIN || porch)) { s = stonework(d,f,layer,tint); }
+  if (((flags >> 9u) & 7u)==7u || (k==HOUSE && layer==M_CONCRETE)) {
+    let lap = stripes(d.p.y/0.146,0.13,d.fp.y/0.146);
+    s.normal += UP*(0.16-0.55*lap)*d.detail;
+    s.color *= 1.0-0.4*lap*d.detail;
+  }
+  if (porch) { return stoop(d,s,part,world); }
+  if ((flags & INSIDE) != 0u) { return s; }
+  if ((flags & CORNICE) != 0u && (below < clamp(0.36*d.h,1.0,1.6)+d.fp.y || d.n.y < -0.5)) {
+    return cornice(d,f,s,select(below,0.87,d.n.y < -0.5));
+  }
+  if ((flags & PARAPET) != 0u && below < 1.0) {
+    return ledge(s,d,band(below,-0.1,0.074,d.fp.y));
+  }
+  let period = vec2f(f.bay,d.h);
+  let q = d.p/period;
+  let cell = floor(q);
+  let at = vec2f((fract(q.x)-0.5)*f.bay,fract(q.y)*d.h);
+  let resolve = smoothstep(vec2f(1.55),vec2f(4.1),period/d.fp);
+  let upper = d.p.y >= d.h;
+  let chance = select(f.side,select(1.0,0.46,k == UTILITY),front);
+  if (upper && max(resolve.x,resolve.y)==0.0) {
+    // At this size all substructure has been filtered out. Keep the expected
+    // glazing and lighting coverage without a per-bay room or any texture reads.
+    let fill = f.width*f.height/(f.bay*d.h)*chance;
+    let average = vec3f(0.038,0.048,0.057);
+    s.color = mix(s.color,average,fill);
+    s.rough = mix(s.rough,0.25,fill);
+    s.glow = illumination(k,cell,d.seed,resolve)*fill*mix(0.019,0.098,F.sun_color.w);
+    return s;
+  }
+  if (!upper) {
+    let retail = (flags & (RETAIL|SIGNS)) != 0u || k == STORE;
+    let lobby = k == OFFICE || k == MIDCENTURY || k == TOWER || k == HOTEL || k == CONDO;
+    if (front && (retail || lobby)) { return shopfront(d,s,!retail,k==LOFT); }
+    s.color *= 0.69+0.31*smoothstep(0.39,0.52,d.p.y);
+    s.color *= 1.0-0.26*band(d.p.y,0.39,0.453,d.fp.y);
+    s = ledge(s,d,band(d.p.y,0.486,0.52,d.fp.y));
+    if (front && (flags & STOOP) == 0u) {
+      let wide = k >= PREWAR;
+      let space = select(6.4,16.0,wide);
+      let x = (fract(d.p.x/space)-0.5)*space;
+      if (abs(x)<select(0.75,1.21,wide) && d.p.y<3.0) {
+        return door(d,plain(f.trim,d.n,0.74),vec2f(x,d.p.y),wide);
+      }
+    }
+    if (d.p.y < 0.0) { return s; }
+  }
+  let has = step(hash(vec2f(cell.x,d.seed*89.0)),chance);
+  let present = mix(chance,has,resolve.x);
+  if (k == OFFICE && !base) {
+    let pier = mix(1.1/f.bay,band(at.x,-0.55,0.55,d.fp.x),resolve.x);
+    s.color = mix(s.color,vec3f(0.082,0.071,0.06),pier*present);
+  }
+  if (k == LOFT && d.detail > 0.0) {
+    let shaft = band(abs(at.x),1.082,1.4,d.fp.x);
+    let cap = band(at.y,0.0,0.21,d.fp.y);
+    s.normal += d.t*shaft*at.x*0.35;
+    s.color *= 1.0+d.detail*(0.2*shaft+0.16*cap-0.3*band(at.y,0.21,0.31,d.fp.y));
+  }
+  if (f.system == CURTAIN) {
+    let mullion = centered_stripes(q.x,0.058/f.bay,d.fp.x/f.bay);
+    s.color = mix(f.wall,f.frame,mullion);
+    s.rough = 0.26; s.metal = 0.32;
+  }
+  if (present > 0.0) { s = window(d,f,s,k,cell,at,resolve,present); }
+  if (front && (flags & ESCAPE) != 0u && d.detail>0.0) { s = escape(d,f,s,below); }
+  if (f.base > 0.0 && abs(d.p.y-f.base)<0.28) {
+    let belt = d.p.y-f.base;
+    s = coat(s,plain(f.trim,d.n,0.71),band(belt,-0.11,0.14,d.fp.y));
+    s = ledge(s,d,band(belt,0.11,0.167,d.fp.y));
+  }
+  return s;
+}
+
+fn surface(v: V) -> Surface {
+  let word = u32(v.code.x+0.5);
+  let flags = word/64u;
+  let kind = word%64u;
+  let landmark = kind >= 16u;
+  let seed = select(fract(v.code.y),0.67,landmark);
+  let h = select(max(2.6,floor(modulo(v.code.y,64.0))*0.1),3.91,landmark);
+  let n = normalize(v.normal);
+  let dx = dpdx(v.uv); let dy = dpdy(v.uv);
+  let fp = max(abs(dx)+abs(dy),vec2f(1e-4));
+  let px = max(fp.x,fp.y);
+  let t0 = normalize(vec3f(n.z,0,-n.x)+vec3f(1e-6,0,0));
+  let t = select(t0,-t0,dot(dpdx(v.rel)*dx.x+dpdy(v.rel)*dy.x,t0)<0.0);
+  let eye = vec2f(dot(-v.rel,t),-v.rel.y)/max(dot(-v.rel,n),0.16*length(v.rel));
+  let sun = vec2f(dot(F.sun.xyz,t),F.sun.y)/max(0.12,dot(F.sun.xyz,n));
+  let phone = F.quality.x < 0.5;
+  let detail = visible(select(0.52,0.25,phone),px);
+  let fine = visible(select(0.22,0.0,phone),px);
+  var d = Face(v.uv,dx,dy,fp,px,n,t,eye,sun,h,seed,detail,fine);
+  if (((flags & ROOF) != 0u || n.y > 0.7) && flags < FRONT_PART) { return roof(d,v.world); }
+  var k = select(kind,select(WALKUP,SLAB,seed>0.55),kind == 15u);
+  if (landmark) {
+    // The few authored landmark faces still in the city mesh use their own type IDs.
+    switch kind {
+      case 18u,19u,23u,29u,30u,36u,39u: { k = OFFICE; }
+      case 26u,27u: { k = TOWER; }
+      case 20u,21u,22u,24u,25u,28u,40u: {
+        var metal = plain(vec3f(0.50,0.54,0.55),n,0.28); metal.metal = 0.78; return metal;
+      }
+      default: { return plain(vec3f(0.47,0.421,0.361),n,0.81); }
+    }
+  }
+  if ((flags & SIGNS) != 0u) {
+    let part = flags/FRONT_PART;
+    if (part >= 2u) { return plaza(d,part,(flags & ROOF) != 0u,v.world); }
+    // Facets on the curved corner above Duffy Square each carry their own
+    // planar UV. Unwrap the surveyed cylinder as one continuous banner.
+    let corner = v.world.xz-vec2f(-17.55,-48.72);
+    if (abs(length(corner)-11.18)<0.35 && abs(seed-0.11279)<0.0003) {
+      d.p.x = (atan2(corner.x,corner.y)+0.09)*7.76;
+      d.t = t0;
+    } else if (d.p.x > 0.0 && v.wall.z>0.001) {
+      // Sign walls at least 6 m long start at zero, so E[u³]/E[u²] is
+      // their width. Fit a whole number of panels, including on tall banners.
+      let width = v.wall.w/v.wall.z;
+      if (width>5.98 && width<125.0 && abs(v.wall.z-d.p.x*width)<0.02) {
+        let columns = max(1.0,round(width/19.0));
+        d.p.x *= 19.0*columns/width;
+      }
+    }
+    if (d.p.y >= h && (part == 1u || d.p.y < h+34.5+11.5*step(0.58,seed))) {
+      var screen = display(d,false);
+      screen.open = 1.0-0.92*sat(v.wall.x)*(1.0-smoothstep(0.0,v.wall.y,v.uv.y));
+      return screen;
+    }
+  }
+  var f = build_style(k,flags,seed,h);
+  if (landmark) {
+    // Authored shafts have no FRONT flag. Their parameter stores width in
+    // decimeters and two variant bits, including Flatiron's projecting cornice.
+    f.side = 1.0;
+    let width = floor(v.code.y/4.0)*0.1;
+    if (width > 1.45 && k == OFFICE) {
+      f.bay = width/max(1.0,round(width/2.04));
+      f.width = 0.59*f.bay;
+    }
+    if (kind==29u && u32(v.code.y)%4u==1u) { return cornice(d,f,plain(f.wall,n,0.73),83.4-d.p.y); }
+  }
+  var s = facade(d,f,k,flags,select(below_top(v),1e4,(flags & SIGNS)!=0u),v.world);
+  if (kind == 29u) {
+    let ledges = max(band(d.p.y,12.86,13.32,d.fp.y),band(d.p.y,71.0,71.54,d.fp.y));
+    s = coat(s,plain(f.trim,d.n,0.68),ledges);
+    s = ledge(s,d,max(band(d.p.y,13.32,13.41,d.fp.y),band(d.p.y,71.54,71.66,d.fp.y)));
+  }
+  if (!landmark) { s.open = 1.0-0.92*sat(v.wall.x)*(1.0-smoothstep(0.0,v.wall.y,v.uv.y)); }
+  return s;
 }

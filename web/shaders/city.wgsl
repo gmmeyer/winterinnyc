@@ -8,7 +8,7 @@ struct V {
   @location(0) world: vec3f, @location(1) rel: vec3f, @location(2) normal: vec3f,
   @location(3) uv: vec2f, @location(4) uv2: vec2f, @location(5) @interpolate(flat) code: vec2f,  // uv2 of one corner
   @location(6) now: vec4f, @location(7) before: vec4f,
-  @location(8) wall: vec4f, // blocked sky, canyon height, second and third moments of height
+  @location(8) wall: vec4f, // blocked sky, canyon height, second and third moments along the wall or up
 }
 fn unpack_normal(w: u32) -> vec3f {
   return oct_unpack(vec2f(f32(extractBits(i32(w), 0u, 8u)), f32(extractBits(i32(w), 8u, 8u))) / 127.0);
@@ -28,7 +28,10 @@ fn city_vertex(i: VIn) -> V {
   // in reach across the face doesn't also make sixteen stripes of shadow.
   let sky = floor(i.uv2.y / 64.0);
   let reach = floor(sky / 16.0);
-  let h = i.uv.y + 1.0;
+  // Sign walls need their width for the panel layout. Other walls need their
+  // height for the cornice. Both can be inferred from the same two moments.
+  let signs = (u32(i.uv2.x + 0.5) & 16384u) != 0u;
+  let h = select(i.uv.y + 1.0, i.uv.x, signs);
   v.wall = vec4f((sky - reach * 16.0) / 15.0, 8.0 * exp2((reach - 1.0) * 0.68), h*h, h*h*h);
   v.at = F.view_proj * vec4f(v.rel, 1);
   v.now = F.clean_view_proj * vec4f(v.rel, 1);
