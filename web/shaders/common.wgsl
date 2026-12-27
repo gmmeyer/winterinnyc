@@ -110,7 +110,9 @@ fn scan_ground(layer: i32, m: vec2f) -> Scan {
 
 // Snow. How much (0..1) lies on a surface facing n; `exposure`: 1 open to the sky, 0 under cover.
 fn snow_amount(n: vec3f, world: vec3f, exposure: f32) -> f32 {
-  let ragged = noise(world.xz * 3.1 + world.y * 1.7) * 0.6 + noise(world.xz * 11.0) * 0.4;
+  // On a steep side the pattern lies along it and up it: laid out from above, it would hang down it in stripes.
+  let q = select(world.xz + world.y * 0.5, vec2f(select(world.z, world.x, abs(n.z) > abs(n.x)), world.y), n.y < 0.66);
+  let ragged = noise(q * 3.1) * 0.6 + noise(q * 11.0) * 0.4;
   let lies = smoothstep(0.42, 0.72, n.y + (ragged - 0.5) * 0.35);
   return sat(lies * smoothstep(0.0, 0.45, F.weather.x * exposure - 0.35 * ragged * (1.0 - F.weather.x)));
 }
