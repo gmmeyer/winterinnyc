@@ -191,9 +191,125 @@ fn illumination(k: u32, cell: vec2f, seed: f32, resolve: vec2f) -> vec3f {
   return mix(mean*expected*0.67,lamp*on*(0.48+0.89*hash(cell+seed*57.0+71.7)),min(resolve.x,resolve.y));
 }
 
+// The near display sits just inside the window. Coordinates in metres, with
+// the floor at zero. Separate it from the rear wall so the aisles move past.
+fn shop_case(shop: u32, p: vec2f, a: vec2f, id: f32, background: vec3f) -> vec3f {
+  let x = p.x;
+  let y = p.y;
+  var c = background;
+  switch shop {
+    case LAUNDRY: {
+      // Stacked front-loaders. Dark rubber seals, a chrome ring, clothes
+      // pooled behind the convex glass and a strip of controls at the top.
+      let q = fract(p/vec2f(0.83,0.98))-0.5;
+      let unit = q*vec2f(0.83,0.98);
+      let v = unit+vec2f(0,0.04);
+      let r = length(v);
+      let body = rect(unit,vec2f(0.404,0.48),a);
+      let shine = 0.57+0.32*sin(5.0*atan2(v.x,v.y)+1.1);
+      var steel = vec3f(0.75,0.81,0.87)*(0.77+0.27*q.y)*body;
+      steel *= 1.0-0.88*band(r,0.0,0.319,a.x);
+      steel += vec3f(shine)*band(r,0.249,0.305,a.x);
+      let heap = smoothstep(-0.03,0.01,0.12*noise(p*9.0)-v.y-0.145);
+      let wash = vec3f(0.043,0.078,0.12)+vec3f(0.23,0.28,0.28)*heap;
+      steel = mix(steel,wash+vec3f(0.21)*smoothstep(0.08,0.21,v.y-v.x*0.46),band(r,0.0,0.217,a.x));
+      steel *= 1.0-0.87*rect(unit-vec2f(0,0.36),vec2f(0.34,0.069),a);
+      steel += vec3f(0.12,1.7,1)*rect(unit-vec2f(0.186,0.36),vec2f(0.054,0.017),a);
+      c = mix(c,steel,band(y,0.0,1.96,a.y));
+    }
+    case CLOTHES, CLEANERS: {
+      // A rail of pressed shirts, or a dressed mannequin with tapered limbs,
+      // a warmer side facing the spot and dark folds across the waist.
+      let rack = shop==CLEANERS;
+      let pitch = select(1.11,0.313,rack);
+      let tag = hash(vec2f(floor(x/pitch),id));
+      let u = (fract(x/pitch)-0.5)*pitch+0.043*(y-1.5);
+      let l = abs(u);
+      let jacket = select(0.156,0.143,rack)+0.044*smoothstep(1.17,1.48,y)-0.53*max(y-1.5,0.0);
+      let coat = band(l,-0.1,jacket,a.x)*band(y,0.61+tag*0.32,1.646,a.y);
+      let sleeve = band(l,0.176+0.075*(1.54-y),0.247+0.074*(1.54-y),a.x)*band(y,0.914,1.54,a.y);
+      var cloth = mix(vec3f(0.051,0.092,0.16),vec3f(0.68,0.16,0.076),tag);
+      if (tag>0.64) { cloth = vec3f(0.93,0.81,0.64); }
+      cloth *= (0.71+0.23*sin(31.0*u+6.0*y)+0.11*cos(85.0*u))*(0.83+0.5*u);
+      cloth *= 1.0-0.67*band(l,-0.01,0.011,a.x);
+      if (rack) {
+        let rod = band(y,1.87,1.909,a.y);
+        let hook = max(band(l,-0.1,0.009,a.x)*band(y,1.696,1.877,a.y),band(y+0.67*l,1.69,1.716,a.y));
+        c = mix(c,vec3f(0.14),max(rod,hook));
+        cloth += vec3f(0.36)*band(u,-0.107,-0.09,a.x);
+      } else {
+        let leg = band(abs(l-0.088),-0.01,0.042+0.036*y,a.x)*band(y,0.05,1.0,a.y);
+        let head = band(length(vec2f(u*1.29,y-1.773)),0.0,0.131,a.y);
+        let neck = band(l,-0.01,0.06,a.x)*band(y,1.535,1.736,a.y);
+        let bust = vec3f(0.99,0.85,0.69)*(0.86-4.1*l+1.6*u);
+        c = mix(c,vec3f(0.05,0.057,0.08),leg);
+        c = mix(c,bust,max(head,neck));
+        cloth = mix(cloth,vec3f(0.09),band(y-1.95*l,1.31,1.67,a.y));
+      }
+      c = mix(c,cloth,max(coat,select(sleeve,0.0,rack)));
+    }
+    case BANK: {
+      let u = modulo(x,1.5)-0.75;
+      let box = rect(vec2f(u,y-0.93),vec2f(0.52,0.93),a);
+      var atm = vec3f(0.059,0.108,0.16)*(0.7+0.32*y+0.32*u);
+      atm += vec3f(0.15,0.34,0.64)*band(y,1.56,1.85,a.y);
+      atm += vec3f(0.21,0.65,1.1)*rect(vec2f(u,y-1.287),vec2f(0.24,0.169),a);
+      atm += vec3f(0.54,0.68,0.72)*rect(vec2f(u,y-0.96),vec2f(0.33,0.059),a);
+      atm *= 1.0-0.88*rect(vec2f(u,y-0.73),vec2f(0.215,0.03),a);
+      let screen = vec2f(u,y-1.287);
+      let buttons = stripes(screen.y*15.0,0.43,a.y*15.0)*band(abs(u),0.14,0.227,a.x);
+      atm += vec3f(0.75)*buttons*band(abs(screen.y),-0.01,0.143,a.y);
+      atm += vec3f(0.13,0.84,0.48)*rect(vec2f(u-0.239,y-1.051),vec2f(0.053,0.012),a);
+      c = mix(c,atm*(0.59+0.41*smoothstep(0.16,1.17,y)),box);
+    }
+    case BAKERY, DELI, PHARMACY: {
+      let bread = shop==BAKERY;
+      let rx = shop==PHARMACY;
+      let h = select(1.295,1.94,rx);
+      let pitch = select(0.31,0.13,rx);
+      let slot = vec2f(x/pitch,y/0.323);
+      let item = hash(floor(slot)+id);
+      let q = fract(slot);
+      let glass = 0.063+0.051*noise(p*5.0);
+      var casework = vec3f(glass*0.73,glass*0.81,glass);
+      if (bread) {
+        let loaf = vec2f(q.x-0.5,(q.y-0.31)*(1.67+0.54*item));
+        let r = length(loaf);
+        let crust = 0.42+0.62*item+loaf.y-0.76*r;
+        let score = stripes(3.0*q.x+q.y,0.15,a.x*10.0);
+        casework += vec3f(1.58,0.79,0.32)*(crust+0.21*score)*band(r,-0.1,0.464,a.x/pitch);
+      } else {
+        let label = band(q.y,0.37,0.49,3.1*a.y);
+        let packet = band(q.x,0.046,0.91,a.x/pitch)*band(q.y,0.055,0.61+0.36*item,3.1*a.y);
+        var wrap = mix(vec3f(0.97,0.2,0.077),vec3f(0.32,0.66,0.11),item);
+        if (rx) { wrap = mix(vec3f(0.19,0.46,0.74),vec3f(0.91,1,0.95),item); }
+        casework += packet*mix(wrap,vec3f(0.99),label)*(1.0-0.47*q.x);
+      }
+      let lamp = stripes(slot.y,0.069,a.y*3.1);
+      casework += select(vec3f(2.1,1.46,0.61),vec3f(1.13,1.29,1.43),rx)*lamp;
+      casework *= 1.0-0.84*centered_stripes(x/1.46,0.031,a.x/1.46);
+      let trim = max(band(y,h,h+0.048,a.y),band(y,0.02,0.325,a.y));
+      c = mix(c,vec3f(0.091,0.063,0.038),trim);
+      c = mix(c,casework,band(y,0.31,h,a.y));
+    }
+    default: {
+      // A diner booth with stitched vinyl, a laminate table and steel stem.
+      let u = modulo(x,1.57)-0.785;
+      let seat = band(abs(u),0.57-0.13*sat(1.1-y),1.1,a.x)*band(y,0.0,1.18,a.y);
+      let red = vec3f(0.46,0.055,0.037)*(0.95-0.4*stripes(x*14.0,0.12,a.x*14.0));
+      c = mix(c,red,seat);
+      let table = max(band(y,0.741,0.8,a.y)*band(abs(u),-0.1,0.487,a.x),band(abs(u),-0.1,0.06,a.x)*step(y,0.77));
+      c = mix(c,vec3f(0.47,0.43,0.39)+vec3f(0.53)*band(y,0.78,0.8,a.y),table);
+      let bottle = band(abs(u-0.18),-0.1,0.044-0.032*smoothstep(0.919,0.962,y),a.x);
+      c = mix(c,vec3f(0.77,0.042,0.017),bottle*band(y,0.8,1.02,a.y));
+    }
+  }
+  return c;
+}
+
 // The glass is at z=0. Trace to the first wall, ceiling, floor or back of the room.
 // Return the transmitted radiance multiplier, including blinds and light fixtures.
-fn interior(d: Face, entry: vec2f, room: vec2f, id: f32, office: bool, shop: bool) -> vec3f {
+fn interior(d: Face, entry: vec2f, room: vec2f, id: f32, office: bool, shop: bool, store: u32) -> vec3f {
   let far = select(4.4,7.2,office || shop);
   let reach = (room*0.5 + sign(d.eye)*entry)/max(abs(d.eye),vec2f(0.0001));
   let depth = max(0.0,min(far,min(reach.x,reach.y)));
@@ -206,20 +322,29 @@ fn interior(d: Face, entry: vec2f, room: vec2f, id: f32, office: bool, shop: boo
       let light = rect(fract(grid)-0.5,select(vec2f(0.045),vec2f(0.23,0.085),office),aa/1.8);
       let pool = sat(1.0-1.55*length(fract(grid)-0.5));
       value = vec3f(0.61+0.38*pool*pool+light*5.0);
-    } else { value = vec3f(0.19,0.155,0.137); }
+    } else {
+      value = vec3f(0.19,0.155,0.137);
+      if (shop) {
+        let tile = vec2f(hit.x,depth)*1.91;
+        let joint = max(stripes(tile.x,0.025,aa.x*1.91),stripes(tile.y,0.025,aa.y*1.91));
+        let check = modulo(floor(tile.x)+floor(tile.y),2.0);
+        let tone = select(0.61+0.31*hash(floor(tile)),0.32+1.19*check,store==DINER);
+        value *= tone*(1.0-0.54*joint)*(0.63+0.45*smoothstep(0.0,1.5,depth));
+      }
+    }
   } else {
     let x = select(hit.x+id,depth,depth < far);
     let y = hit.y+room.y*0.5;
     let door = band(x,1.1,2.05,aa.x)*band(y,0.0,2.18,aa.y);
     let picture = rect(vec2f(x-0.06,y-1.63),vec2f(0.49,0.34),aa);
     value *= 0.51+0.49*smoothstep(0.0,0.66,y);
-    value *= 1.0-0.68*door-0.61*picture;
+    value *= 1.0-0.68*door-select(0.61*picture,0.0,shop);
     // Pools of light from ceiling spots wash down the wall. Shelving
     // resolves into individual spines with paper labels and a dark foot.
     let spot = fract((x+id)*0.55)-0.5;
     let from_top = max(0.0,room.y-y);
     value *= 0.49 + 0.87*exp(-3.7*spot*spot-from_top*0.61);
-    if (shop && !office) {
+    if (shop && !office && (store==DELI || store==PHARMACY || store==BAR)) {
       let unit = vec2f(x*6.5,y*2.75);
       let slot = floor(unit);
       let heights = hash(slot+id*11.0);
@@ -231,22 +356,47 @@ fn interior(d: Face, entry: vec2f, room: vec2f, id: f32, office: bool, shop: boo
       let stocked = vec3f(0.095)+stock*cover+vec3f(0.51)*label+vec3f(0.86)*shelf;
       let shelves = band(y,0.36,room.y-0.64,aa.y)*select(1.0,step(1.09,abs(x)),id>0.46);
       value *= mix(vec3f(0.72),mix(vec3f(0.38),stocked,visible(0.21,d.px)),shelves);
+    } else if (shop && !office) {
+      let tile = max(stripes(x*3.0,0.024,aa.x*3.0),stripes(y*6.0,0.035,aa.y*6.0));
+      let low = select(vec3f(0.42,0.195,0.086),vec3f(0.13,0.33,0.42),store>=BANK);
+      value *= mix(low,vec3f(1.0-0.33*tile),smoothstep(1.15,1.18,y));
+      let frame = vec2f(modulo(x,2.1)-1.05,y-1.85);
+      let rim = rect(frame,vec2f(0.49,0.375),aa);
+      let food = store==BAKERY || store==DINER;
+      let board = rect(frame,vec2f(0.454,0.344),aa);
+      let chalk = stripes(frame.y*13.0,0.28,aa.y*13.0)*noise(frame*vec2f(59,31));
+      let menu = vec3f(0.047,0.069,0.061)+vec3f(0.67,0.59,0.44)*chalk;
+      let print = mix(vec3f(0.024,0.071,0.124),vec3f(0.62,0.38,0.18),smoothstep(-0.06,0.08,frame.y+0.14*sin(frame.x*8.0)));
+      value = mix(value,vec3f(0.146,0.106,0.069),rim);
+      value = mix(value,select(print,menu,food),board);
+      value *= 0.49+0.69*smoothstep(0.0,2.4,y);
     }
   }
   let front = entry-d.eye*select(1.65,0.96,shop);
   let y = front.y+room.y*0.5;
   if (shop && !office) {
+    if (store!=BAR && depth>0.96) {
+      let near = vec2f(front.x,y);
+      let display = shop_case(store,near,d.fp*1.18,id,value);
+      let width = room.x*0.5;
+      let door = select(-min(1.68,width-0.82),0.0,width<1.54);
+      let aisle = band(front.x,door-0.63,door+0.63,d.fp.x);
+      value = mix(display,value,aisle);
+    }
+    if (store==LAUNDRY || store==PHARMACY || store==CLEANERS || store==BANK) { return value; }
     // Counter, lit lip, bottles and pendants at a separate depth from the back wall.
     let line = front.x+id*2.8;
-    let display = band(line,-1.13,3.7,aa.x)*step(0.96,depth);
-    let wood = vec3f(0.113,0.068,0.038)*(0.81+0.26*stripes(line*7.5,0.13,aa.x*7.5));
-    value = mix(value,wood,display*band(y,0.0,0.887,aa.y));
-    value += vec3f(0.82,0.62,0.41)*display*band(y,0.85,0.89,aa.y);
-    let item = hash(vec2f(floor(line*5.0),id*37.0));
-    let u = abs(fract(line*5.0)-0.5);
-    let width = mix(0.29,0.084,smoothstep(1.09,1.14,y));
-    let bottle = band(u,-1.0,width,aa.x*5.0)*band(y,0.89,1.17+0.15*item,aa.y)*step(0.39,item);
-    value = mix(value,vec3f(0.025,0.041,0.031)+vec3f(0.29)*u,display*bottle);
+    if (store==BAR) {
+      let display = band(line,-1.13,3.7,aa.x)*step(0.96,depth);
+      let wood = vec3f(0.113,0.068,0.038)*(0.81+0.26*stripes(line*7.5,0.13,aa.x*7.5));
+      value = mix(value,wood,display*band(y,0.0,0.887,aa.y));
+      value += vec3f(0.82,0.62,0.41)*display*band(y,0.85,0.89,aa.y);
+      let item = hash(vec2f(floor(line*5.0),id*37.0));
+      let u = abs(fract(line*5.0)-0.5);
+      let width = mix(0.29,0.084,smoothstep(1.09,1.14,y));
+      let bottle = band(u,-1.0,width,aa.x*5.0)*band(y,0.89,1.17+0.15*item,aa.y)*step(0.39,item);
+      value = mix(value,vec3f(0.025,0.041,0.031)+vec3f(0.29)*u,display*bottle);
+    }
     let lamp = vec2f((fract(line*0.64)-0.5)/0.64,front.y-room.y*0.21);
     let shade = band(abs(lamp.x),-1.0,0.15-lamp.y*0.61,aa.x)*band(lamp.y,0.0,0.171,aa.y);
     let cord = band(lamp.x,-0.008,0.008,aa.x)*step(0.12,lamp.y);
@@ -259,7 +409,7 @@ fn interior(d: Face, entry: vec2f, room: vec2f, id: f32, office: bool, shop: boo
   return mix(value,vec3f(0.14,0.115,0.1),block);
 }
 fn glazing(d: Face, k: u32, cell: vec2f, pane: vec2f, size: vec2f, radiance: vec3f,
-           curtain: bool, shop: bool, sunlit: f32) -> Surface {
+           curtain: bool, shop: bool, sunlit: f32, store: u32) -> Surface {
   let id = hash(cell+d.seed*57.0);
   let blind = hash(cell+d.seed*67.0+42.0);
   let office = k >= OFFICE && k <= TOWER;
@@ -267,12 +417,14 @@ fn glazing(d: Face, k: u32, cell: vec2f, pane: vec2f, size: vec2f, radiance: vec
   var room = vec3f(select(0.47,0.28,shop));
   var shade = 0.0;
   if (d.detail > 0.0) {
-    if (d.fine > 0.0) {
+    let mapped_detail = select(d.fine,max(d.fine,visible(0.067,d.px)),shop);
+    if (mapped_detail > 0.0) {
       let span = select(3.85,2.0*size.x,curtain);
       let offset = select(0.0,(modulo(cell.x,2.0)-0.5)*size.x,curtain);
       let at = pane+vec2f(offset,0);
-      let mapped = interior(d,at,vec2f(max(span,size.x+0.12),max(d.h-0.11,size.y+0.03)),id,office,shop);
-      room = mix(room,mapped,d.fine);
+      let space = vec2f(max(span,size.x+0.12),max(d.h-0.11,size.y+0.03));
+      let mapped = interior(d,at,select(space,size,shop),id,office,shop,store);
+      room = mix(room,mapped,mapped_detail);
     } else if (shop && F.quality.x < 0.5) {
       // Two planes on phones. Keep the display moving against the back wall
       // without intersecting the full room or resolving individual products.
@@ -413,7 +565,7 @@ fn window(d: Face, f: Style, wall: Surface, k: u32, cell: vec2f, at: vec2f,
     }
     pane *= 1.0-rail;
     let light = illumination(k,cell,d.seed,resolve)*mix(0.047,0.245,F.sun_color.w);
-    let glass = glazing(d,k,cell,seen,size,light,curtain,false,sun);
+    let glass = glazing(d,k,cell,seen,size,light,curtain,false,sun,0u);
     let frame_area = (1.0-2.0*frame/size.x)*(1.0-2.0*frame/size.y)*select(0.946,1.0,ribbon);
     let glass_share = mix(frame_area,pane,d.detail);
     var opening_s = coat(bars,glass,glass_share);
@@ -529,7 +681,7 @@ fn cornice(d: Face, f: Style, s: Surface, below: f32) -> Surface {
 }
 
 // Each cell holds one kerned glyph run (tools/facade_type.py). Keep the same
-// scale on both axes. One texel encodes eight texels' range across the edge.
+// scale on both axes. The distance field spans eight texels across the edge.
 @group(0) @binding(5) var type_atlas: texture_2d<f32>;
 
 fn lettering(d: Face, xy: vec2f, height: f32, word: u32) -> f32 {
@@ -546,6 +698,75 @@ fn lettering(d: Face, xy: vec2f, height: f32, word: u32) -> f32 {
 
 const BAKERY = 0u; const DINER = 1u; const DELI = 2u; const PHARMACY = 3u;
 const CLOTHES = 4u; const BANK = 5u; const BAR = 6u; const LAUNDRY = 7u; const CLEANERS = 8u;
+
+// Flower buckets in front of the glass. Offset plants and pots toward the
+// viewer so a moving camera sees the bouquets cross the window frames.
+fn buckets(d: Face, s: Surface, xy: vec2f, width: f32) -> Surface {
+  let p = xy+d.eye*0.273;
+  let i = floor(p.x/0.412);
+  let x = modulo(p.x,0.412)-0.206;
+  let y = p.y;
+  let id = hash(vec2f(i,d.seed*513.0));
+  let bloom_y = 0.725+0.218*id;
+  let w = 0.138+0.071*y;
+  let tub = band(x,-w,w,d.fp.x)*band(y,0.036,0.427,d.fp.y);
+  let rib = band(y,0.389,0.416,d.fp.y);
+  let metal = vec3f(0.17,0.2,0.21)*(0.64+0.46*rib+0.31*cos(x*29.0)+0.29*cos(x*13.0));
+  var out = coat(s,plain(metal,normalize(d.n+d.t*x*7.0),0.39),tub);
+  if (y>0.409) {
+    let foliage = noise(p*vec2f(51.0,23.0));
+    let leaves = band(x,-0.23,0.23,d.fp.x)*band(y,0.408,bloom_y+0.143*foliage,d.fp.y);
+    let stem = stripes((x+sin(5.0*y)*x*0.54)*46.0,0.21,d.fp.x*46.0);
+    let green = vec3f(0.041,0.124,0.014)*(0.13+1.52*foliage+stem*0.71);
+    out = coat(out,plain(green,d.n,0.74),leaves*smoothstep(0.07,0.41,foliage));
+    let crown = length(vec2f(x,(y-bloom_y)*1.46));
+    let pos = p*12.0;
+    let flower = hash(floor(pos));
+    let q = fract(pos)-0.5+0.37*vec2f(flower-0.5,hash(floor(pos)+13.24)-0.5);
+    let r = length(q);
+    let petals = 0.39+0.071*sin(atan2(q.y,q.x)*6.0);
+    let bloom = band(crown,0.0,0.168+0.082*flower,d.px)*band(r,-0.1,petals,d.px*12.0);
+    let rose = mix(vec3f(0.54,0.019,0.037),vec3f(1,0.54,0.063),id);
+    let hue = select(rose,vec3f(0.83,0.63,0.65),id>0.72);
+    let color = mix(vec3f(0.61,0.31,0.024),hue,smoothstep(0.07,0.16,r));
+    out = coat(out,plain(color*(0.56+flower*0.43+0.44*q.y),d.n,0.79),bloom);
+  }
+  return coat(s,out,band(p.x,-0.394,width-0.049,d.fp.x)*visible(0.232,d.px));
+}
+
+fn holiday_trim(d: Face, s: Surface, xy: vec2f, door_x: f32, height: f32) -> Surface {
+  let p = xy+d.eye*0.065;
+  let w = p-vec2f(door_x,1.59);
+  let r = length(w);
+  let sag = height-0.117-0.23*abs(cos(1.34*p.x));
+  let line = p.y-sag;
+  if (abs(line)>0.17 && r>0.341) { return s; }
+  let leaf = noise(p*61.0);
+  let wreath = band(r,0.146-0.054*leaf,0.217+0.062*leaf,d.px);
+  let pine = max(wreath,band(abs(line),-0.1,0.055+0.077*leaf,d.fp.y));
+  let green = vec3f(0.021,0.093,0.036)*(0.26+1.27*leaf);
+  var sprig = plain(green,d.n,0.87);
+  let berry = hash(floor(p*22.0))*step(0.6,leaf);
+  sprig.color = mix(green,vec3f(0.72,0.042,0.014),smoothstep(0.81,0.97,berry));
+  var out = coat(s,sprig,pine);
+  let u = select(p.x/0.174,atan2(w.y,w.x)*2.228,r<0.337);
+  let bulb = length(vec2f((fract(u)-0.5)*0.174,select(line,r-0.19,r<0.337)));
+  let fairy = band(bulb,-0.01,0.015,d.px)+0.17*exp(-43.0*bulb);
+  out.glow += vec3f(3.7,1.89,0.57)*fairy*visible(0.158,d.px);
+  return out;
+}
+
+fn pub_neon(d: Face, s: Surface, p: vec2f) -> Surface {
+  let q = p-d.eye*0.19;
+  let r = length(q*vec2f(0.57,1));
+  if (r>0.51) { return s; }
+  let tube = lettering(d,q,0.20,69u);
+  let hoop = band(r,0.284,0.296,d.px);
+  var out = s;
+  out.glow += vec3f(3.2,0.061,0.033)*(tube+0.16*exp(-6.4*r));
+  out.glow += vec3f(0.078,0.59,2.9)*(hoop+0.17*exp(-28.0*abs(r-0.29)));
+  return out;
+}
 
 fn shopfront(d: Face, wall: Surface, lobby: bool, boutique: bool) -> Surface {
   // Fit complete bays to the measured run, including on partial retail blocks.
@@ -582,13 +803,15 @@ fn shopfront(d: Face, wall: Surface, lobby: bool, boutique: bool) -> Surface {
     let members = max(band(leaf,w-0.061,w+0.05,a.x),band(y,2.19,2.265,a.y));
     let vertical = select(centered_stripes((x-door_x-w)/1.59,0.036,a.x/1.59),
                           select(0.0,band(leaf,-0.1,0.047,a.x),lobby),entrance);
-    let light = mix(vec3f(1,0.55,0.227),vec3f(0.86,0.93,1),r);
-    let watt = select(0.135+0.193*b,0.122,lobby);
+    let warm = store==DINER || store==BAKERY || store==BAR || store==CLOTHES;
+    let light = select(vec3f(0.82,0.925,1),vec3f(1,0.55+0.18*b,0.263+0.14*b),warm);
+    let watt = select(0.154+0.15*b,0.108,lobby || store==BAR);
     let interior_light = light*watt*select(1.0,0.09,closed);
     let seen = vec2f(x,y-0.5*top)-d.eye*0.119;
-    let glass = glazing(d,select(STORE,OFFICE,lobby),vec2f(id,1.0),seen,vec2f(2.0*width,top),interior_light,false,true,0.52);
+    let glass = glazing(d,select(STORE,OFFICE,lobby),vec2f(id,1.0),seen,vec2f(2.0*width,top),interior_light,false,true,0.52,store);
     s = coat(s,glass,clear*(1.0-max(members,vertical)));
-    let pull = band(leaf,0.089,0.126,a.x)*band(y,0.82,1.46,a.y);
+    let handle_x = select(leaf,x-door_x-0.31,!lobby);
+    let pull = band(handle_x,0.089,0.126,a.x)*band(y,0.82,1.46,a.y);
     s = coat(s,plain(vec3f(0.58,0.53,0.42),d.n,0.26),pull);
     if (closed) {
       let ribs = stripes(y/0.083,0.25,a.y/0.083);
@@ -621,6 +844,15 @@ fn shopfront(d: Face, wall: Surface, lobby: bool, boutique: bool) -> Surface {
     let awn = plain(cloth*(0.64+0.42*slope),normalize(d.n+UP*slope*1.4),0.86);
     s = coat(s,awn,mask);
     s = ledge(s,d,band(y,top-0.055,top,a.y));
+  }
+  if (!lobby && !closed && d.detail>0.0 && y<top) {
+    let p = vec2f(x,y);
+    if (store==BAR && width>1.3) { s = pub_neon(d,s,p-vec2f(0.69,1.62)); }
+    if (store==DELI && y<1.4) { s = buckets(d,s,p,width); }
+    if (b<0.46 || store==BAKERY) {
+      let line = select(top,top-min(0.64,top-2.11),awning);
+      s = holiday_trim(d,s,p,door_x,line);
+    }
   }
   let pier = band(abs(x),width,period,a.x);
   return coat(s,wall,pier);
@@ -671,6 +903,67 @@ fn screen_color(slot: u32) -> vec3f {
 fn screen_phase(seed: f32, column: f32, row: f32) -> f32 {
   return modulo(floor(seed*1024.0)*7.0+column*3.0+row*9.0,13.0);
 }
+// Graphic silhouettes drawn in square screen metres. The spoke and limb
+// distances keep the edges filtered even on a screen seen down the avenue.
+fn stroke(p: vec2f, a: vec2f, b: vec2f) -> f32 {
+  let line = b-a;
+  return length(p-a-line*sat(dot(p-a,line)/dot(line,line)));
+}
+
+fn dancer(p: vec2f, aa: f32) -> f32 {
+  let head = length((p-vec2f(0.048,0.259))*vec2f(1.1,0.93))-0.053;
+  let hair = length(p-vec2f(0.087,0.287))-0.042;
+  let body = stroke(p,vec2f(0.066,0.161),vec2f(-0.014,-0.016))-0.061;
+  let upper = min(stroke(p,vec2f(0.048,0.222),vec2f(0.046,0.17))-0.026,body);
+  let left = min(stroke(p,vec2f(-0.126,0.141),vec2f(0.065,0.164))-0.026,
+                 stroke(p,vec2f(-0.126,0.141),vec2f(-0.244,0.231))-0.018);
+  let right = min(stroke(p,vec2f(0.067,0.15),vec2f(0.209,0.237))-0.027,
+                  stroke(p,vec2f(0.207,0.235),vec2f(0.246,0.392))-0.019);
+  let knee = min(stroke(p,vec2f(-0.019,-0.006),vec2f(-0.185,-0.053))-0.039,
+                 stroke(p,vec2f(-0.186,-0.046),vec2f(-0.25,-0.19))-0.025);
+  let leg = min(stroke(p,vec2f(-0.017,-0.012),vec2f(0.127,-0.147))-0.04,
+                stroke(p,vec2f(0.125,-0.147),vec2f(0.294,-0.179))-0.026);
+  let silhouette = min(min(min(head,hair),upper),min(min(left,right),min(knee,leg)));
+  return 1.0-smoothstep(-aa,aa,silhouette);
+}
+
+fn flake_ad(p: vec2f, aa: f32, t: f32) -> f32 {
+  let theta = modulo(atan2(p.y,p.x)+0.21*t,1.047198)-0.523599;
+  let q = vec2f(cos(theta),abs(sin(theta)))*length(p);
+  let twig = min(stroke(q,vec2f(0.203,0),vec2f(0.286,0.078)),
+                 stroke(q,vec2f(0.129,0),vec2f(0.195,0.059)));
+  let spine = stroke(q,vec2f(0),vec2f(0.346,0));
+  let core = abs(length(p)-0.089);
+  return 1.0-smoothstep(0.009-aa,0.009+aa,min(core,min(twig,spine)));
+}
+
+fn skyline_ad(p: vec2f, aa: f32, color: vec3f) -> vec3f {
+  let col = floor(p.x*9.0);
+  let y = hash(vec2f(col,7.0))*0.362-0.115;
+  let x = abs(fract(p.x*9.0)-0.5);
+  let h = y+0.05*step(x,0.27)+0.073*step(x,0.028);
+  let shade = smoothstep(-aa,aa,h-p.y);
+  let grid = p*vec2f(51,64);
+  let lights = rect(fract(grid)-0.5,vec2f(0.23,0.21),vec2f(aa*58.0))*step(0.55,hash(floor(grid)));
+  let moon = 1.0-smoothstep(0.19-aa,0.19+aa,length(p-vec2f(-0.14,0.165)));
+  let sunset = mix(color*(1.18-p.y),vec3f(1.65,1.16,0.51),moon);
+  let tower = color*0.074+vec3f(0.97,0.61,0.22)*lights*visible(0.036,aa)*step(p.y,y);
+  return mix(sunset,tower,shade);
+}
+
+fn bottle_ad(q: vec2f, aa: f32, color: vec3f) -> vec3f {
+  let box = abs(q)-vec2f(0.127,0.169);
+  let edge = length(max(box,vec2f(0)))+min(0.0,max(box.x,box.y))-0.036;
+  let cap = rect(q-vec2f(0,0.269),vec2f(0.098,0.041),vec2f(aa));
+  let neck = rect(q-vec2f(0,0.212),vec2f(0.046,0.034),vec2f(aa));
+  let spec = exp(-92.0*abs(q.x+0.112))+0.54*exp(-43.0*abs(q.x-0.094));
+  var ink = color*(0.12+0.79*exp(-5.0*length(q)));
+  ink = mix(ink,vec3f(0.027+0.72*spec),max(cap,neck));
+  let glass = color*(0.13+0.79*smoothstep(0.0,0.16,abs(q.x)))+vec3f(spec+0.91*exp(-188.0*abs(edge)));
+  ink = mix(ink,glass,1.0-smoothstep(-aa,aa,edge));
+  return mix(ink,vec3f(0.028),rect(q-vec2f(0,-0.012),vec2f(0.108,0.081),vec2f(aa)));
+}
+
 fn poster(d: Face, xy: vec2f, size: vec2f, id: f32, color: vec3f) -> vec3f {
   let scale = min(size.x,size.y);
   let p = xy/scale;
@@ -680,8 +973,39 @@ fn poster(d: Face, xy: vec2f, size: vec2f, id: f32, color: vec3f) -> vec3f {
   var ink = vec3f(0.0);
   var copy = vec2f(0.0,-0.24);
   var word = 63u;
-  let theme = hash(vec2f(id+0.35,d.seed*152.0));
-  if (theme > 0.91) {
+  let theme = modulo(id,10.0);
+  var height = 0.123;
+  if (theme==5.0) {
+    let q = p-vec2f(0.0,0.013*sin(t));
+    let beam = smoothstep(-0.24,0.089,q.y+0.44*q.x);
+    ink = mix(color*0.16,vec3f(1.0,0.81,0.61)+color*0.63,beam);
+    ink = mix(ink,vec3f(0.013,0.009,0.023),dancer(q,aa));
+    word = 68u;
+    copy.y = -0.303;
+  } else if (theme==6.0) {
+    ink = skyline_ad(p,aa,color)*mix(0.23,1.0,smoothstep(0.0,0.11,abs(p.y+0.268)));
+    word = 65u;
+    copy.y = -0.268;
+  } else if (theme==7.0) {
+    let flake = flake_ad(p-vec2f(0.0,0.095),aa,t);
+    let spark = noise(p*43.0+vec2f(0.0,t));
+    ink = color*(0.21+0.73*sat(0.8+p.y))+vec3f(1.32*flake+0.51*smoothstep(0.81,0.99,spark));
+    word = 64u;
+    copy.y = -0.304;
+  } else if (theme==8.0) {
+    ink = bottle_ad(p,aa,color);
+    word = 67u;
+    height = 0.055;
+    copy.y = -0.012;
+  } else if (theme==9.0) {
+    let q = p-vec2f(0,0.021);
+    let r = length(q);
+    let countdown = modulo(F.cam.w+id,10.0);
+    let digit = lettering(d,q*scale,0.462*scale,79u-u32(countdown));
+    let sweep = step(fract(countdown),fract(atan2(q.x,q.y)*0.159155+1.0));
+    let dial = band(r,0.343,0.367,aa)*(0.29+0.71*sweep);
+    return color*(0.88-0.74*smoothstep(0.0,0.66,r))+vec3f(1.12)*(digit+dial);
+  } else if (theme==4.0) {
     // A continuous spiral of changing width around an off-center vanishing point.
     let q = p-vec2f(0.21,-0.084);
     let r = max(0.001,length(q));
@@ -690,8 +1014,7 @@ fn poster(d: Face, xy: vec2f, size: vec2f, id: f32, color: vec3f) -> vec3f {
     let blade = stripes(curve,0.37,2.1*aa/r);
     let edge = stripes(curve,0.046,2.1*aa/r);
     return (color*(0.14+0.89*blade)+vec3f(0.7,0.49,0.35)*edge)*smoothstep(0.015,0.29,r);
-  }
-  if (theme < 0.31) {
+  } else if (theme==0.0) {
     // A rising planet, atmospheric rim and concentric orbital tracks.
     let q = p-vec2f(0.14*sin(t),0.15);
     let r = length(q);
@@ -704,7 +1027,7 @@ fn poster(d: Face, xy: vec2f, size: vec2f, id: f32, color: vec3f) -> vec3f {
     ink += band(rings,0.55,0.565,aa*2.1)*vec3f(0.77)*step(q.y,0.24);
     ink += color*0.51*band(rings,0.61,0.675,aa*2.1);
     copy.y = -0.275;
-  } else if (theme < 0.54) {
+  } else if (theme==1.0) {
     // Layered winter landscape with a low disc of light.
     let q = p-vec2f(0.17,0.12);
     let sun = 1.0-smoothstep(0.182-aa,0.182+aa,length(q));
@@ -714,13 +1037,14 @@ fn poster(d: Face, xy: vec2f, size: vec2f, id: f32, color: vec3f) -> vec3f {
     ink = mix(ink,color*0.17+vec3f(0.036,0.028,0.079),smoothstep(-0.01,0.01,0.11-p.y-0.49*ridge));
     ink *= 0.2+0.8*smoothstep(-aa,aa,p.y+0.25-0.27*abs(p.x));
     word = 64u;
-  } else if (theme < 0.79) {
+  } else if (theme==2.0) {
     // Folded ribbons with a narrow specular edge.
     let u = uv.x+0.32*sin(uv.y*5.3+t)+uv.y*0.37;
     let fold = fract(2.35*u+id);
     let sheen = pow(sat(fold),5.0);
     ink = color*(0.16+0.74*fold)+vec3f(1.0,0.79,0.58)*sheen*0.84;
     ink *= 0.93-0.58*smoothstep(0.21,0.7,length(uv));
+    height = 0.212;
     copy.y = 0.02;
     word = 65u;
   } else {
@@ -732,27 +1056,32 @@ fn poster(d: Face, xy: vec2f, size: vec2f, id: f32, color: vec3f) -> vec3f {
     ink += vec3f(0.94)*band(r,0.016,0.029,aa);
     word = 66u;
   }
-  let height = select(0.123,0.212,theme>0.54 && theme<0.79)*scale;
-  let mark = lettering(d,xy-copy*scale,height,word);
+  let mark = lettering(d,xy-copy*scale,height*scale,word);
   let rule = band(p.y,copy.y-0.118,copy.y-0.109,aa)*band(p.x,-0.166,0.166,aa);
-  return mix(ink,vec3f(1.23,1.19,1.05),max(mark,rule));
+  return mix(ink,vec3f(1.23,1.19,1.05),max(mark,select(rule,0.0,theme==8.0)));
 }
-fn display(d: Face, drum: bool) -> Surface {
-  let y = d.p.y-select(d.h,0.0,drum);
-  let column = floor(d.p.x/19.0);
-  let tiers = select(3.0,4.0,d.seed>0.58);
-  let height = select(11.5*tiers/select(tiers,2.0,hash(vec2f(column,d.seed*335.0))>0.67),14.0,drum);
+fn display(d: Face, drum: bool, width: f32, available: f32, angle_key: f32) -> Surface {
+  let y = d.p.y-select(d.h,9.0,drum);
+  let column = floor(d.p.x/width);
+  let tall = hash(vec2f(column,d.seed*335.0))>0.67;
+  let count = max(1.0,round(available/select(11.5,18.5,tall)));
+  let height = available/count;
   let row = floor(y/height);
   let phase = screen_phase(d.seed,column,row);
   let t = modulo(F.cam.w*0.125+phase*0.72,5.0);
   let color = mix(screen_color(u32(t)),screen_color(u32(t)+1u),smoothstep(0.75,1.0,fract(t)));
-  let size = vec2f(19.0,height);
+  let size = vec2f(width,height);
   let xy = vec2f(d.p.x,y)-(vec2f(column,row)+0.5)*size;
   let border = size*0.5-abs(xy);
   let inset = min(border.x,border.y);
   let detail = visible(5.5,d.px);
   var ad = color*0.39+0.058;
-  if (detail > 0.0) { ad = mix(ad,poster(d,xy,size,phase,color),detail); }
+  if (detail > 0.0) {
+    // Lighting keeps the same phase as screens.blood. Art follows a separate
+    // sequence to avoid repeating at a phase rollover.
+    let design = column*3.0+row*7.0+floor(d.seed*743.0)+angle_key;
+    ad = mix(ad,poster(d,xy,size,design,color),detail);
+  }
   let gap = 0.21+0.39*fract(phase*0.166);
   let pixels = max(stripes(d.p.x/0.48,0.018,d.fp.x/0.48),stripes(y/0.48,0.018,d.fp.y/0.48));
   let edge = band(inset,gap-0.137,gap-0.057,d.px)*step(0.55,fract(phase*0.39));
@@ -768,7 +1097,7 @@ fn plaza(d: Face, part: u32, cap: bool, w: vec3f) -> Surface {
     s.color = select(vec3f(0.037,0.053,0.065),vec3f(0.47,0.008,0.012),part==2u);
     s.glow = select(vec3f(0.065,0.035,0.025),vec3f(0.72,0.003,0.004),part==2u);
     s.kind = K_GLASS; s.rough = 0.14;
-  } else if (part == 5u && !cap) { return display(d,true); }
+  } else if (part == 5u && !cap) { return display(d,true,14.02,14.0,0.0); }
   if (cap) { s = ledge(s,d,snow_amount(d.n,w,select(1.0,0.21,part==2u))); }
   return s;
 }
@@ -875,7 +1204,7 @@ fn surface(v: V) -> Surface {
   let detail = visible(select(0.52,0.25,phone),px);
   let fine = visible(select(0.22,0.0,phone),px);
   var d = Face(v.uv,dx,dy,fp,px,n,t,eye,sun,h,seed,detail,fine,vec2f(0));
-  if (v.uv.y<h && (flags & FRONT)!=0u) {
+  if ((v.uv.y<h && (flags & FRONT)!=0u) || (flags & SIGNS)!=0u) {
     // The flat endpoint and interpolated point define the chord. Project one
     // radius onto it for half its length. Its arc measures the true frontage.
     let delta = v.frontage-v.endpoint;
@@ -886,7 +1215,7 @@ fn surface(v: V) -> Surface {
     let forward = dot(axis,vec2f(-v.endpoint.y,v.endpoint.x))>0.0;
     d.frontage = vec2f(select(2.0*radius-x,x,forward),2.0*radius);
   }
-  if (flags/FRONT_PART==1u) { d.frontage.y = clamp(v.wall.w/max(1e-6,v.wall.z),1.3,2.1); }
+  if (flags/FRONT_PART==1u && (flags & SIGNS)==0u) { d.frontage.y = clamp(v.wall.w/max(1e-6,v.wall.z),1.3,2.1); }
   if (((flags & ROOF) != 0u || n.y > 0.7) && flags < FRONT_PART) { return roof(d,v.world); }
   var k = select(kind,select(WALKUP,SLAB,seed>0.55),kind == 15u);
   if (landmark) {
@@ -905,21 +1234,28 @@ fn surface(v: V) -> Surface {
     if (part >= 2u) { return plaza(d,part,(flags & ROOF) != 0u,v.world); }
     // Facets on the curved corner above Duffy Square each carry their own
     // planar UV. Unwrap the surveyed cylinder as one continuous banner.
+    var panel_width = 19.0;
+    var angle_key = round(dot(d.n.xz,vec2f(8,17)));
     let corner = v.world.xz-vec2f(-17.55,-48.72);
     if (abs(length(corner)-11.18)<0.35 && abs(seed-0.11279)<0.0003) {
-      d.p.x = (atan2(corner.x,corner.y)+0.09)*7.76;
+      d.p.x = (atan2(corner.x,corner.y)+0.05)*11.18;
+      panel_width = 11.18*1.15;
+      angle_key = 0.0;
       d.t = t0;
-    } else if (d.p.x > 0.0 && v.wall.z>0.001) {
-      // Sign walls at least 6 m long start at zero, so E[u³]/E[u²] is
-      // their width. Fit a whole number of panels, including on tall banners.
-      let width = v.wall.w/v.wall.z;
-      if (width>5.98 && width<125.0 && abs(v.wall.z-d.p.x*width)<0.02) {
-        let columns = max(1.0,round(width/19.0));
-        d.p.x *= 19.0*columns/width;
-      }
+    } else if (d.frontage.y>5.98 && d.frontage.y<125.0 && abs(d.frontage.x-d.p.x)<0.1) {
+      // The tile sets U=0 at the edge of wide screens. Preserve actual
+      // metres when fitting complete columns so circular marks remain round.
+      let width = d.frontage.y;
+      panel_width = width/max(1.0,round(width/19.0));
+      // U resets on each face, including on adjacent coplanar setbacks.
+      let section = floor(width/3.71);
+      angle_key += section;
+      if (d.p.y<h) { d.seed = fract(seed+section*0.173); }
     }
-    if (d.p.y >= h && (part == 1u || d.p.y < h+34.5+11.5*step(0.58,seed))) {
-      var screen = display(d,false);
+    let limit = select(34.5+11.5*step(0.58,seed),150.0,part==1u);
+    let full = min(limit,below_top(v)+v.uv.y-h);
+    if (d.p.y>=h && d.p.y<h+full) {
+      var screen = display(d,false,panel_width,max(1.0,full),angle_key);
       screen.open = 1.0-0.92*sat(v.wall.x)*(1.0-smoothstep(0.0,v.wall.y,v.uv.y));
       return screen;
     }
