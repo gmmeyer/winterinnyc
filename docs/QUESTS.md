@@ -1,6 +1,7 @@
 # Christmas quests
 
-How to build one: "Quests" in [WEB.md](WEB.md). Done: the Christmas market, ice skating and the kickline show.
+How to build one: "Quests" in [WEB.md](WEB.md). Done: the Christmas market, ice skating, the kickline show, bringing home a tree (with the
+ornaments and Christmas Eve).
 
 Asked for by the user: traditional Christmas things to do in the city, as an ordinary person (no superpowers).
 They named ice skating, the Christmas market at Bryant Park, a trademark-safe version of the Rockettes, a snowball
@@ -13,7 +14,7 @@ fight, "etc". The rest below are proposals.
 | The holiday kickline show (asked; done, `show*.blood`) | The Merriwick, a music hall of our own on Sixth Avenue at 51st | Buy a ticket, follow the usher to row six, and see the Frostlarks dance First Snow (under three minutes); come out into the evening |
 | Snowball fight (asked; done, `snowballs*.blood`) | Sheep Meadow, Central Park | Josie's side is one short: scoop, throw and duck behind snow walls, knock the hats off the others' three snowmen before they get yours, then cocoa by the sled |
 | Light the big tree (agreed) | Rockefeller Center | Be there at dusk for the switch-on |
-| Bring home a tree (agreed) | A sidewalk tree seller | Pick a fir and carry it home |
+| Bring home a tree (agreed; done, `home*.blood`) | Luc's tree stand, Broadway at W 78th Street; home is behind the red door on W 78th, past Amsterdam | Have firs held up and turned, pick one, watch it netted, carry it home on the shoulder or the bike, set it up, string the lights, hang ornaments where you like |
 | Window displays (proposed) | Fifth Avenue | Walk the holiday windows |
 | Carols (agreed) | All over, ending at Washington Square Arch | Find singers around the city; each one found joins the choir |
 | Build a snowman (proposed) | Central Park | Roll three balls, find a hat, scarf and carrot |
@@ -24,7 +25,7 @@ Rules
 - Found by walking up to them, or from a small list; never forced, no nagging markers. Progress is kept in the browser.
 - All playable by touch on the phone tier, with smaller crowds.
 
-## Ornaments and Christmas Eve (agreed)
+## Ornaments and Christmas Eve (agreed; done)
 
 - Every finished quest gives one ornament of its own for the player's tree at home: the market a wooden star's twin, skating a
   pair of skates, the show a dancer, the snowball fight a snowball in mittens, the tree lighting a glass bulb, the carols a bell.
@@ -32,4 +33,5 @@ Rules
   code for it; ornaments earned before there's a tree wait in a box at home.
 - When all the asked and agreed quests are done and their ornaments hung, it's Christmas Eve: snow falls, traffic thins, the city goes quiet,
   and the people the player helped come round the tree. Afterward the city stays open to walk, and quests can be done again.
+- It's offered, never sprung: with all six on the tree, the chair beside it says "Sit down. It's Christmas Eve". Walking ends it early.
 - Order never matters, and nothing pushes the player along.

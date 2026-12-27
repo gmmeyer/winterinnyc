@@ -1,0 +1,370 @@
+/// The firs, the stand they're sold at, the lights and the ornaments. (The parlor is home_room.blood's.) Sizes in meters.
+namespace home
+
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+const TAU: f32 = 6.2831853
+
+/// No snow on it, indoors or in the hand.
+const PAINTED: [f32; 4] = [0.0, 0.50, 0.0, 0.0]
+const GLOSS: [f32; 4] = [0.0, 0.16, 0.0, 0.0]
+const TIMBER: [f32; 4] = [2.0, 0.60, 0.0, 0.0]
+const METAL: [f32; 4] = [3.0, 0.32, 0.85, 0.0]
+const WOOL: [f32; 4] = [4.0, 0.92, 0.0, 0.0]
+const LAMP: [f32; 4] = [6.0, 0.3, 0.0, 1.0]
+const DYED: [f32; 4] = [1.0, 1.0, 1.0, 0.0]
+const RED: [f32; 4] = [0.70, 0.08, 0.09, 1.0]
+const CREAM: [f32; 4] = [0.93, 0.89, 0.80, 1.0]
+const BRASS: [f32; 4] = [0.80, 0.58, 0.26, 1.0]
+const STEEL: [f32; 4] = [0.62, 0.65, 0.67, 1.0]
+const PINE: [f32; 4] = [0.60, 0.51, 0.40, 1.0]
+const NUT: [f32; 4] = [0.36, 0.22, 0.14, 1.0]
+const INK: [f32; 4] = [0.10, 0.10, 0.11, 1.0]
+const WHITE: [f32; 4] = [0.95, 0.95, 0.94, 1.0]
+
+// ---- The firs ----
+
+const FIRS: u64 = 6
+/// tall, wide: height, and the crown's radius low down. full: above 1 it stays wide longer. gap: how bald one side is.
+/// lean: how far the top wanders.
+@derive(Copy)
+struct Fir { tall: f32, wide: f32, full: f32, gap: f32 = 0.0, lean: f32 = 0.0, seed: u32 }
+fn fir(k: u64) -> Fir {
+    match k {
+        0 => Fir { tall: 2.45, wide: 0.66, full: 0.95, seed: 11 }
+        1 => Fir { tall: 1.80, wide: 0.86, full: 1.35, seed: 23 }
+        2 => Fir { tall: 1.28, wide: 0.50, full: 1.0, seed: 37 }
+        3 => Fir { tall: 2.10, wide: 0.70, full: 1.0, lean: 0.26, seed: 41 }
+        4 => Fir { tall: 2.18, wide: 0.80, full: 1.22, seed: 59 }
+        _ => Fir { tall: 1.98, wide: 0.74, full: 1.05, gap: 0.62, seed: 67 }
+    }
+}
+/// Where the lowest boughs begin, share of the height.
+const BARE: f32 = 0.115
+/// How far the boughs reach at a height (0..1) toward angle a.
+fn Fir.reach(f: Fir, h: f32, a: f32) -> f32 {
+    let k = std.f32.max(1.0 - h, 0.0)
+    let r = f.wide * (1.0 - std.f32.pow(1.0 - k, 1.0 * f.full + 0.10)) * std.f32.smoothstep(BARE - 0.05, BARE + 0.05, h)
+    let bald = std.f32.max(std.f32.cos(a - 1.2), 0.0)
+    r * (1.0 - f.gap * bald * bald * std.f32.smoothstep(0.75, 0.35, h)) + 0.012
+}
+/// The trunk's middle at a height.
+fn Fir.stem(f: Fir, h: f32) -> math.Vec3 { v3(f.lean * h * h * h, h * f.tall, 0.02 * std.f32.sin(h * 5.0)) }
+/// The place on the crown at a height and angle, `out` of the way to the tips.
+fn Fir.at(f: Fir, h: f32, a: f32, out: f32) -> math.Vec3 { f.stem(h).add(places.polar(f.reach(h, a) * out, a, 0.0)) }
+
+fn card(mut m: engine.Mesh, root: math.Vec3, dir: math.Vec3, side: math.Vec3, len: f32, wide: f32, rise: f32, round: math.Vec3, from: f32, to: f32, color: [f32; 4]) {
+    let first = m.count()
+    for j in 0..3u32 {
+        let t = j.to_f32() * 0.5
+        let p = root.add(dir.scale(len * t)).add(v3(0.0, rise * t * t, 0.0))
+        for e in 0..2u32 {
+            let s = e.to_f32() * 2.0 - 1.0
+            let _ = m.add(engine.Vertex { p: p.add(side.scale(s * wide * 0.5)), n: round, u: len * t, v: s * wide * 0.5, color, data: [0.0, std.f32.lerp(from, to, t), len, wide] })
+        }
+    }
+    for j in 0..2u32 {
+        let i = first + j * 2
+        m.tri(i, i + 2, i + 3)
+        m.tri(i, i + 3, i + 1)
+    }
+}
+fn fir_mesh(k: u64, phone: bool) -> engine.Mesh {
+    let f = fir(k)
+    let m = engine.Mesh.new()
+    let bark: [f32; 4] = [0.40, 0.29, 0.21, 1.0]
+    // The trunk, sawn fresh.
+    for j in 0..8u32 {
+        let (a, b) = (j.to_f32() / 8.0, (j + 1).to_f32() / 8.0)
+        m.tube(f.stem(a), f.stem(b), 0.043 * (1.0 - a * 0.85), 0.043 * (1.0 - b * 0.85), 9, bark, [1.0, f.stem((a + b) * 0.5).x, 0.0, 0.0])
+    }
+    places.disk(mut m, v3(0.0, -0.001, 0.0), 0.043, 9, [0.86, 0.70, 0.47, 1.0], [1.0, 0.0, 0.0, 0.0])
+    // The dark in the middle.
+    for j in 0..7u32 {
+        let (a, b) = (std.f32.lerp(BARE + 0.02, 0.93, j.to_f32() / 7.0), std.f32.lerp(BARE + 0.02, 0.93, (j + 1).to_f32() / 7.0))
+        m.tube(f.stem(a), f.stem(b), f.reach(a, 4.0) * 0.24, f.reach(b, 4.0) * 0.24, 8, places.NEEDLES[0], [2.0, 0.1, 0.0, 0.0])
+    }
+    let rows = (f.tall * (if phone { 8.0 } else { 11.5 })).to_u32() + 3
+    let turn: f32 = 0.0
+    for j in 0..rows {
+        let h = BARE + (0.965 - BARE) * std.f32.pow(j.to_f32() / (rows - 1).to_f32(), 0.94)
+        let many = (std.f32.lerp(if phone { 8.0 } else { 10.0 }, 4.0, h) * (0.7 + 0.42 * f.wide)).to_u32() + 1
+        turn += 1.1
+        for i in 0..many {
+            let id = f.seed * 1000 + j * 31 + i
+            let a = turn + (i.to_f32() + 0.55 * places.rand(id)) * TAU / many.to_f32()
+            let len = f.reach(h, a) * (0.84 + 0.26 * places.rand(id + 7))
+            if len < 0.03 { continue }
+            let up = std.f32.lerp(-0.16, 0.95, std.f32.pow(h, 1.5)) + 0.22 * (places.rand(id + 3) - 0.5)
+            let (se, ce) = std.f32.sin_cos(up)
+            let out = places.polar(1.0, a, 0.0)
+            let dir = out.scale(ce).add(v3(0.0, se, 0.0))
+            let flat = v3(-out.z, 0.0, out.x)
+            let round = out.add(v3(0.0, 0.55 + 0.4 * h, 0.0)).normalize_or_zero()
+            let root = f.stem(h)
+            let green = places.NEEDLES[(1 + (places.rand(id + 9) * 3.9).to_u32()).to_u64()]
+            let lift = len * 0.20
+            let over = dir.cross(flat)
+            // The bough, a second spray turned about it, and its side shoots.
+            card(mut m, root, dir, flat, len, len * 0.62, lift, round, 0.12, 1.0, green)
+            card(mut m, root.add(dir.scale(len * 0.22)), dir, flat.scale(0.45).add(over.scale(0.89)), len * 0.74, len * 0.42, lift * 0.8, round, 0.3, 0.98, green)
+            // Tufts across it, so that the crown is as thick from in front as from the side.
+            for s in [-1.0f32, 1.0] {
+                let e = flat.scale(0.75 * s).add(v3(0.0, 0.62, 0.0)).add(out.scale(0.35)).normalize_or_zero()
+                card(mut m, root.add(dir.scale(len * (0.46 + 0.16 * s))).add(v3(0.0, lift * 0.1 - len * 0.08, 0.0)), e, e.cross(out).normalize_or_zero(), len * 0.46, len * 0.36, 0.0, round, 0.35, 0.92, green)
+            }
+            if len < 0.14 { continue }
+            for s in [-1.0f32, 1.0] {
+                let away = dir.add(flat.scale(s * (0.62 + 0.3 * places.rand(id + 13)))).normalize_or_zero()
+                card(mut m, root.add(dir.scale(len * 0.40)).add(v3(0.0, lift * 0.16, 0.0)), away, flat.add(over.scale(s * 0.45)).normalize_or_zero(), len * 0.56, len * 0.38, lift * 0.5, round, 0.45, 0.95, green)
+                if !phone { card(mut m, root.add(dir.scale(len * 0.66)).add(v3(0.0, lift * 0.42, 0.0)), away, flat.sub(over.scale(s * 0.6)).normalize_or_zero(), len * 0.38, len * 0.30, lift * 0.4, round, 0.65, 1.0, green) }
+            }
+        }
+    }
+    // The leader.
+    let top = f.stem(0.95)
+    for s in [0.0f32, 1.57] {
+        let side = places.polar(1.0, s, 0.0)
+        card(mut m, top, v3(0.0, 1.0, 0.0), side, f.tall * 0.075, 0.075, 0.0, v3(0.0, 1.0, 0.0), 0.7, 1.0, places.NEEDLES[4])
+    }
+    m
+}
+
+/// Where the string is, 0..1 along it. (Its turns get shorter toward the top.)
+fn spot(f: Fir, t: f32) -> math.Vec3 {
+    let h = BARE + 0.05 + (0.93 - BARE - 0.05) * (1.0 - std.f32.pow(1.0 - t, 0.62))
+    let a = 1.2 + TAU * (3.2 + f.tall * 2.4) * std.f32.pow(t, 0.92)
+    f.at(h, a, 0.90 + 0.05 * std.f32.sin(a * 5.0)).sub(v3(0.0, 0.012 * (1.0 + std.f32.sin(a * 5.0)), 0.0))
+}
+/// The string of lights, wound from the bottom up; data.y is how far along.
+fn string_mesh(k: u64, phone: bool) -> engine.Mesh {
+    let f = fir(k)
+    let m = engine.Mesh.new()
+    let steps: u32 = if phone { 260 } else { 460 }
+    let bulbs = (f.tall * f.wide * (if phone { 40.0 } else { 66.0 })).to_u32() + 14
+    let was = spot(f, 0.0)
+    for j in 1..=steps {
+        let t = j.to_f32() / steps.to_f32()
+        let now = spot(f, t)
+        m.tube(was, now, 0.0022, 0.0022, 3, INK, [3.0, t, 0.0, 0.0])
+        was = now
+    }
+    for j in 0..bulbs {
+        let t = (j.to_f32() + 0.5) / bulbs.to_f32()
+        let p = spot(f, t)
+        let color: [f32; 4] = match j % 7 { 2 => [1.0, 0.24, 0.12, 1.0], 4 => [0.30, 0.62, 1.0, 1.0], 6 => [0.42, 0.90, 0.36, 1.0], _ => [1.0, 0.74, 0.38, 1.0] }
+        m.tube(p, p.add(v3(0.0, 0.016, 0.0)), 0.005, 0.0045, 5, INK, [3.0, t, 0.0, 0.0])
+        places.orb(mut m, p.add(v3(0.0, 0.027, 0.0)), v3(0.0085, 0.014, 0.0085), 6, 4, color, [3.0, t, 1.0, 0.0])
+    }
+    m
+}
+
+// ---- What hangs on it. Every one from its loop, which is at the origin, facing +z. ----
+
+const STAR: u64 = 0
+const SKATES: u64 = 1
+const DANCER: u64 = 2
+const SNOWBALL: u64 = 3
+const GLASS: u64 = 4
+const BELL: u64 = 5
+const BAUBLE: u64 = 6
+
+fn loop_of(mut m: engine.Mesh, low: f32, color: [f32; 4]) {
+    m.tube(v3(-0.002, low, 0.0), v3(-0.008, -0.012, 0.0), 0.0014, 0.0014, 5, color, WOOL)
+    m.tube(v3(0.002, low, 0.0), v3(0.008, -0.012, 0.0), 0.0014, 0.0014, 5, color, WOOL)
+    m.tube(v3(-0.008, -0.012, 0.0), v3(0.0, 0.0, 0.0), 0.0014, 0.0014, 5, color, WOOL)
+    m.tube(v3(0.008, -0.012, 0.0), v3(0.0, 0.0, 0.0), 0.0014, 0.0014, 5, color, WOOL)
+}
+fn ornament_mesh(k: u64) -> engine.Mesh {
+    if k == STAR { return market.star_mesh() }
+    let m = engine.Mesh.new()
+    match k {
+        SKATES => {
+            // White boots with a pair of steel blades, hung by their laces.
+            for s in [-1.0f32, 1.0] {
+                let at = v3(0.017 * s, -0.070 - 0.010 * s, 0.008 * s)
+                m.tube(at.add(v3(0.0, 0.0, -0.010)), at.add(v3(0.0, 0.034, -0.013)), 0.0125, 0.0140, 10, WHITE, GLOSS)
+                places.orb(mut m, at.add(v3(0.0, -0.002, 0.004)), v3(0.0120, 0.0115, 0.0230), 10, 6, WHITE, GLOSS)
+                places.box_at(mut m, at.add(v3(0.0, -0.0125, 0.003)), v3(0.019, 0.005, 0.044), NUT, GLOSS)
+                m.tube(at.add(v3(0.0, 0.031, -0.013)), at.add(v3(0.0, 0.036, -0.013)), 0.0155, 0.0155, 10, RED, WOOL)
+                places.box_at(mut m, at.add(v3(0.0, -0.026, 0.004)), v3(0.0022, 0.008, 0.056), STEEL, METAL)
+                m.tube(at.add(v3(0.0, -0.022, 0.032)), at.add(v3(0.0, -0.015, 0.036)), 0.0022, 0.0018, 5, STEEL, METAL)
+                for z in [-0.012f32, 0.016] { places.box_at(mut m, at.add(v3(0.0, -0.019, z)), v3(0.004, 0.010, 0.007), STEEL, METAL) }
+                for j in 0..3u32 {
+                    let y = 0.006 + j.to_f32() * 0.009
+                    m.tube(at.add(v3(-0.006, y, 0.006 - j.to_f32() * 0.0035)), at.add(v3(0.006, y + 0.004, 0.006 - j.to_f32() * 0.0035)), 0.0011, 0.0011, 4, RED, WOOL)
+                }
+                m.tube(at.add(v3(0.0, 0.034, -0.002)), v3(0.0, -0.012, 0.0), 0.0014, 0.0014, 5, RED, WOOL)
+            }
+            loop_of(mut m, -0.018, RED)
+        }
+        DANCER => {
+            // On one toe, arms up, in red with a white hem: turned from wood and painted.
+            let skin: [f32; 4] = [0.80, 0.58, 0.44, 1.0]
+            places.orb(mut m, v3(0.0, -0.030, 0.0), v3(0.0080, 0.0095, 0.0085), 10, 7, skin, GLOSS)
+            places.orb(mut m, v3(0.0, -0.0265, -0.0015), v3(0.0088, 0.0080, 0.0088), 10, 6, NUT, GLOSS)
+            places.orb(mut m, v3(0.0, -0.0175, -0.004), v3(0.0042, 0.0042, 0.0042), 8, 5, NUT, GLOSS)
+            m.tube(v3(0.0, -0.043, 0.0), v3(0.0, -0.037, 0.0), 0.0032, 0.0030, 7, skin, GLOSS)
+            m.tube(v3(0.0, -0.064, 0.0), v3(0.0, -0.043, 0.0), 0.0065, 0.0092, 10, RED, GLOSS)
+            m.tube(v3(0.0, -0.079, 0.0), v3(0.0, -0.063, 0.0), 0.0290, 0.0070, 18, RED, GLOSS)
+            m.tube(v3(0.0, -0.0825, 0.0), v3(0.0, -0.079, 0.0), 0.0300, 0.0290, 18, WHITE, WOOL)
+            places.disk(mut m, v3(0.0, -0.080, 0.0), 0.0285, 18, WHITE, WOOL)
+            for s in [-1.0f32, 1.0] {
+                m.tube(v3(0.0085 * s, -0.0455, 0.0), v3(0.0225 * s, -0.030, 0.003), 0.0024, 0.0020, 6, RED, GLOSS)
+                m.tube(v3(0.0225 * s, -0.030, 0.003), v3(0.0075 * s, -0.010, 0.005), 0.0020, 0.0016, 6, skin, GLOSS)
+            }
+            m.tube(v3(0.0015, -0.121, 0.0), v3(0.002, -0.078, 0.0), 0.0016, 0.0036, 7, WHITE, GLOSS)
+            m.tube(v3(0.0015, -0.127, 0.0), v3(0.0015, -0.119, 0.0), 0.0012, 0.0024, 6, RED, GLOSS)
+            m.tube(v3(-0.030, -0.092, 0.010), v3(-0.003, -0.078, 0.0), 0.0022, 0.0036, 7, WHITE, GLOSS)
+            m.tube(v3(-0.037, -0.0945, 0.0125), v3(-0.030, -0.092, 0.010), 0.0012, 0.0024, 6, RED, GLOSS)
+            loop_of(mut m, -0.014, BRASS)
+        }
+        SNOWBALL => {
+            // A felt snowball held in two knitted mittens.
+            let snow: [f32; 4] = [0.96, 0.97, 0.99, 1.0]
+            places.orb(mut m, v3(0.0, -0.062, 0.0), v3(0.0250, 0.0245, 0.0250), 16, 10, snow, WOOL)
+            for s in [-1.0f32, 1.0] {
+                places.orb(mut m, v3(0.0205 * s, -0.073, 0.004), v3(0.0105, 0.0225, 0.0190), 12, 8, RED, WOOL)
+                places.orb(mut m, v3(0.0125 * s, -0.062, 0.0235), v3(0.0060, 0.0130, 0.0062), 9, 6, RED, WOOL)
+                m.tube(v3(0.0150 * s, -0.106, 0.000), v3(0.0185 * s, -0.089, 0.002), 0.0118, 0.0112, 12, CREAM, WOOL)
+                places.disk(mut m, v3(0.0150 * s, -0.106, 0.0), 0.0118, 12, INK, WOOL)
+            }
+            loop_of(mut m, -0.038, RED)
+        }
+        GLASS => {
+            // One of the big tree's own bulbs, as they used to be: painted glass in a brass cap.
+            m.tube(v3(0.0, -0.034, 0.0), v3(0.0, -0.016, 0.0), 0.0115, 0.0100, 14, BRASS, METAL)
+            for j in 0..3u32 { m.tube(v3(0.0, -0.0315 + j.to_f32() * 0.0052, 0.0), v3(0.0, -0.0290 + j.to_f32() * 0.0052, 0.0), 0.0126, 0.0126, 14, BRASS, METAL) }
+            let amber: [f32; 4] = [1.0, 0.45, 0.12, 1.0]
+            let rows: [(f32, f32); 7] = [(-0.034, 0.0105), (-0.045, 0.0175), (-0.058, 0.0215), (-0.072, 0.0205), (-0.086, 0.0150), (-0.097, 0.0080), (-0.104, 0.0008)]
+            for j in 0..6u64 { m.tube(v3(0.0, rows[j + 1].0, 0.0), v3(0.0, rows[j].0, 0.0), rows[j + 1].1, rows[j].1, 16, amber, [6.0, 0.1, 0.0, 0.42]) }
+            loop_of(mut m, -0.016, BRASS)
+        }
+        BELL => {
+            let rows: [(f32, f32); 7] = [(-0.026, 0.0030), (-0.030, 0.0120), (-0.042, 0.0165), (-0.060, 0.0195), (-0.074, 0.0245), (-0.083, 0.0315), (-0.087, 0.0325)]
+            for j in 0..6u64 {
+                m.tube(v3(0.0, rows[j + 1].0, 0.0), v3(0.0, rows[j].0, 0.0), rows[j + 1].1, rows[j].1, 22, BRASS, METAL)
+                m.tube(v3(0.0, rows[j].0, 0.0), v3(0.0, rows[j + 1].0, 0.0), rows[j].1 * 0.94, rows[j + 1].1 * 0.94, 22, BRASS, METAL)
+            }
+            m.tube(v3(0.002, -0.089, 0.0), v3(0.0, -0.035, 0.0), 0.0016, 0.0016, 6, INK, METAL)
+            places.orb(mut m, v3(0.002, -0.091, 0.0), v3(0.0062, 0.0062, 0.0062), 10, 6, INK, METAL)
+            // The singers' ribbon.
+            for s in [-1.0f32, 1.0] {
+                places.orb(mut m, v3(0.0125 * s, -0.021, 0.004), v3(0.0115, 0.0062, 0.0035), 9, 5, RED, WOOL)
+                m.quad(v3(0.002 * s, -0.024, 0.0080), v3(0.017 * s, -0.050, 0.0190), v3(0.024 * s, -0.046, 0.0185), v3(0.007 * s, -0.022, 0.0070), RED, WOOL)
+            }
+            loop_of(mut m, -0.022, RED)
+        }
+        _ => {
+            places.orb(mut m, v3(0.0, -0.055, 0.0), v3(0.033, 0.033, 0.033), 20, 12, DYED, [3.0, 0.13, 0.55, 0.0])
+            m.tube(v3(0.0, -0.024, 0.0), v3(0.0, -0.014, 0.0), 0.0085, 0.0080, 12, BRASS, METAL)
+            loop_of(mut m, -0.014, BRASS)
+        }
+    }
+    m
+}
+
+// ---- The stand on Broadway. Its space: x up the avenue along the curb, z toward the houses, 0 at the curb. ----
+
+/// Letters of planks: strokes on a 2 x 4 grid.
+fn letters(mut m: engine.Mesh, text: str, at: math.Vec3, high: f32, color: [f32; 4]) {
+    let u = high * 0.25
+    let x = at.x
+    for c in std.bytes.of_str(text) {
+        let strokes: Vec<[f32; 4]> = match c {
+            84 => [[0.0, 4.0, 2.0, 4.0], [1.0, 4.0, 1.0, 0.0]]
+            82 => [[0.0, 0.0, 0.0, 4.0], [0.0, 4.0, 1.7, 3.7], [1.7, 3.7, 1.7, 2.4], [1.7, 2.4, 0.0, 2.0], [0.6, 2.0, 1.9, 0.0]]
+            69 => [[0.0, 0.0, 0.0, 4.0], [0.0, 4.0, 1.8, 4.0], [0.0, 2.1, 1.5, 2.1], [0.0, 0.0, 1.8, 0.0]]
+            83 => [[1.8, 3.6, 0.9, 4.0], [0.9, 4.0, 0.1, 3.1], [0.1, 3.1, 1.8, 1.2], [1.8, 1.2, 0.9, 0.0], [0.9, 0.0, 0.0, 0.5]]
+            _ => []
+        }
+        for s in strokes { m.tube(v3(x + s[0] * u, at.y + s[1] * u, at.z), v3(x + s[2] * u, at.y + s[3] * u, at.z), u * 0.26, u * 0.26, 6, color, PAINTED) }
+        x += u * 2.9
+    }
+}
+const HUT_X: f32 = 6.1
+const DRUM_X: f32 = 2.35
+const DRUM_Z: f32 = 0.42
+const DRUM_Y: f32 = 0.92
+fn stand_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let old = places.WOOD
+    let ply: [f32; 4] = [0.66, 0.50, 0.33, 1.0]
+    let green: [f32; 4] = [0.14, 0.33, 0.24, 1.0]
+    // The hut: plywood on studs, a counter under a lifted shutter.
+    let (x0, x1, z0, z1) = (HUT_X - 0.95, HUT_X + 0.95, -0.85f32, 0.55f32)
+    m.box(v3(x0, 0.05, z0), v3(x1, 2.15, z0 + 0.03), ply, old)
+    m.box(v3(x0, 0.05, z0), v3(x0 + 0.03, 2.15, z1), ply, old)
+    m.box(v3(x1 - 0.03, 0.05, z0), v3(x1, 2.15, z1), ply, old)
+    m.box(v3(x0, 0.05, z1 - 0.03), v3(x1, 1.02, z1), green, old)
+    m.box(v3(x0, 1.95, z1 - 0.03), v3(x1, 2.30, z1), green, old)
+    m.box(v3(x0 - 0.05, 1.02, z1 - 0.10), v3(x1 + 0.05, 1.07, z1 + 0.20), PINE, old)
+    for x in [x0, x1 - 0.07] { m.box(v3(x, 0.0, z1 - 0.07), v3(x + 0.07, 2.2, z1 + 0.005), PINE, old) }
+    m.box(v3(x0 + 0.03, 0.0, z0 + 0.03), v3(x1 - 0.03, 0.05, z1 - 0.03), NUT, places.UNLIT)
+    m.quad(v3(x0 - 0.14, 2.28, z1 + 0.30), v3(x1 + 0.14, 2.28, z1 + 0.30), v3(x1 + 0.14, 2.10, z0 - 0.12), v3(x0 - 0.14, 2.10, z0 - 0.12), NUT, places.MASONRY)
+    m.quad(v3(x0 - 0.14, 2.23, z1 + 0.30), v3(x0 - 0.14, 2.05, z0 - 0.12), v3(x1 + 0.14, 2.05, z0 - 0.12), v3(x1 + 0.14, 2.23, z1 + 0.30), NUT, places.UNLIT)
+    m.box(v3(x0 - 0.14, 2.21, z1 + 0.28), v3(x1 + 0.14, 2.29, z1 + 0.31), PINE, old)
+    // A stovepipe, a shelf, a thermos and two mugs, a lamp.
+    m.tube(v3(x1 - 0.30, 2.1, z0 + 0.3), v3(x1 - 0.30, 2.72, z0 + 0.3), 0.05, 0.05, 10, INK, places.METAL)
+    m.tube(v3(x1 - 0.30, 2.74, z0 + 0.3), v3(x1 - 0.30, 2.80, z0 + 0.3), 0.10, 0.02, 10, INK, places.METAL)
+    m.box(v3(x0 + 0.05, 1.45, z0 + 0.03), v3(x1 - 0.05, 1.48, z0 + 0.24), PINE, places.UNLIT)
+    for k in 0..6u32 { m.tube(v3(x0 + 0.25 + k.to_f32() * 0.26, 1.48, z0 + 0.14), v3(x0 + 0.25 + k.to_f32() * 0.26, 1.62 + 0.06 * places.rand(k), z0 + 0.14), 0.055, 0.05, 9, if k % 2 == 0 { RED } else { CREAM }, places.UNLIT) }
+    m.tube(v3(HUT_X + 0.55, 1.07, 0.52), v3(HUT_X + 0.55, 1.31, 0.52), 0.045, 0.045, 12, green, places.METAL)
+    m.tube(v3(HUT_X + 0.55, 1.31, 0.52), v3(HUT_X + 0.55, 1.37, 0.52), 0.040, 0.036, 12, CREAM, places.UNLIT)
+    for x in [0.30f32, 0.18] { m.tube(v3(HUT_X + x, 1.07, 0.60), v3(HUT_X + x, 1.15, 0.60), 0.036, 0.038, 12, RED, GLOSS) }
+    places.orb(mut m, v3(HUT_X, 1.86, 0.05), v3(0.06, 0.07, 0.06), 10, 6, [1.0, 0.76, 0.42, 1.0], [6.0, 0.3, 0.0, 1.0])
+    m.tube(v3(HUT_X, 1.92, 0.05), v3(HUT_X, 2.12, 0.05), 0.006, 0.006, 4, INK, places.UNLIT)
+    // TREES, in white planks on the board.
+    m.box(v3(HUT_X - 0.98, 2.30, 0.80), v3(HUT_X + 0.98, 2.80, 0.84), green, old)
+    letters(mut m, "TREES", v3(HUT_X - 0.77, 2.40, 0.86), 0.30, CREAM)
+    for x in [HUT_X - 0.85, HUT_X + 0.85] { m.box(v3(x - 0.025, 2.2, 0.76), v3(x + 0.025, 2.5, 0.80), PINE, old) }
+    // The rack the baled trees lean on, over the snowbank.
+    for x in [-7.0f32, -4.6, -2.2, 0.4] {
+        m.box(v3(x - 0.04, 0.0, -0.42), v3(x + 0.04, 1.36, -0.34), PINE, old)
+        m.tube(v3(x, 1.3, -0.40), v3(x, 0.1, -1.25), 0.035, 0.035, 5, PINE, old)
+    }
+    m.box(v3(-7.2, 1.26, -0.37), v3(0.6, 1.34, -0.31), PINE, old)
+    // The netting drum on its trestle: a flared mouth to the south, a sleeve of net bunched on its far end.
+    let (dx, dy, dz) = (DRUM_X, DRUM_Y, DRUM_Z)
+    let zinc: [f32; 4] = [0.55, 0.58, 0.60, 1.0]
+    for t in 0..2u32 {
+        let side = t.to_f32() * -0.012
+        m.tube(v3(dx - 0.36, dy, dz), v3(dx - 0.08, dy, dz), 0.44 + side, 0.27 + side, 26, zinc, places.METAL)
+        m.tube(v3(dx - 0.08, dy, dz), v3(dx + 0.34, dy, dz), 0.27 + side, 0.27 + side, 26, zinc, places.METAL)
+    }
+    let net: [f32; 4] = [0.86, 0.88, 0.84, 1.0]
+    for k in 0..5u32 { m.tube(v3(dx + 0.06 + k.to_f32() * 0.055, dy, dz), v3(dx + 0.10 + k.to_f32() * 0.055, dy, dz), 0.30, 0.285, 26, net, places.CLOTH) }
+    m.tube(v3(dx - 0.375, dy, dz), v3(dx - 0.345, dy, dz), 0.455, 0.45, 26, RED, places.METAL)
+    for x in [dx - 0.18, dx + 0.26] {
+        for s in [-1.0f32, 1.0] { m.tube(v3(x, dy - 0.24, dz + s * 0.12), v3(x, 0.0, dz + s * 0.38), 0.025, 0.025, 6, PINE, old) }
+        m.box(v3(x - 0.02, 0.34, dz - 0.28), v3(x + 0.02, 0.40, dz + 0.28), PINE, old)
+    }
+    // A stump, a saw across it; sawdust and cut ends about.
+    m.tube(v3(3.75, 0.0, 0.1), v3(3.75, 0.36, 0.1), 0.17, 0.15, 12, [0.42, 0.30, 0.21, 1.0], old)
+    places.disk(mut m, v3(3.75, 0.361, 0.1), 0.15, 12, [0.84, 0.68, 0.45, 1.0], places.UNLIT)
+    m.box(v3(3.50, 0.366, 0.10), v3(3.92, 0.370, 0.20), STEEL, places.METAL)
+    m.box(v3(3.92, 0.35, 0.09), v3(4.04, 0.385, 0.21), RED, PAINTED)
+    for k in 0..5u32 { m.tube(v3(3.3 + 0.24 * k.to_f32(), 0.0, 0.55 + 0.3 * places.rand(k + 70)), v3(3.3 + 0.24 * k.to_f32(), 0.045, 0.55 + 0.3 * places.rand(k + 70)), 0.05, 0.05, 9, [0.84, 0.68, 0.45, 1.0], places.UNLIT) }
+    // Poles, and the string of bulbs between them and along the hut.
+    let tops: [math.Vec3; 5] = [v3(-7.3, 2.75, 0.05), v3(-3.6, 2.75, 0.05), v3(0.3, 2.75, 0.05), v3(HUT_X - 1.05, 2.62, 0.62), v3(HUT_X + 1.10, 2.62, 0.62)]
+    for k in 0..3u64 { m.tube(v3(tops[k].x, 0.0, 0.05), tops[k], 0.03, 0.025, 7, PINE, old) }
+    for k in 0..4u64 {
+        let (a, b) = (tops[k], tops[k + 1])
+        let was = a
+        let n = (a.distance(b) / 0.28).to_u32() + 1
+        for j in 1..=n {
+            let t = j.to_f32() / n.to_f32()
+            let p = a.lerp(b, t).sub(v3(0.0, (if k == 3 { 0.10 } else { 0.42 }) * 4.0 * t * (1.0 - t), 0.0))
+            m.tube(was, p, 0.005, 0.005, 3, INK, places.UNLIT)
+            places.orb(mut m, p.sub(v3(0.0, 0.045, 0.0)), v3(0.026, 0.034, 0.026), 7, 5, if j % 2 == 0 { [1.0, 0.74, 0.40, 1.0] } else { [1.0, 0.82, 0.56, 1.0] }, [6.0, 0.3, 0.0, 0.9])
+            was = p
+        }
+    }
+    m
+}
+
+/// A needle, and what the cards on a mantel are made of.
+fn needle_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    places.triangle(mut m, v3(-0.0011, 0.0, 0.0), v3(0.0011, 0.0, 0.0), v3(0.0, 0.024, 0.0), places.NEEDLES[4], PAINTED)
+    m
+}

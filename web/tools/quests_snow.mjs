@@ -54,11 +54,11 @@ export async function snowballs(me, name, check) {
   await me.load()
   if (process.env.VIEW === 'third') await (touch ? page.tap('#b-view') : page.keyboard.press('KeyV'))
   let q = await me.quest()
-  check(q.quests[3]?.name === 'A snowball fight' && !q.quests[3].active, `${name}: on the list, not started`)
-  await me.there(3)
+  check(q.quests[4]?.name === 'A snowball fight' && !q.quests[4].active, `${name}: on the list, not started`)
+  await me.there(4)
   await me.offered('Join the snowball fight'); await me.picture('01_call')
   await me.act()
-  q = await me.until('the round begins', q => q.quests[3].active && q.goal.startsWith('Knock the hats off'))
+  q = await me.until('the round begins', q => q.quests[4].active && q.goal.startsWith('Knock the hats off'))
   check(true, `${name}: joined: "${q.goal}"`)
   await me.walk(801.6, -1612.4, 0.5); await me.walk(804.9, -1611.7, 0.4)
   await me.turn(Math.PI)
@@ -86,16 +86,16 @@ export async function snowballs(me, name, check) {
     check(s.theirs < 3 && s.step === 1, `${name}: ${3 - s.theirs} hat off after ${thrown} throws`)
     const hats = [s.ours, s.theirs]
     await me.load()
-    q = await me.until('it goes on after a reload', q => q.quests[3].active)
-    await me.there(3); await sleep(400)
+    q = await me.until('it goes on after a reload', q => q.quests[4].active)
+    await me.there(4); await sleep(400)
     q = await me.until('the goal is back', q => /hat/i.test(q.goal)); s = await look(page)
     check(s.ours <= hats[0] && s.theirs <= hats[1] && s.theirs > 0, `${name}: reloaded in the middle: goes on, "${q.goal}"`)
     await me.leave()
-    q = await me.until('it lets go', q => !q.quests[3].active && !q.goal && !q.duck)
+    q = await me.until('it lets go', q => !q.quests[4].active && !q.goal && !q.duck)
     await sleep(1200); s = await look(page); await me.picture('05_left')
     check(s.ours === 3 && s.theirs === 3 && s.step === 0 && s.stoop === 0, `${name}: left midway: nothing on screen, hats back on, they play on by themselves`)
     await me.load(); q = await me.quest()
-    check(!q.quests[3].active && !q.goal, `${name}: and not started by itself after another reload`)
+    check(!q.quests[4].active && !q.goal, `${name}: and not started by itself after another reload`)
   } else {
     check(s.step === 2, `${name}: a round over after ${thrown} throws, hats left: ours ${s.ours}, theirs ${s.theirs}`)
     q = await me.until('cocoa promised', q => q.goal.includes('something warm')); await sleep(900); await me.picture('05_over')
@@ -105,7 +105,7 @@ export async function snowballs(me, name, check) {
     q = await me.until('a cup in the hand', q => q.use === 'Sip'); await sleep(900)
     await me.sip(); await sleep(800); await me.picture('07_cocoa')
     q = await me.quest()
-    check(!q.quests[3].active && !q.goal && /want|Won/.test(q.quests[3].progress), `${name}: cocoa, and it's over: "${q.quests[3].progress}"`)
+    check(!q.quests[4].active && !q.goal && /want|Won/.test(q.quests[4].progress), `${name}: cocoa, and it's over: "${q.quests[4].progress}"`)
     // A rematch, from whoever of the two stands nearer.
     const end = Date.now() + 25000
     for (let k = 0; !(await me.quest()).prompt.includes('another round') && Date.now() < end; k++) {
@@ -114,10 +114,10 @@ export async function snowballs(me, name, check) {
       await sleep(700)
     }
     await me.offered('Play another round'); await me.act()
-    q = await me.until('a rematch', q => q.quests[3].active && q.goal.startsWith('Knock'))
+    q = await me.until('a rematch', q => q.quests[4].active && q.goal.startsWith('Knock'))
     s = await look(page)
     check(s.ours === 3 && s.theirs === 3, `${name}: a rematch, all hats on again`)
-    await me.leave(); await me.until('it lets go', q => !q.quests[3].active && !q.goal)
+    await me.leave(); await me.until('it lets go', q => !q.quests[4].active && !q.goal)
     check(true, `${name}: and left`)
   }
   check(!me.bad.length, `${name}: no errors ${me.bad.slice(0, 4).join(' | ')}`)

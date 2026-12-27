@@ -27,7 +27,7 @@ struct Flake { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1
   let uv = center.xy / center.w * vec2f(0.5, -0.5) + 0.5; let cell = cluster_of(uv, center.w) * PER_CLUSTER;
   for (var j = 1u; j <= min(clusters[cell], 8u); j++) { let l = lamps[clusters[cell + j]]; let to = l.rel - p; light += lamp_light(l, to, dot(to, to)) * 0.5; }
   o.light = vec4f(light, fade * min(want / least, 1.0) / sqrt(long));
-  if (hash(vec2f(f32(k), 9.0)) > F.weather.y) { o.at = vec4f(0, 0, -1, 0); }
+  if (hash(vec2f(f32(k), 9.0)) > F.weather.y || in_room(p)) { o.at = vec4f(0, 0, -1, 0); }
   return o;
 }
 @fragment fn fs(i: Flake) -> @location(0) vec4f {

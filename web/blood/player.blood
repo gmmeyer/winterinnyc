@@ -439,7 +439,7 @@ pub fn Player.update(mut p: Player, world: engine.World, input: engine.Input, we
             let was = p.ride.yaw
             let ready = p.seat > 0.6
             // Rolling back is done looking back over the shoulder, not by steering the other way.
-            p.ride.step(world, p.near.view_of(), bike.Hands { push: if ready { ahead } else { 0.0 }, turn: -side, sprint: run }, p.under.grip, p.energy, step)
+            p.ride.step(world, p.near.view_of(), bike.Hands { push: if ready { ahead } else { 0.0 }, turn: -side + p.sway(), sprint: run && p.hands.load < 0.5 }, p.under.grip, p.energy, step)
             p.yaw += p.ride.yaw - was
             p.x = p.ride.x
             p.y = p.ride.y
@@ -451,6 +451,12 @@ pub fn Player.update(mut p: Player, world: engine.World, input: engine.Input, we
         p.keep_safe(world, step)
     }
     p.show(world, dt, fov)
+}
+
+/// A tree strapped on behind swings the bike a little, most when it's slow; steering into it is slower too.
+priv fn Player.sway(p: Player) -> f32 {
+    if p.hands.load <= 0.0 { return 0.0 }
+    p.hands.load * (0.10 * std.f32.sin(p.time * 1.9) + 0.05 * std.f32.sin(p.time * 3.7)) * std.f32.smoothstep(0.3, 1.2, p.ride.speed) * (1.0 - 0.75 * std.f32.smoothstep(2.0, 6.0, p.ride.speed))
 }
 
 /// Goes to another part of town, to stand there once its ground has arrived.
@@ -594,6 +600,7 @@ priv fn Player.walk(mut p: Player, world: engine.World, ahead: f32, side: f32, r
     speed *= if steep > 0.0 { 1.0 / (1.0 + steep * (if running { 1.5 } else { 0.9 })) } else { 1.0 / (1.0 - std.f32.max(steep, -0.9) * 0.45) }
     speed *= 1.0 - 0.62 * std.f32.smoothstep(0.05, 0.55, p.deep)
     speed *= 1.0 - 0.55 * p.stoop
+    speed *= 1.0 - (if running { 0.52 } else { 0.14 }) * p.hands.load
     let tx = (-s * ahead + c * side) / len * speed
     let tz = (-c * ahead - s * side) / len * speed
     let now = std.f32.sqrt(p.vx * p.vx + p.vz * p.vz)
@@ -1018,7 +1025,8 @@ fn Player.look(mut p: Player, world: engine.World, v: f32, fov: f32, dt: f32) {
     let x = sx + (to.x * p.back).to_f64()
     let z = sz + (to.z * p.back).to_f64()
     let y = hy + to.y * p.back + 0.10
-    if world.floor_under(x, y + 1.2, z, 3.0) is .Some(f) { y = std.f32.max(y, f.y + world.bank_over(x, f.y, z) + 0.22) }
+    // (A floor well over one's head is a ceiling.)
+    if world.floor_under(x, y + 1.2, z, 3.0) is .Some(f) { if f.y < hy + 1.2 { y = std.f32.max(y, f.y + world.bank_over(x, f.y, z) + 0.22) } }
     p.cam = engine.Camera { x, y: y.to_f64(), z, yaw: p.yaw, pitch: p.pitch, fov: fov + 0.04 * std.f32.smoothstep(4.0, 9.0, v) }
 }
 
