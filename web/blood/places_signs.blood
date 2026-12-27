@@ -1,0 +1,37 @@
+namespace places
+
+// A 5 by 7 block-letter alphabet for the painted cart and plaza signs.
+const LETTERS: [[u8; 7]; 26] = [
+    [14,17,17,31,17,17,17], [30,17,17,30,17,17,30], [14,17,16,16,16,17,14],
+    [30,17,17,17,17,17,30], [31,16,16,30,16,16,31], [31,16,16,30,16,16,16],
+    [14,17,16,23,17,17,14], [17,17,17,31,17,17,17], [14,4,4,4,4,4,14],
+    [7,2,2,2,18,18,12], [17,18,20,24,20,18,17], [16,16,16,16,16,16,31],
+    [17,27,21,21,17,17,17], [17,25,21,19,17,17,17], [14,17,17,17,17,17,14],
+    [30,17,17,30,16,16,16], [14,17,17,17,21,18,13], [30,17,17,30,20,18,17],
+    [15,16,16,14,1,1,30], [31,4,4,4,4,4,4], [17,17,17,17,17,17,14],
+    [17,17,17,17,17,10,4], [17,17,17,21,21,21,10], [17,17,10,4,10,17,17],
+    [17,17,10,4,4,4,4], [31,1,2,4,8,16,31]
+]
+fn sign(mut m: engine.Mesh, words: str, at: math.Vec3, height: f32, color: [f32; 4], finish: [f32; 4]) {
+    let pixel = height / 7.0
+    let spacing = pixel * 6.0
+    let bytes = std.bytes.of_str(words)
+    let start = at.x - (spacing * bytes.len().to_f32() - pixel) * 0.5
+    for k in 0..bytes.len() {
+        let letter = bytes[k]
+        if letter < 65 || letter > 90 { continue }
+        let glyph = LETTERS[(letter - 65).to_u64()]
+        for row in 0..7 {
+            let col: u64 = 0
+            while col < 5 {
+                if (glyph[row] & (16u8 >> col.to_u8())) == 0 { col += 1; continue }
+                let left = col
+                while col < 5 && (glyph[row] & (16u8 >> col.to_u8())) != 0 { col += 1 }
+                let x = start + k.to_f32() * spacing + left.to_f32() * pixel
+                let y = at.y + height * 0.5 - (row + 1).to_f32() * pixel
+                let right = x + (col - left).to_f32() * pixel
+                m.quad(v3(x, y, at.z), v3(right, y, at.z), v3(right, y + pixel, at.z), v3(x, y + pixel, at.z), color, finish)
+            }
+        }
+    }
+}
