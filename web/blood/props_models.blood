@@ -653,6 +653,17 @@ fn cobra(l: u64) -> Kit {
 fn post_top(l: u64) -> Kit {
     let k = Kit.new()
     let o = v3(0.0, 0.0, 0.0)
+    if l == 2 {
+        // There are a thousand of these in sight of the park's trees: a few triangles each.
+        k.paint(IRON, 0.09, 0.12, 0.1)
+        k.turned(o, [v2(0.2, 0.0), v2(0.1, 0.8)], 4, true)
+        k.turned(o, [v2(0.085, 0.8), v2(0.065, 3.7)], 4, true)
+        k.paint(LENS, 1.0, 0.7, 0.4)
+        k.extra(1.0)
+        k.turned(o, [v2(0.14, 3.7), v2(0.21, 3.95), v2(0.16, 4.17)], 4, false)
+        k.snow_round(o, [v3(0.21, 4.17, 0.0), v3(0.0, 4.36, 0.07)], 4)
+        return k
+    }
     let n = by(l, 24, 12, 6)
     k.paint(IRON, 0.09, 0.12, 0.1)
     k.turned(o, [v2(0.22, 0.0), v2(0.22, 0.12), v2(0.19, 0.15)], 8, true)
@@ -1138,6 +1149,20 @@ fn tower(l: u64) -> Kit {
     let n = by(l, 40, 20, 10)
     let o = v3(0.0, 0.0, 0.0)
     let r: f32 = 2.2
+    if l == 3 {
+        // Across town it's a few pixels wide, and there are a thousand in sight: legs, a barrel, a hat of snow.
+        k.open(0.7)
+        k.paint(IRON, 0.23, 0.18, 0.16)
+        for s in [-1.0f32, 1.0] {
+            k.rod(v3(s * 1.6, 0.0, -1.0), v3(s * 1.5, 2.9, -0.9), 0.16, 3)
+            k.rod(v3(s * 1.6, 0.0, 1.0), v3(s * 1.5, 2.9, 0.9), 0.16, 3)
+        }
+        k.open(0.85)
+        k.tinted(STAVES, 1.0)
+        k.turned(o, [v2(0.0, 2.95), v2(r, 2.97), v2(r * 0.985, 6.45)], 7, false)
+        k.snow_round(o, [v3(r * 1.06, 6.45, 0.0), v3(0.05, 7.75, 0.06)], 7)
+        return k
+    }
     k.open(0.7)
     k.paint(IRON, 0.23, 0.18, 0.16)
     for q in 0..6u32 {

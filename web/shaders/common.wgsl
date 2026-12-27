@@ -100,6 +100,7 @@ fn scan(layer: i32, meters: vec2f) -> Scan { return scan_grad(layer, meters, dpd
 // Two reads at different scales and turns, so wide ground doesn't show tiles.
 fn scan_ground(layer: i32, m: vec2f) -> Scan {
   var a = scan(layer, m);
+  if (F.quality.x < 0.5) { return a; }   // phones: one
   let b = scan(layer, vec2f(0.7986 * m.x + 0.6018 * m.y, -0.6018 * m.x + 0.7986 * m.y) * 0.37 + 11.3);
   a.tint = mix(a.tint, b.tint, 0.5);
   a.slope = a.slope * 0.75 + vec2f(0.7986 * b.slope.x - 0.6018 * b.slope.y, 0.6018 * b.slope.x + 0.7986 * b.slope.y) * 0.5;

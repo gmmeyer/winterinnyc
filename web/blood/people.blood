@@ -115,7 +115,7 @@ pub fn People.file(mut p: People, mut r: engine.Renderer, id: u32, data: [u8]) n
             let mesh = engine.upload(unpack_clothes(data, mut at))
             levels.push(engine.Level { far, parts: [engine.Part { mesh, material: p.material }] })
         }
-        p.set = .Some(r.set_new(engine.SetSpec { levels, center: math.Vec3.new(0.0, 0.94, 0.0), radius: 1.35, shadow_far: 54.0, moving: true }))
+        p.set = .Some(r.set_new(engine.SetSpec { levels, center: math.Vec3.new(0.0, 0.94, 0.0), radius: 1.35, shadow_far: 54.0, moving: true, cast: 2 }))
     }
 }
 
