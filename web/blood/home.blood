@@ -114,7 +114,7 @@ pub struct Home {
     models: Option<Models>
     sounds: Sounds
     /// Which paper snowflakes hang in the windows (home_album.blood).
-    flakes: [bool; 8]
+    flakes: [bool; 11]
     fire_voice: u32
     /// The ground at the stand, by whole meters along it, at the curb and by the houses.
     ground: Vec<f32>
@@ -131,7 +131,7 @@ pub struct Home {
 pub fn Home.new() -> Home {
     let none = Held { at: math.Vec3.ZERO, turn: math.Quat.IDENTITY }
     Home { step: LOOKING, tree: 0, held: SHOULDER, lies: (0.0, 0.0, 0.0, 0.0), hung: [0; 15], earned: [false; 6], told: 0, eves: 0, seller: Seller {}, showing: NOTHING, rising: -1.0, stringing: -1.0
-        item: NOTHING, hanging: 9.0, spot: (0.5, 0.0), seen: NOTHING, inside: false, going: 0, dark: 0.0, eve: -1.0, guests: false, film: false, hush: 0.0, carrying: false, models: .None, sounds: Sounds {}, flakes: [false; 8], fire_voice: 0
+        item: NOTHING, hanging: 9.0, spot: (0.5, 0.0), seen: NOTHING, inside: false, going: 0, dark: 0.0, eve: -1.0, guests: false, film: false, hush: 0.0, carrying: false, models: .None, sounds: Sounds {}, flakes: [false; 11], fire_voice: 0
         ground: [], needles: [], next: 0, was: none, last: none, kind: 99, blend: 1.0, look: 0, time: 0.0, clock: 0.0 }
 }
 pub fn Home.card() -> quests.Card {

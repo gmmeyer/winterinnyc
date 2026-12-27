@@ -1,0 +1,194 @@
+/// What lies round the city, for whoever stands high enough to see it: the Hudson's other shore from the Palisades to Bayonne, with its towns
+/// and towers, the hills behind, and the land to the north and east where the city's own data ends. All of it is made here, from
+/// some thirty points of the shoreline. It's built the first time one is up on a tower and only drawn while one is.
+namespace shore
+
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+
+/// The shoreline from north to south: x, z, how wide the low ground is behind it, and how high the ridge behind that (m).
+const LINE: [[f32; 4]; 35] = [
+    [6788.0, -40200.0, 60.0, 60.0], [7632.0, -29095.0, 60.0, 150.0], [6788.0, -25208.0, 50.0, 150.0], [5692.0, -20211.0, 50.0, 130.0], [4512.0, -15769.0, 50.0, 120.0], [3162.0, -12660.0, 60.0, 105.0]
+    [1940.0, -10605.0, 60.0, 85.0], [1307.0, -8884.0, 120.0, 75.0], [632.0, -7107.0, 180.0, 70.0], [-211.0, -5330.0, 180.0, 65.0], [-1054.0, -3776.0, 120.0, 60.0], [-1771.0, -2721.0, 140.0, 55.0]
+    [-2277.0, -1777.0, 200.0, 50.0], [-2783.0, -833.0, 150.0, 48.0], [-3205.0, -56.0, 500.0, 45.0], [-3120.0, 611.0, 1300.0, 42.0], [-3205.0, 1388.0, 1500.0, 38.0], [-3457.0, 2110.0, 1500.0, 34.0]
+    [-3626.0, 2610.0, 1500.0, 30.0], [-3795.0, 3443.0, 1700.0, 24.0], [-4006.0, 4275.0, 1900.0, 20.0], [-4048.0, 4942.0, 2100.0, 16.0], [-4596.0, 5275.0, 1800.0, 14.0], [-4765.0, 6108.0, 2200.0, 12.0]
+    [-5777.0, 6885.0, 2200.0, 12.0], [-6620.0, 7774.0, 2000.0, 12.0], [-7126.0, 8995.0, 1700.0, 10.0], [-6620.0, 9883.0, 2000.0, 8.0], [-8138.0, 10605.0, 1400.0, 8.0], [-8391.0, 11549.0, 1200.0, 6.0]
+    [-9234.0, 12382.0, 1200.0, 6.0], [-10921.0, 12493.0, 1200.0, 6.0], [-13197.0, 12771.0, 1200.0, 6.0], [-15559.0, 12215.0, 1200.0, 6.0], [-17751.0, 12771.0, 1200.0, 6.0]
+]
+/// Towers that make the skyline over there: x, z, height, width.
+const TOWERS: [[f32; 4]; 43] = [
+    [-4132.0, 4697.0, 274.0, 38.0], [-4090.0, 4964.0, 238.0, 46.0], [-4174.0, 4531.0, 214.0, 34.0], [-4469.0, 4442.0, 162.0, 36.0], [-4410.0, 4386.0, 151.0, 34.0], [-4022.0, 4631.0, 157.0,
+    48.0], [-4132.0, 4797.0, 167.0, 52.0], [-4073.0, 4309.0, 122.0, 60.0], [-4107.0, 4175.0, 110.0, 64.0], [-4301.0, 4875.0, 134.0, 34.0], [-4360.0, 5019.0, 112.0, 34.0], [-4554.0, 4275.0,
+    145.0, 32.0], [-4301.0, 4053.0, 128.0, 34.0], [-4031.0, 3531.0, 162.0, 42.0], [-4132.0, 3443.0, 128.0, 46.0], [-4006.0, 3343.0, 118.0, 40.0], [-4132.0, 3243.0, 132.0, 38.0], [-4174.0,
+    3642.0, 140.0, 40.0], [-4065.0, 3742.0, 118.0, 52.0], [-4073.0, 3132.0, 125.0, 34.0], [-6493.0, 2721.0, 214.0, 34.0], [-6561.0, 2787.0, 165.0, 32.0], [-6384.0, 2654.0, 180.0, 30.0],
+    [-3542.0, 2243.0, 92.0, 38.0], [-3517.0, 2054.0, 54.0, 60.0], [-3542.0, 1832.0, 48.0, 60.0], [1307.0, -10550.0, 152.0, 30.0], [1257.0, -10461.0, 152.0, 30.0], [1012.0, -10716.0, 92.0, 40.0],
+    [1096.0, -10217.0, 88.0, 44.0], [1054.0, -10017.0, 84.0, 40.0], [-1796.0, -3831.0, 125.0, 34.0], [-1881.0, -3887.0, 125.0, 34.0], [-1864.0, -3765.0, 125.0, 34.0], [-2108.0, -3498.0, 72.0,
+    40.0], [-2952.0, -1222.0, 58.0, 60.0], [-3457.0, -222.0, 64.0, 50.0], [-15727.0, 2443.0, 142.0, 46.0], [-15601.0, 2310.0, 136.0, 40.0], [-15559.0, 2565.0, 118.0, 44.0], [-15517.0, 2165.0,
+    110.0, 50.0], [-15854.0, 2665.0, 98.0, 50.0], [-15727.0, 2054.0, 86.0, 54.0]
+]
+/// Along the way inland: 0..1 of the low ground, then meters past it, and how much of the ridge's height is there.
+const INLAND: [(f32, f32, f32); 13] = [(0.0, 0.0, 0.0), (0.02, 0.0, 0.0), (0.5, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 45.0, 0.72), (1.0, 110.0, 1.0), (1.0, 900.0, 0.96), (1.0, 1900.0, 0.55), (1.0, 3200.0, 0.05), (1.0, 8000.0, 0.03), (1.0, 14500.0, 0.10), (1.0, 18500.0, 1.0), (1.0, 27000.0, 0.8)]
+
+@derive(Copy)
+struct Bank { x: f32, z: f32, in_x: f32, in_z: f32, flat: f32, high: f32 }
+/// A point of the shoreline, k along LINE, and the way inland from it.
+fn bank(k: f32) -> Bank {
+    let i = std.num.min(k.to_u64(), LINE.len() - 2)
+    let t = k - i.to_f32()
+    let (a, b) = (LINE[i], LINE[i + 1])
+    // (The way inland turns from one stretch's to the next.)
+    let way: (f32, f32) = (0.0, 0.0)
+    for j in 0..3u64 {
+        if i + j < 1 || i + j - 1 > LINE.len() - 2 { continue }
+        let (p, q) = (LINE[i + j - 1], LINE[i + j])
+        let (dx, dz) = (q[0] - p[0], q[1] - p[1])
+        let l = std.f32.hypot(dx, dz)
+        let w = std.f32.max(1.2 - std.f32.abs(t + 0.5 - j.to_f32()), 0.0)
+        way = (way.0 - dz / l * w, way.1 + dx / l * w)
+    }
+    let l = std.f32.hypot(way.0, way.1)
+    Bank { x: std.f32.lerp(a[0], b[0], t), z: std.f32.lerp(a[1], b[1], t), in_x: way.0 / l, in_z: way.1 / l, flat: std.f32.lerp(a[2], b[2], t), high: std.f32.lerp(a[3], b[3], t) }
+}
+/// So far inland from it: the farther, the more every way leads west.
+fn Bank.inland(b: Bank, d: f32) -> (f32, f32) {
+    let k = std.f32.smoothstep(800.0, 9000.0, d)
+    (b.x + d * std.f32.lerp(b.in_x, -0.90, k), b.z + d * std.f32.lerp(b.in_z, -0.43, k))
+}
+fn ground(b: Bank, d: f32, x: f32, z: f32) -> f32 {
+    let last = INLAND.len() - 1
+    let up: f32 = 0.0
+    for k in 0..last {
+        let from = INLAND[k].0 * b.flat + INLAND[k].1
+        let to = INLAND[k + 1].0 * b.flat + INLAND[k + 1].1
+        if d >= from && d <= to + 0.01 {
+            let t = if to > from { (d - from) / (to - from) } else { 0.0 }
+            let (h0, h1) = (if k > 9 { 130.0f32 } else { b.high }, if k + 1 > 9 { 130.0f32 } else { b.high })
+            up = std.f32.lerp(INLAND[k].2 * h0, INLAND[k + 1].2 * h1, t)
+        }
+    }
+    let rough = std.f32.sin(x * 0.0021 + 1.3) * std.f32.sin(z * 0.0017) * 0.14 + std.f32.sin(x * 0.0007 + z * 0.0011) * 0.14
+    if d < 1.0 { -2.0 } else { 3.0 + up * (1.0 + rough) }
+}
+
+/// The land beyond the city's own data, rising slowly away from it.
+fn plain(x: f32, z: f32) -> f32 { 1.2 + 45.0 * std.f32.smoothstep(1500.0, 14000.0, std.f32.max(-17400.0 - z, (x - 24000.0) * 0.4)) }
+fn land_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let steps: u32 = 0
+    let across = INLAND.len().to_u32()
+    for i in 0..LINE.len() - 1 {
+        let n = std.f32.ceil(std.f32.hypot(LINE[i + 1][0] - LINE[i][0], LINE[i + 1][1] - LINE[i][1]) / 220.0).to_u32()
+        for s in 0..n + (if i + 2 == LINE.len() { 1u32 } else { 0u32 }) {
+            let b = bank(i.to_f32() + s.to_f32() / n.to_f32() * 0.9999)
+            for k in 0..INLAND.len() {
+                let d = INLAND[k].0 * b.flat + INLAND[k].1
+                // The shore isn't drawn with a ruler.
+                if k < 3 { d += 26.0 * places.rand((i * 97 + s.to_u64()).to_u32()) }
+                let (x, z) = b.inland(d)
+                let y = if k == 0 { -2.0 } else { ground(b, INLAND[k].0 * b.flat + INLAND[k].1 + 1.0, x, z) }
+                let _ = m.add(engine.Vertex { p: v3(x, y, z), n: v3(0.0, 1.0, 0.0), u: d, v: b.high, data: [if k == 3 || k == 4 { 2.0 } else { 0.0 }, 0.0, 0.0, 0.0] })
+            }
+            steps += 1
+        }
+    }
+    for s in 0..steps - 1 { for k in 0..across - 1 {
+        let a = s * across + k
+        m.tri(a, a + 1, a + across)
+        m.tri(a + 1, a + across + 1, a + across)
+    } }
+    // North of the city line, and east of it: a snowy plain a little under the city's own ground.
+    for (x0, z0, x1, z1) in [(7100.0f32, -42000.0f32, 34000.0f32, -17400.0f32), (21000.0, -17400.0, 48000.0, 12500.0)] {
+        for a in 0..6u32 { for c in 0..6u32 {
+            let (u, v) = ((x1 - x0) / 6.0, (z1 - z0) / 6.0)
+            let (x, z) = (x0 + u * a.to_f32(), z0 + v * c.to_f32())
+            let first = m.count()
+            for (p, q) in [(x, z), (x, z + v), (x + u, z + v), (x + u, z)] { let _ = m.add(engine.Vertex { p: v3(p, plain(p, q), q), n: v3(0.0, 1.0, 0.0), u: 5000.0, v: 20.0 }) }
+            m.tri(first, first + 1, first + 2)
+            m.tri(first, first + 2, first + 3)
+        } }
+    }
+    m
+}
+
+/// A block of a building: x, z, height, width, depth, how it's turned.
+fn put(mut all: Vec<f32>, x: f32, y: f32, z: f32, high: f32, wide: f32, deep: f32, turn: f32, seed: f32) {
+    let q = math.Quat.from_rotation_y(turn)
+    engine.Inst { pos: v3(x, y - 4.0, z), turn: [q.x, q.y, q.z, q.w], size: v3(wide, high + 4.0, deep), seed, data: [1.0, high, y, seed] }.push_to(mut all)
+}
+fn towns(phone: bool) -> Vec<f32> {
+    let all: Vec<f32> = []
+    for t in TOWERS {
+        let b = 4.0f32
+        let k = (t[0] + t[1]).to_i32().to_u32() & 0xffff
+        let y: f32 = if t[1] < -1200.0 { 45.0 } else { b }
+        put(mut all, t[0], y, t[1], t[2] * 0.93, t[3], t[3] * (0.75 + 0.4 * places.rand(k)), 0.35 * places.rand(k + 3), 0.55 + 0.45 * places.rand(k + 5))
+        // The top is a little narrower.
+        put(mut all, t[0], y, t[1], t[2], t[3] * 0.72, t[3] * 0.62, 0.35 * places.rand(k + 3), 0.55 + 0.45 * places.rand(k + 5))
+    }
+    let key: u32 = 7000
+    let gap: f32 = if phone { 135.0 } else { 78.0 }
+    for i in 5..LINE.len() - 4 {
+        let n = (std.f32.hypot(LINE[i + 1][0] - LINE[i][0], LINE[i + 1][1] - LINE[i][1]) / gap).to_u32()
+        for s in 0..n {
+            let b = bank(i.to_f32() + (s.to_f32() + 0.5) / n.to_f32())
+            // Liberty Park, and the terminals farther down, are mostly open; the cliffs north of the bridge are a park.
+            let open: f32 = if b.z < -11200.0 { 0.97 } else if b.z > 5150.0 && b.z < 8000.0 { 0.90 } else if b.z > 8000.0 { 0.45 } else { 0.10 }
+            let d: f32 = 45.0
+            let top = b.flat + 1700.0
+            while d < top {
+                key += 7
+                let r = places.rand(key)
+                let low = d < b.flat
+                let here = d
+                d += if low { gap } else { gap * 1.5 }
+                // Nobody builds on the cliff itself.
+                if here > b.flat - 25.0 && here < b.flat + 130.0 && b.high > 30.0 || r < open { continue }
+                let (x, z) = b.inland(here + 30.0 * places.rand(key + 1))
+                let roll = places.rand(key + 2)
+                let busy = b.z > 2300.0 && b.z < 5000.0 && low && here < 900.0
+                let high = 9.0 + 9.0 * places.rand(key + 3)
+                if low && roll > (if busy { 0.80 } else { 0.93 }) { high = 26.0 + (if busy { 75.0 } else { 34.0 }) * places.rand(key + 4) }
+                if !low && roll > 0.965 { high = 30.0 + 45.0 * places.rand(key + 4) }
+                let wide = 26.0 + 34.0 * places.rand(key + 5)
+                put(mut all, x, ground(b, here, x, z), z, high, wide, 20.0 + 26.0 * places.rand(key + 6), std.f32.atan2(b.in_x, b.in_z), places.rand(key + 1))
+            }
+        }
+    }
+    all
+}
+
+pub struct Shore { land: Option<u64>, homes: u64, places: Vec<f32>, up: bool }
+pub fn Shore.new() -> Shore { Shore { land: .None, homes: 0, places: [], up: false } }
+/// Once a frame: it's there while one is up high enough, and costs nothing while one isn't.
+pub fn Shore.show(mut s: Shore, mut r: engine.Renderer) needs { engine.Host } {
+    let up = r.aloft > 0.0
+    if up == s.up { return }
+    s.up = up
+    if s.land is .None {
+        let material = r.material("shore", engine.MaterialOptions { shadow: false })
+        let land = engine.Part { mesh: engine.upload(land_mesh()), material }
+        let box = engine.Mesh.new()
+        box.box(v3(-0.5, 0.0, -0.5), v3(0.5, 1.0, 0.5), places.WHITE, [1.0, 0.0, 0.0, 0.0])
+        s.land = .Some(r.set_new(engine.SetSpec { levels: [engine.Level { far: 1000000.0, parts: [land] }], center: math.Vec3.ZERO, radius: 60000.0, shadow_far: 0.0, views: 1 }))
+        s.homes = r.set_new(engine.SetSpec { levels: [engine.Level { far: 60000.0, parts: [engine.Part { mesh: engine.upload(box), material }] }], center: v3(0.0, 0.5, 0.0), radius: 0.9, shadow_far: 0.0, views: 1 })
+        s.places = towns(r.tier.level == 0)
+    }
+    let .Some(land) = s.land else { return }
+    if up {
+        let at: Vec<f32> = []
+        engine.Inst { pos: math.Vec3.ZERO }.push_to(mut at)
+        r.set_block(land, 0, move at)
+        r.set_block(s.homes, 0, s.places.clone())
+    } else {
+        r.set_drop(land, 0)
+        r.set_drop(s.homes, 0)
+    }
+}
+
+test "the other shore keeps to its own side of the river" {
+    for k in 0..340u32 {
+        let b = bank(k.to_f32() * 0.1)
+        assert(std.f32.abs(std.f32.hypot(b.in_x, b.in_z) - 1.0) < 0.01 && b.in_x < 0.5)
+    }
+    // Across from 42nd Street the river is over a kilometer wide.
+    assert(bank(13.0).x < -2700.0)
+}

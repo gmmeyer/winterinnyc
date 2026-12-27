@@ -42,7 +42,7 @@ export async function small(me, name, check) {
 
 /** Her footprints from Barrow Street round two corners, over the snow to the steps on Grove. */
 async function mitten({ me, name, check, how, mine, face, saved, listed, says }) {
-  const WAY = [[-1610.5, 2881], [-1617.4, 2883.6], [-1628.2, 2888], [-1637, 2891.6], [-1650, 2896.9], [-1654.7, 2896.4], [-1658.3, 2888.9], [-1661.6, 2878.6], [-1666.2, 2870.7], [-1672.5, 2855.7], [-1679.3, 2840.6], [-1669.4, 2835.5], [-1657.6, 2831.2], [-1647.6, 2827.4], [-1642.6, 2825.2], [-1643.7, 2817], [-1644, 2813.2]]
+  const WAY = [[-1610.5, 2881], [-1617.4, 2883.6], [-1628.2, 2888], [-1639.5, 2892.7], [-1650, 2896.9], [-1654.7, 2896.4], [-1658.3, 2888.9], [-1661.6, 2878.6], [-1666.2, 2870.7], [-1672.5, 2855.7], [-1679.3, 2840.6], [-1669.4, 2835.5], [-1657.6, 2831.2], [-1647.6, 2827.4], [-1642.6, 2825.2], [-1643.7, 2817], [-1644, 2813.2]]
   await me.load('&walk&at=-1597.2,0,2876.6,120,-4')
   let q = await me.quest()
   check(!(await listed()).under, `${name}: not in the list before it's met`)
@@ -252,16 +252,21 @@ async function sled({ me, name, check, how, mine, face, listed, says }) {
     for (const k of keys) await me.page.keyboard.down(k)
     await sleep(ms); for (const k of keys) await me.page.keyboard.up(k)
   }
-  /** Rides to the foot, keeping to the middle. */
+  /** Rides to the foot, keeping to the middle (also while a picture is taken: on a busy machine that's long enough to hit a lamp). */
   const down = async shots => {
-    let top = 0
+    let top = 0, taking = null, last = null
     for (const end = Date.now() + 40000; Date.now() < end;) {
       const p = await where(), q = await me.quest()
       top = Math.max(top, p.speed)
       if (!/^(Lean|And out|Down)/.test(q.goal)) break
-      for (const [at, what] of shots) if (p.s > at) { shots.splice(shots.findIndex(k => k[0] === at), 1); await me.picture(what) }
-      if (p.o > 1.2) await lean(-1, 0, 130); else if (p.o < -1.6) await lean(1, 0, 130); else await sleep(70)
+      for (const [at, what] of shots) if (p.s > at && !taking) { shots.splice(shots.findIndex(k => k[0] === at), 1); taking = me.picture(what).finally(() => { taking = null }); break }
+      // Where it'll be a second on, not where it is: a thumb is slow, and would swing wider each time. And upright over the two
+      // bumps: who lands leaning lies in the snow.
+      const now = performance.now(), to = p.o + (last ? (p.o - last.o) / (now - last.now) * 1000 : 0), bump = p.s > 22 && p.s < 30 || p.s > 39 && p.s < 49
+      last = { o: p.o, now }
+      if (bump) await sleep(40); else if (to > 1.2) await lean(-1, 0, 130); else if (to < -1.6) await lean(1, 0, 130); else await sleep(70)
     }
+    await taking
     return top
   }
   await me.load('&walk&at=1493.2,0,-1653.4,-10,-6')

@@ -64,11 +64,13 @@ fn city_glass(base: Surface, color: vec3f, pane: f32, rough: f32) -> Surface {
 const CITY_WARM_WINDOW = vec3f(1.0, 0.62, 0.30);
 const CITY_COOL_WINDOW = vec3f(0.61, 0.76, 1.0);
 
-fn city_window_light(cell: vec2f, seed: f32, pane: f32, pixel: f32) -> vec3f {
+fn city_window_light(cell0: vec2f, seed: f32, pane: f32, pixel: f32) -> vec3f {
+  // (From a tower's top a pixel holds several, lit or dark together.)
+  let cell = select(cell0, floor(cell0 / exp2(max(ceil(log2(pixel / 1.6)), 0.0))), F.room.w > 0.0);
   let chance = hash(cell + vec2f(seed, seed * 0.73));
   let hour = F.sky_sun.w;
   let working = smoothstep(5.0, 7.5, hour) * (1.0 - smoothstep(19.0, 23.0, hour));
-  let lit = mix(0.07 + 0.45 * working, step(0.93 - 0.45 * working, chance), visible(1.4, pixel));
+  let lit = mix(0.07 + 0.45 * working, step(0.93 - 0.45 * working, chance), max(visible(1.4, pixel), F.room.w));
   return mix(CITY_WARM_WINDOW, CITY_COOL_WINDOW, step(0.7, hash(cell + seed + 21.0))) * (0.24 * pane * lit);
 }
 

@@ -74,6 +74,14 @@ A Mac's GPU clock wanders and other work slows it, so never compare two timings 
 builds at the four budget views (`ONLY=mall`, `PHONE=1`, `TURNS=`; its header has the rest). `CENSUS=1 node tools/shot.mjs ...`
 counts the triangles of one frame by pipeline (with `&levels` in the view, by mesh too).
 
+## December on the buildings
+
+Round the doors and in the offices: the `holiday_*` block of `shaders/building.wgsl`, and the swag on stoop railings in
+`fronts.wgsl`. All of it is picked per building by `picked(seed, salt)` (the seed rounded, so both shaders agree): wreaths
+and lit garlands on house doors, lights along stoops and a few fire escapes, a tree or wreaths in big lobbies, a tree or a
+string in a few office windows, and red and green top floors on very few tall office towers. Landmarks have none. Phones
+keep wreaths, garlands and towers. The stoop's door is called from `facade()`, not `stoop()`: from there Metal lost the seed.
+
 ## The page, phones and sound
 
 - `web/host/`: `ui.ts` the opening sign, corner line, settings sheet, keys and mouse; `touch.ts` the walk stick, look
@@ -173,7 +181,7 @@ loud the second is makes the choir small or full. `Outfit.sings` opens someone's
 The page's side is `host/quests.ts`, `quests.css` and `handwriting.ts` (the note's letters). The engine sends it `prompt=`, `use=`,
 `goal=`, `say=who|text`, `note=`, `keep=` and `quest=` lines; saved progress comes back as file 700 before the first frame.
 `winter.quests()` in the console says what's shown. `node tools/quests.mjs OUTDIR` plays every quest from start to end by keys and by touch, and stops
-halfway, reloads and goes on; name parts for less (`keys`, `skate-touch`, `lights-leave`, `carols-keys`, `tree`, `eve`, `windows-keys`, `photo-touch`, `album-old`, ...; `FULL=1` walks the tree all the way home); add a part for yours. `show_keys`, `show_touch` and
+halfway, reloads and goes on; name parts for less (`keys`, `skate-touch`, `lights-leave`, `carols-keys`, `tree`, `eve`, `windows-keys`, `photo-touch`, `album-old`, `decks-empire`, ...; `FULL=1` walks the tree all the way home); add a part for yours. `show_keys`, `show_touch` and
 `show_leave` do the same for the show, and `show_whole` sits through all of it.
 
 **The album** (`album.blood` what earns a stamp, `album_street.blood` the street's part of it, `people_wave.blood` waving back,
@@ -233,6 +241,58 @@ The tests run with `blood test --engine vm -k snowplay`.
 out of its tiles, near and far, as they're unpacked (drawing and collision both); add a line there for another. `places.by_arch(x, y, z)`
 is a point beside it.
 
+### Small buildings
+
+The city's records know a kiosk, a park's toilets or a fountain only as an outline, and the tiles fill each with plain brick (10 m tall
+where the record has no height). `places_small.blood` has one table, `SMALLS`, of those that were wrong, found by going through every
+small building on the island: where it is, what it really is, how high. `mend` in `unpack.blood` takes the brick away in every tile, or
+scales it down to its height (`LOWER`); `off_the_ice` drops the trees and air conditioners that stood in it.
+
+- A kind is one model, built at a usual size and stretched to each outline: `places_small_models.blood` (kiosk, granite and brick
+  comfort stations, glass pavilion, gazebo, canopy, and Bryant Park's fountain and carousel), `places_monuments.blood` (Bennett
+  Monument, Soldiers' and Sailors' Monument, Harlem's fire watchtower, Blackwell Island Light, the Naumburg Bandshell, the street
+  elevator). `small_size` says the size it's built at, `small_dimensions` how far it's seen, `Small.stage` what one bumps into and its lamps.
+- Another kiosk is one more line in the table. A new kind needs a number (its set is `FIRST_SMALL` on), a model and its size.
+- `y` is the ground there; feet go 1 to 5 m below it, so slopes need no care. `yaw` is the front's (+z), as everywhere.
+- A model's mesh is made when one of its places first comes into reach, two in a turn. Lamps and walls are laid out only near the camera.
+
+`broad.blood` is the Stock Exchange at Broad and Wall Streets, modeled from code in its own space (x north along Broad Street, z out into it;
+`broad.at`): `broad_exchange.blood` the building, `broad_street.blood` what stands before it, `broad_shapes.blood` the walls, moldings, columns
+and the reader for the carvings, `broad_stone.wgsl` the one material (its first lines list what a corner's `data` means), `places_exchange.blood` the
+spruce and wreaths. The figures of the pediment, the capitals and the like are sculpted by `tools/winter/make_broad_street.py` (with `sdf.py`; `--look DIR`
+makes pictures of them) into `public/broad/carved_near.bin` and `carved_far.bin`, loaded as one comes near (a phone only gets the second). Its walls share
+the block with others', so its `CUTS` go by the building's number too. `CLOSED` are the streets closed to cars: `unpack.blood` puts lane lines and
+plowed banks there under the ground, `places.off_the_ice` leaves parked cars out, `traffic.blood` drives none in, and `ground.wgsl` (`by_exchange`, the
+same numbers) lays them in stone.
+
+`broad_hall.blood` is Federal Hall across Wall Street, in the same sets with a space of its own (`HALL_AT`; z out to Wall Street): the temple, the
+steps and porch one can walk up, what's solid of them, and the people sitting and taking pictures there (`GUESTS`). Its bronze Washington is
+`tools/winter/washington.py`, carved with the rest; run it with a file name's start for pictures of him alone.
+
+`places_gracie*.blood` are Gracie Mansion in Carl Schurz Park: the house, its parts (`Face`, `board`, `window`, `rail`), and its grounds with the
+`Solid` one walks on (`World.add_solid`). All are laid out on the house's own plan (`by_gracie`, `on_gracie`). `gracie.wgsl` paints by the tag in a
+vertex's data. `CUTS` takes out the city's block there and a second one before the wing's door; `in_gracies_way` keeps the tiles' trees and lamps off
+the house, the drive and the view of the front.
+
+### Bethesda Terrace
+
+The fountain, the terrace, the arcade and the stairs to the Mall, at 1236.75, -1813.25 (`/?at=1239.6,18.7,-1797.5,24,7&walk&time=12`).
+
+- Space: x along the terrace's front (east), z from the Lake to the Mall, y from the plaza's bricks, turned 16.5 degrees from the city's; the
+  fountain is the origin. `bethesda_terrace.blood` has every height and distance (`COURT`, `UPPER`, `MALL`, `FOOT`, `FRONT`, ...).
+- `bethesda_ground.blood` cuts the snowfield, the false brick block, kerbs and snowbanks out of the city's one tile there as it's unpacked
+  (`BETHESDA_CUTS`; `unpack.blood` calls it). New corners and indices go to the end of the tile's. `lanes` and `furnish` in `bethesda.blood` do the
+  same for the traffic's paths, the lamps and the benches.
+- `bethesda_build.blood` is the stonework's `Build`: `sweep`, `lathe`, `arcade`, `steps`, `floor`, `drift`, and `hit` for what one bumps into. Give
+  whatever one can touch both a face and a `hit`.
+- `bethesda_fountain.blood` is the stone basin and its snow, `bethesda_pieces.blood` balustrades and piers, `bethesda_people.blood` who's there.
+- `shaders/bethesda.wgsl` paints all of it, by the tag in `data.x` (`T_*` in `bethesda_build.blood` are its `case`s). `trodden()` says where
+  people walk, and is in Blood too (for footsteps): change both.
+- The bronze is sculpted by code: `tools/bethesda/make.py` (its header has the command) writes `public/bethesda/near.bin` and `far.bin`,
+  loaded within 650 m. Phones do without `near.bin`.
+- `node tools/move.mjs bethesda` walks and rides all over it.
+- `bethesda_washington.blood` is Washington Square's fountain, on the arch's line, of the same `Build` and paint (`node tools/move.mjs washington`).
+
 ## Street furniture
 
 - `props.blood` places what stands on sidewalks and roofs (prop types 3 to 26 but trees), a set per kind; `props_shapes.blood` is the
@@ -246,6 +306,10 @@ is a point beside it.
 - Every level of a set needs as many parts as the first; fill in with an empty mesh (`NO_MESH` in `places.blood`).
 - `props_shops.blood` is a table on the GPU of the shop signs around one: `signed_shop()` in `building.wgsl` gives a shopfront the
   kind and width of the sign over it. A new sign name needs its line in `SELLS`.
+- `holiday_shops.wgsl` puts December in about every other shop window (`holiday_shop()`, called by `shopfront`; added to the
+  building material in `render.blood`): lights, garland, wreaths, snowflakes, painted snow, a menorah, and displays by what the
+  shop sells. Which shop and what it gets follow from its number, so it stays put. `SELLS` 10 (flowers) and 11 (books) exist
+  for it alone.
 - `props_docks.blood` keeps which dock slots have a bike; `Player.docking` says when one is taken or brought back. What one bumps
   into is the posts' line (`posts` in `player.blood`) and the bikes that are really there (`Props.near`).
 - `Rink.plan` keeps furniture and trees off the ice (`off_the_ice` in `places_rinks.blood`, before anything sees the tile's points).
@@ -276,7 +340,31 @@ is a point beside it.
 - Commit in your worktree's branch as you go (plain-English subject, no push). End with a short report: what works, how you checked
   it, picture paths, what's left, engine changes.
 
+## Holiday windows of homes
+
+`shaders/holiday_homes.wgsl` (in the buildings' material only) puts December in about a third of the homes above the
+street: more in houses and brownstones, fewer in big towers. One choice per flat (the same flats the night lighting
+uses), fixed by the building's seed: wreaths, warm or colored strings of lights (some twinkle), a tree behind the glass,
+electric candles, a paper star or snowflakes, a menorah or a kinara. They glow while the flat is lit, and in most homes on
+an evening timer. Phones draw only the wreaths and strings. To look at one kind, set `sort` in `holiday_flat` by hand
+for a moment.
+
 ## On the web
 
 `web/deploy.sh` builds and uploads the page, the packed city and the credits to https://www.winterinnyc.com (Cloudflare, only
 files; `web/wrangler.jsonc`); `--dry-run` uploads nothing. It's apart from nycheroes.party's own Worker. Only when asked.
+
+The list of places to go (`web/host/where.ts`): each puts one in sight of the thing itself. After changing it, `URL=... node tools/places.mjs OUTDIR` goes to every
+one by its button and takes a picture; look at them.
+
+**The observation decks** (`decks.blood` what they share: doors, elevator, viewers, looking closer; `decks_empire.blood`,
+`decks_trade.blood`, `decks_edge.blood` a story each; `decks_build.blood` every mesh, solid, lamp and visitor; `shaders/decks_*.wgsl`)
+stand on the city's own towers, drawn over them only when one is up there. `decks.top(k)`: a deck's middle and turn, +x toward Fifth, +z
+downtown; `walkable` says where one may stand. The elevator is a set of its own under the streets (y -50; below -60 the player counts as
+lost). Sounds: `tools/winter/deck_sounds.py`. For pictures, `winter.input(8, 20, 860 + k, n)` puts one on deck k (0 Empire State, 1
+World Trade, 2 sky deck): n 0 by the elevator, 1 riding up, 2 down, or 10 + 1000 (10 x + 500) + 10 z + 500; in `perf.mjs` add `&cue=860,n`
+to a view. Tests: `quests.mjs` `decks-empire`, `decks-trade`, `decks-edge` (keys), `decks-touch`, `decks-leave`, `decks-look` (only the view).
+
+**From high up** `Renderer.aloft` goes from 0 to 1 between 140 and 240 m: wider shadow cascades, thinner haze, lit windows and street
+light in the far tiles, and the far shores (`shore.blood`). On the street it is 0, and none of it is drawn. `Renderer.lens` thins the haze
+for a long lens.

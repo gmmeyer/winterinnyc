@@ -1,0 +1,441 @@
+/// The small buildings places_small.blood puts up: kiosks, comfort stations, shelters and a few monuments, each built
+/// once at a usual size (m) and stretched to its place. +z is the front; the ground is y = 0, and feet go below it.
+namespace places
+
+/// Mixed three parts to one with the place's own paint.
+const OWN: [f32; 4] = [0.5, 0.5, 0.5, 0.4]
+const GRANITE_PALE: [f32; 4] = [0.62, 0.60, 0.56, 1.0]
+const GRANITE_PINK: [f32; 4] = [0.60, 0.51, 0.47, 1.0]
+const LIMESTONE: [f32; 4] = [0.70, 0.67, 0.60, 1.0]
+const SCHIST: [f32; 4] = [0.47, 0.45, 0.42, 1.0]
+const IRON: [f32; 4] = [0.09, 0.10, 0.10, 1.0]
+const STEEL: [f32; 4] = [0.50, 0.53, 0.55, 1.0]
+const BRONZE: [f32; 4] = [0.17, 0.19, 0.16, 1.0]
+const SLATE: [f32; 4] = [0.27, 0.29, 0.31, 1.0]
+const PALE_GREEN: [f32; 4] = [0.45, 0.56, 0.51, 1.0]
+const FROST: [f32; 4] = [0.80, 0.89, 0.94, 1.0]
+const FROSTED: [f32; 4] = [0.0, 0.17, 0.0, 0.3]
+/// A lit room behind a window, by day dark.
+const ROOM: [f32; 4] = [0.09, 0.056, 0.027, 1.0]
+const ROOM_LIT: [f32; 4] = [6.0, 0.12, 0.0, 1.3]
+const PANE_DARK: [f32; 4] = [0.10, 0.13, 0.15, 1.0]
+const PANE: [f32; 4] = [0.0, 0.10, 0.0, 0.0]
+const GLOW: [f32; 4] = [6.0, 0.3, 0.0, 0.7]
+
+/// Adds another mesh, turned by quarter turns: once, its front (+z) faces +x.
+fn put(mut m: engine.Mesh, part: engine.Mesh, turns: u32) {
+    let first = m.count()
+    for v in 0..part.count().to_u64() {
+        let k = v * engine.VERTEX_WORDS
+        let (x, z) = (f32.from_bits(part.vertices[k]), f32.from_bits(part.vertices[k + 2]))
+        let n = part.vertices[k + 3]
+        let (nx, nz) = (n & 255, (n >> 16) & 255)
+        for _t in 0..turns {
+            let (px, pn) = (x, nx)
+            x = z
+            z = -px
+            nx = nz
+            nz = (256 - pn) & 255
+        }
+        m.vertices.push(x.to_bits())
+        m.vertices.push(part.vertices[k + 1])
+        m.vertices.push(z.to_bits())
+        m.vertices.push(nx | (n & 0xff00) | (nz << 16))
+        for w in 4..engine.VERTEX_WORDS { m.vertices.push(part.vertices[k + w]) }
+    }
+    for i in part.indices { m.indices.push(first + i) }
+}
+/// A turned shape: from one (radius, height) to the next, outside in view going up.
+fn lathe(mut m: engine.Mesh, line: [(f32, f32)], sides: u32, turn: f32, color: [f32; 4], data: [f32; 4]) {
+    for j in 0..line.len() - 1 {
+        let ((r0, y0), (r1, y1)) = (line[j], line[j + 1])
+        let first = m.count()
+        for k in 0..=sides {
+            let a = turn + k.to_f32() / sides.to_f32() * TAU
+            let n = polar(y1 - y0, a, r0 - r1).normalize_or_zero()
+            let _ = m.add(engine.Vertex { p: polar(r0, a, y0), n, u: k.to_f32(), color, data })
+            let _ = m.add(engine.Vertex { p: polar(r1, a, y1), n, u: k.to_f32(), v: 1.0, color, data })
+        }
+        for k in 0..sides {
+            let i = first + k * 2
+            m.tri(i + 2, i, i + 1)
+            m.tri(i + 2, i + 1, i + 3)
+        }
+    }
+}
+/// A box by its middle in plan: half length and depth, from y0 to y1.
+fn block(mut m: engine.Mesh, x: f32, z: f32, half: f32, deep: f32, y0: f32, y1: f32, color: [f32; 4], data: [f32; 4]) {
+    m.box(v3(x - half, y0, z - deep), v3(x + half, y1, z + deep), color, data)
+}
+/// A hipped roof over a rectangle, up to a ridge (or a point).
+fn hip(mut m: engine.Mesh, half: f32, deep: f32, ridge: f32, y0: f32, y1: f32, color: [f32; 4], data: [f32; 4]) {
+    let (a, b, c, d) = (v3(-half, y0, deep), v3(half, y0, deep), v3(half, y0, -deep), v3(-half, y0, -deep))
+    let (p, q) = (v3(-ridge, y1, 0.0), v3(ridge, y1, 0.0))
+    m.quad(a, b, q, p, color, data)
+    m.quad(c, d, p, q, color, data)
+    triangle(mut m, b, c, q, color, data)
+    triangle(mut m, d, a, p, color, data)
+}
+
+/// Bryant Park's kiosks (and their like elsewhere): paneled, open to all sides, a lantern on the roof. 5 x 5 x 5.
+fn booth(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let words: [str; 4] = ["HOT COFFEE", "SANDWICHES", "HOT COCOA", "SOUP"]
+    block(mut m, 0.0, 0.0, 2.46, 2.46, -1.5, 0.12, STONE, MASONRY)
+    // Inside: the counter's top, a core with shelves, and the light under the ceiling.
+    block(mut m, 0.0, 0.0, 2.28, 2.28, 0.12, 0.99, TIMBER, UNLIT)
+    block(mut m, 0.0, 0.0, 1.30, 1.30, 0.99, 2.8, [0.42, 0.28, 0.16, 1.0], [6.0, 0.5, 0.0, 0.10])
+    block(mut m, 0.0, 0.0, 2.24, 2.24, 2.68, 2.79, [0.92, 0.80, 0.58, 1.0], [6.0, 0.5, 0.0, 0.16])
+    block(mut m, 0.0, 0.0, 2.52, 2.52, 2.78, 2.95, OWN, PAINT)
+    block(mut m, 0.0, 0.0, 2.38, 2.38, 2.95, 3.42, IRON, PAINT)
+    block(mut m, 0.0, 0.0, 2.50, 2.50, 3.42, 3.54, PALE_GREEN, PAINT)
+    block(mut m, 0.0, 0.0, 2.66, 2.66, 3.54, 3.66, PALE_GREEN, PAINT)
+    // The lantern, and its low roof.
+    block(mut m, 0.0, 0.0, 1.42, 1.42, 3.66, 4.40, ROOM, ROOM_LIT)
+    block(mut m, 0.0, 0.0, 1.80, 1.80, 4.40, 4.52, PALE_GREEN, PAINT)
+    hip(mut m, 1.80, 1.80, 0.0, 4.52, 5.0, OWN, PAINT)
+    for k in 0..4u32 {
+        let s = engine.Mesh.new()
+        block(mut s, 0.0, 2.28, 2.36, 0.08, 0.12, 0.98, OWN, PAINT)
+        block(mut s, 0.0, 2.42, 2.44, 0.18, 0.98, 1.05, TIMBER, WOOD)
+        block(mut s, -2.30, 2.30, 0.17, 0.17, 0.12, 2.80, OWN, PAINT)
+        for x in [-0.80f32, 0.80] { block(mut s, x, 2.27, 0.06, 0.07, 1.05, 2.80, OWN, PAINT) }
+        block(mut s, 0.0, 2.27, 2.2, 0.07, 2.42, 2.52, OWN, PAINT)
+        block(mut s, -1.40, 1.40, 0.09, 0.09, 3.66, 4.40, PALE_GREEN, PAINT)
+        for x in [-0.47f32, 0.47] { block(mut s, x, 1.42, 0.04, 0.04, 3.66, 4.40, PALE_GREEN, PAINT) }
+        sign(mut s, words[k.to_u64()], v3(0.0, 3.18, 2.395), 0.25, CREAM, UNLIT)
+        if detail > 0 {
+            // Panels under the counter, latticed.
+            for j in 0..3u32 {
+                let x = (j.to_f32() - 1.0) * 1.48
+                for i in 0..5u32 { block(mut s, x + (i.to_f32() - 2.0) * 0.26, 2.37, 0.018, 0.014, 0.24, 0.88, PALE_GREEN, PAINT) }
+                for y in [0.24f32, 0.45, 0.66, 0.87] { block(mut s, x, 2.37, 0.56, 0.014, y - 0.018, y + 0.018, PALE_GREEN, PAINT) }
+            }
+            // On the counter: cups, a till, a cake under glass.
+            for j in 0..4u32 { s.tube(v3(-1.9 + 0.16 * j.to_f32(), 1.05, 2.40), v3(-1.9 + 0.16 * j.to_f32(), 1.19, 2.40), 0.035, 0.045, 7, if j % 2 == 0 { CREAM } else { RED }, PAINT) }
+            block(mut s, 1.55, 2.34, 0.17, 0.10, 1.05, 1.30, IRON, PAINT)
+            // The shelves within, their jars and boxes, and the menu over them.
+            for y in [1.42f32, 1.80] {
+                block(mut s, 0.0, 1.40, 1.25, 0.11, y - 0.02, y + 0.02, TIMBER, UNLIT)
+                for j in 0..7u32 {
+                    let h = 0.12 + 0.13 * rand(j + k * 9 + (y * 20.0).to_u32())
+                    let x = (j.to_f32() - 3.0) * 0.34
+                    let hue = [CREAM, RED, BRASS, GREEN][((j + k + y.to_u32()) % 4).to_u64()]
+                    if j % 3 == 1 { block(mut s, x, 1.42, 0.12, 0.07, y + 0.02, y + 0.02 + h, hue, UNLIT) }
+                    else { s.tube(v3(x, y + 0.02, 1.42), v3(x, y + 0.02 + h, 1.42), 0.07, 0.06, 7, hue, UNLIT) }
+                }
+            }
+            block(mut s, 0.0, 1.33, 1.1, 0.04, 2.14, 2.60, IRON, UNLIT)
+            for j in 0..8u32 { block(mut s, if j < 4 { -0.52 } else { 0.52 }, 1.38, 0.30 + 0.12 * rand(j + k), 0.01, 2.22 + 0.09 * (j % 4).to_f32(), 2.245 + 0.09 * (j % 4).to_f32(), CREAM, [6.0, 0.4, 0.0, 0.10]) }
+            orb(mut s, v3(0.25, 1.09, 2.40), v3(0.16, 0.15, 0.13), 10, 6, GOLD, PAINT)
+        }
+        put(mut m, s, k)
+    }
+    m
+}
+
+/// The Josephine Shaw Lowell Fountain (Charles Platt, 1912) as it stands every hard winter: granite under a coat of icicles.
+fn basin(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let n: u32 = if detail > 0 { 56 } else { 28 }
+    let rim: [(f32, f32); 9] = [(5.02, -1.4), (5.02, 0.12), (4.76, 0.16), (4.70, 0.46), (4.88, 0.56), (4.88, 0.70), (4.78, 0.75), (4.36, 0.75), (4.30, 0.40)]
+    lathe(mut m, rim, n, 0.0, GRANITE_PINK, MASONRY)
+    disk(mut m, v3(0.0, 0.47, 0.0), 4.34, n, FROST, ICE)
+    let stem: [(f32, f32); 11] = [(1.20, 0.40), (1.20, 0.72), (0.92, 0.86), (0.62, 1.10), (0.52, 1.60), (0.44, 2.20), (0.56, 2.50), (1.10, 2.76), (1.70, 2.98), (1.96, 3.20), (1.98, 3.34)]
+    lathe(mut m, stem, n / 2, 0.0, GRANITE_PINK, MASONRY)
+    let lip: [(f32, f32); 3] = [(1.98, 3.34), (1.80, 3.36), (1.62, 3.22)]
+    lathe(mut m, lip, n / 2, 0.0, GRANITE_PINK, MASONRY)
+    orb(mut m, v3(0.0, 3.12, 0.0), v3(1.70, 0.42, 1.70), n / 2, 6, FROST, FROSTED)
+    // What ran over the bowl froze there: a curtain of icicles, some down to the ice below.
+    let spikes: u32 = if detail > 0 { 104 } else { 44 }
+    for k in 0..spikes {
+        let a = (k.to_f32() + rand(k) * 0.7) / spikes.to_f32() * TAU
+        let long = 0.35 + 2.5 * rand(k + 300) * rand(k + 71)
+        let thick = (if detail > 0 { 0.075f32 } else { 0.13 }) * (0.7 + 0.8 * rand(k + 5))
+        let top = polar(1.95 + 0.05 * rand(k + 9), a, 3.38)
+        m.tube(top.sub(v3(0.0, long, 0.0)), top, 0.012, thick, 5, FROST, FROSTED)
+    }
+    for k in 0..4u32 {
+        let a = k.to_f32() * TAU / 4.0 + 0.5
+        let reach: f32 = 1.62 + 0.2 * rand(k + 40)
+        m.tube(polar(reach, a, 0.45), polar(1.86, a, 3.20), 0.40, 0.16, 9, FROST, FROSTED)
+        orb(mut m, polar(reach, a, 0.55), v3(0.74, 0.62 + 0.4 * rand(k + 50), 0.74), 11, 7, FROST, FROSTED)
+        orb(mut m, polar(reach + 0.75, a + 0.25, 0.47), v3(0.60, 0.30, 0.52), 9, 5, FROST, FROSTED)
+    }
+    for k in 0..if detail > 0 { 18u32 } else { 8u32 } {
+        orb(mut m, polar(2.1 + 2.0 * rand(k + 90), rand(k + 130) * TAU, 0.46), v3(0.30 + 0.3 * rand(k), 0.12, 0.26 + 0.3 * rand(k + 33)), 8, 4, FROST, FROSTED)
+    }
+    m
+}
+
+/// Where a body's parts are: along it, up and out to its side.
+@derive(Copy)
+struct Body { at: math.Vec3, along: math.Vec3, out: math.Vec3, k: f32 }
+fn Body.p(b: Body, x: f32, y: f32, z: f32) -> math.Vec3 { b.at.add(b.along.scale(x)).add(v3(0.0, y * b.k, 0.0)).add(b.out.scale(z)) }
+/// A small horse and pole, galloping about the middle.
+fn galloper(mut m: engine.Mesh, r: f32, a: f32, lift: f32, coat: [f32; 4], saddle: [f32; 4], detail: u32) {
+    let c = polar(r, a, 1.32 + lift)
+    let along = polar(1.0, a + TAU * 0.25, 0.0)
+    let out = polar(1.0, a, 0.0)
+    let n: u32 = if detail > 0 { 9 } else { 5 }
+    m.tube(polar(r, a, 0.34), polar(r, a, 3.05), 0.022, 0.022, 5, BRASS, METAL)
+    let b = Body { at: c, along, out, k: 1.0 }
+    m.tube(b.p(-0.34, 0.0, 0.0), b.p(0.34, 0.03, 0.0), 0.16, 0.17, n, coat, PAINT)
+    orb(mut m, b.p(-0.36, 0.0, 0.0), v3(0.18, 0.18, 0.18), n, 5, coat, PAINT)
+    orb(mut m, b.p(0.36, 0.03, 0.0), v3(0.17, 0.18, 0.17), n, 5, coat, PAINT)
+    m.tube(b.p(0.38, 0.08, 0.0), b.p(0.62, 0.46, 0.0), 0.13, 0.075, n, coat, PAINT)
+    m.tube(b.p(0.57, 0.48, 0.0), b.p(0.84, 0.34, 0.0), 0.085, 0.05, n, coat, PAINT)
+    m.tube(b.p(-0.50, 0.05, 0.0), b.p(-0.78, -0.22, 0.0), 0.06, 0.02, 5, saddle, CLOTH)
+    m.tube(b.p(-0.04, 0.14, 0.0), b.p(0.16, 0.16, 0.0), 0.185, 0.185, n, saddle, CLOTH)
+    for s in [-1.0f32, 1.0] {
+        m.tube(b.p(0.36, -0.06, 0.09 * s), b.p(0.62, -0.30 - 0.05 * s, 0.09 * s), 0.055, 0.035, 5, coat, PAINT)
+        m.tube(b.p(0.62, -0.30 - 0.05 * s, 0.09 * s), b.p(0.52, -0.55, 0.09 * s), 0.035, 0.03, 5, coat, PAINT)
+        m.tube(b.p(-0.40, -0.06, 0.09 * s), b.p(-0.56, -0.34, 0.09 * s), 0.065, 0.035, 5, coat, PAINT)
+        m.tube(b.p(-0.56, -0.34, 0.09 * s), b.p(-0.80 + 0.05 * s, -0.46, 0.09 * s), 0.035, 0.03, 5, coat, PAINT)
+        if detail > 0 { m.tube(b.p(0.60, 0.50, 0.035 * s), b.p(0.59, 0.62, 0.045 * s), 0.03, 0.004, 4, coat, PAINT) }
+    }
+}
+/// Le Carrousel: fourteen animals under a striped tent, 6.9 m across.
+fn carousel(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let n: u32 = 24
+    let deck: [(f32, f32); 4] = [(3.30, -1.2), (3.30, 0.10), (3.42, 0.16), (3.42, 0.34)]
+    lathe(mut m, deck, n, 0.0, TIMBER, WOOD)
+    disk(mut m, v3(0.0, 0.34, 0.0), 3.42, n, TIMBER, UNLIT)
+    let drum: [(f32, f32); 2] = [(0.98, 0.34), (0.98, 3.2)]
+    lathe(mut m, drum, 8, 0.0, [0.42, 0.52, 0.60, 1.0], PAINT)
+    // Rounding boards, their gilt edges and painted clouds.
+    let boards: [(f32, f32); 3] = [(3.24, 2.98), (3.36, 3.08), (3.36, 3.66)]
+    lathe(mut m, boards, 12, 0.0, GREEN, PAINT)
+    for (r, y) in [(3.34f32, 2.98f32), (3.44, 3.64)] {
+        let edge: [(f32, f32); 4] = [(r - 0.10, y), (r, y), (r, y + 0.07), (r - 0.10, y + 0.07)]
+        lathe(mut m, edge, 12, 0.0, GOLD, METAL)
+    }
+    disk(mut m, v3(0.0, 3.04, 0.0), 3.3, 12, CREAM, UNLIT)
+    let tent: [f32; 4] = [0.21, 0.44, 0.43, 1.0]
+    for k in 0..n {
+        let (a, b) = (k.to_f32() / n.to_f32() * TAU, (k + 1).to_f32() / n.to_f32() * TAU)
+        let stripe = if k % 2 == 0 { tent } else { CREAM }
+        m.quad(polar(3.50, b, 3.68), polar(3.50, a, 3.68), polar(1.7, a, 4.30), polar(1.7, b, 4.30), stripe, CLOTH)
+        m.quad(polar(1.7, b, 4.30), polar(1.7, a, 4.30), polar(0.16, a, 5.15), polar(0.16, b, 5.15), stripe, CLOTH)
+        m.quad(polar(3.50, b, 3.48), polar(3.50, a, 3.48), polar(3.50, a, 3.68), polar(3.50, b, 3.68), stripe, CLOTH)
+        round_light(mut m, polar(3.40, a, 2.94), 0.045, WARM, BULB)
+        if detail > 0 { round_light(mut m, polar(3.40, a + 0.13, 2.94), 0.045, WARM, BULB) }
+    }
+    m.tube(v3(0.0, 5.10, 0.0), v3(0.0, 5.42, 0.0), 0.10, 0.03, 8, GOLD, METAL)
+    orb(mut m, v3(0.0, 5.44, 0.0), v3(0.11, 0.11, 0.11), 10, 6, GOLD, METAL)
+    for k in 0..12u32 {
+        let a = (k.to_f32() + 0.5) / 12.0 * TAU
+        orb(mut m, polar(3.27, a, 3.36), v3(0.26, 0.17, 0.26), 8, 5, [0.60, 0.72, 0.82, 1.0], PAINT)
+        if detail > 0 { for s in [-1.0f32, 1.0] { orb(mut m, polar(3.30, a + 0.13 * s, 3.36), v3(0.09, 0.11, 0.09), 7, 5, GOLD, METAL) } }
+        if k < 8 {
+            // Mirrors about the middle.
+            let q = (k.to_f32() + 0.5) / 8.0 * TAU
+            orb(mut m, polar(0.90, q, 1.9), v3(0.20, 0.62, 0.20), 8, 7, [0.80, 0.86, 0.88, 1.0], METAL)
+            round_light(mut m, polar(0.99, q + TAU / 16.0, 2.85), 0.06, WARM, BULB)
+        }
+    }
+    let coats: [[f32; 4]; 5] = [CREAM, [0.36, 0.22, 0.13, 1.0], [0.70, 0.62, 0.52, 1.0], [0.16, 0.15, 0.15, 1.0], WHITE]
+    let cloths: [[f32; 4]; 4] = [RED, [0.12, 0.25, 0.48, 1.0], GOLD, [0.16, 0.42, 0.30, 1.0]]
+    for k in 0..8u32 { galloper(mut m, 2.82, k.to_f32() / 8.0 * TAU, 0.16 * (if k % 2 == 0 { 1.0f32 } else { -1.0 }), coats[(k % 5).to_u64()], cloths[(k % 4).to_u64()], detail) }
+    for k in 0..6u32 { galloper(mut m, 1.82, (k.to_f32() + 0.4) / 6.0 * TAU, 0.14 * (if k % 2 == 0 { -1.0f32 } else { 1.0 }), coats[((k + 2) % 5).to_u64()], cloths[((k + 1) % 4).to_u64()], detail) }
+    m
+}
+
+/// Bryant Park's comfort station (1911) and the little house across the park that matches it: granite, garlands on the frieze. 8.2 x 6 x 5.
+fn granite_house(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    block(mut m, 0.0, 0.0, 4.08, 2.98, -1.4, 0.55, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, 0.0, 3.88, 2.78, 0.55, 3.70, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, 0.0, 3.80, 2.70, 3.70, 4.22, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, 0.0, 4.00, 2.90, 3.62, 3.74, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, 0.0, 4.06, 2.96, 4.22, 4.36, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, 0.0, 4.22, 3.12, 4.36, 4.54, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, 0.0, 3.70, 2.60, 4.54, 5.0, GRANITE_PALE, MASONRY)
+    for s in [-1.0f32, 1.0] {
+        for z in [-1.0f32, 1.0] {
+            for x in [3.55f32, 1.45] { block(mut m, s * x, z * 2.80, 0.26, 0.10, 0.55, 3.62, GRANITE_PALE, MASONRY) }
+            block(mut m, s * 3.90, z * 2.45, 0.10, 0.26, 0.55, 3.62, GRANITE_PALE, MASONRY)
+        }
+        // An oval window to each side, and square ones by the door.
+        orb(mut m, v3(s * 3.84, 2.35, 0.0), v3(0.13, 0.62, 0.46), 14, 9, GRANITE_PALE, MASONRY)
+        orb(mut m, v3(s * 3.92, 2.35, 0.0), v3(0.09, 0.46, 0.31), 12, 7, PANE_DARK, PANE)
+        for z in [-1.0f32, 1.0] {
+            block(mut m, s * 2.5, z * 2.82, 0.50, 0.05, 1.45, 3.05, GRANITE_PALE, MASONRY)
+            block(mut m, s * 2.5, z * 2.86, 0.38, 0.03, 1.57, 2.93, ROOM, ROOM_LIT)
+        }
+    }
+    // The door, with its segmental pediment.
+    block(mut m, 0.0, 2.86, 0.98, 0.12, 0.0, 3.0, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, 2.97, 0.70, 0.04, 0.02, 2.45, GREEN, PAINT)
+    block(mut m, 0.0, 3.00, 0.02, 0.03, 0.02, 2.45, BRASS, METAL)
+    block(mut m, 0.0, 3.00, 0.92, 0.18, 2.86, 2.98, GRANITE_PALE, MASONRY)
+    for k in 0..8u32 {
+        let (s0, c0) = std.f32.sin_cos(k.to_f32() / 8.0 * TAU * 0.5)
+        let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() / 8.0 * TAU * 0.5)
+        m.tube(v3(c0 * 1.0, 2.98 + 0.42 * s0, 3.02), v3(c1 * 1.0, 2.98 + 0.42 * s1, 3.02), 0.085, 0.085, 6, GRANITE_PALE, MASONRY)
+        triangle(mut m, v3(0.0, 2.98, 2.99), v3(c0, 2.98 + 0.42 * s0, 2.99), v3(c1, 2.98 + 0.42 * s1, 2.99), GRANITE_PALE, MASONRY)
+    }
+    block(mut m, 0.0, 2.99, 0.66, 0.03, 2.50, 2.78, IRON, PAINT)
+    sign(mut m, "WOMEN  MEN", v3(0.0, 2.64, 3.03), 0.12, CREAM, UNLIT)
+    for s in [-1.0f32, 1.0] {
+        block(mut m, s * 1.16, 3.0, 0.05, 0.12, 2.18, 2.28, IRON, METAL)
+        round_light(mut m, v3(s * 1.16, 2.44, 3.08), 0.13, WARM, GLOW)
+    }
+    if detail > 0 {
+        // Garlands along the frieze, and the dentils under the cornice.
+        for side in [-1.0f32, 1.0] {
+            for k in 0..5u32 {
+                let x = (k.to_f32() - 2.0) * 1.46
+                orb(mut m, v3(x - 0.73, 4.08, side * 2.72), v3(0.10, 0.12, 0.07), 7, 5, GRANITE_PALE, MASONRY)
+                for j in 0..6u32 {
+                    let (a, b) = (j.to_f32() / 6.0, (j + 1).to_f32() / 6.0)
+                    m.tube(v3(x - 0.73 + 1.46 * a, 4.08 - 0.88 * a * (1.0 - a), side * 2.73), v3(x - 0.73 + 1.46 * b, 4.08 - 0.88 * b * (1.0 - b), side * 2.73), 0.055, 0.055, 5, GRANITE_PALE, MASONRY)
+                }
+            }
+            for k in 0..27u32 { block(mut m, (k.to_f32() - 13.0) * 0.30, side * 3.01, 0.075, 0.05, 4.24, 4.36, GRANITE_PALE, MASONRY) }
+        }
+    }
+    m
+}
+
+/// A glass pavilion: the park's cafe, a shop on a plaza, or (flag) the recruiting station on Times Square. 10 x 7 x 4.
+fn pavilion(detail: u32, flag: bool) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let (metal, finish) = if flag { (STEEL, METAL) } else { (OWN, PAINT) }
+    block(mut m, 0.0, 0.0, 4.86, 3.36, -1.4, 0.32, STONE, MASONRY)
+    block(mut m, 0.0, 0.0, 4.68, 3.18, 0.32, 3.10, ROOM, ROOM_LIT)
+    block(mut m, 0.0, 0.0, 4.80, 3.30, 0.32, 0.72, metal, finish)
+    block(mut m, 0.0, 0.0, 4.80, 3.30, 3.02, 3.20, metal, finish)
+    block(mut m, 0.0, 0.0, 5.00, 3.50, 3.20, 3.72, metal, finish)
+    block(mut m, 0.0, 0.0, 4.85, 3.35, 3.72, 3.80, SLATE, PAINT)
+    block(mut m, 0.9, -0.5, 1.3, 0.9, 3.80, 4.0, STEEL, METAL)
+    for s in [-1.0f32, 1.0] {
+        for k in 0..9u32 { block(mut m, (k.to_f32() - 4.0) * 1.19, s * 3.24, 0.045, 0.06, 0.72, 3.02, metal, finish) }
+        for k in 1..6u32 { block(mut m, s * 4.74, (k.to_f32() - 3.0) * 1.08, 0.06, 0.045, 0.72, 3.02, metal, finish) }
+        if detail > 0 {
+            block(mut m, 0.0, s * 3.22, 4.75, 0.05, 2.30, 2.36, metal, finish)
+            block(mut m, s * 4.72, 0.0, 0.05, 3.2, 2.30, 2.36, metal, finish)
+        }
+    }
+    // A pair of doors: in front, or at the ends if the flag is there.
+    let d = engine.Mesh.new()
+    let out: f32 = if flag { 4.77 } else { 3.27 }
+    block(mut d, 0.0, out, 0.98, 0.06, 0.05, 2.45, metal, finish)
+    for s in [-1.0f32, 1.0] {
+        block(mut d, s * 0.46, out + 0.07, 0.38, 0.02, 0.22, 2.30, ROOM, ROOM_LIT)
+        block(mut d, s * 0.12, out + 0.13, 0.02, 0.03, 0.95, 1.55, STEEL, METAL)
+    }
+    put(mut m, d, if flag { 1 } else { 0 })
+    if flag {
+        // The flag along both sides, in bars of light.
+        for s in [-1.0f32, 1.0] {
+            for k in 0..13u32 {
+                let y = 3.02 - k.to_f32() * 0.176
+                let hue: [f32; 4] = if k % 2 == 0 { [0.86, 0.08, 0.10, 1.0] } else { [0.90, 0.92, 0.94, 1.0] }
+                let from: f32 = if k < 7 { -0.7 } else { -4.5 }
+                block(mut m, s * (from + 4.5) * 0.5, s * 3.33, (4.5 - from) * 0.5, 0.03, y - 0.165, y, hue, [6.0, 0.3, 0.0, 0.10])
+            }
+            block(mut m, s * -2.62, s * 3.33, 1.88, 0.03, 1.80, 3.02, [0.06, 0.12, 0.42, 1.0], [6.0, 0.3, 0.0, 0.10])
+            for j in 0..5u32 { for k in 0..6u32 { block(mut m, s * (-4.18 + k.to_f32() * 0.63), s * 3.37, 0.07, 0.012, 1.93 + j.to_f32() * 0.22, 2.03 + j.to_f32() * 0.22, WHITE, [6.0, 0.3, 0.0, 0.16]) } }
+        }
+    } else {
+        sign(mut m, "CAFE", v3(0.0, 3.46, 3.515), 0.30, CREAM, [6.0, 0.4, 0.0, 0.12])
+    }
+    m
+}
+
+/// The parks' brick comfort station, dozens of them from one drawing. 7 x 6.2 x 5; women's door in front, men's behind.
+fn comfort(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    block(mut m, 0.0, 0.0, 3.40, 3.00, -1.5, 0.42, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, 0.0, 3.32, 2.92, 0.42, 3.42, OWN, MASONRY)
+    block(mut m, 0.0, 0.0, 3.38, 2.98, 2.92, 3.06, LIMESTONE, MASONRY)
+    block(mut m, 0.0, 0.0, 3.40, 3.00, 3.42, 3.62, LIMESTONE, MASONRY)
+    block(mut m, 0.0, 0.0, 3.62, 3.22, 3.62, 3.76, LIMESTONE, PAINT)
+    hip(mut m, 3.62, 3.22, 0.75, 3.76, 4.86, SLATE, PAINT)
+    block(mut m, 0.0, 0.0, 0.55, 0.30, 4.55, 5.0, GREEN, PAINT)
+    for k in 0..2u32 {
+        let s = engine.Mesh.new()
+        block(mut s, 0.0, 2.94, 0.84, 0.07, 0.0, 2.72, LIMESTONE, MASONRY)
+        block(mut s, 0.0, 3.00, 0.58, 0.04, 0.02, 2.20, GREEN, PAINT)
+        block(mut s, 0.0, 3.00, 0.58, 0.05, 2.28, 2.58, GREEN, PAINT)
+        sign(mut s, if k == 0 { "WOMEN" } else { "MEN" }, v3(0.0, 2.43, 3.055), 0.17, CREAM, UNLIT)
+        block(mut s, 0.40, 3.05, 0.03, 0.03, 1.0, 1.25, BRASS, METAL)
+        block(mut s, 0.0, 3.06, 0.05, 0.10, 2.80, 2.86, IRON, METAL)
+        round_light(mut s, v3(0.0, 2.90, 3.16), 0.12, WARM, GLOW)
+        for x in [-2.1f32, 2.1] {
+            block(mut s, x, 2.95, 0.68, 0.05, 1.70, 2.74, LIMESTONE, MASONRY)
+            block(mut s, x, 2.99, 0.56, 0.03, 1.82, 2.64, ROOM, ROOM_LIT)
+            if detail > 0 { for j in 0..3u32 { block(mut s, x + (j.to_f32() - 1.0) * 0.30, 3.02, 0.018, 0.012, 1.82, 2.64, IRON, PAINT) } }
+        }
+        put(mut m, s, k * 2)
+        // The sides: a window each.
+        let e = if k == 0 { 1.0f32 } else { -1.0 }
+        block(mut m, e * 3.35, 0.0, 0.05, 0.98, 1.70, 2.74, LIMESTONE, MASONRY)
+        block(mut m, e * 3.39, 0.0, 0.03, 0.86, 1.82, 2.64, ROOM, ROOM_LIT)
+        if detail > 0 { for j in 0..5u32 { block(mut m, e * 3.42, (j.to_f32() - 2.0) * 0.30, 0.012, 0.018, 1.82, 2.64, IRON, PAINT) } }
+    }
+    m
+}
+
+/// A bandstand of iron: eight posts, a rail, a bell of a roof. 7 m across, 5.4 high.
+fn gazebo(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let turn = TAU / 16.0
+    let foot: [(f32, f32); 3] = [(3.45, -1.4), (3.45, 0.10), (0.0, 0.10)]
+    lathe(mut m, foot, 8, turn, STONE, MASONRY)
+    let roof: [(f32, f32); 7] = [(3.10, 3.12), (3.46, 3.10), (3.46, 3.32), (2.55, 3.82), (1.35, 4.30), (0.60, 4.52), (0.30, 4.95)]
+    lathe(mut m, roof, 8, turn, SLATE, PAINT)
+    let ceiling: [(f32, f32); 2] = [(0.0, 3.14), (3.2, 3.14)]
+    lathe(mut m, ceiling, 8, turn, CREAM, UNLIT)
+    m.tube(v3(0.0, 4.9, 0.0), v3(0.0, 5.4, 0.0), 0.22, 0.02, 8, SLATE, METAL)
+    for k in 0..8u32 {
+        let (a, b) = (turn + k.to_f32() * TAU / 8.0, turn + (k + 1).to_f32() * TAU / 8.0)
+        m.tube(polar(3.12, a, 0.1), polar(3.12, a, 3.2), 0.075, 0.06, 8, IRON, METAL)
+        m.tube(polar(3.12, a, 2.86), polar(3.12, b, 2.86), 0.03, 0.03, 5, IRON, METAL)
+        if k == 1 { continue }
+        for y in [0.28f32, 1.05] { m.tube(polar(3.12, a, y), polar(3.12, b, y), 0.028, 0.028, 5, IRON, METAL) }
+        for j in 1..if detail > 0 { 12u32 } else { 5u32 } {
+            let p = polar(3.12, a, 0.28).lerp(polar(3.12, b, 0.28), j.to_f32() / (if detail > 0 { 12.0 } else { 5.0 }))
+            m.tube(p, p.add(v3(0.0, 0.77, 0.0)), 0.013, 0.013, 4, IRON, METAL)
+        }
+    }
+    round_light(mut m, v3(0.0, 2.95, 0.0), 0.16, WARM, GLOW)
+    m
+}
+
+/// A flat roof on posts: over a dog run's benches, a garden's tables, a gas station's pumps. 10 x 5 x 5.
+fn canopy() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    block(mut m, 0.0, 0.0, 5.0, 2.5, 4.40, 4.92, [0.82, 0.83, 0.82, 1.0], PAINT)
+    block(mut m, 0.0, 0.0, 5.03, 2.53, 4.56, 4.70, GREEN, PAINT)
+    block(mut m, 0.0, 0.0, 4.9, 2.4, 4.92, 5.0, SLATE, PAINT)
+    for x in [-1.0f32, 1.0] {
+        for z in [-1.0f32, 1.0] {
+            block(mut m, x * 3.6, z * 1.75, 0.10, 0.10, -1.5, 4.42, STEEL, METAL)
+            block(mut m, x * 3.6, z * 1.75, 0.19, 0.19, -1.5, 0.22, STONE, MASONRY)
+            block(mut m, x * 1.8, z * 1.1, 0.42, 0.24, 4.37, 4.41, WHITE, GLOW)
+        }
+    }
+    m
+}
+
+/// Inspiration Point's shelter over the Hudson (1925): a roof on two rows of stone columns. 29.8 x 5.7 x 7.4.
+fn colonnade(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    block(mut m, 0.0, 0.0, 14.7, 2.70, -5.0, 0.06, SCHIST, MASONRY)
+    for s in [-1.0f32, 1.0] {
+        for k in 0..11u32 {
+            let p = v3((k.to_f32() - 5.0) * 2.80, 0.06, s * 2.15)
+            m.tube(p.add(v3(0.0, 0.18, 0.0)), p.add(v3(0.0, 4.1, 0.0)), 0.31, 0.26, if detail > 0 { 14 } else { 7 }, LIMESTONE, MASONRY)
+            block(mut m, p.x, p.z, 0.40, 0.40, 0.06, 0.26, LIMESTONE, MASONRY)
+            block(mut m, p.x, p.z, 0.38, 0.38, 4.12, 4.34, LIMESTONE, MASONRY)
+        }
+        block(mut m, 0.0, s * 2.15, 14.5, 0.36, 4.34, 5.02, LIMESTONE, MASONRY)
+        block(mut m, s * 14.15, 0.0, 0.36, 2.2, 4.34, 5.02, LIMESTONE, MASONRY)
+    }
+    block(mut m, 0.0, 0.0, 14.9, 2.85, 5.02, 5.24, LIMESTONE, MASONRY)
+    hip(mut m, 14.9, 2.85, 12.3, 5.24, 7.4, [0.46, 0.27, 0.20, 1.0], PAINT)
+    m
+}

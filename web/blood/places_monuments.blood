@@ -1,0 +1,276 @@
+/// Monuments and towers whose outlines the city's data fills with plain brick (places_small.blood puts them up).
+namespace places
+
+/// A figure in bronze, robed, facing +z, standing on `at`.
+fn bronze(mut m: engine.Mesh, at: math.Vec3, tall: f32, sides: u32) {
+    let k = tall / 1.8
+    let b = Body { at, along: v3(k, 0.0, 0.0), out: v3(0.0, 0.0, k), k }
+    m.tube(b.p(0.0, 0.0, 0.0), b.p(0.0, 0.95, 0.0), 0.30 * k, 0.17 * k, sides, BRONZE, METAL)
+    m.tube(b.p(0.0, 0.95, 0.0), b.p(0.0, 1.46, 0.0), 0.17 * k, 0.21 * k, sides, BRONZE, METAL)
+    orb(mut m, b.p(0.0, 1.46, 0.0), v3(0.24, 0.09, 0.14).scale(k), sides, 5, BRONZE, METAL)
+    orb(mut m, b.p(0.0, 1.66, 0.02), v3(0.09, 0.12, 0.10).scale(k), sides, 6, BRONZE, METAL)
+    for s in [-1.0f32, 1.0] {
+        m.tube(b.p(0.24 * s, 1.44, 0.0), b.p(0.34 * s, 1.12, 0.10), 0.07 * k, 0.055 * k, sides, BRONZE, METAL)
+        m.tube(b.p(0.34 * s, 1.12, 0.10), b.p(0.26 * s, 1.02, 0.34), 0.055 * k, 0.04 * k, sides, BRONZE, METAL)
+    }
+}
+/// James Gordon Bennett Monument, Herald Square: Minerva and the bell ringers before a granite pier with a clock. 5.7 x 3.4 x 15.6.
+fn bennett(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let n: u32 = if detail > 0 { 12 } else { 6 }
+    block(mut m, 0.0, 0.0, 2.85, 1.70, -1.4, 0.45, GRANITE_PINK, MASONRY)
+    block(mut m, 0.0, 0.0, 2.62, 1.52, 0.45, 3.0, GRANITE_PINK, MASONRY)
+    block(mut m, 0.0, 0.0, 2.75, 1.65, 3.0, 3.25, GRANITE_PINK, MASONRY)
+    // The pier about its niche.
+    block(mut m, 0.0, -0.62, 2.20, 0.66, 3.25, 10.6, GRANITE_PALE, MASONRY)
+    for s in [-1.0f32, 1.0] {
+        block(mut m, s * 1.80, 0.42, 0.40, 0.42, 3.25, 10.6, GRANITE_PALE, MASONRY)
+        block(mut m, s * 1.80, 0.86, 0.28, 0.05, 3.7, 9.9, GRANITE_PALE, MASONRY)
+        // Owls at the clock's sides.
+        orb(mut m, v3(s * 1.75, 11.9, 0.35), v3(0.24, 0.42, 0.24), n, 6, BRONZE, METAL)
+        orb(mut m, v3(s * 1.75, 12.36, 0.40), v3(0.20, 0.18, 0.18), n, 5, BRONZE, METAL)
+    }
+    block(mut m, 0.0, 0.42, 1.42, 0.42, 9.0, 10.6, GRANITE_PALE, MASONRY)
+    for k in 0..10u32 {
+        // The arch's corners.
+        let (s0, c0) = std.f32.sin_cos(k.to_f32() / 10.0 * TAU * 0.5)
+        let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() / 10.0 * TAU * 0.5)
+        m.quad(v3(c0 * 1.4, 7.6 + 1.4 * s0, 0.84), v3(c0 * 1.4, 9.05, 0.84), v3(c1 * 1.4, 9.05, 0.84), v3(c1 * 1.4, 7.6 + 1.4 * s1, 0.84), GRANITE_PALE, MASONRY)
+        m.quad(v3(c0 * 1.4, 7.6 + 1.4 * s0, 0.84), v3(c1 * 1.4, 7.6 + 1.4 * s1, 0.84), v3(c1 * 1.4, 7.6 + 1.4 * s1, 0.04), v3(c0 * 1.4, 7.6 + 1.4 * s0, 0.04), GRANITE_PALE, MASONRY)
+        m.tube(v3(c0 * 1.45, 7.6 + 1.45 * s0, 0.86), v3(c1 * 1.45, 7.6 + 1.45 * s1, 0.86), 0.07, 0.07, 5, GRANITE_PALE, MASONRY)
+    }
+    block(mut m, 0.0, -0.10, 2.32, 1.06, 10.6, 10.95, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, -0.10, 2.60, 1.32, 10.95, 11.35, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, -0.10, 1.42, 0.90, 11.35, 14.3, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, -0.10, 1.60, 1.06, 14.3, 14.7, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, -0.10, 1.05, 0.70, 14.7, 15.1, GRANITE_PALE, MASONRY)
+    for side in 0..2u32 {
+        // The clock, on both faces.
+        let c = engine.Mesh.new()
+        let z: f32 = if side == 0 { 0.82 } else { 1.02 }
+        for k in 0..20u32 {
+            let (s0, c0) = std.f32.sin_cos(k.to_f32() / 20.0 * TAU)
+            let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() / 20.0 * TAU)
+            triangle(mut c, v3(0.0, 12.9, z), v3(c0 * 0.95, 12.9 + s0 * 0.95, z), v3(c1 * 0.95, 12.9 + s1 * 0.95, z), CREAM, [6.0, 0.4, 0.0, 0.14])
+            c.tube(v3(c0, 12.9 + s0, z), v3(c1, 12.9 + s1, z), 0.09, 0.09, 6, BRONZE, METAL)
+        }
+        for k in 0..12u32 {
+            let (s, q) = std.f32.sin_cos(k.to_f32() / 12.0 * TAU)
+            c.tube(v3(q * 0.72, 12.9 + s * 0.72, z + 0.02), v3(q * 0.86, 12.9 + s * 0.86, z + 0.02), 0.03, 0.03, 4, IRON, UNLIT)
+        }
+        c.tube(v3(0.0, 12.9, z + 0.03), v3(-0.30, 13.26, z + 0.03), 0.035, 0.02, 4, IRON, UNLIT)
+        c.tube(v3(0.0, 12.9, z + 0.03), v3(0.42, 13.46, z + 0.03), 0.028, 0.012, 4, IRON, UNLIT)
+        put(mut m, c, side * 2)
+    }
+    // Minerva with her spear and shield; Stuff and Guff at the bell.
+    block(mut m, 0.0, 0.40, 1.35, 0.38, 3.25, 5.2, GRANITE_PALE, MASONRY)
+    bronze(mut m, v3(0.0, 5.2, 0.42), 3.1, n)
+    m.tube(v3(0.62, 5.2, 0.85), v3(0.62, 9.0, 0.75), 0.03, 0.02, 5, BRONZE, METAL)
+    orb(mut m, v3(-0.62, 6.75, 0.85), v3(0.42, 0.52, 0.10), n, 7, BRONZE, METAL)
+    orb(mut m, v3(0.0, 8.38, 0.42), v3(0.12, 0.24, 0.28), n, 6, BRONZE, METAL)
+    let bell: [(f32, f32); 5] = [(0.52, 3.55), (0.46, 3.68), (0.33, 4.05), (0.26, 4.42), (0.0, 4.56)]
+    for k in 0..4u64 { m.tube(v3(0.0, bell[k].1, 1.22), v3(0.0, bell[k + 1].1, 1.22), bell[k].0, bell[k + 1].0, n, BRONZE, METAL) }
+    for s in [-1.0f32, 1.0] {
+        bronze(mut m, v3(s * 1.05, 3.25, 1.18), 1.95, n)
+        m.tube(v3(s * 0.86, 4.40, 1.45), v3(s * 0.34, 4.62, 1.35), 0.03, 0.03, 5, BRONZE, METAL)
+        orb(mut m, v3(s * 0.34, 4.62, 1.35), v3(0.14, 0.09, 0.09), 7, 5, BRONZE, METAL)
+    }
+    m
+}
+
+/// Soldiers' and Sailors' Monument, Riverside Drive (1902): twelve Corinthian columns about a marble drum. 13 m across, 31.4 high.
+fn sailors(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let n: u32 = if detail > 0 { 48 } else { 24 }
+    let foot: [(f32, f32); 12] = [(6.9, -3.0), (6.9, 0.7), (6.5, 0.9), (6.5, 2.2), (6.42, 2.25), (6.42, 5.3), (6.7, 5.5), (6.75, 5.9), (6.2, 6.1), (6.05, 6.9), (5.95, 7.0), (3.0, 7.05)]
+    lathe(mut m, foot, n, 0.0, MARBLE, MASONRY)
+    let drum: [(f32, f32); 2] = [(4.1, 7.0), (4.1, 19.4)]
+    lathe(mut m, drum, n, 0.0, MARBLE, MASONRY)
+    for y in [9.4f32, 11.4, 13.4, 15.4, 17.4] { if detail > 0 {
+        let joint: [(f32, f32); 2] = [(4.13, y), (4.13, y + 0.07)]
+        lathe(mut m, joint, n, 0.0, MARBLE_DARK, MASONRY)
+    } }
+    for k in 0..12u32 {
+        let a = (k.to_f32() + 0.5) / 12.0 * TAU
+        let sides: u32 = if detail > 0 { 14 } else { 7 }
+        m.tube(polar(5.32, a, 7.0), polar(5.32, a, 7.35), 0.72, 0.66, sides, MARBLE, MASONRY)
+        m.tube(polar(5.32, a, 7.35), polar(5.32, a, 17.9), 0.56, 0.47, sides, MARBLE, MASONRY)
+        // The capital, a bell of leaves.
+        m.tube(polar(5.32, a, 17.9), polar(5.32, a, 19.1), 0.48, 0.78, sides, MARBLE, MASONRY)
+        if detail > 0 {
+            for j in 0..8u32 {
+                let q = j.to_f32() / 8.0 * TAU
+                for (r, y) in [(0.62f32, 18.35f32), (0.76, 18.85)] { orb(mut m, polar(5.32, a, y).add(polar(r, q + y, 0.0)), v3(0.13, 0.20, 0.13), 6, 4, MARBLE, MASONRY) }
+            }
+        }
+    }
+    let crown: [(f32, f32); 15] = [(4.0, 19.1), (6.05, 19.12), (6.05, 20.1), (6.15, 20.15), (6.12, 21.2), (6.5, 21.4), (6.85, 21.75), (6.85, 22.05), (6.1, 22.2), (6.05, 24.0), (6.25, 24.15), (6.25, 24.4), (5.6, 24.45), (5.3, 24.5), (5.2, 24.9)]
+    lathe(mut m, crown, n, 0.0, MARBLE, MASONRY)
+    let roof: [(f32, f32); 7] = [(5.2, 24.9), (4.4, 26.2), (3.2, 27.6), (1.9, 28.7), (0.95, 29.3), (0.85, 29.9), (0.5, 30.2)]
+    lathe(mut m, roof, n, 0.0, MARBLE_DARK, MASONRY)
+    orb(mut m, v3(0.0, 30.7, 0.0), v3(0.55, 0.75, 0.55), 10, 7, MARBLE, MASONRY)
+    if detail > 0 {
+        // Eagles and wreaths about the parapet, dentils under the cornice.
+        for k in 0..24u32 {
+            let a = k.to_f32() / 24.0 * TAU
+            orb(mut m, polar(6.12, a, 23.1), v3(0.30, 0.52, 0.30), 8, 6, MARBLE, MASONRY)
+        }
+        for k in 0..72u32 { orb(mut m, polar(6.42, k.to_f32() / 72.0 * TAU, 21.35), v3(0.12, 0.16, 0.12), 4, 3, MARBLE, MASONRY) }
+    }
+    // The bronze door, and the lamps at its sides.
+    block(mut m, 0.0, 6.42, 1.35, 0.14, 0.7, 4.7, MARBLE, MASONRY)
+    block(mut m, 0.0, 6.55, 0.85, 0.06, 0.7, 3.9, BRONZE, METAL)
+    m
+}
+
+/// The Harlem Fire Watchtower (1857) on its hill in Marcus Garvey Park: three open floors of cast iron, a bell, a stair about the middle. 6 m across, 14.3 high.
+fn fire_tower(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let paint: [f32; 4] = [0.56, 0.60, 0.62, 1.0]
+    let turn = TAU / 16.0
+    let foot: [(f32, f32); 3] = [(3.3, -3.0), (3.3, 0.35), (0.0, 0.36)]
+    lathe(mut m, foot, 8, turn, SCHIST, MASONRY)
+    let n: u32 = if detail > 0 { 10 } else { 5 }
+    let floors: [(f32, f32, f32); 3] = [(2.85, 0.36, 4.3), (2.6, 4.3, 8.0), (2.35, 8.0, 11.3)]
+    for (r, y0, y1) in floors {
+        for k in 0..8u32 {
+            let (a, b) = (turn + k.to_f32() * TAU / 8.0, turn + (k + 1).to_f32() * TAU / 8.0)
+            m.tube(polar(r, a, y0), polar(r, a, y0 + 0.3), 0.17, 0.12, n, paint, PAINT)
+            m.tube(polar(r, a, y0 + 0.3), polar(r, a, y1 - 0.25), 0.10, 0.085, n, paint, PAINT)
+            m.tube(polar(r, a, y1 - 0.45), polar(r, a, y1 - 0.15), 0.10, 0.19, n, paint, PAINT)
+            // Girders round, spokes to the stair.
+            for y in [y1 - 0.12, y1 + 0.02] { m.tube(polar(r, a, y), polar(r, b, y), 0.07, 0.07, 4, paint, PAINT) }
+            m.tube(polar(0.75, a, y1), polar(r, a, y1), 0.05, 0.05, 4, paint, PAINT)
+            m.tube(polar(r - 0.08, a, y0 + 1.05), polar(r - 0.08, b, y0 + 1.05), 0.025, 0.025, 4, paint, PAINT)
+            if detail > 0 { m.tube(polar(r - 0.08, a, y0 + 0.6), polar(r - 0.08, b, y0 + 0.6), 0.02, 0.02, 4, paint, PAINT) }
+        }
+    }
+    let deck: [(f32, f32); 2] = [(2.5, 11.3), (0.0, 11.32)]
+    lathe(mut m, deck, 8, turn, paint, PAINT)
+    for k in 0..8u32 {
+        let (a, b) = (turn + k.to_f32() * TAU / 8.0, turn + (k + 1).to_f32() * TAU / 8.0)
+        m.tube(polar(1.55, a, 11.3), polar(1.55, a, 13.5), 0.06, 0.05, 6, paint, PAINT)
+        m.tube(polar(2.3, a, 12.2), polar(2.3, b, 12.2), 0.03, 0.03, 4, paint, PAINT)
+        m.tube(polar(2.3, a, 11.3), polar(2.3, a, 12.2), 0.035, 0.03, 4, paint, PAINT)
+    }
+    let roof: [(f32, f32); 5] = [(1.5, 13.35), (1.85, 13.36), (1.85, 13.5), (0.5, 14.05), (0.1, 14.3)]
+    lathe(mut m, roof, 8, turn, SLATE, PAINT)
+    // The stair winds up about a post; the bell hangs beside it.
+    m.tube(v3(0.0, 0.3, 0.0), v3(0.0, 13.4, 0.0), 0.09, 0.09, 8, paint, PAINT)
+    for k in 0..if detail > 0 { 58u32 } else { 24u32 } {
+        let t = k.to_f32() / (if detail > 0 { 58.0 } else { 24.0 })
+        let (a, y) = (t * TAU * 3.4, 0.4 + t * 10.8)
+        m.quad(polar(0.10, a, y), polar(1.05, a, y), polar(1.05, a + 0.38, y), polar(0.10, a + 0.38, y), paint, PAINT)
+        if detail > 0 { m.tube(polar(1.03, a, y), polar(1.03, a, y + 0.9), 0.014, 0.014, 4, paint, PAINT) }
+    }
+    let bell: [(f32, f32); 5] = [(0.62, 5.6), (0.55, 5.8), (0.40, 6.3), (0.30, 6.7), (0.0, 6.85)]
+    for k in 0..4u64 { m.tube(v3(1.62, bell[k].1, 0.0), v3(1.62, bell[k + 1].1, 0.0), bell[k].0, bell[k + 1].0, 12, BRONZE, METAL) }
+    m
+}
+
+/// Blackwell Island Light (1872): rough gray stone, eight-sided, on Roosevelt Island's northern tip. 4 m across, 18.4 high with its base.
+fn lighthouse(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let turn = TAU / 16.0
+    let shaft: [(f32, f32); 11] = [(2.35, -1.4), (2.35, 0.8), (2.05, 1.0), (2.0, 2.6), (1.72, 2.8), (1.40, 12.3), (1.52, 12.5), (1.50, 12.8), (2.05, 13.7), (2.15, 13.8), (2.15, 14.15)]
+    lathe(mut m, shaft, 8, turn, SCHIST, MASONRY)
+    let gallery: [(f32, f32); 2] = [(2.15, 14.15), (0.0, 14.16)]
+    lathe(mut m, gallery, 8, turn, SCHIST, MASONRY)
+    let glass: [(f32, f32); 2] = [(0.92, 14.75), (0.92, 16.4)]
+    lathe(mut m, glass, 8, turn, [1.0, 0.90, 0.68, 1.0], GLOW)
+    let sill: [(f32, f32); 3] = [(1.0, 14.15), (1.0, 14.75), (0.9, 14.76)]
+    lathe(mut m, sill, 8, turn, IRON, PAINT)
+    let roof: [(f32, f32); 6] = [(0.9, 16.38), (1.20, 16.4), (1.20, 16.55), (0.75, 17.2), (0.18, 17.6), (0.14, 17.9)]
+    lathe(mut m, roof, 8, turn, IRON, PAINT)
+    orb(mut m, v3(0.0, 18.1, 0.0), v3(0.22, 0.24, 0.22), 9, 6, IRON, METAL)
+    for k in 0..8u32 {
+        let (a, b) = (turn + k.to_f32() * TAU / 8.0, turn + (k + 1).to_f32() * TAU / 8.0)
+        m.tube(polar(0.94, a, 14.7), polar(0.94, a, 16.45), 0.045, 0.045, 5, IRON, PAINT)
+        m.tube(polar(2.05, a, 14.15), polar(2.05, a, 15.1), 0.035, 0.03, 5, IRON, METAL)
+        for y in [14.6f32, 15.1] { m.tube(polar(2.05, a, y), polar(2.05, b, y), 0.022, 0.022, 4, IRON, METAL) }
+        if detail > 0 { orb(mut m, polar(1.78, a, 13.2), v3(0.20, 0.42, 0.20), 6, 5, SCHIST, MASONRY) }
+    }
+    // The door and the slits over it.
+    block(mut m, 0.0, 1.98, 0.62, 0.16, 0.7, 3.3, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, 2.10, 0.42, 0.07, 0.8, 2.9, TIMBER, WOOD)
+    for (y, r) in [(5.6f32, 1.50f32), (9.4, 1.38)] {
+        block(mut m, 0.0, r, 0.30, 0.10, y - 0.75, y + 0.75, GRANITE_PALE, MASONRY)
+        block(mut m, 0.0, r + 0.08, 0.16, 0.05, y - 0.58, y + 0.58, PANE_DARK, PANE)
+    }
+    m
+}
+
+/// Inside (or outside) of a quarter of a ball on a half cylinder: c, s its way round, `up` its way over.
+@derive(Copy)
+struct Dome { q: f32, spring: f32, zed: f32, deep: f32 }
+fn Dome.at(o: Dome, c: f32, s: f32, up: f32) -> math.Vec3 {
+    let (sn, cs) = std.f32.sin_cos(up)
+    v3(c * o.q * cs, o.spring + o.q * sn, o.zed - s * o.q * o.deep * cs)
+}
+/// The Naumburg Bandshell (1923) at the end of the Mall: a coffered half dome of limestone over a stage. 14.1 x 8.2 x 12.9; it opens to +z.
+fn bandshell(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let (r, spring, stage, front) = (5.3f32, 6.0f32, 1.35f32, 2.6f32)
+    let n: u32 = if detail > 0 { 24 } else { 12 }
+    block(mut m, 0.0, 0.0, 7.0, 4.05, -2.0, stage, LIMESTONE, MASONRY)
+    block(mut m, 0.0, 0.0, 7.05, 4.10, stage - 0.18, stage - 0.02, LIMESTONE, MASONRY)
+    for s in [-1.0f32, 1.0] {
+        block(mut m, s * 6.15, front - 0.55, 0.85, 0.55, stage, 11.9, LIMESTONE, MASONRY)
+        block(mut m, s * 6.15, front + 0.04, 0.55, 0.06, stage + 0.5, 10.4, LIMESTONE, MASONRY)
+        // Steps up to the stage at each end.
+        for k in 0..5u32 { block(mut m, s * 6.2, 4.2 + 0.28 * k.to_f32(), 0.75, 0.16, -1.0, stage - 0.24 * (k + 1).to_f32(), LIMESTONE, MASONRY) }
+    }
+    block(mut m, 0.0, front - 0.45, 7.15, 0.72, 11.9, 12.3, LIMESTONE, MASONRY)
+    block(mut m, 0.0, front - 0.45, 6.3, 0.55, 12.3, 12.9, LIMESTONE, MASONRY)
+    for k in 0..n {
+        let (s0, c0) = std.f32.sin_cos(k.to_f32() / n.to_f32() * TAU * 0.5)
+        let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() / n.to_f32() * TAU * 0.5)
+        // The face over the arch, its rim, then the wall and the shell behind it, inside and out.
+        m.quad(v3(c0 * r, spring + s0 * r, front), v3(c0 * r, 11.95, front), v3(c1 * r, 11.95, front), v3(c1 * r, spring + s1 * r, front), LIMESTONE, MASONRY)
+        for w in [0.0f32, 0.42] { m.tube(v3(c0 * (r + w), spring + s0 * (r + w), front + 0.03), v3(c1 * (r + w), spring + s1 * (r + w), front + 0.03), 0.09, 0.09, 5, LIMESTONE, MASONRY) }
+        for (q, inside) in [(r, true), (r + 0.55, false)] {
+            let zed = if inside { front } else { front - 1.0 }
+            let deep: f32 = if inside { 1.10 } else { 0.98 }
+            let o = Dome { q, spring, zed, deep }
+            m.quad(v3(c0 * q, stage, zed - s0 * q * deep), v3(c1 * q, stage, zed - s1 * q * deep), o.at(c1, s1, 0.0), o.at(c0, s0, 0.0), LIMESTONE, MASONRY)
+            for j in 0..6u32 {
+                let (u0, u1) = (j.to_f32() / 6.0 * TAU * 0.25, (j + 1).to_f32() / 6.0 * TAU * 0.25)
+                m.quad(o.at(c0, s0, u0), o.at(c1, s1, u0), o.at(c1, s1, u1), o.at(c0, s0, u1), if inside { [0.72, 0.68, 0.60, 1.0] } else { LIMESTONE }, MASONRY)
+                if inside && detail > 0 {
+                    // The coffers' ribs.
+                    m.tube(o.at(c0, s0, u0), o.at(c1, s1, u0), 0.075, 0.075, 4, LIMESTONE, MASONRY)
+                    if k % 2 == 0 && k > 0 { m.tube(o.at(c0, s0, u0), o.at(c0, s0, u1), 0.075, 0.075, 4, LIMESTONE, MASONRY) }
+                }
+            }
+        }
+    }
+    m
+}
+
+/// A street elevator to the subway: glass in a steel frame, its door at the end that faces +z. 2.4 x 4 x 3.6. (The glass is the places' panes.)
+fn elevator(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    block(mut m, 0.0, 0.0, 1.20, 2.0, -1.2, 0.10, GRANITE_PALE, UNLIT)
+    for s in [-1.0f32, 1.0] {
+        for z in [-1.88f32, 0.55, 1.88] { block(mut m, s * 1.09, z, 0.055, 0.055, 0.10, 3.10, STEEL, METAL) }
+        for y in [0.16f32, 1.10, 3.02] { block(mut m, s * 1.09, 0.0, 0.04, 1.88, y - 0.04, y + 0.04, STEEL, METAL) }
+        block(mut m, s * 0.52, 1.90, 0.035, 0.05, 0.10, 2.35, STEEL, METAL)
+        block(mut m, s * 0.80, 1.88, 0.28, 0.03, 0.10, 2.35, STEEL, METAL)
+    }
+    for y in [0.16f32, 1.10, 3.02] { block(mut m, 0.0, -1.88, 1.09, 0.04, y - 0.04, y + 0.04, STEEL, METAL) }
+    block(mut m, 0.0, 1.88, 1.09, 0.06, 2.35, 3.06, STEEL, METAL)
+    // Two leaves of the door, the car's back wall behind them, the roof.
+    for s in [-1.0f32, 1.0] { block(mut m, s * 0.25, 1.86, 0.24, 0.03, 0.12, 2.33, [0.62, 0.65, 0.67, 1.0], METAL) }
+    block(mut m, 0.0, 0.52, 1.02, 0.05, 0.12, 2.6, STEEL, METAL)
+    block(mut m, 0.0, 0.0, 1.30, 2.12, 3.10, 3.30, STEEL, METAL)
+    block(mut m, 0.0, 0.0, 1.10, 1.92, 3.30, 3.60, SLATE, PAINT)
+    block(mut m, 0.0, 1.0, 0.7, 0.10, 3.07, 3.11, WHITE, GLOW)
+    block(mut m, 0.0, 1.95, 0.98, 0.02, 2.50, 2.94, [0.03, 0.09, 0.26, 1.0], PAINT)
+    sign(mut m, "SUBWAY", v3(0.0, 2.80, 1.975), 0.15, WHITE, [6.0, 0.4, 0.0, 0.16])
+    sign(mut m, "ELEVATOR", v3(0.0, 2.61, 1.975), 0.12, WHITE, [6.0, 0.4, 0.0, 0.16])
+    if detail > 0 {
+        block(mut m, 0.80, 1.93, 0.07, 0.03, 1.0, 1.25, IRON, PAINT)
+        round_light(mut m, v3(0.80, 1.12, 1.98), 0.025, WARM, GLOW)
+    }
+    m
+}
