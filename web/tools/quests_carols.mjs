@@ -3,7 +3,7 @@
 // carols-leave stops in the middle of the song, reloads and goes on.
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 // As carols.blood has them: x, z, the way they face, their recording.
-const CORNERS = [[3368.2, -5548.0, .612, 'choir_deck'], [559.2, -2172.0, .529, 'choir_torch'], [367.1, 509.2, 2.389, 'choir_rejoice'], [-1619.6, 2659.8, 1.405, 'choir_bells'], [-308.4, 4177.5, .405, 'choir_sheep'], [-2144.8, 5664.4, 2.603, 'choir_midwinter']]
+const CORNERS = [[-802.5, 2677.3, -2.36, 'choir_deck'], [-1292.4, 2736.3, -0.5, 'choir_torch'], [-670.0, 3158.8, 2.36, 'choir_rejoice'], [-1446.5, 3069.2, 1.3, 'choir_bells'], [-1203.7, 3272.2, -0.66, 'choir_sheep'], [-825.4, 2964.0, -0.51, 'choir_midwinter']]
 const arch = (x, z) => [-980.13 + .84377 * x - .53671 * z, 2972.19 + .53671 * x + .84377 * z]
 
 export async function carols(me, name, check) {
@@ -34,17 +34,23 @@ export async function carols(me, name, check) {
   await me.load()
   let q = await me.quest()
   check(mine(q) && !mine(q).active && !q.goal, `${name}: on the list, nothing begun`)
-  if (touch) await invite(3, '01_corner')   // Begun by meeting singers in the street, without having heard of Bea.
-  else {
+  if (touch) {
+    // Met in the street first: they'll talk, but nobody's to be gathered before one has heard of Bea.
+    const [x, z, yaw] = CORNERS[3]
+    await put(x + Math.sin(yaw) * 2.6, z + Math.cos(yaw) * 2.6, yaw); await face([x, z])
+    await me.offered('Talk to the singers', 9000); await me.act(); await me.until('they tell of Bea', q => q.say.includes('Bea said to meet'), 9000); await me.picture('01_corner'); await sleep(7000)
+    q = await me.quest(); check(!q.prompt.includes('Ask them') && !mine(q).active, `${name}: not begun, so nobody can be asked along ("${q.prompt}")`)
+  }
+  {
     await me.there(q.quests.indexOf(mine(q)))
     await me.offered('Talk to the woman'); await me.picture('01_bea'); await me.act()
     await me.offered('Offer to find them', 14000); await me.act()
-    q = await me.until('it begins', q => mine(q).active && q.goal.includes('Listen')); check(q.note.includes('Bleecker'), `${name}: the songbook says where: "${q.note.split('|').slice(3).join(', ')}"`)
+    q = await me.until('it begins', q => mine(q).active && q.goal.includes('Listen')); check(q.note.includes('Mews'), `${name}: the songbook says where: "${q.note.split('|').slice(3).join(', ')}"`)
     await sleep(700); await me.picture('02_note')
     await invite(3, '03_corner')
   }
-  check(await count() === 8, `${name}: the Village is coming, and it's kept`)
-  q = await me.quest(); check(q.note.split('|').length === 5, `${name}: they say where another was heard`)
+  check(await count() === 8, `${name}: Bleecker and Carmine is coming, and it's kept`)
+  q = await me.quest(); check(q.note.split('|').length === 6, `${name}: they say where another was heard`)
   // A song with these three.
   await toBea(); await me.offered('Talk to Bea'); await me.act()
   if (!halfway) {
@@ -71,10 +77,13 @@ export async function carols(me, name, check) {
     check(await loud('choir_few') === 0, `${name}: left in the middle of the song, and it stops`)
     await me.load(); q = await me.quest()
     check(!mine(q).active && mine(q).progress.startsWith('One of six'), `${name}: after a reload "${mine(q).progress}", not begun by itself`)
+    // One takes it up again with Bea.
+    await toBea(); await me.offered('Talk to Bea', 12000); await me.act(); await me.until('looking again', q => mine(q).active)
     await invite(4); await me.load(); q = await me.quest()
-    check(mine(q).active && mine(q).progress.startsWith('Two of six') && q.note.includes('Orchard'), `${name}: reloaded while at it: "${mine(q).progress}", songbook and all`)
+    check(mine(q).active && mine(q).progress.startsWith('Two of six') && q.note.includes('Thompson'), `${name}: reloaded while at it: "${mine(q).progress}", songbook and all`)
   } else {
-    await me.until('the song ends', q => q.say.startsWith('Bea|There.'), 90000); await me.picture('09_end')
+    if (!touch) { await sleep(27000); await me.picture('08_listeners') }
+    await me.until('the song ends', q => q.say.startsWith('Bea|There.'), 90000); await sleep(3500); await me.picture('09_end')
     q = await me.until('and the quest', q => !mine(q).active, 25000)
     check(mine(q).progress === 'All of them sang', `${name}: "${mine(q).progress}"`)
     const kept = await me.page.evaluate(() => localStorage.getItem('winter.quests')); check(/carols:1,63,1,6,0/.test(kept), `${name}: kept as "${kept}"`)

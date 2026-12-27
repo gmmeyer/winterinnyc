@@ -2,23 +2,26 @@
 import { get } from './net'
 // temperature, and the places one can go to.
 
-export type Spot = { name: string; x: number; z: number; yaw: number }
+/// pitch: degrees up. Each is where one sees the thing itself (`node tools/places.mjs` takes a picture of every one).
+export type Spot = { name: string; x: number; z: number; yaw: number; pitch?: number }
 // A spot in the street, facing the thing (yaw in degrees: 0 north, positive turns left).
 const facing = (name: string, x: number, z: number, tx: number, tz: number): Spot =>
   ({ name, x, z, yaw: Math.round(Math.atan2(x - tx, z - tz) * 180 / Math.PI) })
 export const PLACES: Spot[] = [
   { name: 'Times Square', x: 13, z: -67, yaw: 160 },
-  facing('Rockefeller Center', 650, 10, 585, -78),
-  facing('Bryant Park', 117, 349, 165, 471),
-  facing('Grand Central', 525, 577, 652, 658),
-  facing('Empire State Building', -38, 1250, -10, 1110),
+  { name: 'Rockefeller Center', x: 634, z: -51, yaw: 61, pitch: 7 },
+  { name: 'Bryant Park', x: 186.35, z: 492.18, yaw: -62.9 },
+  { name: 'Grand Central', x: 632, z: 636, yaw: -58, pitch: 12 },
+  // (Up Fifth Avenue from 29th Street: nearer by, the houses across the street hide it.)
+  { name: 'Empire State Building', x: -121, z: 1441, yaw: -15, pitch: 14 },
   { name: 'Flatiron', x: -291, z: 1711, yaw: 167 },
-  facing('Washington Square', -960, 2951, -985, 3000),
+  { name: 'Washington Square', x: -968.4, z: 2959, yaw: 140, pitch: 8 },
   facing('Union Square', -429, 2571, -450, 2530),
   facing('Columbus Circle', 317, -1170, 375, -1160),
-  facing('Wollman Rink', 955, -1035, 931, -1086),
+  { name: 'Wollman Rink', x: 905, z: -1050, yaw: -50, pitch: -2 },
   facing('City Hall', -1571, 4970, -1735, 5120),
-  facing('Wall Street', -2135, 5648, -2300, 5700),
+  // (Trinity Church at the end of it.)
+  { name: 'Wall Street', x: -2140, z: 5643, yaw: 55, pitch: 8 },
 ]
 
 type CornerFile = { names: string[]; at: number[] }

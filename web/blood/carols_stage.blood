@@ -190,8 +190,16 @@ fn turn_to(from: f32, to: f32) -> f32 { turn(from, to) }
 /// Places in the choir: x, z by the arch. The small ones are given the front ones first.
 const FRONT: [(f32, f32); 7] = [(0.40, -2.72), (1.22, -2.86), (-1.36, -2.80), (2.02, -3.14), (-2.18, -3.05), (2.78, -3.60), (-2.92, -3.48)]
 const BACK: [(f32, f32); 9] = [(-0.06, -1.92), (0.80, -1.98), (-0.92, -1.95), (1.62, -2.16), (-1.77, -2.08), (2.42, -2.52), (-2.58, -2.40), (0.42, -1.12), (-0.50, -1.08)]
-/// Who stops to listen: x, z where they stand, and when they come (s).
-const LISTENERS: [[f32; 3]; 12] = [[-3.9, -10.6, 2.0], [4.6, -10.9, 6.0], [-5.1, -11.6, 9.0], [5.7, -11.8, 7.0], [3.7, -12.4, 14.0], [-4.1, -12.8, 17.0], [-6.4, -10.7, 12.0], [6.9, -10.8, 21.0], [-2.9, -13.6, 24.0], [2.8, -13.9, 27.0], [-6.7, -12.9, 31.0], [6.6, -13.3, 34.0]]
+/// Who stops to listen stands in rows to either side of an aisle one sees the choir down: (row, place from the aisle), the best first.
+const STOPS: [(u32, u32); 26] = [(0, 0), (1, 0), (0, 1), (1, 1), (2, 0), (0, 2), (2, 1), (1, 2), (3, 0), (2, 2), (3, 1), (0, 3), (1, 3), (3, 2), (4, 0), (4, 1), (2, 3), (4, 2), (3, 3), (5, 0), (5, 1), (4, 3), (5, 2), (0, 4), (1, 4), (5, 3)]
+/// The k-th of them: x, z by the arch, and when they come (s).
+fn listener(k: u64) -> (f32, f32, f32) {
+    let (row, place) = STOPS[(k / 2) % 26]
+    let key = k.to_u32() * 7
+    let x = (if row < 3 { 3.7f32 } else { 2.9 }) + 1.22 * place.to_f32() + 0.45 * places.rand(key + 11)
+    let z = -10.5 - 1.42 * row.to_f32() - 0.55 * places.rand(key + 12)
+    (if k % 2 == 0 { -x } else { x }, z, 1.0 + 1.15 * k.to_f32() + 3.0 * places.rand(key + 13))
+}
 
 fn Carols.arch_people(mut c: Carols, mut a: Models, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32, phone: bool) {
     let ready = crowd.rig.ready()
@@ -203,7 +211,9 @@ fn Carols.arch_people(mut c: Carols, mut a: Models, mut s: quests.Stage, mut r: 
     let bits = if c.singing >= 0.0 { c.with } else { c.found }
     let n = count(bits)
     let full = std.f32.clamp(0.10 + 0.09 * n.to_f32() + 0.55 * c.joined, 0.0, 1.0)
-    let clap = if song > SONG - 0.5 { std.f32.smoothstep(SONG - 0.5, SONG + 0.3, song) * (1.0 - std.f32.smoothstep(SONG + 5.0, SONG + 7.5, song)) } else { 0.0 }
+    // (Whoever hears the end claps, though the player may be off by then.)
+    let heard = if c.singing >= 0.0 { song } else { c.ended + std.f32.max(c.parting, 0.0) }
+    let clap = if heard > SONG { std.f32.smoothstep(SONG + 0.2, SONG + 0.9, heard) * (1.0 - std.f32.smoothstep(SONG + 6.0, SONG + 8.5, heard)) } else { 0.0 }
     // The player in their place.
     c.pose = .None
     if c.held && ready {
@@ -275,25 +285,36 @@ fn Carols.arch_people(mut c: Carols, mut a: Models, mut s: quests.Stage, mut r: 
             crowd.act(r, cam, at, yaw, people.Outfit { sings: sing > 0.3, ..look }, move pose)
         }
     }
-    // The street stops to listen.
-    if c.singing >= 0.0 {
-        let many: u64 = if phone { 3 } else { 4 + std.num.min(n * 2, 8).to_u64() }
-        for k in 0..std.num.min(many, 12) {
-            let l = LISTENERS[k]
+    // The street stops to listen: the more sing, the more of it. Afterward it goes on its way.
+    if c.singing >= 0.0 || c.parting >= 0.0 {
+        let who = count(c.with).to_u64()
+        let many: u64 = if phone { 4 + who * 2 } else if r.tier.level == 1 { 8 + who * 4 } else { 10 + who * 7 }
+        let stopped = if c.singing >= 0.0 { song } else { c.ended }
+        let own = crowd.cast_so_far()
+        for k in 0..many {
+            let l = listener(k)
             let look = people.Outfit { bag: 0, hold: if k % 5 == 3 { 1 } else { 0 }, ..people.Outfit.of(7001 + k.to_u32() * 31) }
-            let from: f32 = if l[0] < 0.0 { -24.0 } else { 24.0 }
-            let came = (song - l[2] + 4.0) * 1.3
-            let long = std.f32.abs(from - l[0])
-            if came <= 0.0 { crowd.act(r, cam, v3(0.0, -90.0, 0.0), 0.0, look, .None); continue }
-            let to_go = std.f32.max(long - came, 0.0)
-            let x = l[0] + (if l[0] < 0.0 { -to_go } else { to_go })
-            let at = places.by_arch(x, 0.0, l[1] - 1.2 * std.f32.min(to_go / 8.0, 1.0)).add(base)
-            let faces = places.ARCH_YAW + std.f32.atan2(-l[0] * 0.9, 9.0)
-            let walks = places.ARCH_YAW + (if l[0] < 0.0 { 1.5707963 } else { -1.5707963 })
+            let from: f32 = if l.0 < 0.0 { -24.0 } else { 24.0 }
+            let came = (stopped - l.2 + 4.0) * 1.3
+            let long = std.f32.abs(from - l.0)
+            let gone = std.f32.max(c.parting - 2.0 - 11.0 * places.rand(k.to_u32() * 7 + 14), 0.0) * 1.3
+            let to_go = std.f32.max(long - came, 0.0) + gone
+            if came <= 0.0 || to_go >= long { continue }
+            let x = l.0 + (if l.0 < 0.0 { -to_go } else { to_go })
+            let at = places.by_arch(x, 0.0, l.1 - 1.2 * std.f32.min(to_go / 8.0, 1.0)).add(base)
+            let faces = places.ARCH_YAW + std.f32.atan2(-l.0 * 0.9, 1.5 - l.1)
+            let walks = places.ARCH_YAW + (if (l.0 < 0.0) == (gone == 0.0) { 1.5707963 } else { -1.5707963 })
             let yaw = walks + turn(walks, faces) * std.f32.smoothstep(0.9, 0.0, to_go)
+            // (More of them than have poses of their own do as one of the first.)
+            let room = crowd.cast_room(r)
+            if crowd.cast_so_far() >= room {
+                let as_one = if room > own { own + k % (room - own) } else { 0u64 }
+                crowd.act_as(r, at, yaw, look, as_one, if to_go > 0.05 { .Some((if gone > 0.0 { to_go } else { -to_go }) / (1.402 * look.scale)) } else { .None })
+                continue
+            }
             let pose: Option<figure.Pose> = .None
             if ready && crowd.due(at, cam, r.frame) {
-                if to_go > 0.05 { pose = .Some(crowd.rig.pose_at(figure.WALK, std.f32.rem_euclid(-to_go / (1.402 * look.scale), 1.0))) }
+                if to_go > 0.05 { pose = .Some(crowd.rig.pose_at(figure.WALK, std.f32.rem_euclid((if gone > 0.0 { to_go } else { -to_go }) / (1.402 * look.scale), 1.0))) }
                 else {
                     let q = people.standing(crowd.rig, c.time + look.seed * 30.0)
                     crowd.rig.twist(mut q, figure.SPINE, math.Quat.from_rotation_z(0.026 * std.f32.sin(c.time * 1.12 + look.seed)))

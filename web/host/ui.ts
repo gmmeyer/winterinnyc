@@ -133,7 +133,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
     release()
     travelling = performance.now()
     // The veil first, then the jump behind it.
-    setTimeout(() => { send(8, SET.go, spot.x, spot.z); send(8, SET.yaw, spot.yaw, 0) }, 250)
+    setTimeout(() => { send(8, SET.go, spot.x, spot.z); send(8, SET.yaw, spot.yaw, spot.pitch ?? 0) }, 250)
     const wait = () => {
       const age = performance.now() - travelling
       if (age < 1200 || (!settled() && age < 9000)) return void setTimeout(wait, 100)
