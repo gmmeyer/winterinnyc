@@ -53,10 +53,15 @@ Small quests take one to three minutes, are met by chance while walking or ridin
 | 11 | Build a snowman | Central Park | Roll three balls, find a hat, a scarf and a carrot; it stays there | `snowplay.blood` |
 | 12 | Sledding | Pilgrim Hill | Borrow a sled, steer down, walk it back up | `snowplay.blood` |
 | 13 | Holiday windows | Fifth Avenue | Hot chestnuts from a cart, then moving scenes in five windows | `windows.blood` |
-| 14 | The photograph | By the big tree | Take a family's picture for them, framed by you | `windows.blood` |
+| 14 | The photograph | By the big tree | Take a family's picture for them, framed by you | `photo.blood` |
 
-**The album** (achievements, `album.blood`): a scrapbook of about 40 postage stamps, on the page under "Album" and as a real book on
-the parlor table. A stamp comes with one quiet line and a soft sound, never a banner. They reward noticing, wandering and kindness, not
+**The album** (achievements, `album.blood`; done): a scrapbook of 44 postage stamps, on the page (J, or "Open the album" in the
+settings) and as a real book on the parlor table. A stamp comes with one quiet line and a soft sound, never a banner. They reward noticing, wandering and kindness, not
 grinding: every quest, big and small; places reached on foot; long walks and rides; all three rinks; weather and hours; small jokes. A
 few are blank with a hint until found. Ones already earned by saved progress are given at once. Each small quest finished also hangs a
 paper snowflake in the parlor window.
+
+Quests 13 and 14 as built: Rosalba sells chestnuts at Fifth and 49th and can't leave her coals; one looks properly at all five windows
+(bears in a workshop, a village and its train, skating foxes, a paper sea, an old street) and tells her which was best. The Okafors
+stand by the rink; one takes their camera, steps back until all four and the star are in the frame, says something funny and takes it.
+The best picture is kept in the album, in this browser and nowhere else (the last three).

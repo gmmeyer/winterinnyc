@@ -147,6 +147,11 @@ far bells on Christmas Eve ring "Adeste Fideles" (attributed to John Francis
 Wade, about 1744, public domain), synthesized in our own arrangement. Its
 trees, ornaments, room and words are our own.
 
+The album's, the store windows' and the photograph's (`album_*.m4a`,
+`windows_*.m4a`, `photo_*.m4a`) are made with numpy by
+`tools/winter/album_sounds.py`; the windows' organ tune is our own. The stamps,
+the stores and their names, the moving scenes and the words are our own too.
+
 ### Carols (recordings)
 
 Sung by the **Singing Sergeants of the United States Air Force Band**. They

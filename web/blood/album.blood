@@ -65,6 +65,7 @@ pub struct Seen {
     pub hour: f32
     /// The weather chosen (0 clear .. 3 storm), and how hard it's snowing now.
     pub kind: u32
+    /// (Flurries are 0.12: flakes one can see count as snow.)
     pub falling: f32
     pub wet: f32
     /// A train went by under the stairs near here; a rented bike was handed back.
@@ -267,7 +268,7 @@ fn Album.look(mut a: Album, mut s: quests.Stage, me: player.Player, world: engin
     let slow = me.facts.speed < 0.25
     a.still = if slow && a.out { a.still + t } else { 0.0 }
     if f.parlor {
-        a.pane = if f.window && slow && f.falling > 0.15 { a.pane + t } else { 0.0 }
+        a.pane = if f.window && slow && f.falling > 0.06 { a.pane + t } else { 0.0 }
         if a.pane > 4.0 { a.earn(mut s, WINDOW) }
     }
     if !outdoors { return }
@@ -290,7 +291,7 @@ fn Album.look(mut a: Album, mut s: quests.Stage, me: player.Player, world: engin
         a.skies = a.skies | (1u32 << a.sky)
         a.more(mut s, WEATHERS, bits(a.skies) == 4)
     }
-    if f.falling > 0.15 {
+    if f.falling > 0.06 {
         if f.cocoa && foot { a.earn(mut s, COCOA) }
         if a.still > 60.0 && foot { a.earn(mut s, STILL) }
         a.up = if me.pitch > 0.9 && slow && a.out { a.up + t } else { 0.0 }

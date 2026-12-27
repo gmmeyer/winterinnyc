@@ -151,8 +151,28 @@ loud the second is makes the choir small or full. `Outfit.sings` opens someone's
 The page's side is `host/quests.ts`, `quests.css` and `handwriting.ts` (the note's letters). The engine sends it `prompt=`, `use=`,
 `goal=`, `say=who|text`, `note=`, `keep=` and `quest=` lines; saved progress comes back as file 700 before the first frame.
 `winter.quests()` in the console says what's shown. `node tools/quests.mjs OUTDIR` plays every quest from start to end by keys and by touch, and stops
-halfway, reloads and goes on; name parts for less (`keys`, `skate-touch`, `lights-leave`, `carols-keys`, `tree`, `eve`, ...; `FULL=1` walks the tree all the way home); add a part for yours. `show_keys`, `show_touch` and
+halfway, reloads and goes on; name parts for less (`keys`, `skate-touch`, `lights-leave`, `carols-keys`, `tree`, `eve`, `windows-keys`, `photo-touch`, `album-old`, ...; `FULL=1` walks the tree all the way home); add a part for yours. `show_keys`, `show_touch` and
 `show_leave` do the same for the show, and `show_whole` sits through all of it.
+
+**The album** (`album.blood` what earns a stamp, `album_street.blood` the street's part of it, `people_wave.blood` waving back,
+`home_album.blood` the book on the parlor table; the page's `host/album.ts`, `album.css`, and `stamps.ts`, which draws every stamp)
+watches what the player does and what quests keep. A quest is finished once its third saved number (its own rule for the first eight:
+`finished`) is 1 or more. Where one is gets looked at a few times a second, one-frame things (a bell, a hit) every frame. It saves
+`album:1,day,day,...` (days since 1970 by stamp number, 1: before there was an album) and `strolls:` (parts of the long walks). To add a
+stamp: a number at the end of `album.blood`'s list and `COUNT`, its title, line, hint and picture at the same place in `stamps.ts`, its
+number on a page in `album.ts`; never renumber. Numbers a later version saved are kept. `winter.album()` in the console tells the state.
+New stamps wait until nobody is speaking; a save from before the album gives its stamps in one line. Finished small quests hang paper
+snowflakes in the parlor window (`album.small_done`).
+
+**The windows** (`windows.blood` rules, `windows_front.blood` the row of invented stores, `windows_scenes.blood` what stands still behind
+the glass, `windows_works.blood` what moves, `windows_stage.blood` the cart, onlookers and light) are put before real shops on Fifth at
+49th; `windows.covers` keeps those shops' signs and awnings from poking through (`props.blood`).
+
+**The photograph** (`photo.blood`, `photo_stage.blood`, `host/photo.ts`) narrows or widens the view so that an upright frame, two by
+three, takes in the same on any screen; `HIGH` and `WIDE` are in `photo.blood`, `photo.ts` and `photo.css` alike. The engine sends
+`photo=take|how good`; the page cuts the picture from the canvas right after that frame is drawn (`ui.drawn` in `main.ts`: a WebGPU canvas
+is empty later) and keeps the best on `photo=keep`, as a small JPEG in `localStorage` (`winter.photos`, the newest three). It's never sent
+anywhere; keep it so.
 
 **The show** (`show.blood` and `show_*.blood`): the hall is built when one goes in and is 200 m under its own door. Everything on
 stage follows from the time in the music: `show_steps.blood` says where each dancer is on which beat (with a test that nobody bumps
