@@ -185,8 +185,8 @@ const CITY_VERTEX: str = "'buffers':[{'stride':24,'attributes':[['uint16x4',0],[
 /// A material for the city's own meshes: shaders/<name>.wgsl beside city.wgsl.
 /// The tiles wind their triangles clockwise (Godot's way); our own models wind them counter-clockwise.
 priv fn city_material(l: Layouts, name: str, cull: str, shadow: bool, holes: bool, bias: str) -> Material needs { Host } {
-    // The buildings' December shop windows are a file of their own.
-    let more = if name == "building" { "'holiday_shops'," } else { "" }
+    // The buildings' December windows, shops' and homes', are files of their own.
+    let more = if name == "building" { "'holiday_shops','holiday_homes'," } else { "" }
     let surface = Host.pipeline_new("{'label':'$name','shaders':['common','city','gbuffer','city_patterns',$more'$name','keep_default?keep'],'layouts':[${l.frame},${l.city}],$CITY_VERTEX,$GBUFFER,'cull':'$cull','front':'cw','depth':{'compare':'greater'$bias}}")
     let fragment = if holes { "'fs_shadow'" } else { "null" }
     let cast = if shadow {

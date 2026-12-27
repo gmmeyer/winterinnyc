@@ -293,6 +293,15 @@ steps and porch one can walk up, what's solid of them, and the people sitting an
 - Commit in your worktree's branch as you go (plain-English subject, no push). End with a short report: what works, how you checked
   it, picture paths, what's left, engine changes.
 
+## Holiday windows of homes
+
+`shaders/holiday_homes.wgsl` (in the buildings' material only) puts December in about a third of the homes above the
+street: more in houses and brownstones, fewer in big towers. One choice per flat (the same flats the night lighting
+uses), fixed by the building's seed: wreaths, warm or colored strings of lights (some twinkle), a tree behind the glass,
+electric candles, a paper star or snowflakes, a menorah or a kinara. They glow while the flat is lit, and in most homes on
+an evening timer. Phones draw only the wreaths and strings. To look at one kind, set `sort` in `holiday_flat` by hand
+for a moment.
+
 ## On the web
 
 `web/deploy.sh` builds and uploads the page, the packed city and the credits to https://www.winterinnyc.com (Cloudflare, only
