@@ -13,10 +13,11 @@ const [out = '/tmp/winter-quests', ...asked] = process.argv.slice(2)
 const parts = asked.length ? asked : ['keys', 'touch', 'leave']
 mkdirSync(out, { recursive: true })
 const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
-const server = spawn(join(import.meta.dirname, '../node_modules/.bin/vite'), ['--port', String(port), '--strictPort'], { cwd: join(import.meta.dirname, '..'), stdio: 'ignore' })
-const url = `http://localhost:${port}/`
+// URL= uses a server that's already running.
+const server = process.env.URL ? null : spawn(join(import.meta.dirname, '../node_modules/.bin/vite'), ['--port', String(port), '--strictPort'], { cwd: join(import.meta.dirname, '..'), stdio: 'ignore' })
+const url = process.env.URL ?? `http://localhost:${port}/`
 for (let k = 0; k < 300; k++) { try { await fetch(url); break } catch { await new Promise(r => setTimeout(r, 100)) } }
-process.on('exit', () => server.kill())
+process.on('exit', () => server?.kill())
 const launch = () => puppeteer.launch({
   executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true,
   args: ['--enable-unsafe-webgpu', '--enable-gpu', '--use-angle=metal', '--ignore-gpu-blocklist', '--hide-scrollbars', '--mute-audio'],
@@ -245,6 +246,6 @@ const SCREENS = { keys: { viewport: { width: 1600, height: 900 } }, leave: { vie
 await Promise.all(parts.map(async part => {
   try { await market(await visit(SCREENS[part], part), part) } catch (e) { failed++; console.log(`FAIL ${part}: stopped at ${e.message}`) }
 }))
-server.kill()
+server?.kill()
 console.log(failed ? `${failed} failed` : 'all passed')
 process.exit(failed ? 1 : 0)
