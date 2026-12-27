@@ -122,15 +122,7 @@ pub fn Solid.push_out(s: Solid, wx: f64, wz: f64, lo: f32, hi: f32, radius: f32)
             let square = sz * unpack.GRID + sx
             for i in s.data[s.starts + square].to_bits().to_u64()..s.data[s.starts + square + 1].to_bits().to_u64() {
                 let t = s.data[s.list + i].to_bits().to_u64()
-                let a = s.corner(t, 0)
-                let b = s.corner(t, 1)
-                let c = s.corner(t, 2)
-                if std.f32.max(a.y, std.f32.max(b.y, c.y)) < lo || std.f32.min(a.y, std.f32.min(b.y, c.y)) > hi { continue }
-                let n = b.sub(a).cross(c.sub(a)).normalize_or_zero()
-                if std.f32.abs(n.y) > STEEP { continue }
-                // The wall's trace at the body's heights, as a segment on the ground.
-                let (ok, p, q) = trace_at(a, b, c, std.f32.clamp((lo + hi) * 0.5, std.f32.min(a.y, std.f32.min(b.y, c.y)) + 0.001,
-                    std.f32.max(std.f32.max(a.y, std.f32.max(b.y, c.y)) - 0.001, std.f32.min(a.y, std.f32.min(b.y, c.y)) + 0.001)))
+                let (ok, p, q) = s.wall(t, lo, hi)
                 if !ok { continue }
                 let dx = q.x - p.x
                 let dz = q.y - p.y
@@ -149,6 +141,42 @@ pub fn Solid.push_out(s: Solid, wx: f64, wz: f64, lo: f32, hi: f32, radius: f32)
     (x - x0, z - z0)
 }
 
+priv fn Solid.cuts(s: Solid, wx: f64, wz: f64, tx: f64, tz: f64, lo: f32, hi: f32) -> bool {
+    let from = math.Vec2.new((wx - s.x).to_f32(), (wz - s.z).to_f32())
+    let to = math.Vec2.new((tx - s.x).to_f32(), (tz - s.z).to_f32())
+    let d = to.sub(from)
+    for sz in unpack.square(std.f32.min(from.y, to.y))..=unpack.square(std.f32.max(from.y, to.y)) {
+        for sx in unpack.square(std.f32.min(from.x, to.x))..=unpack.square(std.f32.max(from.x, to.x)) {
+            let square = sz * unpack.GRID + sx
+            for i in s.data[s.starts + square].to_bits().to_u64()..s.data[s.starts + square + 1].to_bits().to_u64() {
+                let t = s.data[s.list + i].to_bits().to_u64()
+                let (ok, p, q) = s.wall(t, lo, hi)
+                if !ok { continue }
+                let e = q.sub(p)
+                let area = d.x * e.y - d.y * e.x
+                if std.f32.abs(area) < 0.0000001 { continue }
+                let o = p.sub(from)
+                let along = (o.x * e.y - o.y * e.x) / area
+                let across = (o.x * d.y - o.y * d.x) / area
+                if along >= 0.0 && along <= 1.0 && across >= 0.0 && across <= 1.0 { return true }
+            }
+        }
+    }
+    false
+}
+
+/// The trace of triangle t at a body's heights lo to hi, as a segment on the ground, if it's a wall there.
+priv fn Solid.wall(s: Solid, t: u64, lo: f32, hi: f32) -> (bool, math.Vec2, math.Vec2) {
+    let a = s.corner(t, 0)
+    let b = s.corner(t, 1)
+    let c = s.corner(t, 2)
+    let low = std.f32.min(a.y, std.f32.min(b.y, c.y))
+    let high = std.f32.max(a.y, std.f32.max(b.y, c.y))
+    if high < lo || low > hi { return (false, math.Vec2.ZERO, math.Vec2.ZERO) }
+    let n = b.sub(a).cross(c.sub(a)).normalize_or_zero()
+    if std.f32.abs(n.y) > STEEP { return (false, math.Vec2.ZERO, math.Vec2.ZERO) }
+    trace_at(a, b, c, std.f32.clamp((lo + hi) * 0.5, low + 0.001, std.f32.max(high - 0.001, low + 0.001)))
+}
 /// Where a triangle crosses height y: a segment in (x, z).
 priv fn trace_at(a: math.Vec3, b: math.Vec3, c: math.Vec3, y: f32) -> (bool, math.Vec2, math.Vec2) {
     let p = math.Vec2.ZERO
@@ -232,6 +260,11 @@ pub fn World.push_out(w: World, x: f64, z: f64, lo: f32, hi: f32, radius: f32) -
     }
     (px, pz)
 }
+/// Whether a wall that push_out knows between heights lo and hi stands across the way from (x, z) to (tx, tz), a meter or so.
+pub fn World.cuts(w: World, x: f64, z: f64, tx: f64, tz: f64, lo: f32, hi: f32) -> bool {
+    for s in w.solids { if s.covers(x, z, 2.0) && s.cuts(x, z, tx, tz, lo, hi) { return true } }
+    false
+}
 /// How far along a ray (dir: unit length; a few meters, no more) something solid stands, up to `far`.
 pub fn World.ray(w: World, x: f64, y: f32, z: f64, dir: math.Vec3, far: f32) -> f32 {
     let best = far
@@ -301,4 +334,11 @@ pub fn Deck.floor_under(d: Deck, wx: f64, y: f32, wz: f64, down: f32) -> Option<
         }
     }
     best
+}
+
+/// Takes in a tile's ground and walls: in the tiles' order, not the network's, so that walls push the same way every time.
+pub fn World.add_solid(mut w: World, move s: Solid) {
+    let at: u64 = 0
+    while at < w.solids.len() && w.solids[at].id < s.id { at += 1 }
+    try { w.solids.insert(at, move s)? } catch { std.NotFound { .. } => {} }
 }
