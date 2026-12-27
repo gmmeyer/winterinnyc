@@ -309,14 +309,16 @@ priv fn screen_pipeline(l: Layouts, shaders: str, group: u32, entry: str, target
 }
 
 /// A material for models: shaders/<name>.wgsl beside model.wgsl.
-pub fn Renderer.material(r: Renderer, name: str, o: MaterialOptions) -> Material needs { Host } {
+pub fn Renderer.material(r: Renderer, name: str, o: MaterialOptions) -> Material needs { Host } { r.material_sharing(name, "", o) }
+/// The same, with a file of helpers it shares with other materials: shared is "'<file>',".
+pub fn Renderer.material_sharing(r: Renderer, name: str, shared: str, o: MaterialOptions) -> Material needs { Host } {
     let l = r.layouts
     let cull = if o.two_sided { "none" } else { "back" }
     let deform = if o.skinned { "'skin','deform_skin?deform'" } else { "'deform_default?deform'" }
-    let surface = Host.pipeline_new("{'label':'$name','shaders':['common','model','gbuffer','$name','keep_default?keep',$deform],'layouts':[${l.frame},${l.inst},${o.layout}],'buffers':[$VERTEX_SPEC],$GBUFFER,'cull':'$cull','depth':{'compare':'greater'}}")
+    let surface = Host.pipeline_new("{'label':'$name','define':{'SHADOW':false},'shaders':['common','model','gbuffer',$shared'$name','keep_default?keep',$deform],'layouts':[${l.frame},${l.inst},${o.layout}],'buffers':[$VERTEX_SPEC],$GBUFFER,'cull':'$cull','depth':{'compare':'greater'}}")
     let fragment = if o.holes { "'fs_shadow'" } else { "null" }
     let shadow = if o.shadow {
-        Host.pipeline_new("{'label':'$name shadow','shaders':['common','model','model_shadow','gbuffer','$name','keep_default?keep',$deform],'layouts':[${l.frame},${l.inst},${o.layout},${l.cascade}],'buffers':[$VERTEX_SPEC],'vertex':'vs_shadow','fragment':$fragment,'depth':{'compare':'less','slope':1.5,'bias':1}}")
+        Host.pipeline_new("{'label':'$name shadow','define':{'SHADOW':true},'shaders':['common','model','model_shadow','gbuffer',$shared'$name','keep_default?keep',$deform],'layouts':[${l.frame},${l.inst},${o.layout},${l.cascade}],'buffers':[$VERTEX_SPEC],'vertex':'vs_shadow','fragment':$fragment,'depth':{'compare':'less','slope':1.5,'bias':1}}")
     } else { 0u32 }
     Material { surface, shadow, bind: o.bind }
 }

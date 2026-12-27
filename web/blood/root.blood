@@ -8,6 +8,7 @@ struct Game {
     me: walker.Walker
     lamps: lamps.Lamps
     people: people.People
+    trees: trees.Trees
     hour: f32
     weather_kind: u32
     weather: engine.Weather
@@ -27,9 +28,11 @@ pub fn game_new(options: [f32], tiles: [i32]) -> u64 needs { engine.Host } {
         else { walker.Walker.new(-127.0, 0.0, 1445.0, 4.0 * rad, 0.03, false) }
     let renderer = engine.Renderer.new(tier, options[1], options[2].to_u32(), options[3].to_u32())
     let crowd = people.People.new(renderer)
+    let woods = trees.Trees.new(mut renderer)
+    engine.Host.file_load(trees.FILE, "trees/trees.bin")
     std.hot.box_new<Game>(Game {
         world: engine.World.new(tiles, tier.reach)
-        renderer, people: crowd
+        renderer, people: crowd, trees: woods
         input: engine.Input.new(), me, lamps: lamps.Lamps.new(), hour: options[10], weather_kind
         weather: engine.Weather.of(weather_kind)
         fov: (if options[14] > 1.0 { options[14] } else { 62.0 }) * rad
@@ -56,7 +59,10 @@ pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
     defer { std.hot.box_put<Game>(handle, move g) }
     let t = engine.TileInfo.of(g.world.tiles[id.to_u64()])
-    if kind == engine.KIND_PROPS { g.lamps.tile(id, t, data) }
+    if kind == engine.KIND_PROPS {
+        g.lamps.tile(id, t, data)
+        g.trees.tile(mut g.renderer, id, t, data)
+    }
     let _ = index
 }
 @export("tile_solid")
@@ -73,6 +79,7 @@ pub fn file_ready(handle: u64, id: u32, data: [u8]) needs { engine.Host } {
     // Each module's files have a hundred numbers of their own.
     match id / 100 {
         1 => { g.people.file(mut g.renderer, id, data) }
+        3 => { g.trees.file(mut g.renderer, data) }
         _ => {}
     }
 }
@@ -90,13 +97,17 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     g.me.update(g.world, g.input, dt)
     let cam = g.me.camera(g.fov)
     g.world.update(cam.x, cam.z)
-    for id in g.world.gone { g.lamps.gone(id) }
+    for id in g.world.gone {
+        g.lamps.gone(id)
+        g.trees.gone(mut g.renderer, id)
+    }
     g.world.gone.clear()
     let light = engine.light_at(g.hour, g.weather)
     g.people.update(mut g.renderer, g.world, cam, dt)
     g.lamps.shine(mut g.renderer, cam, light.night)
     let screen_time = (g.renderer.time + dt.to_f64()).to_f32()
     screens.Screens.shine(mut g.renderer, cam, light.night, screen_time)
+    g.trees.shine(mut g.renderer, cam, light.night)
     g.renderer.draw(g.world, cam, g.hour, light, g.weather, dt)
     g.input.next()
 }
