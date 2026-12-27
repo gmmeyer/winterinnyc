@@ -88,6 +88,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     if !g.still { g.hour = std.f32.rem_euclid(g.hour + dt / 240.0, 24.0) }
     g.weather = g.weather.toward(engine.Weather.of(g.weather_kind), 1.0 - std.f32.exp(-dt * 0.4))
     g.me.update(g.world, g.input, dt)
+    if !g.me.fly { g.people.bump(g.world, mut g.me.x, g.me.y, mut g.me.z, dt) }
     let cam = g.me.camera(g.fov)
     g.world.update(cam.x, cam.z)
     for id in g.world.gone {

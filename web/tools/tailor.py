@@ -3,7 +3,7 @@ Run python3 tools/tailor.py in web with numpy. No source art or city data needed
 Each LOD is a set of rings. Profiles specify height, radii and fore/aft offset.
 The shader tailors the cut, picks accessories and shades in these rest coordinates.
 """
-from math import sin, cos, pi, exp, sqrt
+from math import sin, cos, pi, exp
 from pathlib import Path
 import struct
 import numpy as np
@@ -11,7 +11,7 @@ import numpy as np
 # Material / garment numbers shared with person.wgsl.
 (FACE, EAR, HAIR, BOB, HAT, POM, HOOD, FUR, SCARF, COAT, ARM, CUFF,
  JEAN, SHOE, SOLE, MITT, ZIP, PACK, STRAP, TOTE, HANDLE, PHONE, CUP,
- LID, LAPEL, BUTTON, COLLAR, POCKET, LACE, BRIM, BEARD, NECK) = range(32)
+ LID, LAPEL, BUTTON, COLLAR, POCKET, LACE, BRIM, BEARD, NECK, TAIL) = range(33)
 
 
 def unit(p):
@@ -133,7 +133,7 @@ class Mesh:
             def hill(a, b, rx, ry):
                 return exp(-((abs(x)-a)/rx)**2-((y-b)/ry)**2)
             if z > .02:
-                z += (.019*hill(0,1.659,.010,.029)+.014*hill(0,1.649,.013,.009)
+                z += (.015*hill(0,1.660,.012,.028)+.010*hill(0,1.650,.014,.010)
                       +.008*hill(.012,1.645,.006,.006)-.006*hill(.032,1.685,.020,.013)
                       +.006*hill(.041,1.659,.021,.018)+.004*hill(.03,1.705,.026,.008)
                       +.005*hill(0,1.610,.022,.009)+.005*hill(0,1.582,.021,.011))
@@ -141,7 +141,8 @@ class Mesh:
         self.loft(FACE, [profile[i] for i in ids], n, warp=sculpt)
         if l < 2:
             for s in [-1, 1]:
-                self.oval(EAR,.079*s,1.659,.001,.015,.032,.018,10-l*4,6-l*3)
+                self.oval(EAR,.079*s,1.659,.001,.015,.031,.018,12-l*6,7-l*4,
+                          lambda x,y,z,t:(x-s*.006*exp(-((y-1.66)/.019)**2-(z/.011)**2),y,z))
             self.oval(BEARD,0,1.592,.059,.058,.042,.042,16-l*8,6-l*3,
                       lambda x,y,z,t: (x,y+.021*(x/.058)**2,z-.55*abs(x)))
         if l<3:
@@ -156,8 +157,8 @@ class Mesh:
                   (24,14,8,5)[l], warp=hairline)
         if l==3:
             return
-        k = (20,10,6)[l]
-        self.oval(BOB,0,1.658,-.047,.107,.174,.094,k,(10,6,3)[l],
+        k = (20,9,6)[l]
+        self.oval(BOB,0,1.658,-.047,.107,.174,.094,k,(9,5,3)[l],
                   lambda x,y,z,t: (x*(1+.09*sin(t*8+y*6)),y,z-.008*cos(t*7)))
         # Knit cap, doubled ribbed band and optional pom.
         self.loft(HAT,[(1.73,.093,.112,-.005),(1.774,.095,.114,-.008),
@@ -171,12 +172,12 @@ class Mesh:
         self.loft(HOOD,[(-.19,.003,.004,0),(-.157,.099,.142,0),(-.068,.142,.193,0),
               (.023,.146,.20,0),(.074,.131,.179,0)][::2 if l else 1], k,
               warp=lambda x,y,z,t:(x,1.68-z,y-.14*z))
-        path = [(.127*sin(t),1.681+.179*cos(t),.072+.024*cos(t)) for t in np.linspace(-2.62,2.62,(36,16,8)[l])]
+        path = [(.127*sin(t),1.681+.179*cos(t),.072+.024*cos(t)) for t in np.linspace(-2.62,2.62,(36,13,7)[l])]
         self.cord(FUR,path,.035,(9,5,4)[l])
 
     def body(self):
         l = self.lod
-        n = (26,14,8,6)[l]
+        n = (26,12,7,6)[l]
         body = [( .825,.183,.135,-.004),(.828,.212,.16,-.004),(.85,.219,.164,-.005),
                 (.93,.214,.162,-.006),(1.1,.189,.15,.000),(1.27,.215,.165,-.009),
                 (1.37,.234,.168,-.021),(1.43,.228,.149,-.032),(1.477,.202,.116,-.039),
@@ -205,13 +206,19 @@ class Mesh:
              warp=lambda x,y,z,t:(x,y+x*.13-.29*z+.007*sin(3*t+y*21),z))
         if l==2:
             return
-        self.cord(ZIP,[(0,y,z+r+.008) for y,_,r,z in body if .83<y<1.47],.007)
+        self.loft(TAIL,[(1.048,.047,.008,.179),(1.059,.054,.009,.181),(1.17,.051,.013,.177),
+                       (1.322,.055,.016,.172),(1.435,.049,.018,.151),(1.475,.04,.016,.129)],
+                  10-l*4, -.044, lambda x,y,z,t:(x+.035*sin(y*9),y+.12*x,z-x*x*.7), power=.58)
+        self.cord(ZIP,[(0,y,z+r+.009) for y,_,r,z in body[::2] if .83<y<1.47],.006,5)
         for s in [-1,1]:
-            self.cord(LAPEL,[(.006*s,1.21,.153),(.073*s,1.342,.147),(.122*s,1.41,.105),
-                       (.094*s,1.49,.07)],.024,7,.85)
+            # Folded revers, broad below the notch and tapering to the button.
+            self.loft(LAPEL,[(1.21,.003,.006,.161),(1.29,.022,.010,.162),
+                       (1.368,.046,.012,.153),(1.412,.047,.011,.135),
+                       (1.417,.031,.010,.129),(1.453,.042,.009,.109),(1.491,.014,.009,.081)],
+                       8-l*2,warp=lambda x,y,z,t:(x+s*(y-1.21)*.372,y,z-s*x*.39-.67*(y-1.21)**2),shade=.87,power=.56)
             self.cord(POCKET,[(.15*s,.929,.115),(.12*s,1.014,.135),(.096*s,1.075,.14)],.009,5,.52)
             for y in [.936,1.04,1.144,1.248]:
-                self.oval(BUTTON,.045*s,y,.148,.011,.011,.006,8-l*3,4-l*2)
+                self.oval(BUTTON,.045*s,y,.154,.011,.011,.006,7-l*3,3-l)
         self.loft(PACK,[(.953,.112,.06,-.2),(.986,.163,.09,-.207),(1.26,.165,.098,-.212),
                   (1.366,.133,.09,-.196),(1.401,.084,.045,-.19)],n,power=.56)
         self.loft(PACK,[(.99,.115,.03,-.3),(1.017,.141,.036,-.305),(1.17,.142,.037,-.306),
@@ -223,7 +230,7 @@ class Mesh:
 
     def limbs(self, s):
         l=self.lod
-        n=(14,8,5,4)[l]
+        n=(14,7,5,4)[l]
         leg=[(.136,.068,.067,-.04),(.174,.071,.073,-.041),(.195,.075,.071,-.038),
              (.211,.067,.066,-.037),(.238,.072,.072,-.036),(.344,.074,.082,-.04),
              (.441,.069,.069,-.024),(.503,.066,.069,-.01),(.53,.072,.072,.001),
@@ -259,7 +266,11 @@ class Mesh:
         self.loft(ARM,[(x,r,r,0) for x,r in arm],n,warp=sleeve)
         if l<2:
             self.loft(CUFF,[(.68,.056,.056,0),(.735,.052,.052,0),(.742,.035,.035,0)],n,warp=sleeve)
-        self.oval(MITT,s*.798,1.44,-.061,.105,.038,.054,n,(7,5,3,2)[l],shade=.82)
+        self.oval(MITT,s*.787,1.44,-.061,.089,.034,.054,n,(6,4,3,2)[l],shade=.82)
+        if l==0:
+            for i in range(4):
+                self.oval(MITT,s*(.852-.005*abs(i-1)),1.433,-.097+.024*i,
+                          .049,.024,.015,7,4,shade=.78)
         if l<2:
             self.oval(MITT,s*.795,1.414,-.014,.057,.025,.023,9-l*4,5-l*2)
 

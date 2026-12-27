@@ -13,6 +13,7 @@ fn deform(i: VIn, inst: Inst, time: f32, before: bool) -> Local {
     case 4u, 29u: { chosen = cap == 2u || cap == 3u; }
     case 5u: { chosen = cap == 3u; }
     case 6u, 7u: { chosen = cap == 4u; }
+    case 32u: { chosen = (flags & 512u) != 0u && inst.seed < .62; }
     case 8u: { chosen = (flags & 512u) != 0u; }
     case 16u: { chosen = cut != 1u; }
     case 17u, 18u: { chosen = bag == 1u; }
@@ -26,6 +27,15 @@ fn deform(i: VIn, inst: Inst, time: f32, before: bool) -> Local {
   if (!chosen) { return Local(vec3f(0), vec3f(0,1,0)); }
   var p = i.p;
   var n = i.n.xyz;
+  if (tag == 2u && cap <= 1u) {
+    let crown = smoothstep(1.72,1.84,p.y);
+    p.y += crown*(inst.seed-.41)*.046 - p.x*crown*.157;
+    p.x += crown*(inst.seed-.5)*.029;
+  }
+  if (tag == 0u && p.z > .09) {
+    let tip = smoothstep(.09,.115,p.z);
+    p.z += tip*(fract(inst.seed*23.0)-.5)*.008;
+  }
   if (tag == 2u && (cap == 2u || cap == 3u)) { p = (p - vec3f(0,1.68,0))*vec3f(.94,.72,.89)+vec3f(0,1.68,0); }
   if (tag <= 7u || tag == 29u || tag == 30u) {
     let jaw = 1.0 - smoothstep(1.58, 1.69, p.y);
@@ -46,7 +56,7 @@ fn deform(i: VIn, inst: Inst, time: f32, before: bool) -> Local {
     let k = smoothstep(0.12,0.29,abs(p.x)) * (1.0-smoothstep(0.64,0.73,abs(p.x)));
     let mask = select(1.0-smoothstep(1.36,1.48,p.y), k, arm);
     p += n * (0.006 - 0.007 * cos(wave)) * mask;
-    n -= select(vec3f(0,1,0), vec3f(sign(p.x),0,0),arm) * (0.38 * sin(wave) * mask);
+    n -= select(vec3f(0,1,0), vec3f(sign(p.x),0,0),arm) * (0.29 * sin(wave) * mask);
   }
   return skinned(i, inst, before, p, n);
 }
@@ -81,7 +91,7 @@ fn complexion(p: vec3f, skin: vec3f, hair: vec3f, seed: f32, beard: bool) -> vec
   c = mix(c, vec3f(.12,.077,.065), 0.89*spot(vec2f(e.x,lid-upper),vec2f(14,1.65)));
   c *= 1.0-0.14*age*spot(vec2f(e.x,lid+8.0*opening+3.5),vec2f(18,1.7));
   c *= 1.0-0.54*spot(q-vec2f(8.5,-42),vec2f(4.1,2.2));
-  let m = q.y + 75.0 - 0.005*q.x*q.x + 0.8*cos(q.x*0.31);
+  let m = q.y + 75.0 - (0.001+0.004*seed)*q.x*q.x + 0.8*cos(q.x*0.31);
   let lip = vec2f(q.x,m);
   c = mix(c,skin*vec3f(0.94,0.63,0.68), 0.86*spot(lip,vec2f(21,6)));
   c *= 1.0-0.53*spot(lip,vec2f(22,1.6));
@@ -91,6 +101,12 @@ fn complexion(p: vec3f, skin: vec3f, hair: vec3f, seed: f32, beard: bool) -> vec
     c = mix(c, hair, mask*0.85);
   }
   return mix(skin,c,smoothstep(.023,.057,p.z));
+}
+
+fn keep(v: V) -> bool {
+  if ((u32(v.inst.y) & 2048u) == 0u) { return true; }
+  let tag = u32(v.data.w + .5);
+  return tag > 8u && tag != 26u && tag != 29u && tag != 30u && tag != 31u && dot(v.rel,v.rel) > .036;
 }
 
 fn surface(v: V) -> Surface {
@@ -118,14 +134,14 @@ fn surface(v: V) -> Surface {
   switch tag {
     case 0u: { c = complexion(p,skin,hair,seed,(flags & 1024u)!=0u); rough=.56; grain=.024; }
     case 31u: { c=skin*.85; }
-    case 1u: { c=skin*vec3f(.99,.8,.8); }
+    case 1u: { c=skin*vec3f(.99,.84,.84)*(1.0-.27*spot(p.yz-vec2f(1.66,.0),vec2f(.016,.009))); }
     case 2u,3u,30u: {
       c=hair*(.95+.11*sin(uv.x*640.0+p.y*96.0)*thread);
       rough=.71; grain=.23;
     }
-    case 4u,5u,8u,11u,29u: {
+    case 4u,5u,8u,11u,29u,32u: {
       c=select(knit,coat*.79,tag==11u);
-      if (tag==8u) {
+      if (tag==8u || tag==32u) {
         c=mix(knit,vec3f(.14,.164,.206),.36);
         let stripe = abs(fract((p.y-p.x*.13+.29*p.z)*23.0)-.5);
         if (seed<.52) { c *= 1.0+.31*smoothstep(.12,.04,stripe)*visible(.025,footprint); }
@@ -140,7 +156,7 @@ fn surface(v: V) -> Surface {
     }
     case 9u,10u: {
       if (cut==0u) {
-        rough=.39;
+        rough=.48;
         let along = select(p.y+p.x*p.x*.65,abs(p.x)+p.z*.1,tag==10u);
         let seam = smoothstep(.82,1.0,cos((along-.839)*64.0));
         c *= 1.0 - seam*.23*visible(.041,footprint); grain=.048;
@@ -155,7 +171,7 @@ fn surface(v: V) -> Surface {
       c=mix(vec3f(.105,.104,.117),vec3f(.31,.392,.495),fract(seed*6.54));
       c*=1.0+.071*sin(1200.0*(p.x+p.y*.48))*thread; grain=.18;
     }
-    case 13u,15u: { c=select(bag*.9,vec3f(.12,.106,.103),tag==15u); rough=.46; }
+    case 13u,15u: { c=select(bag*.9,vec3f(.12,.106,.103),tag==15u); rough=select(.49,.66,tag==15u); }
     case 14u,16u,21u,23u,25u,28u: { c=vec3f(.106,.097,.095); rough=.39; }
     case 17u,18u: { c=bag; }
     case 19u,20u: { c=vec3f(.72,.655,.535); }
