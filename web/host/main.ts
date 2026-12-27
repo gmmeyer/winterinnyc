@@ -150,6 +150,7 @@ async function start() {
       for (let k = ui.covered() ? 8 : 1; k > 0 && arrived.length; k--) takeTile()
       const [w, h] = size()
       e.game_frame(game, params.has('still') ? 1 / 60 : dt, w, h)
+      ui.drawn(canvas)
     } catch (error) {
       const p = e.__blood_last_trap_ptr?.() >>> 0
       fail(`${error}${p ? ' trap: ' + str(p, 160).split('\0')[0] : ''}\n${(error as Error).stack?.split('\n').slice(0, 9).join('\n')}`)

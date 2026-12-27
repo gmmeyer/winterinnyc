@@ -5,6 +5,7 @@ import { clock, Corners, PLACES, temperature, type Spot } from './where'
 import { makeTouch } from './touch'
 import { makeQuests } from './quests'
 import { makeAlbum } from './album'
+import { makePhoto } from './photo'
 
 // Input kinds: 1 key down, 2 key up, 3 look (pixels), 4 stick (-1..1), 5 wheel, 6 button (named by code),
 // 7 pointer lock (x 0/1), 8 set (code SET.*, x, y)
@@ -152,6 +153,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
   const quests = makeQuests({ hud, send, playing, go: spot => { go(spot); lock() }, leave: k => send(8, SET.leave, k, 0) })
 
   // (J, the settings, or the real book in the parlor.)
+  const photo = makePhoto(hud)
   const album = makeAlbum({
     hud, may: () => started && !travelling,
     before: () => { close(); release(); if (document.pointerLockElement) document.exitPointerLock() },
@@ -232,6 +234,7 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
       const [key, value] = line.split('=')
       if (key === 'album') return album.tell(value)
       if (key === 'stamp') return album.stamped(value)
+      if (key === 'photo') return photo.show(value)
       // (Not now: we're inside a frame, and the engine takes no keys in one.)
       if (key === 'open') return void setTimeout(() => album.open())
       if (key !== 'state') return quests.show(key, line.slice(key.length + 1))
@@ -245,6 +248,8 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
       if (document.body.dataset.mode !== state.mode) show_mode()
       if (started && !bare) show_where()
     },
+    /** A frame has been drawn: a picture may have been asked of it. */
+    drawn: photo.develop,
     // Everything's here: offer the walk.
     ready() {
       ready = true

@@ -1,0 +1,143 @@
+/// Drawing the photograph's side of things: the family by the rink, their camera in one's hand, and its flash.
+namespace photo
+
+struct Models { camera: quests.Thing }
+
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+fn ease(a: f32, b: f32, x: f32) -> f32 { std.f32.smoothstep(a, b, x) }
+fn wave(t: f32, long: f32, from: f32, to: f32) -> f32 {
+    let k = std.f32.rem_euclid(t / long, 1.0)
+    ease(from, from + 0.05, k) * (1.0 - ease(to - 0.05, to, k))
+}
+
+/// A small old camera: black leather, bright top, a lens, a strap. Its lens looks along +z.
+fn camera_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let black: [f32; 4] = [0.07, 0.065, 0.065, 1.0]
+    let chrome: [f32; 4] = [0.74, 0.75, 0.77, 1.0]
+    let matte: [f32; 4] = [0.0, 0.8, 0.0, 0.0]
+    let bright: [f32; 4] = [3.0, 0.28, 0.85, 0.0]
+    m.box(v3(-0.066, -0.040, -0.018), v3(0.066, 0.022, 0.018), black, matte)
+    m.box(v3(-0.066, 0.022, -0.018), v3(0.066, 0.042, 0.018), chrome, bright)
+    m.box(v3(-0.022, 0.042, -0.014), v3(0.022, 0.056, 0.016), chrome, bright)
+    m.box(v3(-0.013, 0.045, 0.0155), v3(0.013, 0.053, 0.0175), [0.10, 0.16, 0.22, 1.0], bright)
+    m.tube(v3(0.0, -0.008, 0.018), v3(0.0, -0.008, 0.044), 0.029, 0.027, 16, chrome, bright)
+    m.tube(v3(0.0, -0.008, 0.043), v3(0.0, -0.008, 0.046), 0.024, 0.018, 16, black, matte)
+    places.orb(mut m, v3(0.0, -0.008, 0.041), v3(0.018, 0.018, 0.006), 10, 5, [0.12, 0.14, 0.30, 1.0], bright)
+    m.tube(v3(0.047, 0.042, 0.0), v3(0.047, 0.050, 0.0), 0.008, 0.007, 9, [0.70, 0.10, 0.09, 1.0], matte)
+    m.tube(v3(-0.045, 0.042, 0.0), v3(-0.045, 0.049, 0.0), 0.011, 0.011, 11, chrome, bright)
+    // The strap, hanging in a loop from both ends.
+    for k in 0..9u32 {
+        let at = strap(k)
+        m.tube(at, strap(k + 1), 0.004, 0.004, 5, [0.34, 0.18, 0.09, 1.0], matte)
+    }
+    m
+}
+fn strap(k: u32) -> math.Vec3 {
+    let a = k.to_f32() / 9.0 * 3.1415927
+    v3(0.068 * std.f32.cos(a), 0.02 - 0.17 * std.f32.sin(a), -0.012 - 0.02 * std.f32.sin(a))
+}
+
+/// Who they are. (They keep one family's colors: plum, mustard, a good green.)
+fn who(k: u64) -> people.Outfit {
+    match k {
+        0 => people.Outfit { coat: 0x2e4a3e, skin: 0x8f5d42, cut: 1, hat: 0, scarf: true, seed: 0.23, width: 1.05, hold: 1 }
+        1 => people.Outfit { coat: 0x6d2a4a, skin: 0xa06a4b, cut: 1, hat: 3, scarf: true, seed: 0.52, width: 0.98 }
+        2 => people.Outfit { coat: 0xb8862f, skin: 0x855539, cut: 2, hat: 2, scarf: true, seed: 0.81, width: 1.10 }
+        _ => people.Outfit { coat: 0xb23a2c, skin: 0x9a6446, cut: 0, hat: 3, scarf: false, seed: 0.12, width: 1.06 }
+    }
+}
+
+pub fn Photo.draw(mut w: Photo, s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32) needs { engine.Host } {
+    w.aspect = r.out_width.to_f32() / std.num.max(r.out_height, 1).to_f32()
+    let (mx, mz) = spot(FAMILY.0, FAMILY.1)
+    let away = std.f64.hypot(me.cam.x - mx, me.cam.z - mz).to_f32()
+    if w.ground == 0.0 || away > 60.0 || s.room is .Some(_) { return }
+    if w.models is .None { w.models = .Some(Models { camera: quests.Thing.new(mut r, r.material("places_material", engine.MaterialOptions { two_sided: true }), camera_mesh(), 0.2, 30.0) }) }
+    let .Some(a) = std.mem.take(mut w.models) else { return }
+    w.frame += 1
+    let t = w.time
+    let ready = crowd.rig.ready()
+    // How hard they're laughing.
+    let fun = if w.laugh < 0.0 { 0.0 } else { ease(0.0, 0.35, w.laugh) * (1.0 - ease(LAUGHED - 2.2, LAUGHED, w.laugh)) }
+    for k in 0..4u64 {
+        let (x, z) = stands(k)
+        let (side, _, size) = FOUR[k]
+        let at = v3(x.to_f32(), w.ground, z.to_f32())
+        let f = k.to_f32()
+        // Turned in a little, to each other; before that every one of them somewhere else.
+        let yaw = facing() - side * 0.22 + (1.0 - w.posed) * [0.35f32, -0.55, -0.35, 0.15][k]
+        let look = people.Outfit { scale: size, sings: fun > 0.25 && std.f32.sin(t * 2.3 + f * 1.9) > -0.75, ..who(k) }
+        let pose: Option<figure.Pose> = .None
+        if ready && (w.posed > 0.0 || crowd.due(at, me.cam, w.frame)) {
+            let p = people.standing(crowd.rig, t + f * 1.7)
+            let to = market.round_to(yaw, std.f32.atan2((me.cam.x - x).to_f32(), (me.cam.z - z).to_f32()))
+            let near = std.f32.abs(to) < 1.3 && away < 14.0
+            let idle = 0.35 * std.f32.sin(t * 0.37 + f * 2.1)
+            // Shaking with it, each in their own time.
+            let shake = fun * std.f32.sin(t * (23.0 + f * 2.7) + f)
+            let rock = fun * std.f32.sin(t * (2.1 + 0.3 * f) + f * 2.0)
+            let left = v3(-0.20, 1.0, 0.14)
+            let right = v3(0.20, 1.0, 0.14)
+            let move_left = false
+            let move_right = false
+            match k {
+                0 => {
+                    // Holding their phone out, all arm; then that arm round her.
+                    left = v3(0.30, 1.46, 0.56).lerp(v3(0.34, 1.30, -0.20), w.posed)
+                    move_left = true
+                    if fun > 0.0 { right = v3(-0.20, 0.98, 0.16).lerp(v3(-0.04, 1.10, 0.23), fun); move_right = true }
+                }
+                1 => {
+                    // Straightening a collar; hands to her mouth when she laughs.
+                    left = v3(0.18, 0.98, 0.20).lerp(v3(0.04, 1.44, 0.20), fun)
+                    right = v3(-0.18, 0.98, 0.20).lerp(v3(-0.16, 1.06, 0.26), w.posed)
+                    move_left = true
+                    move_right = true
+                }
+                2 => {
+                    // Her hands folded; one goes to her chest.
+                    left = v3(0.05, 1.02, 0.25)
+                    right = v3(-0.05, 1.03, 0.26).lerp(v3(0.05, 1.30, 0.20), fun)
+                    move_left = true
+                    move_right = true
+                }
+                _ => {
+                    // Pointing at the star; a wave for the picture, both arms up when it's funny.
+                    let up = wave(t, 7.0, 0.30, 0.62) * (1.0 - w.posed)
+                    let hello = w.posed * (1.0 - fun) * wave(t, 5.0, 0.15, 0.6)
+                    right = v3(-0.24, 0.92, 0.10).lerp(v3(-0.30, 1.86, 0.12), up).lerp(v3(-0.42 + 0.09 * std.f32.sin(t * 9.0), 1.70, 0.16), hello).lerp(v3(-0.36, 1.84 + 0.03 * shake, 0.10), fun)
+                    left = v3(0.24, 0.92, 0.10).lerp(v3(0.36, 1.84 - 0.03 * shake, 0.10), fun)
+                    move_right = true
+                    move_left = fun > 0.0
+                }
+            }
+            crowd.rig.twist(mut p, figure.SPINE, math.Quat.from_rotation_x(-0.05 * rock + 0.018 * shake))
+            crowd.rig.twist(mut p, figure.CHEST, math.Quat.from_rotation_x(0.028 * shake))
+            if move_left { market.hand(crowd.rig, mut p, true, left, 0.2) }
+            if move_right { market.hand(crowd.rig, mut p, false, right, 0.2) }
+            // Down a little to the boy's height or up to one's eye; back when it's funny.
+            let level = if k == 3 { -0.16f32 } else { 0.05 }
+            let there = if near { to } else { idle }
+            market.head(crowd.rig, mut p, std.f32.lerp(if k == 0 { 0.12 } else if near && w.asked { to } else { idle }, there, w.posed) + 0.10 * rock, std.f32.lerp(level, level - 0.24 + 0.10 * rock, fun) + 0.03 * shake)
+            pose = .Some(p)
+        }
+        crowd.act(r, me.cam, at, yaw, people.Outfit { hold: if k == 0 && w.posed < 0.5 { 1 } else { 0 }, ..look }, move pose)
+    }
+    // A little light from the rink's side, so that faces can be told; and the flash.
+    if night > 0.05 && away < 30.0 {
+        let (s, c) = std.f32.sin_cos(facing())
+        r.lamps.push(engine.Lamp { x: mx + (s * 2.6 + c * 1.2).to_f64(), y: (w.ground + 2.5).to_f64(), z: mz + (c * 2.6 - s * 1.2).to_f64(), reach: 6.0, color: v3(1.0, 0.76, 0.52).scale(2.6 * night) })
+    }
+    let flash = if w.open >= 0.0 { 1.0 } else if w.taken > 0 && w.since >= 0.0 { std.f32.max(1.0 - w.since / 0.12, 0.0) } else { 0.0 }
+    if flash > 0.0 {
+        let f = me.cam.forward()
+        r.lamps.push(engine.Lamp { x: me.cam.x + (f.x * 0.3).to_f64(), y: me.cam.y + 0.25, z: me.cam.z + (f.z * 0.3).to_f64(), reach: 16.0, color: v3(1.0, 0.96, 0.90).scale((8.0 + 26.0 * night) * flash) })
+    }
+    if w.ours && me.hands.right.holds() && me.hands.right.carry == .Cup {
+        let (at, turn) = me.hands.right.grip()
+        a.camera.put(at, turn, 1.0, places.WHITE)
+    }
+    a.camera.send(mut r)
+    w.models = .Some(move a)
+}

@@ -42,11 +42,11 @@
 .photos{align-items:center}
 .photos h3{align-self:flex-start}
 .print{position:relative;margin:auto 0 0;padding:9px;background:#f6f1e4;rotate:var(--lean);box-shadow:0 5px 16px rgb(0 0 0 / .45);max-width:96%}
-.print img{display:block;width:min(430px,100%);height:auto}
+.print img{display:block;width:auto;max-width:100%;height:min(600px,100vh - 330px);aspect-ratio:2/3;object-fit:cover}
 .corners{position:absolute;inset:-5px;pointer-events:none;background:linear-gradient(135deg,#161c24 17px,transparent 18px) 0 0/26px 26px no-repeat,linear-gradient(225deg,#161c24 17px,transparent 18px) 100% 0/26px 26px no-repeat,
   linear-gradient(45deg,#161c24 17px,transparent 18px) 0 100%/26px 26px no-repeat,linear-gradient(315deg,#161c24 17px,transparent 18px) 100% 100%/26px 26px no-repeat}
 .photos figcaption{margin:14px 0 auto;font-size:13px;color:#a9b5bf;display:grid;justify-items:center}
-.photos.small .print img{width:min(270px,100%)}
+.photos.small .print img{height:min(250px,50vh - 200px)}
 .photos.small{justify-content:center}
 .blank{margin:auto 0;max-width:270px;text-align:center;font-size:14px;color:#a9b5bf;text-wrap:balance}
 /* Held up to the light. */
