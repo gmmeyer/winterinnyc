@@ -60,13 +60,13 @@ fn surface(v: V) -> Surface {
     }
     case 7u: {
       let t = world.xz;
-      let patch = noise(t * 0.34);
+      let wear = noise(t * 0.34);
       let warp_xy = vec2f(noise(t * 1.49), noise(t * 1.87 + 41.0));
       let a = (t.x + t.y * 0.54) * 4.9 + sin(t.y * 0.73 + t.x * 0.29) * 1.7 + warp_xy.x * 0.55;
       let b = (t.y - t.x * 0.68) * 5.4 + sin(t.x * 0.55 - t.y * 0.16) * 2.6 + warp_xy.y * 0.57;
       let cuts = max(1.0 - smoothstep(0.018, 0.10, abs(fract(a) - 0.5)),
                      1.0 - smoothstep(0.025, 0.14, abs(fract(b) - 0.5)));
-      let marks = cuts * visible(0.065, fp) * smoothstep(0.34, 0.81, noise(t * 0.83)) * (0.6 + 0.4 * patch);
+      let marks = cuts * visible(0.065, fp) * smoothstep(0.34, 0.81, noise(t * 0.83)) * (0.6 + 0.4 * wear);
       let clouds = noise(t * 0.21) * 0.67 + noise(t * 1.8 + 2.0) * 0.33;
       let dust = smoothstep(0.58, 0.91, clouds + 0.15 * F.weather.x) * v.data.w;
       c = mix(c * mix(0.57, 1.12, clouds), snow_color(world), sat(marks * 0.42 + dust * 0.81));
