@@ -149,10 +149,15 @@ for (const [name, width, height] of [['landscape', 844, 390], ['portrait', 390, 
   // Run is a switch.
   await page.tap('#b-run')
   check(await page.$eval('#b-run', b => b.getAttribute('aria-pressed')) === 'true', `${name}: run switches on`)
-  const from = await state(page)
-  await touch('touchStart', [[...left, 1]]); await touch('touchMove', [[left[0], left[1] - 60, 1]]); await sleep(1500); await touch('touchEnd', [])
-  await sleep(300)
-  const ran = moved(await state(page), from)
+  const dash = async () => {
+    const from = await state(page)
+    await touch('touchStart', [[...left, 1]]); await touch('touchMove', [[left[0], left[1] - 60, 1]]); await sleep(1500); await touch('touchEnd', [])
+    await sleep(300)
+    return moved(await state(page), from)
+  }
+  // (A passer-by in the way stops one, as they should: then once more, when they've gone.)
+  let ran = await dash()
+  if (ran <= 4) { console.log(`     ${name}: held up after ${ran.toFixed(1)} m, once more`); await sleep(4000); ran = await dash() }
   // (what's within 2.5 m ahead or beside, when something was in the way)
   const around = await page.evaluate(() => {
     const { engine: e, game } = winter, p = e.blood_alloc(4096, 16) >>> 0
