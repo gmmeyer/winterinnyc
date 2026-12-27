@@ -53,3 +53,9 @@ test "a light changes when it says" {
     assert light(0.0, 1.0 + wait + 0.1) == .Yellow
     assert light(0.0, 50.0) == .Red
 }
+test "the walking person opens the crossing for 10.8 seconds" {
+    assert walk(0.0, 29.9) != .Go
+    assert walk(0.0, 30.1) == .Go
+    assert walk(0.0, 40.9) != .Go
+    assert walk(0.5, 60.1) == .Go
+}

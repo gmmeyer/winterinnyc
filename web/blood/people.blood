@@ -375,12 +375,6 @@ pub fn People.gone(mut p: People, id: u32) {
     }
 }
 
-/// Shared signal clock, seconds since game start. Keep the walk window
-/// in one place to match street furniture (TrafficSignals.walk).
-fn walk_light(phase: f32, time: f32) -> bool {
-    std.f32.rem_euclid(time / 60.0 + phase - 0.5, 1.0) < 0.18
-}
-
 @derive(Copy)
 struct Citizen {
     pos: Point, yaw: f32, look: Outfit, key: u32, block: u64, line: u64
@@ -658,7 +652,7 @@ fn Citizen.skate(mut a: Citizen, dt: f32) {
 /// Advance by actual distance, preserving stride phase at bends and stops.
 fn Citizen.travel(mut a: Citizen, lanes: Vec<Segment>, dt: f32, time: f32) {
     let l = lanes[a.line]
-    if a.wait && walk_light(l.signal, time) { a.wait = false }
+    if a.wait && signals.walk(l.signal, time.to_f64()) == .Go { a.wait = false }
     if a.wait { a.speed = 0.0 }
     let step = a.speed * dt
     let from = a.along
@@ -848,13 +842,6 @@ pub fn People.update(mut p: People, mut r: engine.Renderer, world: engine.World,
     r.set_all(set, p.out)
     p.out.clear()
     p.skins.send()
-}
-
-test "the walking person opens the crossing for 10.8 seconds" {
-    assert !walk_light(0.0, 29.9)
-    assert walk_light(0.0, 30.1)
-    assert !walk_light(0.0, 40.9)
-    assert walk_light(0.5, 60.1)
 }
 
 test "two curbs and a signal generate a link with a red-light stop" {
