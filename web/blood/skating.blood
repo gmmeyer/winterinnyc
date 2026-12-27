@@ -1,0 +1,537 @@
+/// Ice skating at the three rinks. By each gate a stand rents skates: carry them up the ramp, lace up, and skate for as long as
+/// you like; step off by the gate and hand them back. On the ice by the boards is Posy, who's seven and has never been all the
+/// way round. She'd like to, with a hand to hold. Her grandfather watches from the other side.
+///
+/// skating_ice.blood is how one skates, skating_pose.blood how it looks, skating_stage.blood what's drawn and heard. Places at a
+/// rink are told from its gate: `along` the boards and `out` from them (`Site.spot`).
+namespace skating
+
+// Where the skates are.
+const NONE: u32 = 0
+/// The keeper is getting them.
+const FETCHING: u32 = 1
+const IN_HAND: u32 = 2
+const LACING: u32 = 3
+const ON_ICE: u32 = 4
+/// Off the ice and out of them.
+const STEPPING_OFF: u32 = 5
+
+// What Posy is doing.
+const WAITING: u32 = 0
+/// She has said what she'd like.
+const HOPING: u32 = 1
+const BY_THE_HAND: u32 = 2
+/// To her place by the boards, on her own.
+const BACK: u32 = 3
+
+// Round the gate: where the stand is, the keeper behind it, Posy, her grandfather (along, out).
+const STAND_AT: f32 = 2.86
+const STAND_OUT: f32 = 1.52
+const POSY_AT: f32 = -3.2
+const POSY_IN: f32 = 0.62
+/// How long it takes: the keeper to hand them over, to lace up and get on, to get off.
+const HANDED: f32 = 2.3
+const LACED: f32 = 2.3
+const ENTERED: f32 = 3.7
+const STEPPED: f32 = 1.8
+const ENTER_SPEED: f32 = 1.3
+/// With Posy by the hand (m/s).
+const WITH_POSY: f32 = 2.7
+
+/// A rink, once its ground is here.
+struct Site {
+    x: f64, z: f64, ring: Ring
+    /// The gap in the boards (from the middle), and the ways along them and out.
+    gate_x: f32, gate_z: f32, along_x: f32, along_z: f32, out_x: f32, out_z: f32
+    ice: f32, ramp: f32, stand: f32, by: f32
+}
+/// A spot by the gate, from the rink's middle.
+fn Site.spot(s: Site, along: f32, out: f32) -> (f32, f32) { (s.gate_x + s.along_x * along + s.out_x * out, s.gate_z + s.along_z * along + s.out_z * out) }
+fn Site.world(s: Site, along: f32, out: f32) -> (f64, f64) {
+    let (x, z) = s.spot(along, out)
+    (s.x + x.to_f64(), s.z + z.to_f64())
+}
+/// Going out over the ramp.
+fn Site.ramp_y(s: Site, out: f32) -> f32 { std.f32.lerp(s.ice, s.ramp, std.f32.clamp(out / 4.2, 0.0, 1.0)) }
+fn rink(k: u64) -> places.Rink { match k { 0 => .Rockefeller, 1 => .Bryant, _ => .Wollman } }
+fn survey(world: engine.World, k: u64) -> Option<Site> {
+    let plan = rink(k).plan()
+    let ice = plan.ice_y(world)?
+    let a = plan.outline[plan.gate]
+    let b = plan.outline[(plan.gate + 1) % plan.outline.len()]
+    let (s, c) = std.f32.sin_cos(plan.yaw)
+    let ax = c * a[0] + s * a[1]
+    let az = c * a[1] - s * a[0]
+    let bx = c * b[0] + s * b[1]
+    let bz = c * b[1] - s * b[0]
+    let long = std.f32.hypot(bx - ax, bz - az)
+    let along_x = (bx - ax) / long
+    let along_z = (bz - az) / long
+    let gate_x = (ax + bx) * 0.5
+    let gate_z = (az + bz) * 0.5
+    let (out_x, out_z) = (along_z, -along_x)
+    if out_x * gate_x + out_z * gate_z < 0.0 {
+        out_x = -along_z
+        out_z = along_x
+    }
+    // (Along is to the left of someone coming in, so the stand is on their left.)
+    let site = Site { x: plan.x, z: plan.z, ring: Ring.of(plan), gate_x, gate_z, along_x: -out_z, along_z: out_x, out_x, out_z, ice, ramp: ice, stand: ice, by: ice }
+    site.ramp = ground(world, site, 0.0, 4.2)?
+    site.stand = ground(world, site, STAND_AT, STAND_OUT + 0.4)?
+    site.by = ground(world, site, POSY_AT, 0.5)?
+    .Some(site)
+}
+fn ground(world: engine.World, s: Site, along: f32, out: f32) -> Option<f32> {
+    let (x, z) = s.world(along, out)
+    let f = world.terrain_under(x, s.ice + 2.8, z, 75.0)?
+    .Some(f.y)
+}
+
+/// Posy, from the rink's middle; yaw as Player.yaw.
+@derive(Copy)
+struct Posy {
+    doing: u32 = 0
+    x: f32 = 0.0, z: f32 = 0.0, yaw: f32 = 0.0, vx: f32 = 0.0, vz: f32 = 0.0
+    speed: f32 = 0.0, beat: f32 = 0.0, push: f32 = 0.0, wobble: f32 = 0.0
+    /// How firmly the hands hold, and at what angle from one's way she skates (to the left).
+    grip: f32 = 0.0, aside: f32 = 0.7
+    /// Seconds of arms in the air left.
+    cheer: f32 = 0.0
+    /// All the way round, just now: he claps once she's there.
+    proud: bool = false
+}
+/// The lap: how far round (radians), where one was, and how much of it she has talked about.
+@derive(Copy)
+struct Lap { round: f32 = 0.0, was: f32 = 0.0, said: u32 = 0 }
+
+pub struct Skating {
+    gear: u32
+    /// Into fetching, lacing or stepping off (s).
+    t: f32
+    skater: Skater
+    before: Skater
+    shown: Skater
+    rest: f32
+    /// Whether they have been used, to say goodbye accordingly.
+    used: bool
+    /// On this pair: time to hand them back.
+    skated: bool
+    laps: u32
+    met: bool
+    told: bool
+    posy: Posy
+    lap: Lap
+    claps: f32
+    wave: f32
+    /// Which rink one is at, and all three once known.
+    at: u64
+    sites: Vec<Option<Site>>
+    look_in: f32
+    others: Vec<Body>
+    /// The stance for the next frame (the figure is only at hand while drawing).
+    pose: Option<figure.Pose>
+    /// Where lacing up began, and where the body was led last.
+    start: (f32, f32)
+    from_x: f64
+    from_z: f64
+    gate_open: f32
+    gear_out: Option<Props>
+    sounds: Sounds
+    cuts: Option<Cuts>
+    time: f32
+    last_dt: f32
+}
+pub fn Skating.new() -> Skating {
+    Skating { gear: NONE, t: 0.0, skater: Skater {}, before: Skater {}, shown: Skater {}, rest: 0.0, used: false, skated: false, laps: 0, met: false, told: false, posy: Posy {}, lap: Lap {}, claps: 0.0, wave: 0.0
+        at: 9, sites: [.None, .None, .None], look_in: 0.0, others: [], pose: .None, start: (0.0, 0.0), from_x: 0.0, from_z: 0.0, gate_open: 1.0, gear_out: .None, sounds: Sounds {}, cuts: .None, time: 0.0, last_dt: 0.0 }
+}
+pub fn Skating.card() -> quests.Card {
+    quests.Card { id: "skating", name: "On the ice", place: "Rockefeller Center", about: "Rent skates here, in Bryant Park or at Wollman Rink, and skate as long as you like", x: 608.2, z: -62.4, yaw: 61.0 }
+}
+pub fn Skating.progress(q: Skating) -> str {
+    if q.laps == 0 { return if q.gear == ON_ICE { "Skates on" } else if q.used { "You have skated" } else { "" } }
+    if q.laps == 1 { "Posy has been all the way round" } else { "Posy has been all the way round ${q.laps} times" }
+}
+fn Skating.keep(q: Skating, mut s: quests.Stage) needs { engine.Host } {
+    s.keep("skating", [1, q.laps, q.skater.went.to_u32(), if q.met { 1 } else { 0 }, if q.used { 1 } else { 0 }, if s.active == quests.SKATING { 1 } else { 0 }])
+}
+pub fn Skating.load(mut q: Skating, mut s: quests.Stage, kept: [u32]) {
+    if kept.len() < 6 || kept[0] != 1 { return }
+    q.laps = std.num.min(kept[1], 9999u32)
+    q.skater.went = std.num.min(kept[2], 100000u32).to_f32()
+    q.met = kept[3] == 1
+    q.used = kept[4] == 1
+    q.told = q.used
+    // Whoever left in the middle finds the skates back at the stand, and the feet remember.
+    let _ = s
+}
+pub fn Skating.leave(mut q: Skating, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    q.put_away(mut me)
+    q.keep(mut s)
+}
+/// Out of the skates, wherever one is; Posy goes back on her own.
+fn Skating.put_away(mut q: Skating, mut me: player.Player) needs { engine.Host } {
+    if q.gear == ON_ICE || q.gear == LACING || q.gear == STEPPING_OFF { me.let_go() }
+    if q.gear == IN_HAND { me.hands.right.carry = .None }
+    q.gear = NONE
+    q.pose = .None
+    q.skater = Skater { went: q.skater.went }
+    if q.posy.doing != WAITING { q.posy.doing = BACK }
+    q.sounds.hush()
+}
+
+// ---- The rules ----
+
+pub fn Skating.update(mut q: Skating, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    q.time = s.time.to_f32()
+    q.last_dt = s.dt
+    let on = s.active == quests.SKATING
+    // The nearest rink.
+    let near: u64 = 9
+    let far: f32 = 170.0
+    for k in 0..3u64 {
+        let plan_at = match k { 0 => (597.94f64, -71.36f64), 1 => (165.0f64, 471.5f64), _ => (930.93f64, -1086.02f64) }
+        let d = quests.away(me, plan_at.0, plan_at.1)
+        if d < far {
+            near = k
+            far = d
+        }
+    }
+    if near != q.at {
+        // Taken somewhere else in the middle of it.
+        if on {
+            s.end()
+            q.put_away(mut me)
+            q.keep(mut s)
+        }
+        q.at = near
+        q.posy = Posy {}
+        q.sounds.hush()
+    }
+    if near == 9 { return }
+    q.look_in -= s.dt
+    if q.sites[near] is .None {
+        if q.look_in > 0.0 { return }
+        q.look_in = 0.4
+        q.sites[near] = survey(world, near)
+        if q.sites[near] is .None { return }
+    }
+    let .Some(site) = std.mem.take(mut q.sites[near]) else { return }
+    q.at_rink(mut s, mut me, site, on)
+    q.sites[near] = .Some(move site)
+}
+
+fn Skating.at_rink(mut q: Skating, mut s: quests.Stage, mut me: player.Player, site: Site, on: bool) needs { engine.Host } {
+    q.sounds.wake(s, quests.away(me, site.x, site.z))
+    if q.posy.x == 0.0 && q.posy.z == 0.0 {
+        let (x, z) = site.spot(POSY_AT, -POSY_IN)
+        q.posy = Posy { x, z, yaw: std.f32.atan2(site.out_x, site.out_z) + 2.6 }
+    }
+    let was = q.t
+    q.t += s.dt
+    // Taken away while skating (the page's Go to).
+    if on && q.gear >= LACING && std.f64.abs(me.x - q.from_x) + std.f64.abs(me.z - q.from_z) > 4.0 {
+        s.end()
+        q.put_away(mut me)
+        q.keep(mut s)
+        return
+    }
+    match q.gear {
+        NONE => { q.at_stand(mut s, me, site, on) }
+        FETCHING => {
+            if crossed(was, q.t, 1.0) { let _ = s.play(q.sounds.thud, 0.25, me.x, me.z) }
+            if q.t > HANDED - 0.3 { me.hands.right.carry = .Bag }
+            if q.t > HANDED { q.gear = IN_HAND }
+        }
+        IN_HAND => { q.carrying(mut s, mut me, site) }
+        LACING => { q.lacing(mut s, mut me, site, was) }
+        ON_ICE => { q.skating(mut s, mut me, site) }
+        _ => { q.stepping_off(mut s, mut me, site) }
+    }
+    q.from_x = if me.led.on { me.led.by.x } else { me.x }
+    q.from_z = if me.led.on { me.led.by.z } else { me.z }
+    q.posy_goes(mut s, me, site, on)
+    q.gate_open = toward(q.gate_open, if q.gear == ON_ICE && q.t > 1.2 { 0.0 } else { 1.0 }, s.dt * 1.3)
+    if on && s.active == quests.SKATING { q.goal(mut s) }
+}
+fn crossed(was: f32, now: f32, at: f32) -> bool { was < at && now >= at }
+fn Skating.goal(q: Skating, mut s: quests.Stage) {
+    s.goal(match q.gear {
+        FETCHING | IN_HAND => if q.skated { "Hand the skates back at the stand, or lace up again at the gate" } else { "Up the ramp to the gate, and lace up" }
+        _ => if q.posy.doing == BY_THE_HAND { "Once round the rink with Posy, hand in hand" }
+            else if q.laps == 0 && q.posy.doing != BACK { "Skate as long as you like. The girl by the boards could use a hand" }
+            else { "Skate as long as you like, and step off by the gate" }
+    })
+}
+
+/// Looking at the stand, from in front of it.
+fn at_counter(me: player.Player, site: Site) -> bool {
+    let (x, z) = site.world(STAND_AT, STAND_OUT)
+    quests.at(me, x, z, 3.1)
+}
+fn Skating.at_stand(mut q: Skating, mut s: quests.Stage, me: player.Player, site: Site, on: bool) needs { engine.Host } {
+    if !at_counter(me, site) || !s.prompt(if q.used { "Rent skates again" } else { "Rent a pair of skates" }) { return }
+    s.hush()
+    if !on { s.begin(quests.SKATING) }
+    if q.used { s.say("The skate man", "Back again! I kept your size warm.") }
+    else {
+        s.say("The skate man", "Don't tell me your size, I can see it from here. Thirty years of feet.")
+        s.say("The skate man", "Bend your knees, go round to the right with the rest, and if you fall, fall laughing.")
+    }
+    q.gear = FETCHING
+    q.skated = false
+    q.t = 0.0
+}
+fn Skating.carrying(mut q: Skating, mut s: quests.Stage, mut me: player.Player, site: Site) needs { engine.Host } {
+    me.hands.right.carry = .Bag
+    me.hands.right.lift = 0.0
+    let (x, z) = site.world(0.0, 0.2)
+    if quests.at(me, x, z, 2.6) {
+        if s.prompt("Lace up and step on the ice") {
+            q.gear = LACING
+            q.t = 0.0
+            q.start = ((me.x - site.x).to_f32(), (me.z - site.z).to_f32())
+            me.hands.right.carry = .None
+            let _ = s.play_here(q.sounds.lace, 0.5, 1.0)
+        }
+        return
+    }
+    if at_counter(me, site) && s.prompt("Hand the skates back") {
+        me.hands.right.carry = .None
+        s.hush()
+        s.say("The skate man", if q.used { "All ten toes? Good. The ice will be here till March, and so will I." } else { "Another time, then. It's only cold the first minute." })
+        q.gear = NONE
+        s.end()
+        q.keep(mut s)
+    }
+}
+/// Down on a knee at the top of the ramp, then through the gate.
+fn Skating.lacing(mut q: Skating, mut s: quests.Stage, mut me: player.Player, site: Site, was: f32) needs { engine.Host } {
+    let yaw = std.f32.atan2(site.out_x, site.out_z)
+    let (sx, sz) = site.spot(0.0, 1.0)
+    let step = std.f32.smoothstep(0.0, 0.6, q.t)
+    let on = std.f32.clamp((q.t - LACED) / (ENTERED - LACED), 0.0, 1.0)
+    // (Ends as fast as the skating begins.)
+    let out = 1.0 - 2.5 * on * on * (3.0 - 2.0 * on) - ENTER_SPEED * (ENTERED - LACED) * on * on * (on - 1.0)
+    let (gx, gz) = site.spot(0.0, out)
+    let x = if on > 0.0 { gx } else { std.f32.lerp(q.start.0, sx, step) }
+    let z = if on > 0.0 { gz } else { std.f32.lerp(q.start.1, sz, step) }
+    let low = std.f32.smoothstep(0.35, 0.9, q.t) * (1.0 - std.f32.smoothstep(LACED - 0.5, LACED, q.t))
+    me.lead(player.Lead { x: site.x + x.to_f64(), z: site.z + z.to_f64(), y: (site.ramp_y(out) + BLADE * std.f32.smoothstep(LACED - 0.5, LACED, q.t)).to_f64(), yaw: me.body_yaw + turn_to(me.body_yaw, yaw) * (1.0 - std.f32.exp(-s.dt * 7.0))
+        eye: -0.62 * low, surface: player.ICE, skates: q.t > LACED - 0.7 }, q.pose.clone())
+    if !s.moving { me.yaw += turn_to(me.yaw, yaw) * (1.0 - std.f32.exp(-s.dt * 2.5)) }
+    if crossed(was, q.t, LACED) { let _ = s.play_here(q.sounds.push[0], 0.35, 1.0) }
+    if q.t < ENTERED { return }
+    q.skater = Skater { x, z, yaw, speed: ENTER_SPEED, went: q.skater.went, wobble: 0.35 }
+    q.before = q.skater
+    q.shown = q.skater
+    q.rest = 0.0
+    q.gear = ON_ICE
+    q.t = 0.0
+    q.used = true
+    q.skated = true
+    q.keep(mut s)
+    if !q.told {
+        q.told = true
+        s.say("", "Go ahead to push off, left and right to lean into a turn, back to stop.")
+    }
+}
+
+fn Skating.skating(mut q: Skating, mut s: quests.Stage, mut me: player.Player, site: Site) needs { engine.Host } {
+    let hand = q.posy.doing == BY_THE_HAND
+    let k = q.skater
+    k.came_round = 0.0
+    let want = Want { ahead: s.ahead, left: -s.aside, hard: s.hurry, look: turn_to(k.yaw, me.yaw), most: if hand { WITH_POSY } else { 100.0 }, shuffle: !me.third }
+    q.rest = std.f32.min(q.rest + s.dt * RATE, 14.0)
+    let round = k.yaw
+    while q.rest >= 0.999 {
+        q.rest = std.f32.max(q.rest - 1.0, 0.0)
+        q.before = k
+        want.look -= turn_to(round, k.yaw)
+        round = k.yaw
+        k.step(site.ring, q.others.view_of(), want)
+    }
+    // The view comes round with the turns one makes; let be, it finds the way ahead again.
+    me.yaw += k.came_round
+    if me.idle_look > 1.3 && std.f32.abs(k.speed) > 0.8 && k.speed > 0.0 && k.down < 0.0 { me.yaw += turn_to(me.yaw, k.yaw) * (1.0 - std.f32.exp(-s.dt * 1.5)) }
+    let shown = q.before.between(k, std.f32.min(q.rest, 1.0))
+    q.shown = shown
+    q.heard(mut s, mut k)
+    if k.fell {
+        k.fell = false
+        if hand { s.say("Posy", "You went whoosh! I know this one. Knees first, then the rest of you.") }
+        else if q.t > 5.0 { s.say("", if part(q.time * 0.37) < 0.5 { "The ice is every bit as hard as it looks." } else { "Nobody saw. Well, almost nobody." }) }
+    }
+    q.skater = k
+    let (vx, vz) = shown.velocity()
+    let bend = 0.035 * shown.push + 0.05 * shown.brake + 0.12 * std.f32.abs(shown.lean())
+    let sway = std.f32.sin(shown.beat * 6.2831853) * shown.push * (1.0 - shown.back)
+    me.lead(player.Lead { x: site.x + shown.x.to_f64(), y: (site.ice + BLADE).to_f64(), z: site.z + shown.z.to_f64(), yaw: shown.yaw + shown.skid, vx, vz
+        eye: sunk(shown.down) - bend, surface: player.ICE, far: 1.1, skates: true, look: if me.third { 10.0 } else { 1.9 }
+        roll: shown.lean() * 0.42 + sway * 0.012 + shown.wobble * 0.030 * std.f32.sin(shown.time * 6.1) + 0.16 * sunk(shown.down) }, q.pose.clone())
+    // Off again, by the gate.
+    let (gx, gz) = site.spot(0.0, -0.6)
+    if !hand && q.t > 4.0 && std.f32.abs(k.speed) < 1.4 && k.down < 0.0 && std.f32.hypot(k.x - gx, k.z - gz) < 2.0 && s.prompt("Step off the ice") {
+        q.gear = STEPPING_OFF
+        q.t = 0.0
+        q.sounds.hush()
+    }
+}
+fn Skating.stepping_off(mut q: Skating, mut s: quests.Stage, mut me: player.Player, site: Site) needs { engine.Host } {
+    let (tx, tz) = site.spot(0.0, 1.7)
+    let (gx, gz) = site.spot(0.0, 0.0)
+    let u = std.f32.clamp(q.t / STEPPED, 0.0, 1.0)
+    // To the gap, then out.
+    let a = std.f32.smoothstep(0.0, 0.55, u)
+    let b = std.f32.smoothstep(0.42, 1.0, u)
+    let x = std.f32.lerp(std.f32.lerp(q.shown.x, gx, a), tx, b)
+    let z = std.f32.lerp(std.f32.lerp(q.shown.z, gz, a), tz, b)
+    let yaw = std.f32.atan2(-site.out_x, -site.out_z)
+    me.lead(player.Lead { x: site.x + x.to_f64(), z: site.z + z.to_f64(), y: (site.ramp_y(b * 1.7) + BLADE * (1.0 - b)).to_f64(), yaw: me.body_yaw + turn_to(me.body_yaw, yaw) * (1.0 - std.f32.exp(-s.dt * 5.0)), surface: player.ICE, skates: u < 0.62 }, q.pose.clone())
+    if !s.moving || q.t < 0.9 { me.yaw += turn_to(me.yaw, yaw) * (1.0 - std.f32.exp(-s.dt * 4.0)) }
+    if u < 1.0 { return }
+    me.let_go()
+    q.pose = .None
+    q.gear = IN_HAND
+    q.t = 0.0
+    q.keep(mut s)
+}
+
+// ---- Posy ----
+
+fn Skating.posy_goes(mut q: Skating, mut s: quests.Stage, me: player.Player, site: Site, on: bool) needs { engine.Host } {
+    let p = q.posy
+    let k = q.shown
+    let dt = s.dt
+    let ice = on && q.gear == ON_ICE
+    p.cheer = std.f32.max(p.cheer - dt, 0.0)
+    q.claps = std.f32.max(q.claps - dt, 0.0)
+    let was = (p.x, p.z)
+    let home = site.spot(POSY_AT, -POSY_IN)
+    let d = std.f32.hypot(k.x - p.x, k.z - p.z)
+    match p.doing {
+        BY_THE_HAND => {
+            if !ice { p.doing = BACK } else {
+                p.grip = std.f32.min(p.grip + dt / 1.3, 1.0)
+                // To one's left and a little ahead, where one can see her; behind when there's no room.
+                let best: f32 = 2.7
+                for a in [0.70f32, 1.15, 1.7, 2.3] {
+                    let (x, z) = beside(k, a)
+                    if site.ring.inside(x, z).0 > 0.36 {
+                        best = a
+                        break
+                    }
+                }
+                p.aside = toward(p.aside, best, dt * 1.8)
+                let (x, z) = beside(k, p.aside)
+                let (tx, tz) = (x, z)
+                site.ring.keep(mut tx, mut tz, 0.34)
+                let (vx, vz) = k.velocity()
+                let pull = 1.0 - std.f32.exp(-dt * (1.2 + 7.5 * p.grip))
+                p.x += vx * dt * p.grip + (tx - p.x) * pull
+                p.z += vz * dt * p.grip + (tz - p.z) * pull
+                q.round_we_go(mut s, mut p, k)
+            }
+        }
+        BACK => {
+            p.grip = 0.0
+            let dx = home.0 - p.x
+            let dz = home.1 - p.z
+            let left = std.f32.hypot(dx, dz)
+            if left < 0.06 {
+                p.doing = WAITING
+                if p.proud {
+                    p.cheer = 3.6
+                    q.claps = 5.0
+                    p.proud = false
+                    s.say("Posy", "Grandpa! Did you see? I went all the way round!")
+                    s.say("Grandpa", "Every inch of it, Pose. And thank you, friend. We'll be hearing about this till Easter.")
+                    let _ = s.play(q.sounds.clap, 0.5, site.x + home.0.to_f64(), site.z + home.1.to_f64())
+                }
+            } else {
+                let by = std.f32.min(std.f32.min(1.5, 0.25 + left * 0.9) * dt, left)
+                p.x += dx / left * by
+                p.z += dz / left * by
+            }
+        }
+        _ => {
+            p.x = home.0
+            p.z = home.1
+            // She'll say what it's about, to whoever stops by her on skates.
+            if ice && k.down < 0.0 && d < 2.6 && std.f32.abs(k.speed) < 1.6 {
+                if p.doing == WAITING && s.quiet() {
+                    if s.prompt(if q.met { "Talk to Posy" } else { "Talk to the girl by the boards" }) {
+                        if q.laps > 0 { s.say("Posy", "Again? Again! My legs remember all of it.") }
+                        else if q.met { s.say("Posy", "I've been practicing standing. I'm very good at standing.") }
+                        else {
+                            s.say("Posy", "I'm not scared. I'm holding the boards so they don't fall over.")
+                            s.say("Posy", "I'm Posy. Everybody goes all the way round. I've only ever been to here.")
+                        }
+                        p.doing = HOPING
+                        q.met = true
+                    }
+                } else if p.doing == HOPING && s.prompt("Take her hand") {
+                    s.hush()
+                    s.say("Posy", "Slowly. And you don't let go. Not unless I say.")
+                    p.doing = BY_THE_HAND
+                    p.grip = 0.0
+                    p.aside = 0.70
+                    q.lap = Lap { was: std.f32.atan2(k.z, k.x) }
+                }
+            } else if p.doing == HOPING && d > 9.0 { p.doing = WAITING }
+        }
+    }
+    // Her own small steps, and which way she faces.
+    let safe = std.f32.max(dt, 0.001)
+    let vx = (p.x - was.0) / safe
+    let vz = (p.z - was.1) / safe
+    let v = std.f32.hypot(vx, vz)
+    p.vx = vx
+    p.vz = vz
+    p.speed += (std.f32.min(v, 4.0) - p.speed) * (1.0 - std.f32.exp(-dt * 6.0))
+    let moving = p.speed > 0.25
+    p.push = toward(p.push, if moving { 1.0 } else { 0.0 }, dt * 2.5)
+    if moving { p.beat = part(p.beat + dt * 0.95) }
+    p.wobble += ((if p.doing == BY_THE_HAND { 0.26f32 } else if moving { 0.42 } else { 0.0 }) - p.wobble) * (1.0 - std.f32.exp(-dt * 2.0))
+    let along = std.f32.atan2(site.out_x, site.out_z) + 3.1415927
+    let to = if p.doing == BY_THE_HAND { k.yaw } else if moving { std.f32.atan2(-vx, -vz) }
+        else if q.claps > 0.0 { along } else { std.f32.atan2(-(k.x - p.x), -(k.z - p.z)) }
+    if p.doing != BY_THE_HAND && !moving && !(ice && d < 7.0) && q.claps <= 0.0 { to = along - 0.5 }
+    p.yaw += turn_to(p.yaw, to) * (1.0 - std.f32.exp(-dt * 4.0))
+    q.posy = p
+    let _ = me
+}
+/// A spot an arm's length from the skater, at an angle to the left of where they go.
+fn beside(k: Skater, a: f32) -> (f32, f32) {
+    let (s, c) = std.f32.sin_cos(k.yaw + a)
+    (k.x - s * 0.88, k.z - c * 0.88)
+}
+fn Skating.round_we_go(mut q: Skating, mut s: quests.Stage, mut p: Posy, k: Skater) needs { engine.Host } {
+    let a = std.f32.atan2(k.z, k.x)
+    q.lap.round += turn_to(q.lap.was, a)
+    q.lap.was = a
+    let far = std.f32.abs(q.lap.round) / 6.2831853
+    let next: f32 = match q.lap.said { 0 => 0.16, 1 => 0.42, 2 => 0.70, _ => 9.0 }
+    if far > next && s.quiet() {
+        s.say("Posy", match q.lap.said {
+            0 => "My legs are doing it! They're doing it all by themselves!"
+            1 => "This is the farthest I've been from Grandpa. He looks like a button."
+            _ => "I can see the gate! Don't tell my legs, they'll get excited."
+        })
+        q.lap.said += 1
+    }
+    if far < 0.985 { return }
+    q.laps += 1
+    p.doing = BACK
+    p.proud = true
+    s.say("Posy", "All the way! Let go now. Let go, I'm doing the last bit!")
+    q.keep(mut s)
+}
+
+/// The stand's counter and shelves stand in the way.
+pub fn Skating.near(q: Skating, mut things: Vec<player.Obstacle>) {
+    if q.at == 9 || q.gear >= LACING { return }
+    let .Some(site) = q.sites[q.at] else { return }
+    let (x, z) = site.world(STAND_AT, STAND_OUT + 0.05)
+    things.push(player.Obstacle { x, z, half_x: 0.95, half_z: 0.76, yaw: std.f32.atan2(site.out_x, site.out_z), low: site.stand - 0.5, high: site.stand + 2.6 })
+}

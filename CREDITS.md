@@ -137,6 +137,9 @@ The web game plays AAC copies of these (`web/public/audio`, made by
 `tools/winter/web_sounds.py`). Its quests' sounds (`market_*.m4a`) are made
 with numpy by `tools/winter/quest_sounds.py`; the music box plays "Silent
 Night" (Franz Xaver Gruber, 1818, public domain) in our own arrangement.
+The skating's (`skate_*.m4a`) are made by `tools/winter/skating_sounds.py`; the
+rink's loudspeaker plays "The Blue Danube" (Johann Strauss II, 1866, public
+domain), synthesized in our own arrangement.
 The crowd, bells and switch of the tree lighting (`lighting_*.m4a`, except the
 carol) are made with numpy by `tools/winter/lighting_sounds.py`.
 

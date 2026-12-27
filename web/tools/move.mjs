@@ -6,8 +6,9 @@
 import puppeteer from 'puppeteer-core'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
+import { readFileSync } from 'node:fs'
 
-const NAMES = ['x', 'y', 'z', 'yaw', 'pitch', 'speed', 'grounded', 'bike', 'surface', 'foot', 'lean', 'skid', 'grade', 'cx', 'cy', 'cz', 'energy', 'bank', 'jolt', 'landed', 'bx', 'by', 'bz']
+const NAMES = ['x', 'y', 'z', 'yaw', 'pitch', 'speed', 'grounded', 'bike', 'surface', 'foot', 'lean', 'skid', 'grade', 'cx', 'cy', 'cz', 'energy', 'bank', 'jolt', 'landed', 'bx', 'by', 'bz', 'bell', 'byaw']
 /// Runs in the page: `run(options)` plays frames and returns what happened.
 function inPage(names) {
   const real = window.requestAnimationFrame.bind(window)
@@ -66,7 +67,12 @@ function inPage(names) {
       // Drawing a frame in twelve is enough here: how one moves doesn't depend on it.
       const draw = winter.gpu.submit.bind(winter.gpu); let drawn = 0
       winter.gpu.submit = list => { if (drawn++ % 12 === 0) draw(list) }
-      driving = true; await new Promise(r => real(r)); await breathe(); now = performance.now() }
+      driving = true; await new Promise(r => real(r)); await breathe()
+      // A clock from a round number: from the real time, each frame's length would round its own way, and small differences grow.
+      // (The first frame of it is long, so nothing's asked for in it.)
+      now = 1 << 24; const calls = waiting; waiting = []; for (const f of calls) f(now) }
+    // What's near is here before one moves: how fast the network is mustn't change how it goes.
+    if (o.settle) for (let k = 0; k < 250 && !winter.settled(); k++) await new Promise(r => setTimeout(r, 20))
     const dt = 1 / o.fps, held = (o.keys ?? []).map(k => typeof k === 'string' ? k.charCodeAt(0) : k)
     held.forEach(k => key(k, true))
     const r = { frames: 0, time: 0, far: 0, maxJump: 0, maxUp: 0, maxDown: 0, air: 0, minY: 1e9, maxEye: 0, eyeJerk: 0, camJump: 0, maxLean: 0, skid: 0, feet: 0, cpu: [], log: [], surfaces: {}, slow: 0, stuck: 0, walls: 0, aloft: 0, car: 99, person: 99, stopped: 99 }
@@ -149,6 +155,8 @@ if (!url && !process.env.WINTER_CITY) { console.log('export WINTER_CITY first (d
 if (!url) {
   const port = 5900 + Math.floor(Math.random() * 90)
   server = spawn(join(import.meta.dirname, '../node_modules/.bin/vite'), ['--port', String(port), '--strictPort'], { cwd: join(import.meta.dirname, '..'), stdio: 'ignore' })
+  // However this ends, its server goes too.
+  process.on('exit', () => server.kill()); for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => process.exit(1))
   url = `http://localhost:${port}/`
   for (let k = 0; k < 100; k++) { try { await fetch(url); break } catch { await new Promise(r => setTimeout(r, 100)) } }
 }
@@ -169,7 +177,10 @@ async function open(query, among = false) {
   await page.waitForFunction(() => window.winter?.errors.length || window.winter?.settled(), { timeout: 60000, polling: 100 })
   for (let k = 0, calm = 0; k < 100 && calm < 4; k++) { calm = await page.evaluate(() => window.winter.settled()) ? calm + 1 : 0; await new Promise(r => setTimeout(r, 60)) }
   if (!among) await page.evaluate(() => winter.engine.game_alone(winter.game, 1))
-  return { run: o => page.evaluate(o => window.run(o), o), shot: path => page.screenshot({ path }), close: async () => { await page.close(); const next = line.shift(); if (next) next(); else free++ } }
+  return {
+    /// Set down afresh, facing yaw (degrees), rested: from here on the same keys do the same every time.
+    to: async (x, z, yaw, fps) => { const o = { fps, seconds: 3 / fps, settle: true }; await page.evaluate(o => window.run(o), o); await page.evaluate(([x, z, yaw]) => { winter.input(8, 3, x, z); winter.input(8, 4, yaw, 0) }, [x, z, yaw]); await page.evaluate(o => window.run(o), o) },
+    run: o => page.evaluate(o => window.run(o), o), shot: path => page.screenshot({ path }), close: async () => { await page.close(); const next = line.shift(); if (next) next(); else free++ } }
 }
 
 // Places.
@@ -177,6 +188,31 @@ const FIFTH = (far, from = 0) => Array.from({ length: Math.ceil((far - from) / 2
 // (Around a slab the city's data leaves on the drive over the transverse road.)
 const PARK = [[473,-852],[484,-874],[496,-895],[506,-916],[518,-937],[529,-958],[538,-980],[548,-1001],[562,-1021],[575,-1041],[580,-1064],[569,-1084],[551,-1100],[533,-1116],[516,-1132],[500,-1150],[487,-1170],[476,-1192],[468,-1214],[468,-1238],[475,-1261],[484,-1283],[496,-1304],[510,-1324],[524,-1343],[539,-1362],[554,-1380],[572,-1396],[586,-1415],[603,-1432],[621,-1448],[639,-1464],[658,-1479],[670,-1499],[688,-1517],[704,-1533],[718,-1553],[728,-1574],[738,-1596],[741,-1620],[751,-1642],[758,-1664],[767,-1687]]
 const north = -29.15
+/// The rinks: the middle, the gate and the way out of it, the outline.
+const PLACES = JSON.parse(readFileSync(join(import.meta.dirname, '../../docs/winter_places.json'))).places
+const RINKS = [
+  { name: 'Rockefeller', gate: [605.80, -67.04], out: [0.874, 0.485], middle: [597.94, -71.36], turn: 61, long: 14, short: 5.6, across: 4.2, edge: PLACES[0].rink.boundaryXZ },
+  { name: 'Bryant', gate: [157.61, 484.83], out: [-0.485, 0.875], middle: [165, 471.5], turn: -29, long: 19, short: 9, across: 6.5 },
+  { name: 'Wollman', gate: [924.44, -1116.05], out: [0.05, -0.999], middle: [930.93, -1086.02], turn: 90, long: 21, short: 16, across: 8.5, edge: PLACES[2].rink.boundaryXZ },
+].map(r => {
+  const c = Math.cos(r.turn * Math.PI / 180), s = Math.sin(r.turn * Math.PI / 180)
+  /// Along the boards from the gate, and out of it.
+  r.spot = (along, out) => [r.gate[0] - r.out[1] * along + r.out[0] * out, r.gate[1] + r.out[0] * along + r.out[1] * out]
+  /// Counterclockwise, as everyone goes.
+  r.round = laps => { const [dx, dz] = [r.gate[0] - r.middle[0], r.gate[1] - r.middle[1]], from = Math.atan2((s * dx + c * dz) / r.short, (c * dx - s * dz) / r.long)
+    return Array.from({ length: laps * 16 }, (_, k) => { const a = from - (k + 1) * Math.PI / 8, u = Math.cos(a) * r.long, v = Math.sin(a) * r.short; return [r.middle[0] + c * u + s * v, r.middle[1] + c * v - s * u] }) }
+  /// How far in from the outline (negative: outside).
+  r.inside = (x, z) => {
+    if (!r.edge) { const u = Math.abs(c * (x - 165) - s * (z - 471.5)) - 25.91 + 3.1, v = Math.abs(s * (x - 165) + c * (z - 471.5)) - 15.24 + 3.1; return 3.1 - Math.hypot(Math.max(u, 0), Math.max(v, 0)) - Math.min(Math.max(u, v), 0) }
+    let least = 1e9, odd = false
+    r.edge.forEach(([ax, az], k) => { const [bx, bz] = r.edge[(k + 1) % r.edge.length], long = (bx - ax) ** 2 + (bz - az) ** 2; if (!long) return
+      const t = Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / long)); least = Math.min(least, Math.hypot(x - ax - t * (bx - ax), z - az - t * (bz - az)))
+      if (az > z !== bz > z && x < ax + (z - az) / (bz - az) * (bx - ax)) odd = !odd })
+    return odd ? least : -least
+  }
+  return r
+})
+const took = {}
 const rates = (process.env.FPS ?? '30,144').split(',').map(Number)
 const each = (list, f) => Promise.all(list.map(f))
 const KEY = { shift: 16, space: 32 }
@@ -228,9 +264,11 @@ const parts = {
     })
   },
   /// Runs about blindly: never through a wall, never stuck, never under the ground.
-  async walls(ok) { await blunder(ok, `at=349,20,574,60,0&walk`, 'midtown', 1) },
-  async corners(ok) { await blunder(ok, 'at=1009,28,-2847,20,0&walk', 'among stoops', 2) },
-  async bumps(ok) { await blunder(ok, 'at=349,20,574,60,0&walk&bike', 'on the bike', 3) },
+  walls: ok => blunder(ok, [349, 574, 60, false], 'midtown', 1),
+  corners: ok => blunder(ok, [1009, -2847, 20, false], 'among stoops', 2),
+  bumps: ok => blunder(ok, [349, 574, 60, true], 'on the bike', 3),
+  jams: ok => blunder(ok, [349, 574, 60, true], 'on the bike among cars and people', 4, true),
+  pockets: ok => each([[349, 574], [247.2, 733], [1009, -2830], [994, -2835], [341, 553]], (at, k) => pocket(ok, at, k + 1, rates[k % rates.length])),
   async river(ok) {
     await each(['', '&bike'], async bike => {
       const p = await open(`at=-1020,4,-910,90,0&walk${bike}`)
@@ -256,6 +294,43 @@ const parts = {
       ok(say('goes at cars and never into one'), met > 2 && least > 0.1 && !walls && jolt < 0.3, `met ${met} in ${runs} tries, the body's middle never nearer than ${n(least)} m, moved ${n(jolt, 3)} m at once`)
       await p.close()
     })
+  },
+  /// On skates at the three rinks: how fast, how far to a stop, the same at any frame rate, never through the boards or anyone.
+  async skating(ok) {
+    await each(RINKS.flatMap(rink => rates.map(f => [rink, f])), async ([rink, fps]) => {
+      const say = t => `${rink.name}, ${fps} fps: ${t}`, yaw = Math.atan2(rink.out[0], rink.out[1]) * 180 / Math.PI
+      const [sx, sz] = rink.spot(2.89, 4.35), press = [[0.2, 'E']]
+      const p = await open(`at=${sx},0,${sz},${yaw},0&walk`)
+      const on = async p => { await p.run({ fps, seconds: 3.2, steps: press }); await p.run({ fps, seconds: 8, path: [rink.spot(0.1, 4.0), rink.spot(0, 1.7)], near: 0.4 }); return p.run({ fps, seconds: 5.2, steps: press, look: yaw }) }
+      const start = await on(p)
+      const room = s => rink.inside(s.x, s.z)
+      ok(say('laced up and on the ice'), room(start.to) > 0.4 && start.to.surface !== 0, `${n(room(start.to))} m in from the boards`)
+      // Straight on, easy pushes, then a stop.
+      const go = await p.run({ fps, seconds: 3.2, keys: ['W'], look: yaw }), stop = await p.run({ fps, seconds: 2.4, keys: ['S'], stop: 'still' })
+      took[`${rink.name}`] ??= {}; took[rink.name][fps] = [go.to.x, go.to.z, go.to.speed, stop.to.x, stop.to.z]
+      ok(say('pushes off, and stops'), go.to.speed > 2.2 && go.to.speed < 4 && stop.to.speed < 0.15 && stop.far > 0.7 && stop.far < 3.6, `${n(go.to.speed)} m/s after 3.2 s, to a stop in ${n(stop.far)} m and ${n(stop.time)} s`)
+      // Round and round, as fast as can be.
+      const round = await p.run({ fps, seconds: 24, keys: [KEY.shift], path: rink.round(3), near: 2.5, keep: 1 })
+      const top = Math.max(...round.log.map(s => s.speed))
+      ok(say('laps at full tilt, never over 6.3 m/s'), top > (rink.name === 'Rockefeller' ? 4.3 : 5.0) && top < 6.3 && round.far > 70, `${n(round.far, 0)} m in ${n(round.time, 0)} s, ${n(top)} m/s at most`)
+      // At the boards, from everywhere to everywhere.
+      let least = 99, hits = 0, falls = 0, jump = 0
+      for (let k = 0; k < 14; k++) {
+        const r = await p.run({ fps, seconds: rink.across, keys: ['W', KEY.shift], look: yaw + k * 139, keep: 1 })
+        const d = Math.min(...r.log.map(room)); least = Math.min(least, d); hits += d < 0.45; jump = Math.max(jump, r.maxJump); falls += Math.min(...r.log.map(s => s.cy)) < start.to.cy - 0.5
+      }
+      ok(say('goes at the boards and never into them'), least > 0.35 && hits > 6 && jump < 0.12, `against them ${hits} times of 14, never nearer than ${n(least)} m, down ${falls} times`)
+      await p.close()
+      if (fps !== rates[0]) return
+      // Among the others.
+      const q = await open(`at=${sx},0,${sz},${yaw},0&walk`, true)
+      await on(q)
+      const with_ = await q.run({ fps, seconds: 30, path: rink.round(3), near: 2.5, keep: 1 }), into = await q.run({ fps, seconds: 20, keys: ['W', KEY.shift], chase: 1, keep: 1 })
+      const near = Math.min(with_.person, into.person)
+      ok(say('round among the others, then straight at them: nobody skated through'), near > 0.36 && with_.far > 45, `${n(with_.far, 0)} m in ${n(with_.time, 0)} s, slow for ${n(with_.slow, 1)} s, nobody nearer than ${n(near)} m`)
+      await q.close()
+    })
+    for (const [name, by] of Object.entries(took)) { const [a, b] = Object.values(by); if (b) { const off = Math.hypot(a[0] - b[0], a[1] - b[1]), then = Math.hypot(a[3] - b[3], a[4] - b[4]); ok(`${name}: the same at ${rates[0]} and ${rates[1]} fps`, off < 0.15 && then < 0.2, `${n(off, 3)} m apart after pushing off, ${n(then, 3)} m after the stop`) } }
   },
   /// Among people: going at them.
   async people(ok) {
@@ -361,15 +436,18 @@ async function amid(ok, fps) {
   })
 }
 
-async function blunder(ok, start, where, seed) {
+/// Two minutes of running into things. The same every time (without cars and people), or `among` them.
+async function blunder(ok, [x0, z0, yaw0, bike], where, seed, among = false) {
   await Promise.all(rates.map(async fps => {
-    const p = await open(start, true)
-    let walls = 0, stuck = 0, still = 0, low = 0, far = 0, hits = 0, worst = ''
+    const p = await open(`at=${x0},20,${z0},${yaw0},0&walk${bike ? '&bike' : ''}`, among)
+    await p.to(x0, z0, yaw0, fps)
+    let walls = 0, stuck = 0, still = 0, low = 0, far = 0, hits = 0, worst = '', end
     let x = seed * 7919
     const random = () => (x = (x * 48271) % 2147483647) / 2147483647
     for (let k = 0; k < 40; k++) {
       const look = random() * 360 - 180
-      const r = await p.run({ fps, seconds: 3, keys: ['W', ...(random() < 0.6 ? [16] : []), ...(random() < 0.25 ? ['D'] : [])], look: start.includes('bike') ? undefined : look, walls: true })
+      const r = await p.run({ fps, seconds: 3, settle: true, keys: ['W', ...(random() < 0.6 ? [16] : []), ...(random() < 0.25 ? ['D'] : [])], look: bike ? undefined : look, walls: true })
+      end = r.to
       walls += r.walls; if (r.walls) worst = r.wall
       hits += r.slow > 0.5
       far += r.far
@@ -377,14 +455,53 @@ async function blunder(ok, start, where, seed) {
       still = went < 0.3 ? still + 1 : 0; stuck = Math.max(stuck, still)
       low = Math.max(low, r.maxDown)
       // On the bike: back off a wall and turn away, as one does.
-      if (start.includes('bike') && went < 1.5) await p.run({ fps, seconds: 2.5, keys: ['S', random() < 0.5 ? 'A' : 'D'] })
+      if (bike && went < 1.5) await p.run({ fps, seconds: 2.5, settle: true, keys: ['S', random() < 0.5 ? 'A' : 'D'] })
       if (r.errors.length) { worst = r.errors[0]; walls++; break }
     }
-    ok(`${where} at ${fps} fps: two minutes of running into things, never through a wall`, !walls && low < 1, `${n(far, 0)} m, ${hits} times against something ${worst}`)
+    ok(`${where} at ${fps} fps: two minutes of running into things, never through a wall`, !walls && low < 1, `${n(far, 0)} m, ${hits} times against something, ending at ${n(end.x, 3)}, ${n(end.z, 3)} ${worst}`)
     ok(`${where} at ${fps} fps: never stuck`, stuck < 4, `at most ${stuck} tries in one spot`)
     await p.close()
   }))
 }
+
+/// Rides into tight spots from all round, by the same dice every time: one always gets out again (by the blunderer's
+/// clumsy rule), and always gets off, walks, and gets on again there.
+async function pocket(ok, [px, pz], seed, fps) {
+  const p = await open(`at=${px},20,${pz},60,0&walk&bike`)
+  let x = seed * 7919, tries = 0, pressed = 0, worst = 0, where = '', afoot = 0, walls = 0
+  const random = () => (x = (x * 48271) % 2147483647) / 2147483647
+  const starts = [...WEDGES.filter(w => Math.hypot(w[0] - px, w[1] - pz) < 60), ...Array.from({ length: 16 }, () => { const a = random() * 360, d = 2 + random() * 5; return [px + Math.sin(a * Math.PI / 180) * d, pz + Math.cos(a * Math.PI / 180) * d, a] }),
+    ...Array.from({ length: 24 }, () => [px + (random() - 0.5) * 70, pz + (random() - 0.5) * 70, random() * 360])]
+  for (const start of starts) {
+    await p.to(...start, fps); tries++
+    let still = 0
+    for (let k = 0; k < 8; k++) {
+      const r = await p.run({ fps, seconds: 3, settle: true, walls: true, keys: ['W', ...(random() < 0.6 ? [16] : []), ...(random() < 0.3 ? [random() < 0.5 ? 'A' : 'D'] : [])] })
+      const went = Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z)
+      if (r.errors.length) throw new Error(`the game stopped: ${r.errors[0]}`)
+      walls += r.walls
+      still = went < 0.3 ? still + 1 : 0
+      if (still > worst) { worst = still; where = `${n(r.to.bx, 3)}, ${n(r.to.by, 3)}, ${n(r.to.bz, 3)} from ${start.map(v => n(v, 3))}` }
+      if (went >= 1.5) break
+      if (!still || k > 1) { await p.run({ fps, seconds: 2.5, settle: true, keys: ['S', random() < 0.5 ? 'A' : 'D'] }); continue }
+      // Off, a few steps some way, back, and on again.
+      pressed++
+      const off = await p.run({ fps, seconds: 1, steps: [[0.1, 'E']] })
+      let far = 0
+      for (let turn = 0; turn < 8 && far < 0.5; turn++) { const w = await p.run({ fps, seconds: 1.2, keys: ['W'], look: turn * 45, walls: true }); walls += w.walls; far = Math.max(far, Math.hypot(w.to.x - off.to.x, w.to.z - off.to.z)) }
+      // (From further off E brings the bike, and E again gets on.)
+      let on = await p.run({ fps, seconds: 1.2, steps: [[0.1, 'E']] })
+      if (!on.to.bike) on = await p.run({ fps, seconds: 1.2, steps: [[0.1, 'E']] })
+      if (off.to.bike || far < 0.5 || !on.to.bike) { afoot++; if (afoot === 1) where += ` (afoot: off ${!off.to.bike}, ${n(far)} m, on ${!!on.to.bike})` }
+      await p.run({ fps, seconds: 2.5, settle: true, keys: ['S', random() < 0.5 ? 'A' : 'D'] })
+    }
+  }
+  ok(`by ${px}, ${pz} at ${fps} fps: rides into tight spots and always out again`, worst < 4 && pressed > 0 && !walls, `${tries} rides, ${pressed} times pressed against something, at most ${worst} tries in one spot (${where}), ${walls} times through a wall`)
+  ok(`by ${px}, ${pz} at ${fps} fps: gets off there, walks and gets on`, !afoot, `${pressed} times, ${afoot} failed`)
+  await p.close()
+}
+/// Where the bike once stuck, a wheel over a wall: x, z, yaw it was ridden from.
+const WEDGES = [[-69.172, 1291.14, 38.76], [309.703, 567.756, 52.69], [988.173, -2824.63, 67.96], [1043.931, -2852.703, 227.3], [338.731, 554.094, 313.9], [1024.758, -2812.382, 252.59], [247.199, 733.03, 94], [341.087, 553.338, 347.7]]
 
 if (process.env.TRY) {   // TRY='{"at":"x,y,z,yaw,0&walk","run":[{...}, ...]}' plays those and prints a line a second
   const t = JSON.parse(process.env.TRY), p = await open(`at=${t.at}`)

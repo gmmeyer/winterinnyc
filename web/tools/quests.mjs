@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Plays the quests in real Chrome as a visitor would, once by keys and once by thumbs, and (leave) stops halfway, reloads and
 // goes on. Checks every step and takes pictures. The parts run side by side, a browser each; about a minute.
-//   node tools/quests.mjs OUTDIR [keys] [touch] [leave] [lights-keys] [lights-touch] [lights-leave]
-// (needs WINTER_CITY in a git worktree, as shot.mjs does). keys, touch, leave: the market; lights-: the big tree (quests_lighting.mjs).
+//   node tools/quests.mjs OUTDIR [keys] [touch] [leave] [skate] [skate-touch] [skate-leave] [lights-keys] [lights-touch] [lights-leave]
+// (needs WINTER_CITY in a git worktree, as shot.mjs does). keys, touch, leave: the market; skate: the rinks; lights-: the big tree (quests_lighting.mjs).
 // Env: TIME=17 WEATHER=snow (what the pictures show), VIEW=third, UPRIGHT=1 (the phone held so).
 // The player walks by real keys or touches; only the turning (keys) is handed to the engine as so much mouse.
 import puppeteer from 'puppeteer-core'
@@ -12,7 +12,7 @@ import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { lighting } from './quests_lighting.mjs'
 const [out = '/tmp/winter-quests', ...asked] = process.argv.slice(2)
-const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'lights-keys', 'lights-touch', 'lights-leave']
+const parts = asked.length ? asked : ['keys', 'touch', 'leave', 'skate', 'skate-touch', 'skate-leave', 'lights-keys', 'lights-touch', 'lights-leave']
 mkdirSync(out, { recursive: true })
 const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
 // URL= uses a server that's already running.
@@ -40,8 +40,9 @@ async function visit({ touch, viewport }, name) {
   page.on('response', r => { if (r.status() >= 400) bad.push(`${r.status()} ${r.url()}`) })
   const cdp = await page.createCDPSession()
   const fingers = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y, id]) => ({ x, y, id })) })
+  let held = ''
   const me = {
-    page, bad, context,
+    page, bad, context, touch,
     async load() {
       await page.goto(`${url}?cover&time=${process.env.TIME ?? 16.6}&weather=${process.env.WEATHER ?? 'flurries'}`)
       await page.waitForSelector('#walk:not([hidden])', { timeout: 60000 })
@@ -50,7 +51,7 @@ async function visit({ touch, viewport }, name) {
     },
     at: () => page.evaluate(() => {
       const { engine: e, game } = winter, p = e.blood_alloc(256, 16) >>> 0
-      try { e.game_facts(game, p, 64); const f = new Float32Array(e.memory.buffer, p, 4); return { x: f[0], y: f[1], z: f[2], yaw: f[3] } } finally { e.blood_free(p, 256) }
+      try { e.game_facts(game, p, 64); const f = new Float32Array(e.memory.buffer, p, 6); return { x: f[0], y: f[1], z: f[2], yaw: f[3], speed: f[5] } } finally { e.blood_free(p, 256) }
     }),
     quest: () => page.evaluate(() => winter.quests()),
     mode: () => page.evaluate(() => winter.page().mode),
@@ -106,11 +107,36 @@ async function visit({ touch, viewport }, name) {
       check(Math.hypot(p.x - x, p.z - z) <= near, `${name}: walked to ${x.toFixed(0)}, ${z.toFixed(0)} (${Math.hypot(p.x - x, p.z - z).toFixed(1)} m off)`)
       await sleep(250)
     },
+    /** On skates: ahead ('W'), stop ('S') or let glide (''), by key or thumb. */
+    async push(way) {
+      if (way === held) return
+      const left = [viewport.width * 0.2, viewport.height - 110]
+      if (touch) {
+        if (!way) await fingers('touchEnd', [])
+        else { if (!held) await fingers('touchStart', [[...left, 1]]); await fingers('touchMove', [[left[0], left[1] + (way === 'W' ? -60 : 60), 1]]) }
+      } else { if (held) await page.keyboard.up(`Key${held}`); if (way) await page.keyboard.down(`Key${way}`) }
+      held = way
+    },
+    /** Skates to a spot and stops there. */
+    async skate(x, z, near = 0.9) {
+      const end = Date.now() + 25000
+      let p = await me.at(), d = 99
+      for (; Date.now() < end; await sleep(40)) {
+        p = await me.at(); d = Math.hypot(p.x - x, p.z - z)
+        if (d < near) { if (p.speed < 0.35) break; await me.push('S'); continue }
+        const by = Math.atan2(Math.sin(Math.atan2(p.x - x, p.z - z) - p.yaw), Math.cos(Math.atan2(p.x - x, p.z - z) - p.yaw))
+        await page.evaluate(v => winter.input(3, 0, v, 0), -by / 0.0022 * 0.7)
+        await me.push(p.speed > Math.max(0.7, d * 0.7) ? p.speed > d * 1.1 ? 'S' : '' : 'W')
+      }
+      await me.push('')
+      check(d < near + 0.3, `${name}: skated to ${x.toFixed(0)}, ${z.toFixed(0)} (${d.toFixed(1)} m off)`)
+    },
     async sheet() {
       if (touch) await page.tap('#menu')
       else { await page.evaluate(() => document.exitPointerLock()); await sleep(300); if (!(await page.evaluate(() => winter.page().open))) await page.keyboard.press('Escape') }
       await sleep(400)
     },
+    /** To a quest on the list, by its number there. */
     async there(which = 0) {
       await me.sheet()
       await page.evaluate(k => [...document.querySelectorAll('.quest button')].filter(b => b.textContent === 'Take me there')[k].click(), which)
@@ -243,12 +269,91 @@ async function market(me, name) {
   await me.context.close()
 }
 
+/** The rink at Rockefeller Center: rent skates, once round with Posy, hand them back. */
+async function skating(me, name) {
+  const spot = (along, out) => [605.80 - 0.485 * along + 0.874 * out, -67.04 + 0.874 * along + 0.485 * out]
+  const face = async (along, out) => { const p = await me.at(), [x, z] = spot(along, out); await me.turn(Math.atan2(p.x - x, p.z - z)) }
+  const mine = async () => (await me.quest()).quests.find(q => q.name === 'On the ice')
+  const until = (what, test, ms) => me.until(what, q => test(q, q.quests.find(q => q.name === 'On the ice')), ms)
+  const lace = async () => {
+    await me.act()
+    await until('the keeper speaks', (q, m) => q.say.startsWith('The skate man|') && m.active); await sleep(1300); await me.picture('02_handed')
+    await until('skates in the hand', q => q.goal.includes('gate') && q.prompt.includes('Hand the skates back'), 6000)
+    await me.walk(...spot(0.3, 4.2), 0.5); await me.walk(...spot(0, 1.9), 0.4)
+    await me.offered('Lace up'); await me.act(); await sleep(1300); await me.picture('03_lacing')
+    await sleep(3000)
+    const p = await me.at(); check(Math.hypot(p.x - spot(0, 0)[0], p.z - spot(0, 0)[1]) > 0.8, `${name}: laced up, on the ice`)
+  }
+  await me.load()
+  let q = await me.quest(), m = await mine()
+  check(m && !m.active && !q.goal && !q.prompt, `${name}: on the list, and nothing asked of anyone yet`)
+  await me.there(1)
+  await me.offered('Rent a pair of skates'); await me.picture('01_stand')
+  await lace()
+  // Off by oneself first.
+  await me.turn(-0.35); await me.push('W'); await sleep(1900)
+  let p = await me.at(); check(p.speed > 1.2 && p.speed < 6.3, `${name}: pushes off: ${p.speed.toFixed(1)} m/s`); await me.picture('04_skating')
+  const sounds = await me.page.evaluate(() => winter.sound.report().playing.join(' ')); check(sounds.includes('skate_glide') && sounds.includes('skate_waltz'), `${name}: blades hiss, and the waltz plays`)
+  await me.push('S'); await sleep(1500); await me.push(''); p = await me.at(); check(p.speed < 0.4, `${name}: stops`)
+  if (name === 'skate-leave') {
+    await me.leave()
+    await until('it lets go', (q, m) => !m.active && !q.goal)
+    p = await me.at(); await sleep(600); await me.picture('05_left')
+    await me.push('W'); await sleep(900); await me.push('')
+    const b = await me.at(); check(Math.hypot(b.x - p.x, b.z - p.z) > 0.5, `${name}: left midway, out of the skates, and walks (${Math.hypot(b.x - p.x, b.z - p.z).toFixed(1)} m)`)
+    await me.load()
+    m = await mine(); check(!m.active && m.progress === 'You have skated', `${name}: after a reload: "${m.progress}", not started by itself`)
+    await me.there(1); await me.offered('Rent skates again'); await lace()
+    await me.page.reload(); await me.page.waitForSelector('#walk:not([hidden])', { timeout: 60000 }); await (me.touch ? me.page.tap('#walk') : me.page.click('#walk')); await sleep(700)
+    q = await me.quest(); check(!q.goal && !(await mine()).active, `${name}: reloaded on the ice: the skates are back at the stand`)
+    await me.there(1); await me.offered('Rent skates again'); await me.act()
+    await until('skates in the hand', q => q.prompt.includes('Hand the skates back'), 6000); await me.act()
+    await until('handed back unused', (q, m) => !m.active && !q.goal); check(true, `${name}: handed back without skating`)
+    // Taken away while on the ice.
+    await sleep(500); await me.offered('Rent skates again'); await lace(); await me.there(0)
+    await until('left behind', (q, m) => !m.active && !q.goal.includes('skate')); check(true, `${name}: going elsewhere from the ice ends it`)
+    check(!me.bad.length, `${name}: no errors ${me.bad.slice(0, 4).join(' | ')}`)
+    return me.context.close()
+  }
+  await me.skate(...spot(-2.9, -2.0)); await face(-3.2, -0.62)
+  await me.offered('Talk to the girl'); await me.picture('05_posy'); await me.act()
+  await me.offered('Take her hand'); await me.act()
+  await until('hand in hand', q => q.goal.includes('Posy')); await sleep(1200); await me.picture('06_hand')
+  // Round with the rest, from point to point of an oval.
+  const [C, S] = [Math.cos(61 * Math.PI / 180), Math.sin(61 * Math.PI / 180)], end = Date.now() + 75000
+  let shots = 0, fast = 0
+  for (let n = 0; ; n++) {
+    p = await me.at(); fast = Math.max(fast, p.speed)
+    if ((await mine()).progress.includes('all the way')) break
+    if (Date.now() > end) { check(false, `${name}: round in time`); throw new Error('the lap') }
+    const dx = p.x - 597.94, dz = p.z + 71.36, a = Math.atan2((S * dx + C * dz) / 5.2, (C * dx - S * dz) / 13) - 0.5, u = Math.cos(a) * 13, v = Math.sin(a) * 5.2
+    const to = Math.atan2(p.x - (597.94 + C * u + S * v), p.z - (-71.36 + C * v - S * u)), by = Math.atan2(Math.sin(to - p.yaw), Math.cos(to - p.yaw))
+    await me.page.evaluate(v => winter.input(3, 0, v, 0), -by / 0.0022 * 0.6); await me.push('W')
+    if (n % 60 === 40 && shots < 3) await me.picture(`07_round_${++shots}`)
+    await sleep(50)
+  }
+  await me.push('S'); check(fast < 3.4, `${name}: once round with Posy, no faster than ${fast.toFixed(1)} m/s`)
+  await sleep(1000); await me.push(''); await face(-3.2, -0.62)
+  await until('she tells her grandfather', q => q.say.includes('Did you see'), 15000); await sleep(500); await me.picture('08_grandpa')
+  await me.skate(...spot(0, -1.4)); await me.offered('Step off'); await me.act()
+  await until('off the ice', q => q.goal.startsWith('Hand the skates back')); await me.picture('09_off')
+  await me.walk(...spot(0.3, 4.3), 0.5); await me.walk(...spot(2.86, 4.5), 0.5); await face(2.86, 1.5)
+  await me.offered('Hand the skates back'); await me.act()
+  await until('handed back', (q, m) => !m.active && !q.goal && q.say.startsWith('The skate man')); await me.picture('10_done')
+  m = await mine(); check(m.progress === 'Posy has been all the way round', `${name}: done: "${m.progress}"`)
+  await me.page.reload(); await me.page.waitForSelector('#walk:not([hidden])', { timeout: 60000 })
+  m = await mine(); check(!m.active && m.progress === 'Posy has been all the way round', `${name}: still so after a reload`)
+  check(!me.bad.length, `${name}: no errors ${me.bad.slice(0, 4).join(' | ')}`)
+  await me.context.close()
+}
+
 const upright = !!process.env.UPRIGHT
 const SCREENS = { keys: { viewport: { width: 1600, height: 900 } }, leave: { viewport: { width: 1200, height: 700 } }, touch: { touch: true, viewport: { width: upright ? 390 : 844, height: upright ? 844 : 390, deviceScaleFactor: 3, isMobile: true, hasTouch: true, isLandscape: !upright } } }
+Object.assign(SCREENS, { skate: SCREENS.keys, 'skate-touch': SCREENS.touch, 'skate-leave': SCREENS.leave })
 await Promise.all(parts.map(async part => {
   try {
     if (part.startsWith('lights-')) await lighting(await visit(SCREENS[part.slice(7)], part), part, check)
-    else await market(await visit(SCREENS[part], part), part)
+    else await (part.startsWith('skate') ? skating : market)(await visit(SCREENS[part], part), part)
   } catch (e) { failed++; console.log(`FAIL ${part}: stopped at ${e.message}`) }
 }))
 server?.kill()
