@@ -132,7 +132,7 @@ pub fn Bethesda.update(mut b: Bethesda, mut r: engine.Renderer, mut world: engin
         }
         if night > 0.02 {
             // Soft lights in the stone bowl and in the snow, on the children and the angel.
-            for (x, y, z, power) in [(-1.75f32, 3.0f32, 1.0f32, 3.4f32), (1.75, 3.0, 1.0, 3.4), (-6.0, 0.3, 8.6, 9.0), (6.0, 0.3, 8.6, 9.0)] {
+            for (x, y, z, power) in [(-1.75f32, 3.0f32, 1.0f32, 3.4f32), (1.75, 3.0, 1.0, 3.4), (-6.0, 0.3, 8.6, 24.0), (6.0, 0.3, 8.6, 24.0)] {
                 let p = place(v3(x, y, z))
                 let dir = place(v3(0.0, 6.9, 0.0)).sub(p).normalize_or_zero()
                 r.lamps.push(engine.Lamp { x: p.x.to_f64(), y: p.y.to_f64(), z: p.z.to_f64(), reach: if y > 1.0 { 7.0 } else { 17.0 }, color: v3(1.0, 0.86, 0.66).scale(power * night), dir, cone: if y > 1.0 { 0.55 } else { 0.955 }, soft: if y > 1.0 { 0.35 } else { 0.03 } })

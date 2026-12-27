@@ -168,6 +168,11 @@ fn surface(v: V) -> Surface {
         let lie = snow_depth(q, t);
         h = mix(h, (left * 0.016 + white.height * 0.012) * (1.0 - deep) + lie * 0.0 - dent * 0.034 * deep + white.height * 0.013 * deep + 0.02 * noise(q * 5.0) * deep, snow * visible(0.03, fp));
         open *= 1.0 - 0.45 * dent * deep * snow;
+      } else if (own == 6.0) {   // the drive's asphalt over the gap by the bridge (as ground.wgsl's)
+        c = vec3f(0.105, 0.105, 0.108) * (0.86 + 0.25 * noise(q * 1.3) + 0.5 * (noise(q * 31.0) - 0.4) * visible(0.03, fp)); h = 0.002 * noise(q * 60.0) * visible(0.02, fp);
+        let edge = q.y - 70.5 + 0.5 * noise(q * 0.8); let spots = noise(q * 0.45 + 3.0) * 0.6 + noise(q * 1.7) * 0.3 + noise(q * 7.0) * 0.1;
+        snow = max(smoothstep(0.12, -0.12, edge), smoothstep(0.66, 0.70, spots) * 0.9) * cover; packed = 0.5;
+        let wet = cover * smoothstep(0.30, 0.75, noise(q * 1.1 + 9.0)); c *= mix(1.0, 0.72, wet); rough = mix(0.85, 0.45, wet);
       } else {
         // In the hall: worn, a little wet from boots, wetter by the arches.
         let wet = smoothstep(0.42, 0.75, noise(q * 0.7) * 0.6 + noise(q * 2.7) * 0.4 + 0.35 * smoothstep(57.0, 53.0, q.y)); c *= 1.0 - 0.38 * wet; rough = mix(0.62, 0.16, wet); snow = 0.0;
@@ -231,8 +236,8 @@ fn surface(v: V) -> Surface {
       c *= mix(vec3f(1), stone.tint, 0.9) * (0.75 + 0.45 * noise(vec2f(q.x * 0.9, p.y * 3.0))) * (1.0 + flags.y * 0.25) * (1.0 - flags.x * 0.5);
       let spots = noise(q * 1.9 + 6.0) * 0.5 + noise(q * 6.0) * 0.3 + noise(q * 17.0) * 0.2;
       let left = smoothstep(0.50, 0.62, spots + 0.42 * (v.uv.y - 0.45) + 0.55 * (1.0 - t));
-      let blown = smoothstep(0.56, 0.72, spots + 0.30 * (1.0 - v.uv.y) - 0.18 + 0.16 * (1.0 - t));
-      snow = mix(blown * 0.35, left, top) * cover; packed = t * 0.6;
+      let blown = smoothstep(0.0, 0.07, (spots - 0.30) * 0.85 + 0.10 * (1.0 - t) - v.uv.y);   // against the riser, at its foot
+      snow = mix(blown * 0.9, left, top) * cover; packed = t * 0.6;
       let wet = 0.5 * cover; c *= 1.0 - 0.42 * wet; rough = mix(0.85, 0.42, wet);
       h = (left * 0.018 + white.height * 0.012) * top * visible(0.03, fp); open *= mix(0.62 + 0.38 * v.uv.y, 1.0, top);
       c *= mix(1.0, 1.22, top * smoothstep(0.14, 0.02, v.uv.y));

@@ -164,6 +164,7 @@ fn terrace(fine: bool, mut p: Pieces) -> Build {
     arches(mut b, mut p)
     hall(mut b)
     passage(mut b, mut p)
+    drive(mut b)
     // ---- The upper terrace ----
     let above = Paint { own: 2.0, ..FLAGS }
     b.floor(-13.4, FRONT - 0.2, 13.4, HALL_END + 0.5, UPPER, above)
@@ -399,6 +400,30 @@ fn niche(mut b: Build, at: math.Vec3, ax: math.Vec3, out: math.Vec3, kind: f32) 
     for s in [-1.0f32, 1.0] {
         let (e, f) = (at.add(ax.scale(s * half)), at.add(ax.scale(s * (half + 0.20))).add(out.scale(0.16)))
         b.box(v3(std.f32.min(e.x, f.x), at.y, std.f32.min(e.z, f.z)), v3(std.f32.max(e.x, f.x), at.y + spring, std.f32.max(e.z, f.z)), stone)
+    }
+}
+
+/// The drive over the arcade. The city's tile has a hole in it just east of the bridge, and the bridge's ends stand up out of the road:
+/// one surface over all that, from road to road.
+fn drive(mut b: Build) {
+    let points: Vec<math.Vec3> = []
+    let (across, along): (u32, u32) = (6, 24)
+    for i in 0..=along {
+        for j in 0..=across {
+            let (u, w) = (-18.4 + 45.0 * i.to_f32() / along.to_f32(), 68.3 + 11.0 * j.to_f32() / across.to_f32())
+            let bridge = 4.425 + (if u > 0.0 { 0.0125 } else { 0.0085 }) * u
+            let west = std.f32.min(std.f32.max((-14.0 - u) / 4.0, 0.0), 1.0)
+            let east = std.f32.min(std.f32.max((u - 14.2) / 11.0, 0.0), 1.0)
+            points.push(v3(u, bridge + (4.13 + 0.036 * (w - 71.0) - bridge) * west + (4.52 + 0.0525 * (w - 71.0) - bridge) * east + 0.03 * (1.0 - west) * (1.0 - east * east) + 0.055 * std.f32.min(std.f32.max((w - 75.0) / 3.0, 0.0), 1.0) * std.f32.min(std.f32.max((-3.0 - u) / 5.0, 0.0), 1.0), w))
+        }
+    }
+    b.sheet(points.view_of(), (across + 1).to_u64(), v3(0.0, 1.0, 0.0), Paint { color: [0.1, 0.1, 0.1], tag: T_FLOOR, own: 6.0, snow: 0.0 })
+    let row = (across + 1).to_u64()
+    for i in 0..along.to_u64() {
+        for j in 0..across.to_u64() {
+            let k = i * row + j
+            b.hit(points[k], points[k + 1], points[k + row + 1], points[k + row], PAVED)
+        }
     }
 }
 
