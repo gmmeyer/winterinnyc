@@ -247,6 +247,10 @@ scales it down to its height (`LOWER`); `off_the_ice` drops the trees and air co
 - Every level of a set needs as many parts as the first; fill in with an empty mesh (`NO_MESH` in `places.blood`).
 - `props_shops.blood` is a table on the GPU of the shop signs around one: `signed_shop()` in `building.wgsl` gives a shopfront the
   kind and width of the sign over it. A new sign name needs its line in `SELLS`.
+- `holiday_shops.wgsl` puts December in about every other shop window (`holiday_shop()`, called by `shopfront`; added to the
+  building material in `render.blood`): lights, garland, wreaths, snowflakes, painted snow, a menorah, and displays by what the
+  shop sells. Which shop and what it gets follow from its number, so it stays put. `SELLS` 10 (flowers) and 11 (books) exist
+  for it alone.
 - `props_docks.blood` keeps which dock slots have a bike; `Player.docking` says when one is taken or brought back.
 - `Rink.plan` keeps furniture and trees off the ice (`off_the_ice` in `places_rinks.blood`, before anything sees the tile's points).
 - `NO_DECKS` in `unpack.blood` lists bridge decks the city builder got wrong; `unpack_new` therefore takes the tile's i and j.

@@ -924,28 +924,6 @@ fn buckets(d: Face, s: Surface, xy: vec2f, width: f32) -> Surface {
   return coat(s,out,band(p.x,-0.394,width-0.049,d.fp.x)*visible(0.232,d.px));
 }
 
-fn holiday_trim(d: Face, s: Surface, xy: vec2f, door_x: f32, height: f32) -> Surface {
-  let p = xy+d.eye*0.065;
-  let w = p-vec2f(door_x,1.59);
-  let r = length(w);
-  let sag = height-0.117-0.23*abs(cos(1.34*p.x));
-  let line = p.y-sag;
-  if (abs(line)>0.17 && r>0.341) { return s; }
-  let leaf = noise(p*61.0);
-  let wreath = band(r,0.146-0.054*leaf,0.217+0.062*leaf,d.px);
-  let pine = max(wreath,band(abs(line),-0.1,0.055+0.077*leaf,d.fp.y));
-  let green = vec3f(0.021,0.093,0.036)*(0.26+1.27*leaf);
-  var sprig = plain(green,d.n,0.87);
-  let berry = hash(floor(p*22.0))*step(0.6,leaf);
-  sprig.color = mix(green,vec3f(0.72,0.042,0.014),smoothstep(0.81,0.97,berry));
-  var out = coat(s,sprig,pine);
-  let u = select(p.x/0.174,atan2(w.y,w.x)*2.228,r<0.337);
-  let bulb = length(vec2f((fract(u)-0.5)*0.174,select(line,r-0.19,r<0.337)));
-  let fairy = band(bulb,-0.01,0.015,d.px)+0.17*exp(-43.0*bulb);
-  out.glow += vec3f(3.7,1.89,0.57)*fairy*visible(0.158,d.px);
-  return out;
-}
-
 fn pub_neon(d: Face, s: Surface, p: vec2f) -> Surface {
   let q = p-d.eye*0.19;
   let r = length(q*vec2f(0.57,1));
@@ -960,7 +938,7 @@ fn pub_neon(d: Face, s: Surface, p: vec2f) -> Surface {
 
 // The shop with a sign here: how far along it this is (m from its middle), its width, what it sells (-1: its neighbors
 // have signs, it hasn't) and whether an awning hangs over it. No width: no sign near.
-struct Signed { x: f32, width: f32, sells: i32, awning: bool, id: f32 }
+struct Signed { x: f32, width: f32, sells: i32, awning: bool, id: f32, own: u32 }
 fn signed_shop(d: Face, world: vec3f) -> Signed {
   let at = world.xz+0.04*d.n.xz;
   let square = vec2u(vec2i(floor(at/8.0))&vec2i(63));
@@ -977,9 +955,12 @@ fn signed_shop(d: Face, world: vec3f) -> Signed {
     let start = d.frontage.x-x-0.5*width;
     let sells = i32((code>>6u)&15u)-1;
     if (sells<0 && (start< -0.4 || start+width>d.frontage.y+0.4)) { continue; }
-    return Signed(x,width,sells,code>=1024u,floor(dot(s.xy,vec2f(0.61,1.37))));
+    // Flower and book shops (10, 11) are painted as the clothes and boxed goods they were, dressed as themselves.
+    var shown = sells; var own = 0u;
+    if (sells>=10) { own = u32(sells); shown = select(3,4,sells==10); }
+    return Signed(x,width,shown,code>=1024u,floor(dot(s.xy,vec2f(0.61,1.37))),own);
   }
-  return Signed(0,0,-1,false,0);
+  return Signed(0,0,-1,false,0,0u);
 }
 
 fn shopfront(d: Face, wall: Surface, office: bool, boutique: bool, world: vec3f) -> Surface {
@@ -1019,6 +1000,7 @@ fn shopfront(d: Face, wall: Surface, office: bool, boutique: bool, world: vec3f)
   var paint = mix(vec3f(0.023,0.035,0.039),vec3f(0.028,0.127,0.093),b);
   if (r > 0.57) { paint = select(vec3f(0.23,0.028,0.019),vec3f(0.018,0.043,0.104),b>0.55); }
   var s = plain(select(paint,IRON,lobby || boutique),d.n,0.48);
+  var through = 0.0;
   if (y < top) {
     let bulk = select(0.36,0.095,entrance);
     let clear = band(y,bulk,top-0.077,a.y)*band(x,-width+0.076,width-0.076,a.x);
@@ -1031,7 +1013,8 @@ fn shopfront(d: Face, wall: Surface, office: bool, boutique: bool, world: vec3f)
     let interior_light = light*watt*select(1.0,0.09,closed);
     let seen = vec2f(x,y-0.5*top)-d.eye*0.119;
     let glass = glazing(d,select(STORE,OFFICE,lobby),vec2f(id,1.0),seen,vec2f(2.0*width,top),interior_light,false,true,0.52,store);
-    s = coat(s,glass,clear*(1.0-max(members,vertical)));
+    through = clear*(1.0-max(members,vertical));
+    s = coat(s,glass,through);
     let handle_x = select(leaf,x-door_x-0.31,!lobby);
     let pull = band(handle_x,0.089,0.126,a.x)*band(y,0.82,1.46,a.y);
     s = coat(s,plain(vec3f(0.58,0.53,0.42),d.n,0.26),pull);
@@ -1041,6 +1024,7 @@ fn shopfront(d: Face, wall: Surface, office: bool, boutique: bool, world: vec3f)
       var gate = plain(vec3f(0.224,0.23,0.217)*(1.0-0.58*ribs),normalize(d.n+UP*ribs*0.36),0.47);
       gate.metal = 0.53;
       s = coat(s,gate,1.0-0.68*gap);
+      through = 0.0;
     }
   } else if (!lobby) {
     let word = 7u*store+min(6u,u32(7.0*b));
@@ -1069,14 +1053,16 @@ fn shopfront(d: Face, wall: Surface, office: bool, boutique: bool, world: vec3f)
     s = coat(s,awn,mask);
     s = ledge(s,d,band(y,top-0.055,top,a.y));
   }
+  if (!lobby && !closed && y<top) {
+    let line = select(top,top-min(0.64,top-2.11),awning || sign.awning);
+    let beside = select(door_x+w+0.07,w+0.07,width<1.54);
+    let holiday = Holiday(beside,width-0.14,width,door_x,w,top,line,through*(1.0-band(y,line,top,a.y)));
+    s = holiday_shop(d,s,vec2f(x,y),holiday,select(store,sign.own,named && sign.own>0u),id);
+  }
   if (!lobby && !closed && d.detail>0.0 && y<top) {
     let p = vec2f(x,y);
     if (store==BAR && width>1.3) { s = pub_neon(d,s,p-vec2f(0.69,1.62)); }
     if (store==DELI && y<1.4) { s = buckets(d,s,p,width); }
-    if (b<0.46 || store==BAKERY) {
-      let line = select(top,top-min(0.64,top-2.11),awning);
-      s = holiday_trim(d,s,p,door_x,line);
-    }
   }
   let pier = band(abs(x),width,period,a.x);
   return coat(s,wall,pier);
