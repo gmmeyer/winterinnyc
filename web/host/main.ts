@@ -2,7 +2,7 @@
 // blood/) and lends it what WebAssembly can't reach by itself: the GPU, tiles, input, sound and the page.
 import { openGpu, type Gpu } from './gpu'
 import TileWorker from './tile.worker?worker'
-import { autoTier, loadPrefs, phone, takePlace, TIERS } from './prefs'
+import { autoTier, loadPrefs, phone, savedQuests, takePlace, TIERS } from './prefs'
 
 const canvas = document.querySelector<HTMLCanvasElement>('#view')!
 const status = document.querySelector<HTMLElement>('#status')!
@@ -124,6 +124,8 @@ async function start() {
   const tiles = new Int32Array(['lod0', 'lod1', 'lod2'].flatMap((l, k) => city[l].tiles.flatMap(([i, j]: number[]) => [k, i, j])))
   game = lend([options, tiles], (a, b) => e.game_new(a, options.length, b, tiles.length))
 
+  // How far quests have come, before the first frame.
+  if (savedQuests()) files.push([700, new TextEncoder().encode(savedQuests())])
   // Back where we were before the reload that changed the quality.
   e.game_input(game, 8, 5, prefs.sens, 0)
   if (kept) { e.game_input(game, 8, 3, kept.x, kept.z); e.game_input(game, 8, 4, kept.yaw, 0) }
@@ -133,7 +135,7 @@ async function start() {
   const report = () => ({ fps: stats.fps, cpu: stats.cpu, draws: gpu.draws, triangles: Math.round(gpu.triangles), gpuMB: gpu.bytes >> 20,
     wasmMB: memory().byteLength >> 20, passes: Object.fromEntries([...gpu.times].map(([k, v]) => [k, +v.toFixed(2)])) })
   Object.assign(window, { winter: { errors, report, gpu, engine: e, game,
-    settled, sound, page: () => ui.state(),
+    settled, sound, page: () => ui.state(), quests: () => ui.quests(),
     input: (kind: number, code: number, x = 0, y = 0) => e.game_input(game, kind, code, x, y) } })
 
   const frame = (now: number) => {

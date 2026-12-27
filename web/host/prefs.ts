@@ -30,3 +30,7 @@ export function takePlace(): Place | undefined {
     return kept ? JSON.parse(kept) : undefined
   } catch { return undefined }
 }
+
+/** How far quests have come: the engine's own words (blood/quests.blood), kept as they are. */
+export const savedQuests = () => { try { return localStorage.getItem('winter.quests') ?? '' } catch { return '' } }
+export const saveQuests = (kept: string) => { try { localStorage.setItem('winter.quests', kept) } catch { /* private window */ } }

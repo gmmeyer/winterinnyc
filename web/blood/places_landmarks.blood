@@ -3,6 +3,9 @@ namespace places
 fn tree_at(mut b: Batch, at: math.Vec3, h: f32, radius: f32, tall: bool, star_size: f32) {
     let model = if tall { SPRUCE } else { SMALL_SPRUCE }
     b.place(model, engine.Inst { pos: at, size: v3(radius / TREE_RADIUS, h / TREE_HEIGHT, radius / TREE_RADIUS) })
+    for turn in [0.0f32, 0.7854] {
+        b.solid.push(player.Obstacle { x: at.x.to_f64(), z: at.z.to_f64(), half_x: radius * 0.52, half_z: radius * 0.52, yaw: turn, low: at.y - 0.5, high: at.y + h })
+    }
     if star_size > 0.0 {
         b.place(STAR, engine.Inst { pos: at.add(v3(0.33, h + star_size * 0.42, -0.39)), scale: star_size })
     }
@@ -17,12 +20,13 @@ fn kiosk_at(mut b: Batch, at: math.Vec3, yaw: f32, k: u32, glass: bool, phone: b
     let type = if glass { KIOSK } else { STALL }
     b.add(type, at, yaw)
     b.add(kind.display(), at, yaw)
+    b.solid.push(player.Obstacle { x: at.x.to_f64(), z: at.z.to_f64(), half_x: 1.42, half_z: 1.12, yaw, low: at.y - 0.5, high: at.y + 2.5 })
     if glass {
         let door = at_offset(at, 0.0, 0.0, 1.82, yaw)
-        b.shops.push(BryantShop { id: k, kind, x: door.x.to_f64(), y: door.y, z: door.z.to_f64() })
+        b.shops.push(BryantShop { id: k, kind, x: door.x.to_f64(), y: door.y, z: door.z.to_f64(), yaw })
     }
     if glass && !phone {
-        b.panes.push(Pane { at: at_offset(at, 0.0, 1.60, 1.028, yaw), yaw, width: 2.70, height: 1.30 })
+        // (Open for business: no pane between the counter and the customers.)
         for s in [-1.0f32, 1.0] {
             b.panes.push(Pane { at: at_offset(at, s * 1.36, 1.60, 0.0, yaw), yaw: yaw + s * TAU * 0.25, width: 2.01, height: 1.30 })
         }

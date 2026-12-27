@@ -1,0 +1,483 @@
+/// The Bryant Park market: vendors behind the stalls' counters and people strolling between them, always; and Nora, who sits by
+/// the tree with a list of four presents and knees that are finished for the day.
+///
+/// She hands over the list, the vendors sell what's on it (or point the way), one of them pours a hot chocolate, and back at the
+/// tree there's a star to hang. The goods are the ones the stalls show (places_gifts.blood); stalls are found through
+/// `Places.bryant_shops`, their models' own space is x along the counter, +z to the customer.
+///
+/// market_folk.blood is how everyone stands and what they say, market_things.blood what's bought.
+namespace market
+
+/// By the tree, facing whoever comes from the rink.
+const NORA_X: f64 = 189.07
+const NORA_Z: f64 = 490.79
+const NORA_YAW: f32 = -1.098
+const TREE_X: f64 = 195.4
+const TREE_Z: f64 = 488.4
+const TREE_TALL: f32 = 13.7
+const TREE_WIDE: f32 = 3.65
+/// The middle of it all, and how far from it the market is worth drawing (m).
+const MID_X: f64 = 165.0
+const MID_Z: f64 = 471.5
+const FAR: f32 = 150.0
+
+// How far the story is.
+const ASKING: u32 = 0
+const FINDING: u32 = 1
+const HANGING: u32 = 2
+const DONE: u32 = 3
+
+/// What a vendor is doing for the player: handing over gift `what` (COCOA: a cup), or pointing the way.
+const POINT: u32 = 7
+const NOTHING: u32 = 99
+@derive(Copy)
+struct Deal { what: u32 = 99, shop: u32 = 0, t: f32 = 0.0, x: f32 = 0.0, z: f32 = 0.0 }
+/// When (s) the vendor has it in the hand, holds it out, lets go, and it's in the player's.
+const TAKEN: f32 = 0.7
+const OFFERED: f32 = 1.5
+const LET_GO: f32 = 1.9
+const GOT: f32 = 2.5
+const OVER: f32 = 3.3
+const POURED: f32 = 1.3
+
+struct Models { gifts: Vec<quests.Thing>, cup: quests.Thing, bag: quests.Thing, star: quests.Thing, chair: quests.Thing
+    steam: u32, steam_bind: u32, steam_buffer: u32, wisps: Vec<f32> }
+@derive(Copy)
+struct Sounds { on: bool = false, paper: u32 = 0, coins: u32 = 0, pour: u32 = 0, sip: u32 = 0, music: u32 = 0 }
+
+pub struct Market {
+    step: u32
+    /// Which list it is: the gifts, their colors and whom they're for come of it.
+    seed: u32
+    got: u32
+    /// Has had a hot chocolate; how much is left in the cup (0: no cup), and into a sip (s).
+    treated: bool
+    cocoa: f32
+    sip: f32
+    /// In whose hands I am: only then are they mine to empty.
+    carrying: bool
+    holding: bool
+    greeted: bool
+    asked: bool
+    deal: Deal
+    /// Seconds since the star was hung (-1: not now), and where round the tree it is.
+    hung_for: f32
+    star: bool
+    star_at: f32
+    film: bool
+    /// Nora has said her piece, and the star's in hand.
+    given: bool
+    shops: Vec<places.BryantShop>
+    ground: f32
+    tree_y: f32
+    models: Option<Models>
+    sounds: Sounds
+    folk: Vec<Browser>
+    time: f32
+}
+pub fn Market.new() -> Market {
+    Market { step: ASKING, seed: 0, got: 0, treated: false, cocoa: 0.0, sip: 0.0, carrying: false, holding: false, greeted: false, asked: false, deal: Deal {}
+        hung_for: -1.0, star: false, star_at: 0.0, film: false, given: false, shops: [], ground: 0.0, tree_y: 0.0, models: .None, sounds: Sounds {}, folk: [], time: 0.0 }
+}
+pub fn Market.card() -> quests.Card {
+    quests.Card { id: "market", name: "Nora's list", place: "Bryant Park", about: "Four presents from the market stalls, and a hot chocolate", x: 186.35, z: 492.18, yaw: -62.9 }
+}
+
+// ---- The list ----
+
+@overflow(wrap)
+fn mix(k: u32) -> u32 {
+    let v = (k ^ (k >> 15)) * 0x2c1b3c6d
+    v = (v ^ (v >> 12)) * 0x297a2d39
+    v ^ (v >> 15)
+}
+/// The four gifts of a list: something from each kind of stall, and one more. (gift, color)
+fn wanted(seed: u32) -> [(u32, u32); 4] {
+    let a = mix(seed + 77)
+    let knit = if a % 2 == 0 { HAT } else { SCARF }
+    let toy = if (a >> 3) % 2 == 0 { TRAIN } else { TEDDY }
+    let extra = match (a >> 6) % 3 { 0 => MUG, 1 => HAT + SCARF - knit, _ => TRAIN + TEDDY - toy }
+    let all: [(u32, u32); 4] = [(BAUBLE, (a >> 9) % 3), (knit, (a >> 12) % 3), (toy, (a >> 15) % 3), (extra, (a >> 18) % 3)]
+    // In no particular order, as one remembers people.
+    for k in 0..3u64 {
+        let j = k + (mix(seed + 5 + k.to_u32()) % (4 - k.to_u32())).to_u64()
+        let t = all[k]
+        all[k] = all[j]
+        all[j] = t
+    }
+    all
+}
+/// The stalls' own dyes that every stall shows, whatever its size: red, gold, blue (places.CHRISTMAS 0, 3, 6; mugs are red or cream).
+fn dye(what: u32, c: u32) -> [f32; 4] {
+    if what == MUG { return if c == 1 { places.CREAM } else { places.RED } }
+    places.CHRISTMAS[(c * 3).to_u64()]
+}
+fn shade(what: u32, c: u32) -> str {
+    if what == MUG { return if c == 1 { "cream" } else { "red" } }
+    match c { 0 => "red", 1 => "gold", _ => "blue" }
+}
+/// "red glass bauble"
+fn named(g: (u32, u32)) -> str {
+    let c = shade(g.0, g.1)
+    match g.0 {
+        BAUBLE => "$c glass bauble"
+        HAT => "$c bobble hat"
+        SCARF => "$c scarf"
+        TRAIN => "$c wooden train"
+        TEDDY => "teddy bear"
+        _ => "$c mug"
+    }
+}
+fn sold_at(what: u32) -> places.ShopKind {
+    match what { BAUBLE => .Ornaments, HAT | SCARF => .Knitwear, TRAIN | TEDDY => .Toys, _ => .Cocoa }
+}
+fn Market.has(m: Market, k: u64) -> bool { (m.got >> k.to_u32()) & 1 == 1 }
+fn Market.count(m: Market) -> u32 { (m.got & 1) + ((m.got >> 1) & 1) + ((m.got >> 2) & 1) + ((m.got >> 3) & 1) }
+fn Market.write(m: Market, s: quests.Stage, open: f32) needs { engine.Host } {
+    let lines: Vec<str> = []
+    let all = wanted(m.seed)
+    for k in 0..4u64 { lines.push("a ${named(all[k])}, ${for_whom(m.seed, all[k].0)}") }
+    lines.push("and a hot chocolate, for you!")
+    s.note(lines.view_of(), m.got | (if m.treated { 16 } else { 0 }), "Nora", open)
+}
+fn Market.tell_goal(m: Market, mut s: quests.Stage) {
+    if m.step == HANGING {
+        if m.given { s.goal("Hang the wooden star on the big tree") }
+        return
+    }
+    if m.step != FINDING { return }
+    let left = 4 - m.count()
+    if left == 0 {
+        s.goal(if m.treated { "Take the presents back to Nora, by the tree" } else { "A hot chocolate for yourself, then back to Nora by the tree" })
+        return
+    }
+    let text = "Find "
+    let all = wanted(m.seed)
+    let n: u32 = 0
+    if left > 2 { text = if left == 4 { "Find Nora's four presents, at the stalls round the ice" } else { "Three more presents to find, at the stalls round the ice" } }
+    else {
+        for k in 0..4u64 {
+            if m.has(k) { continue }
+            if n > 0 { text.push(" and ") }
+            text.push("a ")
+            text.push(named(all[k]))
+            n += 1
+        }
+    }
+    s.goal(text)
+}
+
+// ---- Progress ----
+
+pub fn Market.progress(m: Market) -> str {
+    match m.step { FINDING => "${m.count()} of 4 presents", HANGING => "A star to hang", DONE => "Done, and she has another list", _ => "" }
+}
+fn Market.keep(m: Market, mut s: quests.Stage) needs { engine.Host } {
+    let on = s.active == quests.MARKET
+    s.keep("market", [1, m.step, m.seed, m.got, if m.treated { 1 } else { 0 }, if m.star { 1 } else { 0 }, (m.star_at * 1000.0).to_u32(), if on { 1 } else { 0 }])
+}
+pub fn Market.load(mut m: Market, mut s: quests.Stage, kept: [u32]) {
+    if kept.len() < 8 || kept[0] != 1 || kept[1] > DONE { return }
+    m.step = kept[1]
+    m.seed = kept[2]
+    m.got = kept[3] & 15
+    m.treated = kept[4] == 1
+    m.star = kept[5] == 1
+    m.star_at = kept[6].to_f32() * 0.001
+    m.greeted = true
+    if kept[7] == 1 && (m.step == FINDING || m.step == HANGING) { s.active = quests.MARKET }
+}
+pub fn Market.leave(mut m: Market, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    m.deal = Deal {}
+    m.film = false
+    m.cocoa = 0.0
+    m.sip = 0.0
+    if m.carrying { me.hands.left.carry = .None }
+    if m.holding { me.hands.right.carry = .None }
+    m.carrying = false
+    m.holding = false
+    m.keep(mut s)
+}
+
+// ---- The rules ----
+
+pub fn Market.update(mut m: Market, mut s: quests.Stage, mut me: player.Player, world: engine.World, places: places.Places) needs { engine.Host } {
+    m.time = s.time.to_f32()
+    let far = quests.away(me, MID_X, MID_Z)
+    let on = s.active == quests.MARKET
+    // Off on an errand elsewhere: the list can wait, and says nothing.
+    if on && far > 230.0 { s.hide_goal = true }
+    m.drink(mut s, mut me)
+    if far > FAR {
+        m.deal = Deal {}
+        m.carry(mut me, on)
+        return
+    }
+    if m.shops.len() != places.bryant_shops().len() { m.shops = places.bryant_shops().to_vec() }
+    if m.ground == 0.0 {
+        if world.terrain_under(NORA_X, 60.0, NORA_Z, 75.0) is .Some(f) { m.ground = f.y }
+        if world.terrain_under(TREE_X, 60.0, TREE_Z, 75.0) is .Some(f) { m.tree_y = f.y }
+        return
+    }
+    if !m.sounds.on && far < 110.0 {
+        m.sounds = Sounds { on: true, paper: s.sound("market_paper"), coins: s.sound("market_coins"), pour: s.sound("market_pour"), sip: s.sound("market_sip"), music: s.sound("market_music") }
+    }
+    if on { m.tell_goal(mut s) }
+    m.given = m.step == HANGING && (m.given || s.lines.len() <= 1)
+    m.by_nora(mut s, me, on)
+    m.by_tree(mut s, me, on)
+    m.at_stall(mut s, me, on)
+    m.trade(mut s, me)
+    m.carry(mut me, on)
+}
+
+fn Market.by_nora(mut m: Market, mut s: quests.Stage, me: player.Player, on: bool) needs { engine.Host } {
+    if !quests.at(me, NORA_X, NORA_Z, 3.4) {
+        if quests.away(me, NORA_X, NORA_Z) > 9.0 { m.asked = false }
+        return
+    }
+    if on && m.step == HANGING { return }
+    if on && m.step == FINDING {
+        if m.count() < 4 {
+            if s.quiet() && s.prompt("Look at the list again") {
+                m.write(s, 6.0)
+                s.say("Nora", if m.count() == 0 { "Every stall has its trade over the counter. If you're lost, ask; they love to be asked." } else { "Getting on nicely, I see. No hurry at all, I've a good view from here." })
+            }
+            return
+        }
+        if s.quiet() && m.deal.what == NOTHING && s.prompt("Give Nora the presents") {
+            let all = wanted(m.seed)
+            s.say("Nora", "Let me look. The ${named(all[0])}, the ${named(all[1])}...")
+            s.say("Nora", "...and the ${named(all[3])}! ${pleased(m.seed, all[2])}")
+            if !m.treated {
+                s.say("Nora", "And you never stopped for a hot chocolate? Take this one. I've had two.")
+                m.treated = true
+                m.cocoa = 1.0
+            }
+            s.say("Nora", "Now, this is for you to hang. My father cut it from a floorboard the winter I was born.")
+            let _ = s.play_here(m.sounds.paper, 0.5, 0.9)
+            s.no_note()
+            m.step = HANGING
+            m.keep(mut s)
+        }
+        return
+    }
+    // Not begun, put down, or all done once already.
+    if !m.asked {
+        if s.quiet() && s.prompt(if m.greeted { "Talk to Nora" } else { "Talk to the woman by the tree" }) {
+            m.asked = true
+            match m.step {
+                ASKING => {
+                    s.say("Nora", "You've a kind face, and working knees. Mine have gone home without me.")
+                    s.say("Nora", "I have four presents still to buy. Would you go round the stalls for me?")
+                }
+                DONE => { s.say("Nora", "There you are again! Wouldn't you know it, I've thought of four more people.") }
+                _ => { s.say("Nora", "Back again? I kept your place, and the list.") }
+            }
+            m.greeted = true
+        }
+    } else if s.prompt(if m.step == FINDING || m.step == HANGING { "Pick up where you left off" } else { "Take her list" }) {
+        s.hush()
+        if m.step != FINDING && m.step != HANGING {
+            m.seed = mix((s.time * 977.0).to_u32() ^ (m.seed + 13)) % 100000
+            m.step = FINDING
+            m.got = 0
+            m.treated = m.cocoa > 0.0
+            s.say("Nora", "Bless you. It's all on there. And get yourself a hot chocolate, you look frozen.")
+        }
+        s.begin(quests.MARKET)
+        let _ = s.play_here(m.sounds.paper, 0.6, 1.0)
+        if m.step == FINDING { m.write(s, 9.0) }
+        m.keep(mut s)
+    }
+}
+
+fn Market.by_tree(mut m: Market, mut s: quests.Stage, me: player.Player, on: bool) needs { engine.Host } {
+    if m.hung_for >= 0.0 {
+        m.hung_for += s.dt
+        // A look up the tree while the music box plays; walking off ends it.
+        if m.hung_for > 0.9 && m.hung_for < 9.0 && m.film {
+            if s.moving && m.hung_for > 1.4 { m.film = false }
+            let k = std.f32.smoothstep(2.4, 8.0, m.hung_for)
+            // From beside whoever hung it, the star in view; then back and up.
+            let round = m.star_at + std.f32.lerp(0.62, 0.40, k)
+            let (sin, cos) = std.f32.sin_cos(round)
+            let away = std.f32.lerp(6.8, 10.5, k)
+            s.film(quests.Shot { x: TREE_X + (sin * away).to_f64(), y: (m.tree_y + std.f32.lerp(1.75, 1.45, k)).to_f64(), z: TREE_Z + (cos * away).to_f64()
+                yaw: round + std.f32.lerp(0.34, 0.0, k), pitch: std.f32.lerp(0.02, 0.60, k), fov: std.f32.lerp(0.82, 1.12, k) })
+        }
+        if m.hung_for > 26.0 { m.hung_for = -1.0 }
+        return
+    }
+    if !on || m.step != HANGING || quests.away(me, TREE_X, TREE_Z) > 4.6 || !quests.at(me, TREE_X, TREE_Z, 4.6) { return }
+    if s.prompt("Hang the star") {
+        s.hush()
+        m.star = true
+        m.star_at = std.f32.rem_euclid(std.f32.atan2((me.x - TREE_X).to_f32(), (me.z - TREE_Z).to_f32()), 6.2831853)
+        m.hung_for = 0.0
+        m.film = true
+        m.step = DONE
+        let _ = s.play(m.sounds.music, 0.75, TREE_X, TREE_Z)
+        s.say("", "Somebody has wound up a music box.")
+        s.say("Nora", "Look at that. Now it's Christmas. A merry one to you, dear.")
+        s.end()
+        m.keep(mut s)
+    }
+}
+
+/// The stall whose counter the player is at.
+fn Market.nearest(m: Market, me: player.Player) -> Option<u32> {
+    let best: Option<u32> = .None
+    let near: f32 = 1.75
+    for k in 0..m.shops.len() {
+        let p = m.shops[k]
+        let d = quests.away(me, p.x, p.z)
+        let (s, c) = std.f32.sin_cos(p.yaw)
+        if d < near && quests.at(me, p.x - (s * 1.5).to_f64(), p.z - (c * 1.5).to_f64(), 4.0) {
+            near = d
+            best = .Some(k.to_u32())
+        }
+    }
+    best
+}
+fn Market.at_stall(mut m: Market, mut s: quests.Stage, me: player.Player, on: bool) needs { engine.Host } {
+    if m.deal.what != NOTHING { return }
+    let .Some(k) = m.nearest(me) else { return }
+    let shop = m.shops[k.to_u64()]
+    let finding = on && m.step == FINDING
+    let who = trade_name(shop.kind)
+    if finding {
+        let all = wanted(m.seed)
+        for j in 0..4u64 {
+            if m.has(j) || sold_at(all[j].0) != shop.kind { continue }
+            if s.prompt("Buy the ${named(all[j])}") {
+                s.hush()
+                s.say(who, sale(shop.id + m.seed, all[j]))
+                m.deal = Deal { what: j.to_u32(), shop: k }
+            }
+            return
+        }
+    }
+    if shop.kind == .Cocoa && m.cocoa <= 0.0 {
+        if s.prompt("Get a hot chocolate") {
+            s.hush()
+            s.say(who, cocoa_line(shop.id))
+            m.deal = Deal { what: COCOA, shop: k }
+            let _ = s.play(m.sounds.pour, 0.5, shop.x, shop.z)
+        }
+        return
+    }
+    if finding && s.quiet() && s.prompt("Ask the way") {
+        let (text, x, z) = m.way(shop)
+        s.say(who, text)
+        m.deal = Deal { what: POINT, shop: k, x, z }
+    }
+}
+/// Where to go from this stall: what the vendor says, and which way they point (from the stall, world x and z).
+fn Market.way(m: Market, from: places.BryantShop) -> (str, f32, f32) {
+    let all = wanted(m.seed)
+    let near: f32 = 1000.0
+    let to = from
+    let what: u32 = NOTHING
+    for j in 0..4u64 {
+        if m.has(j) { continue }
+        for p in m.shops {
+            if p.kind != sold_at(all[j].0) { continue }
+            // Along this row before across the ice.
+            let d = std.f64.sqrt((p.x - from.x) * (p.x - from.x) + (p.z - from.z) * (p.z - from.z)).to_f32() + (if p.yaw == from.yaw { 0.0 } else { 30.0 })
+            if d < near {
+                near = d
+                to = p
+                what = all[j].0
+            }
+        }
+    }
+    if what == NOTHING {
+        let line = if m.treated { "All done? Then it's back to Nora, down at the tree." } else { "Nora's cold hands know this one: a hot chocolate, then back to the tree." }
+        return (line, (TREE_X - from.x).to_f32(), (TREE_Z - from.z).to_f32())
+    }
+    let dx = (to.x - from.x).to_f32()
+    let dz = (to.z - from.z).to_f32()
+    let (s, c) = std.f32.sin_cos(from.yaw)
+    // As the customer sees it: facing the stall, its x runs to their right.
+    let right = dx * c - dz * s
+    let side = if right > 0.0 { "right" } else { "left" }
+    let goods = trade(to.kind)
+    let stalls = std.f32.round(std.f32.abs(right) / 6.7).to_u32()
+    let text = if to.yaw == from.yaw { if stalls <= 1 { "$goods? Next door, on your $side." } else { "$goods? Along on your $side, ${number(stalls)} stalls down." } }
+        else if std.f32.abs(right) > 24.0 { "$goods? Round the end of the ice, away to your $side." } else { "$goods? Straight across the ice behind you." }
+    (text, dx, dz)
+}
+
+fn crossed(was: f32, now: f32, at: f32) -> bool { was < at && now >= at }
+/// What's being handed over, as the seconds go by.
+fn Market.trade(mut m: Market, mut s: quests.Stage, me: player.Player) needs { engine.Host } {
+    let d = m.deal
+    if d.what == NOTHING { return }
+    let was = d.t
+    m.deal.t += s.dt
+    let now = m.deal.t
+    if d.what == POINT {
+        if crossed(was, now, 3.4) { m.deal = Deal {} }
+        return
+    }
+    let slow = if d.what == COCOA { POURED } else { 0.0 }
+    if crossed(was, now, GOT + slow) {
+        if d.what == COCOA {
+            m.cocoa = 1.0
+            if s.active == quests.MARKET && m.step == FINDING && !m.treated {
+                m.treated = true
+                m.write(s, 3.5)
+            }
+        } else {
+            m.got |= 1u32 << d.what
+            let _ = s.play_here(m.sounds.paper, 0.55, 1.0)
+            m.write(s, 5.0)
+        }
+        if s.active == quests.MARKET { m.keep(mut s) }
+    }
+    if crossed(was, now, LET_GO + slow - 0.35) { let _ = s.play_here(m.sounds.coins, 0.35, 1.0) }
+    if crossed(was, now, OVER + slow) { m.deal = Deal {} }
+}
+
+/// Sips: seven to a cup.
+fn Market.drink(mut m: Market, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    if m.cocoa <= 0.0 || s.active != quests.MARKET && s.active != quests.NONE { return }
+    if s.can_use("Sip") && m.sip <= 0.0 { m.sip = 0.001 }
+    if m.sip <= 0.0 { return }
+    let was = m.sip
+    m.sip += s.dt
+    if was < 0.62 && m.sip >= 0.62 { let _ = s.play_here(m.sounds.sip, 0.4, 1.0) }
+    if m.sip > 2.1 {
+        m.sip = 0.0
+        m.cocoa -= 1.0 / 7.0
+        if m.cocoa < 0.05 {
+            m.cocoa = 0.0
+            s.say("", "Down to the last marshmallow. The hands are warm again.")
+        }
+    }
+    let _ = me
+}
+/// How far up the cup is in a sip.
+fn lifted(t: f32) -> f32 { std.f32.smoothstep(0.0, 0.55, t) * (1.0 - std.f32.smoothstep(1.35, 2.0, t)) }
+
+/// Tells the hands what's in them.
+fn Market.carry(mut m: Market, mut me: player.Player, on: bool) {
+    let slow = if m.deal.what == COCOA { POURED } else { 0.0 }
+    let buying = m.deal.what < 4 && m.deal.t > OFFERED - 0.5
+    let bag = on && m.step == FINDING && (m.got != 0 || buying)
+    // (She talks first, and hands it over with the last of it.)
+    let star = on && m.step == HANGING && (m.given || quests.away(me, NORA_X, NORA_Z) > 4.0)
+    if bag || star || m.carrying {
+        me.hands.left.carry = if bag { .Bag } else if star { .Palm } else { .None }
+        // Up, for something to be dropped in.
+        me.hands.left.lift = if bag && m.deal.what < 4 { std.f32.smoothstep(OFFERED - 0.2, LET_GO + 0.2, m.deal.t) * (1.0 - std.f32.smoothstep(OVER - 0.5, OVER, m.deal.t)) } else { 0.0 }
+        m.carrying = bag || star
+    }
+    let cup = m.cocoa > 0.0 || m.deal.what == COCOA && m.deal.t > OFFERED + slow
+    if cup || m.holding {
+        me.hands.right.carry = if cup { .Cup } else { .None }
+        me.hands.right.lift = if m.sip > 0.0 { lifted(m.sip) } else { 0.0 }
+        m.holding = cup
+    }
+}

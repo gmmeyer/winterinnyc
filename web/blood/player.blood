@@ -332,6 +332,12 @@ pub struct Player {
     rate: f32
     bikes: bike_model.Bikes
     marks: marks.Marks
+    /// A quest moves the body (skating) or seats it: see hands.blood.
+    pub led: Led
+    /// What the hands carry (hands.blood).
+    pub hands: Hands
+    /// The camera is somewhere else (quests.Stage.film): the body has its head on.
+    pub filmed: bool
 }
 
 /// y 0: find the ground there. fly: look about freely (for pictures); may_fly: F does (never for players), and lands one
@@ -343,7 +349,7 @@ pub fn Player.new(mut r: engine.Renderer, x: f64, y: f64, z: f64, yaw: f32, pitc
         energy: 1.0, air: 0.0, lost: 0.0, safe: here, safer: here, safe_clock: 0.0, want_hop: 0.0, under: Tread {}, climb: 0.0, deep: 0.0, rise: 0.0, dip: 0.0
         dip_speed: 0.0, phase: 0.0, gait: 0.0, body_yaw: yaw, twist: 0.0, lean_ahead: 0.0, lean_side: 0.0, seat: 0.0, seat_from: here, idle_look: 0.0, zoom: 2.6, back: 2.6
         bob: 0.0, effort: 0.0, shown: here, shown_ride: bike.Ride {}, time: 0.0, last_track: here, near: [], tiles: [], rate: 0.9
-        bikes: bike_model.Bikes.new(mut r), marks: marks.Marks.new(r) }
+        bikes: bike_model.Bikes.new(mut r), marks: marks.Marks.new(r), led: Led {}, hands: Hands {}, filmed: false }
 }
 pub fn Player.tile(mut p: Player, world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) {
     if t.lod != 0 { return }
@@ -401,8 +407,12 @@ pub fn Player.update(mut p: Player, world: engine.World, input: engine.Input, we
     }
     if input.hit('V') { p.third = !p.third }
     if input.wheel != 0.0 && p.third { p.zoom = std.f32.clamp(p.zoom * std.f32.exp(std.f32.clamp(input.wheel, -4.0, 4.0) * 0.12), 1.2, 7.0) }
+    if p.led.on {
+        p.follow(world, fov, dt)
+        return
+    }
     p.gather(things)
-    if input.hit('E') { if p.on_bike { p.get_off(world) } else { p.get_on(world) } }
+    if input.hit('E') || input.hit(engine.BIKE) { if p.on_bike { p.get_off(world) } else { p.get_on(world) } }
     if input.hit('B') && !p.on_bike { p.call_bike(world) }
     if input.hit(32) { if p.on_bike { p.facts.bell = true } else { p.want_hop = 0.14 } }
     // What's underfoot, once a frame.
@@ -452,6 +462,7 @@ pub fn Player.go(mut p: Player, x: f64, z: f64) {
     p.owned = false
     p.seat = 0.0
     p.lost = 0.0
+    p.led = Led {}
 }
 /// Stands on the ground at the start, once it's here: outside, if the spot is in a building.
 priv fn Player.place(mut p: Player, world: engine.World) {
@@ -941,7 +952,7 @@ priv fn Player.stride(mut p: Player, v: f32, dt: f32) {
 }
 
 /// The camera: from one's own eyes, or over the shoulder.
-priv fn Player.look(mut p: Player, world: engine.World, v: f32, fov: f32, dt: f32) {
+fn Player.look(mut p: Player, world: engine.World, v: f32, fov: f32, dt: f32) {
     let look = engine.Camera { yaw: p.yaw, pitch: p.pitch }
     let head = look.up().scale(EYE_UP).add(look.forward().scale(EYE_AHEAD))
     // Subtle: down as each foot lands, over it as it carries.
@@ -1025,14 +1036,14 @@ pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, m
     let rig = crowd.rig
     if !rig.ready() { return }
     p.rate = rig.stride_rate(std.f32.max(p.gait, 0.35))
-    let pose = p.on_foot(world, rig)
+    let pose = p.led_pose() ?? p.on_foot(world, rig)
     let k = std.f32.smoothstep(0.0, 1.0, p.seat)
     // On foot, in the first person: the head where the eyes are, whatever the clip does with it.
     let turn = math.Quat.from_rotation_y(p.body_yaw + 3.1415927).mul(math.Quat.from_rotation_x(p.lean_ahead))
     let stood = p.shown
     if p.seat > 0.0 && p.on_bike { stood = Spot { x: p.shown_ride.x + p.seat_from.x, y: p.shown_ride.y + p.seat_from.y, z: p.shown_ride.z + p.seat_from.z } }
     let at = Spot { x: stood.x, y: stood.y + (p.rise + p.dip * 0.6).to_f64(), z: stood.z }
-    let own = !p.third && !p.fly
+    let own = !p.third && !p.fly && !p.filmed
     if own {
         let head = turn.mul_vec3(rig.joint(pose, figure.HEAD).p.scale(SIZE))
         let neck = p.cam.y - stood.y
@@ -1051,6 +1062,7 @@ pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, m
         at.z = std.f64.lerp(at.z, b.z, k.to_f64())
         turn = turn.nlerp(b.turn(), k)
     }
+    p.hold(rig, mut pose, at, turn, own, dt)
     body(mut crowd, pose, math.Vec3.new(at.x.to_f32(), at.y.to_f32(), at.z.to_f32()), turn, SIZE, own)
 }
 

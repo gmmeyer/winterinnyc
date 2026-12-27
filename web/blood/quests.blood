@@ -1,0 +1,347 @@
+/// Quests: small things to do in the city, found by walking up to them or from the page's list. Never forced.
+///
+/// This file is the stage they share; each quest is a file of its own (market.blood is the example) with a struct that has
+///
+///     card() -> Card              its line in the page's list, and where "Take me there" goes
+///     load(numbers)               its progress, as it was last given to `stage.keep`
+///     update(stage, me, ...)      its rules, once a frame before the player moves; also while it isn't the active one
+///     draw(stage, r, crowd, ...)  its people and things, after the player has moved
+///     leave(stage, me)            the player has had enough: put things down (what the stage lent is taken back for you)
+///     progress() -> str           "2 of 4 gifts", for the list
+///
+/// and five short lines in this file, marked `a line per quest`.
+namespace quests
+
+pub const NONE: u64 = 99
+// A line per quest: its number, which is also its place in the list.
+pub const MARKET: u64 = 0
+const COUNT: u64 = 1
+
+/// What the page's list says of a quest. id: a short word, never changed (progress is saved under it). x, z, yaw (degrees, as
+/// Player.yaw): where one arrives, facing what there is to do. No `|` or `=` in any text that goes to the page.
+pub struct Card { pub id: str, pub name: str, pub place: str, pub about: str, pub x: f64, pub z: f64, pub yaw: f32 }
+
+struct Line { who: str, text: str }
+struct Kept { id: str, numbers: Vec<u32> }
+
+/// Where the camera is taken (`Stage.film`): x, y, z in the world, yaw and pitch as the player's.
+@derive(Copy)
+pub struct Shot { pub x: f64, pub y: f64, pub z: f64, pub yaw: f32, pub pitch: f32, pub fov: f32 = 1.05 }
+
+/// What a quest asks things of. See docs/WEB.md, "Quests".
+pub struct Stage {
+    /// Which quest is on (NONE: none). Only one at a time; the others keep their progress.
+    pub active: u64
+    /// Seconds since the page opened, and this frame's.
+    pub time: f64
+    pub dt: f32
+    /// Riding: no prompts but to get off, and hands on the bars.
+    pub riding: bool
+    /// The player asks to walk (keys or stick): a film can end here.
+    pub moving: bool
+    /// The use key is held down.
+    pub using: bool
+    pressed: bool
+    used: bool
+    ask: str
+    ask_use: str
+    shown: str
+    shown_use: str
+    goal: str
+    goal_shown: str
+    hide_goal: bool
+    lines: Vec<Line>
+    left: f32
+    /// The page shows a line; the first in the list isn't it yet.
+    told: bool
+    fresh: bool
+    shot: Shot
+    shot_for: f32
+    shot_k: f32
+    saved: Vec<Kept>
+    ear: engine.Camera
+    listed: bool
+}
+pub fn Stage.new() -> Stage {
+    Stage { active: NONE, time: 0.0, dt: 0.0, riding: false, using: false, pressed: false, used: false, ask: "", ask_use: "", shown: "", shown_use: "", goal: "", goal_shown: ""
+        hide_goal: false, lines: [], left: 0.0, told: false, fresh: false, moving: false, shot: Shot { x: 0.0, y: 0.0, z: 0.0, yaw: 0.0, pitch: 0.0 }, shot_for: 0.0, shot_k: 0.0, saved: [], ear: engine.Camera {}, listed: false }
+}
+
+// ---- What a quest calls ----
+
+/// Offers something to do with the one key (E; a button on a phone). Ask every frame it can be done; true on the frame it's
+/// chosen. The first one asked in a frame is shown. While one is up E means it, not the bike.
+pub fn Stage.prompt(mut s: Stage, text: str) -> bool {
+    if s.ask != "" { return false }
+    if s.riding {
+        s.ask = "Get off the bike"
+        return false
+    }
+    s.ask = text.clone()
+    s.pressed && s.shown == text
+}
+/// Offers to use what's in the hand (Q or a click; a button on a phone): sip, throw. True on the frame it's pressed;
+/// `s.using` for as long as it's held.
+pub fn Stage.can_use(mut s: Stage, text: str) -> bool {
+    if s.riding || s.ask_use != "" { return false }
+    s.ask_use = text.clone()
+    s.used
+}
+/// The one quiet line that says what now. Set it every frame or once; it goes with the quest.
+pub fn Stage.goal(mut s: Stage, text: str) { if s.goal != text { s.goal = text.clone() } }
+/// Someone speaks (who "" for nobody in particular), after whoever is speaking now. E goes on to the next line.
+pub fn Stage.say(mut s: Stage, who: str, text: str) { s.lines.push(Line { who: who.clone(), text: text.clone() }) }
+/// Cuts off what's being said.
+pub fn Stage.hush(mut s: Stage) {
+    s.lines.clear()
+    s.left = 0.0
+    s.fresh = true
+}
+/// Nobody is speaking.
+pub fn Stage.quiet(s: Stage) -> bool { s.lines.len() == 0 }
+/// How long the present line has left (s).
+pub fn Stage.speaking(s: Stage) -> f32 { if s.quiet() { 0.0 } else { std.f32.max(s.left, 0.01) } }
+
+/// A handwritten note one carries (L, or a tap on the goal, opens it): lines, and which of them are struck out (bit k: line k).
+/// sign: the name under it. open: seconds to show it now. The page writes it in the game's own hand.
+pub fn Stage.note(s: Stage, lines: [str], struck: u32, sign: str, open: f32) needs { engine.Host } {
+    let all = "note=${open}|$struck|$sign"
+    for l in lines {
+        all.push("|")
+        all.push(l)
+    }
+    engine.Host.page(all)
+}
+pub fn Stage.no_note(s: Stage) needs { engine.Host } { engine.Host.page("note=") }
+
+/// Starts quest `which`: whatever was on is left, with its progress kept. (From its own update only.)
+pub fn Stage.begin(mut s: Stage, which: u64) { s.active = which }
+/// It's over.
+pub fn Stage.end(mut s: Stage) {
+    s.active = NONE
+    s.goal = ""
+}
+/// Remembers a quest's progress in the browser: `load` gets these numbers when the page is opened again.
+pub fn Stage.keep(mut s: Stage, id: str, numbers: [u32]) needs { engine.Host } {
+    let found = false
+    for k in mut s.saved { if k.id == id { k.numbers = numbers.to_vec(); found = true } }
+    if !found { s.saved.push(Kept { id: id.clone(), numbers: numbers.to_vec() }) }
+    let all = "keep="
+    for k in 0..s.saved.len() {
+        if k > 0 { all.push(";") }
+        all.push(s.saved[k].id)
+        all.push(":")
+        for j in 0..s.saved[k].numbers.len() {
+            if j > 0 { all.push(",") }
+            all.push("${s.saved[k].numbers[j]}")
+        }
+    }
+    engine.Host.page(all)
+    s.listed = false
+}
+fn Stage.kept(s: Stage, id: str) -> Vec<u32> {
+    for k in s.saved { if k.id == id { return k.numbers.clone() } }
+    []
+}
+
+/// Takes the camera there, easing over; call it every frame it should stay. The body stays in the picture. It glides back
+/// when you stop. `s.moving` says the player wants to walk: a good moment to let go.
+pub fn Stage.film(mut s: Stage, shot: Shot) {
+    s.shot = shot
+    s.shot_for = 0.1
+}
+/// How far the camera has gone over, 0..1.
+pub fn Stage.filming(s: Stage) -> f32 { s.shot_k }
+
+/// Loads a sound (public/audio/<name>.m4a) and gives its number; do it when the player comes near, not at the start.
+pub fn Stage.sound(s: Stage, name: str) -> u32 needs { engine.Host } { engine.Host.sound_load("audio/$name.m4a") }
+/// Plays one, from somewhere in the world or (play_here) at one's own ear. Returns the voice.
+pub fn Stage.play(s: Stage, sound: u32, gain: f32, x: f64, z: f64) -> u32 needs { engine.Host } {
+    let dx = (x - s.ear.x).to_f32()
+    let dz = (z - s.ear.z).to_f32()
+    let d = std.f32.sqrt(dx * dx + dz * dz)
+    let (sin, cos) = std.f32.sin_cos(s.ear.yaw)
+    if sound == 0 || d > 90.0 { return 0 }
+    engine.Host.sound_play(sound, gain / (1.0 + d * d * 0.02), 1.0, (dx * cos - dz * sin) / std.f32.max(d, 1.0) * 0.7, 0)
+}
+pub fn Stage.play_here(s: Stage, sound: u32, gain: f32, rate: f32) -> u32 needs { engine.Host } { if sound == 0 { 0 } else { engine.Host.sound_play(sound, gain, rate, 0.0, 0) } }
+
+/// Whether the player stands within `reach` of (x, z) and is looking that way.
+pub fn at(me: player.Player, x: f64, z: f64, reach: f32) -> bool {
+    let dx = (x - me.x).to_f32()
+    let dz = (z - me.z).to_f32()
+    let d = std.f32.sqrt(dx * dx + dz * dz)
+    if d > reach || me.fly { return false }
+    let (s, c) = std.f32.sin_cos(me.yaw)
+    d < 0.5 || (-s * dx - c * dz) / d > 0.45
+}
+pub fn away(me: player.Player, x: f64, z: f64) -> f32 { std.f64.sqrt((x - me.x) * (x - me.x) + (z - me.z) * (z - me.z)).to_f32() }
+
+/// A model drawn a few times where a quest wants it this frame: held in a hand, on a table, flying through the air.
+/// Its material is places_material.wgsl (see places_mesh.blood for the finishes; a color with alpha 0 takes the instance's).
+pub struct Thing { set: u64, out: Vec<f32> }
+pub fn Thing.new(mut r: engine.Renderer, material: engine.Material, move mesh: engine.Mesh, size: f32, far: f32) -> Thing needs { engine.Host } {
+    let part = engine.Part { mesh: engine.upload(mesh), material }
+    Thing { out: [], set: r.set_new(engine.SetSpec { levels: [engine.Level { far, parts: [part] }], center: math.Vec3.ZERO, radius: size, shadow_far: 24.0, moving: true }) }
+}
+pub fn Thing.put(mut t: Thing, at: math.Vec3, turn: math.Quat, scale: f32, color: [f32; 4]) {
+    engine.Inst { pos: at, scale, turn: [turn.x, turn.y, turn.z, turn.w], data: [0.0, color[0], color[1], color[2]] }.push_to(mut t.out)
+}
+/// Once a frame, after the last put.
+pub fn Thing.send(mut t: Thing, mut r: engine.Renderer) {
+    r.set_all(t.set, t.out)
+    t.out.clear()
+}
+
+// ---- The quests, and what root.blood calls ----
+
+pub struct Quests {
+    pub stage: Stage
+    // A line per quest.
+    market: market.Market
+}
+pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new() } }
+
+fn Quests.card(k: u64) -> Card {
+    // A line per quest.
+    match k { _ => market.Market.card() }
+}
+fn Quests.progress(q: Quests, k: u64) -> str {
+    // A line per quest.
+    match k { _ => q.market.progress() }
+}
+fn Quests.leave(mut q: Quests, k: u64, mut me: player.Player) needs { engine.Host } {
+    if q.stage.active == k { q.stage.end() }
+    // A line per quest.
+    match k { MARKET => { q.market.leave(mut q.stage, mut me) }, _ => {} }
+    q.stage.hush()
+    q.stage.no_note()
+    q.stage.shot_for = 0.0
+    me.let_go()
+}
+
+/// Saved progress: "id:1,2,3;id:4", what `keep` told the page.
+pub fn Quests.kept(mut q: Quests, data: [u8]) {
+    let id = ""
+    let numbers: Vec<u32> = []
+    let n: u32 = 0
+    let digits = false
+    for k in 0..=data.len() {
+        let c = if k < data.len() { data[k] } else { 59u8 }
+        if c >= 48 && c <= 57 {
+            n = std.num.min(n, 99999999u32) * 10 + (c - 48).to_u32()
+            digits = true
+        } else if c >= 97 && c <= 122 { id.push_byte(c) }
+        else {
+            if digits { numbers.push(n) }
+            n = 0
+            digits = false
+            if c == 59 {
+                if id != "" { q.stage.saved.push(Kept { id, numbers }) }
+                id = ""
+                numbers = []
+            }
+        }
+    }
+    // A line per quest.
+    let was = q.stage.kept("market")
+    q.market.load(mut q.stage, was.view_of())
+}
+
+/// Before the player moves: E and Q go to whoever has asked for them.
+pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Player, world: engine.World, places: places.Places, dt: f32) needs { engine.Host } {
+    q.stage.dt = dt
+    q.stage.time += dt.to_f64()
+    q.stage.riding = me.on_bike
+    q.stage.ear = me.cam
+    let act = input.hit('E') || input.hit(13)
+    q.stage.pressed = act && q.stage.shown != "" && !me.on_bike
+    q.stage.used = input.hit('Q') && q.stage.shown_use != ""
+    q.stage.using = input.held('Q')
+    q.stage.moving = input.held('W') || input.held('A') || input.held('S') || input.held('D') || std.f32.abs(input.stick_x) + std.f32.abs(input.stick_y) > 0.2
+    if q.stage.pressed { input.take('E') }
+    else if act && !me.on_bike && !q.stage.quiet() {
+        q.stage.left = 0.0
+        input.take('E')
+    }
+    q.stage.ask = ""
+    q.stage.ask_use = ""
+    let active = q.stage.active
+    for s in input.settings { if s.code == 6 { q.leave(s.x.to_u64(), mut me) } }
+    if input.hit('X') && active != NONE { q.leave(active, mut me) }
+    // A line per quest.
+    q.market.update(mut q.stage, mut me, world, places)
+    if active != q.stage.active && active != NONE && q.stage.active != NONE {
+        let now = q.stage.active
+        q.leave(active, mut me)
+        q.stage.active = now
+    }
+    q.stage.tell()
+    if !q.stage.listed {
+        q.stage.listed = true
+        for k in 0..COUNT {
+            let c = Quests.card(k)
+            engine.Host.page("quest=$k|${c.name}|${c.place}|${c.about}|${c.x}|${c.z}|${c.yaw}|${if q.stage.active == k { 1u32 } else { 0u32 }}|${q.progress(k)}")
+        }
+    }
+}
+/// After it has: the camera, if a quest has taken it.
+pub fn Quests.film(mut q: Quests, mut me: player.Player, dt: f32) {
+    let s = q.stage.shot
+    q.stage.shot_for -= dt
+    let on = q.stage.shot_for > 0.0 && !me.fly
+    q.stage.shot_k = std.f32.clamp(q.stage.shot_k + (if on { dt } else { -dt }) / 1.6, 0.0, 1.0)
+    let k = std.f32.smoothstep(0.0, 1.0, q.stage.shot_k)
+    me.filmed = k > 0.12 && !me.fly
+    if k <= 0.0 || me.fly { return }
+    let c = me.cam
+    let round = std.f32.rem_euclid(s.yaw - c.yaw + 3.1415927, 6.2831853) - 3.1415927
+    let d = k.to_f64()
+    me.cam = engine.Camera { x: std.f64.lerp(c.x, s.x, d), y: std.f64.lerp(c.y, s.y, d), z: std.f64.lerp(c.z, s.z, d), yaw: c.yaw + round * k
+        pitch: std.f32.lerp(c.pitch, s.pitch, k), roll: c.roll * (1.0 - k), fov: std.f32.lerp(c.fov, s.fov, k) }
+}
+/// Everyone and everything of theirs, after Player.draw and before People.update.
+pub fn Quests.draw(mut q: Quests, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, me: player.Player, places: places.Places, night: f32, dt: f32) needs { engine.Host } {
+    crowd.begin_cast()
+    // A line per quest.
+    q.market.draw(mut q.stage, mut r, world, mut crowd, me, places, night)
+}
+
+/// Tells the page what changed.
+fn Stage.tell(mut s: Stage) needs { engine.Host } {
+    if s.shown != s.ask {
+        engine.Host.page("prompt=${s.ask}")
+        s.shown = s.ask.clone()
+    }
+    if s.shown_use != s.ask_use {
+        engine.Host.page("use=${s.ask_use}")
+        s.shown_use = s.ask_use.clone()
+    }
+    let goal = if s.hide_goal { "" } else { s.goal.clone() }
+    if s.goal_shown != goal {
+        engine.Host.page("goal=$goal")
+        s.goal_shown = goal
+        s.listed = false
+    }
+    s.hide_goal = false
+    if s.lines.len() == 0 {
+        if s.told { engine.Host.page("say=") }
+        s.told = false
+        return
+    }
+    if s.told && !s.fresh {
+        s.left -= s.dt
+        if s.left > 0.0 { return }
+        let _ = s.lines.try_remove(0)
+        if s.lines.len() == 0 {
+            engine.Host.page("say=")
+            s.told = false
+            return
+        }
+    }
+    s.told = true
+    s.fresh = false
+    let l = s.lines[0]
+    s.left = 1.7 + 0.052 * l.text.len().to_f32()
+    engine.Host.page("say=${l.who}|${l.text}")
+}

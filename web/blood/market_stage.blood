@@ -1,0 +1,259 @@
+/// Drawing the market: everyone in their places, the goods as they change hands, steam, and the light in the stalls.
+namespace market
+
+const EACH: u32 = 6
+const WISPS: u32 = 16
+
+fn Market.make(mut m: Market, mut r: engine.Renderer) needs { engine.Host } {
+    let material = r.material("places_material", engine.MaterialOptions { two_sided: true })
+    let gifts: Vec<quests.Thing> = []
+    for k in 0..GIFTS { gifts.push(quests.Thing.new(mut r, material, gift_mesh(k), 0.42, 34.0)) }
+    let layout = engine.Host.layout_new("[{'at':'v','read':1}]")
+    let buffer = engine.Host.buffer_new(WISPS * 32, engine.STORAGE | engine.COPY_DST)
+    m.models = .Some(Models { gifts
+        cup: quests.Thing.new(mut r, material, cup_mesh(), 0.1, 30.0), bag: quests.Thing.new(mut r, material, bag_mesh(), 0.5, 45.0)
+        star: quests.Thing.new(mut r, material, star_mesh(), 0.2, 45.0), chair: quests.Thing.new(mut r, material, chair_mesh(), 1.4, 90.0)
+        steam: r.veil_pipeline("market_steam", layout), steam_bind: engine.Host.bind_new(layout, [0, engine.BUF, buffer, 0]), steam_buffer: buffer, wisps: [] })
+}
+fn Models.steam(mut a: Models, at: math.Vec3, size: f32, amount: f32) {
+    if a.wisps.len() >= (WISPS * 8).to_u64() { return }
+    for v in [at.x, at.y, at.z, size, 0.0, 0.0, 0.0, amount] { a.wisps.push(v) }
+}
+
+/// The right hand's errand in a deal: where it is (in the stall), how much of the arm it has, and both hands' share.
+fn errand(shop: places.BryantShop, d: Deal, g: (u32, u32), phone: bool) -> (math.Vec3, f32, f32) {
+    let over = v3(0.10, 1.20, 1.06)
+    if d.what == POINT { return (over, 0.0, 0.0) }
+    let t = d.t
+    let from = v3(0.0, 1.22, 0.05)
+    if d.what == COCOA { t -= POURED }
+    else { from = shelf(g, phone) }
+    let hold = std.f32.smoothstep(TAKEN, OFFERED, t)
+    let busy = std.f32.smoothstep(0.0, TAKEN * 0.8, d.t) * (1.0 - std.f32.smoothstep(LET_GO + 0.2, OVER - 0.3, t))
+    (from.lerp(over, hold), busy, hold)
+}
+/// Where a gift stands in the stall (as `places.stock` puts it), above its base.
+fn shelf(g: (u32, u32), phone: bool) -> math.Vec3 {
+    let step: f32 = if phone { 1.02 } else { 0.51 }
+    let x = -1.02 + g.1.to_f32() * step
+    match g.0 {
+        HAT | TEDDY => v3(x, 1.52, -0.44)
+        _ => v3(x, 1.05, 0.84)
+    }
+}
+
+pub fn Market.draw(mut m: Market, mut s: quests.Stage, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, me: player.Player, places: places.Places, night: f32) needs { engine.Host } {
+    let cam = me.cam
+    let far = std.f64.sqrt((cam.x - MID_X) * (cam.x - MID_X) + (cam.z - MID_Z) * (cam.z - MID_Z)).to_f32()
+    let phone = r.tier.level == 0
+    if m.models is .None {
+        if far > 260.0 { return }
+        m.make(mut r)
+    }
+    let .Some(a) = std.mem.take(mut m.models) else { return }
+    a.wisps.clear()
+    let held = m.cocoa > 0.0 || m.carrying
+    if far < FAR && m.ground != 0.0 { m.people(mut a, mut s, mut r, world, mut crowd, me, night, phone) }
+    if held || far < FAR { m.things(mut a, me, phone) }
+    for t in mut a.gifts { t.send(mut r) }
+    a.cup.send(mut r)
+    a.bag.send(mut r)
+    a.star.send(mut r)
+    a.chair.send(mut r)
+    if a.wisps.len() > 0 {
+        engine.Host.buffer_f32(a.steam_buffer, 0, a.wisps.view_of())
+        r.veils.push(engine.Veil { pipeline: a.steam, bind: a.steam_bind, vertices: 4, instances: (a.wisps.len() / 8).to_u32() * EACH })
+    }
+    m.models = .Some(move a)
+    let _ = places
+}
+
+fn Market.people(mut m: Market, mut a: Models, mut s: quests.Stage, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, me: player.Player, night: f32, phone: bool) needs { engine.Host } {
+    let cam = me.cam
+    let t = m.time
+    let ready = crowd.rig.ready()
+    let (px, pz) = (me.x.to_f32(), me.z.to_f32())
+    // Nora, in her chair with a table beside it.
+    let seat = v3(NORA_X.to_f32(), m.ground, NORA_Z.to_f32())
+    let turn = math.Quat.from_rotation_y(NORA_YAW)
+    a.chair.put(seat, turn, 1.0, places.WHITE)
+    let table = seat.add(turn.mul_vec3(v3(0.66, 0.77, 0.22)))
+    a.cup.put(table, turn.mul(math.Quat.from_rotation_y(2.4)), 1.0, places.WHITE)
+    a.steam(table.add(v3(0.0, 0.05, 0.0)), 0.034, 0.20)
+    if night > 0.03 {
+        let l = seat.add(turn.mul_vec3(v3(0.80, 0.98, 0.10)))
+        r.lamps.push(engine.Lamp { x: l.x.to_f64(), y: l.y.to_f64(), z: l.z.to_f64(), reach: 4.2, color: v3(1.25, 0.68, 0.26).scale(night * (1.0 + 0.07 * std.f32.sin(t * 9.0) + 0.05 * std.f32.sin(t * 23.0))) })
+    }
+    let sit = seat.add(turn.mul_vec3(v3(0.0, 0.0, 0.05)))
+    let look = nora_look()
+    let to = v3(px - seat.x, 0.0, pz - seat.z)
+    let d = to.length()
+    let near = 1.0 - std.f32.smoothstep(6.0, 10.0, d)
+    let pose: Option<figure.Pose> = .None
+    if ready && crowd.due(sit, cam, r.frame) {
+        // A wave to someone she hasn't met, or who has everything.
+        let hello = if s.quiet() && d < 14.0 && d > 3.6 && (m.step == ASKING || m.step == FINDING && m.count() == 4) { std.f32.smoothstep(0.80, 0.86, part(t / 7.0)) * (1.0 - std.f32.smoothstep(0.95, 1.0, part(t / 7.0))) } else { 0.0 }
+        let talking: f32 = if d < 5.0 && !s.quiet() && m.deal.what == NOTHING { 1.0 } else { 0.0 }
+        pose = .Some(nora(crowd.rig, t, round_to(NORA_YAW, std.f32.atan2(to.x, to.z)), near, talking, hello))
+    }
+    crowd.act(r, cam, sit, NORA_YAW, look, move pose)
+    // Friends looking up at the tree.
+    let gaze: [(f32, f32, u32); 4] = [(0.62, 6.6, 3), (0.76, 6.7, 14), (3.6, 7.2, 58), (2.45, 6.4, 91)]
+    for k in 0..(if phone { 2u64 } else { 4u64 }) {
+        let (round, out, key) = gaze[k]
+        let (sin, cos) = std.f32.sin_cos(round)
+        let at = v3(TREE_X.to_f32() + sin * out, m.tree_y, TREE_Z.to_f32() + cos * out)
+        let who = people.Outfit { hold: 0, bag: if k == 2 { 2 } else { 0 }, scale: if k == 1 { 0.69 } else { 0.93 }, hat: if k == 1 { 3 } else { 2 }, cut: if k == 1 { 0 } else { 1 }, ..people.Outfit.of(key) }
+        let pose: Option<figure.Pose> = .None
+        if ready && crowd.due(at, cam, r.frame) {
+            let p = people.standing(crowd.rig, t + k.to_f32() * 3.0)
+            // The little one points at the star.
+            let up = if k == 1 { std.f32.smoothstep(0.55, 0.65, part(t / 9.0)) * (1.0 - std.f32.smoothstep(0.90, 0.98, part(t / 9.0))) } else { 0.0 }
+            if up > 0.0 { hand(crowd.rig, mut p, false, crowd.rig.joint(p, figure.HAND_R).p.lerp(v3(-0.16, 1.80, 0.42), up), 0.0) }
+            head(crowd.rig, mut p, 0.16 * std.f32.sin(t * 0.4 + k.to_f32()), -0.42 - 0.10 * std.f32.sin(t * 0.33 + k.to_f32() * 2.0))
+            pose = .Some(p)
+        }
+        crowd.act(r, cam, at, round + 3.1415927, who, move pose)
+    }
+    // Vendors.
+    let all = wanted(m.seed)
+    for k in 0..m.shops.len() {
+        let shop = m.shops[k]
+        let place = post(shop)
+        let at = in_stall(shop, place)
+        let who = vendor_look(shop)
+        let deal = if m.deal.what != NOTHING && m.deal.shop.to_u64() == k { m.deal } else { Deal {} }
+        let (dx, dz) = (at.x - cam.x.to_f32(), at.z - cam.z.to_f32())
+        let away = std.f32.sqrt(dx * dx + dz * dz)
+        let pose: Option<figure.Pose> = .None
+        if ready && (deal.what != NOTHING || crowd.due(at, cam, r.frame)) {
+            let (hx, hz) = (px - at.x, pz - at.z)
+            let face = round_to(shop.yaw, std.f32.atan2(hx, hz))
+            let seen = hx * hx + hz * hz < 30.0 && std.f32.abs(face) < 1.5 && !me.fly
+            let look: Option<f32> = if seen { .Some(face) } else { m.customer(k.to_u32()) }
+            let size = who.scale
+            if deal.what == POINT {
+                // An arm out the way to go, and a look after it.
+                let up = std.f32.smoothstep(0.0, 0.5, deal.t) * (1.0 - std.f32.smoothstep(2.7, 3.3, deal.t))
+                let way = round_to(shop.yaw, std.f32.atan2(deal.x, deal.z))
+                let (sin, cos) = std.f32.sin_cos(std.f32.clamp(way, -1.35, 1.35))
+                let p = vendor(crowd.rig, t, shop.id, .Some(std.f32.lerp(face, way, up * 0.6)), places.ZERO, 0.0, 0.0)
+                let left = way > 0.0
+                let from = crowd.rig.joint(p, if left { figure.HAND_L } else { figure.HAND_R }).p
+                hand(crowd.rig, mut p, left, from.lerp(v3((if left { 0.18f32 } else { -0.18 }) + sin * 0.52, 1.50, cos * 0.52), up), 0.4 * up)
+                pose = .Some(p)
+            } else {
+                let g = if deal.what < 4 { all[deal.what.to_u64()] } else { (COCOA, 0u32) }
+                let (reach, busy, both) = if deal.what == NOTHING { (places.ZERO, 0.0f32, 0.0f32) } else { errand(shop, deal, g, phone) }
+                pose = .Some(vendor(crowd.rig, t, shop.id, look, reach.sub(place).scale(1.0 / size), busy, both))
+            }
+        }
+        crowd.act(r, cam, at, shop.yaw, who, move pose)
+        // The light over the counter falls on whoever's behind it.
+        let reach: f32 = if phone { 26.0 } else { 40.0 }
+        if night > 0.03 && away < reach {
+            let l = in_stall(shop, v3(0.0, 2.02, 0.62))
+            r.lamps.push(engine.Lamp { x: l.x.to_f64(), y: l.y.to_f64(), z: l.z.to_f64(), reach: 3.4, color: v3(1.75, 1.02, 0.46).scale(night * std.f32.smoothstep(reach, reach * 0.8, away)) })
+        }
+        if shop.kind == .Cocoa && away < 24.0 { a.steam(in_stall(shop, v3(0.0, 1.62, -0.35)), 0.105, 0.22) }
+    }
+    // Strollers.
+    m.settle(r)
+    m.stroll(world, me.x, me.z, s.dt)
+    for b in m.folk {
+        let at = v3(b.x.to_f32(), b.y, b.z.to_f32())
+        let pose: Option<figure.Pose> = if ready && crowd.due(at, cam, r.frame) { .Some(b.pose(crowd.rig, t)) } else { .None }
+        crowd.act(r, cam, at, b.yaw, b.look, move pose)
+    }
+    // While the music box plays the tree's lights breathe.
+    if m.hung_for >= 0.0 && night > 0.03 {
+        let k = std.f32.smoothstep(0.5, 3.0, m.hung_for) * (1.0 - std.f32.smoothstep(18.0, 26.0, m.hung_for))
+        for j in 0..3 {
+            let (sin, cos) = std.f32.sin_cos(m.star_at + (j.to_f32() - 1.0) * 0.8)
+            r.lamps.push(engine.Lamp { x: TREE_X + (sin * 4.6).to_f64(), y: (m.tree_y + 3.0 + j.to_f32() * 1.2).to_f64(), z: TREE_Z + (cos * 4.6).to_f64(), reach: 11.0
+                color: v3(4.4, 2.5, 1.0).scale(night * k * (0.8 + 0.2 * std.f32.sin(t * 1.9 + j.to_f32() * 2.1))) })
+        }
+    }
+}
+fn part(x: f32) -> f32 { x - std.f32.floor(x) }
+/// Where a vendor's customer stands, if one does (as a turn of the head).
+fn Market.customer(m: Market, shop: u32) -> Option<f32> {
+    for b in m.folk { if b.shop == shop && b.leg == 0 && part(m.time * 0.11 + b.side) < 0.6 { return .Some(b.side * 0.5) } }
+    .None
+}
+
+/// Where the star hangs: on the boughs, on the side it was hung from.
+fn Market.bough(m: Market) -> (math.Vec3, math.Quat) {
+    let h: f32 = 1.95
+    let (sin, cos) = std.f32.sin_cos(m.star_at)
+    let out = TREE_WIDE / places.TREE_RADIUS * places.tree_r(h / TREE_TALL, std.f32.atan2(cos, sin)) + 0.30
+    (v3(TREE_X.to_f32() + sin * out, m.tree_y + h, TREE_Z.to_f32() + cos * out), math.Quat.from_rotation_y(m.star_at).mul(math.Quat.from_rotation_x(-0.12)))
+}
+
+/// What's in the hands, on its way between them, and on the tree.
+fn Market.things(m: Market, mut a: Models, me: player.Player, phone: bool) {
+    let all = wanted(m.seed)
+    let (bag, bag_turn) = me.hands.left.grip()
+    let (cup, cup_turn) = me.hands.right.grip()
+    let carried = me.hands.left.holds()
+    if carried && me.hands.left.carry == .Bag {
+        a.bag.put(bag, bag_turn, 1.0, places.WHITE)
+        for k in 0..4u64 {
+            if m.has(k) { a.gifts[all[k].0.to_u64()].put(bag.add(bag_turn.mul_vec3(in_bag(k, all[k].0))), bag_turn.mul(math.Quat.from_rotation_y(0.4 - 0.3 * k.to_f32())).mul(leaning(k)), in_bag_size(all[k].0), dye(all[k].0, all[k].1)) }
+        }
+    }
+    // What she was brought stands by her chair.
+    if m.ground != 0.0 && (m.step == HANGING || m.step == DONE) {
+        let turn = math.Quat.from_rotation_y(NORA_YAW)
+        let at = v3(NORA_X.to_f32(), m.ground, NORA_Z.to_f32()).add(turn.mul_vec3(v3(-0.52, 0.425, 0.16)))
+        a.bag.put(at, turn, 1.0, places.WHITE)
+        for k in 0..4u64 { a.gifts[all[k].0.to_u64()].put(at.add(turn.mul_vec3(in_bag(k, all[k].0))), turn.mul(leaning(k)), in_bag_size(all[k].0), dye(all[k].0, all[k].1)) }
+    }
+    if carried && me.hands.left.carry == .Palm && m.step == HANGING { a.star.put(bag.add(v3(0.0, 0.075, 0.0)), bag_turn.mul(math.Quat.from_rotation_x(-0.35)), 1.0, places.WHITE) }
+    if m.cocoa > 0.0 && me.hands.right.holds() && me.hands.right.carry == .Cup {
+        a.cup.put(cup, cup_turn, 1.0, places.WHITE)
+        a.steam(cup.add(cup_turn.mul_vec3(v3(0.0, 0.040, 0.0))), 0.030, 0.13 + 0.10 * m.cocoa)
+    }
+    if m.star {
+        let (at, turn) = m.bough()
+        let k = if m.hung_for < 0.0 { 1.0 } else { std.f32.smoothstep(0.0, 1.0, m.hung_for) }
+        a.star.put(v3(me.x.to_f32(), me.y.to_f32() + 1.3, me.z.to_f32()).lerp(at, k), turn, 1.7, places.WHITE)
+    }
+    let d = m.deal
+    if d.what == NOTHING || d.what == POINT { return }
+    let shop = m.shops[d.shop.to_u64()]
+    let g = if d.what < 4 { all[d.what.to_u64()] } else { (COCOA, 0u32) }
+    let t = if d.what == COCOA { d.t - POURED } else { d.t }
+    if t < TAKEN * 0.7 || t >= GOT { return }
+    let (reach, _, _) = errand(shop, d, g, phone)
+    let from = in_stall(shop, reach.add(v3(0.04, 0.02, 0.05)))
+    let k = std.f32.smoothstep(LET_GO, GOT, t)
+    let to = if d.what == COCOA { cup } else { bag.add(bag_turn.mul_vec3(in_bag(d.what.to_u64(), g.0).add(v3(0.0, 0.10 * (1.0 - k), 0.0)))) }
+    let at = from.lerp(to, k).add(v3(0.0, std.f32.sin(k * 3.1415927) * 0.10, 0.0))
+    let turn = math.Quat.from_rotation_y(shop.yaw)
+    if d.what == COCOA {
+        a.cup.put(at, turn, 1.0, places.WHITE)
+        a.steam(at.add(v3(0.0, 0.045, 0.0)), 0.034, 0.24)
+    } else { a.gifts[g.0.to_u64()].put(at, turn, std.f32.lerp(1.0, in_bag_size(g.0), k), dye(g.0, g.1)) }
+}
+/// How gifts sit in the bag, showing over its edge.
+fn in_bag(k: u64, what: u32) -> math.Vec3 {
+    let at = match k { 0 => v3(-0.072, -0.17, 0.022), 1 => v3(0.070, -0.18, 0.024), 2 => v3(-0.060, -0.165, -0.030), _ => v3(0.066, -0.165, -0.030) }
+    let down: f32 = match what { TEDDY => -0.075, TRAIN => 0.0, HAT => -0.045, _ => -0.015 }
+    at.add(v3(0.0, down, 0.0))
+}
+fn in_bag_size(what: u32) -> f32 { match what { TRAIN => 0.62, SCARF => 0.52, TEDDY => 0.82, HAT => 0.66, BAUBLE => 0.62, _ => 0.72 } }
+fn leaning(k: u64) -> math.Quat { math.Quat.from_rotation_z(if k % 2 == 0 { 0.20 } else { -0.16 }) }
+
+test "a list has something from every trade, never the same thing twice, and only what the stalls show" {
+    for seed in 0..500u32 {
+        let all = wanted(seed)
+        let (glass, knit, toys) = (false, false, false)
+        for j in 0..4u64 {
+            match sold_at(all[j].0) { .Ornaments => { glass = true }, .Knitwear => { knit = true }, .Toys => { toys = true }, _ => {} }
+            assert all[j].0 < GIFTS && all[j].1 < 3
+            for k in 0..j { assert all[k].0 != all[j].0 }
+        }
+        assert glass && knit && toys
+    }
+}

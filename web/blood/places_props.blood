@@ -43,11 +43,11 @@ fn shop(glass: bool, detail: u32) -> engine.Mesh {
         box_at(mut m, v3(0.0, y, -0.72), v3(2.64, 0.05, 0.41), TIMBER, WOOD)
     }
     if glass {
-        for x in [-0.93f32, 0.0, 0.93] { box_at(mut m, v3(x, 1.60, 1.045), v3(0.048, 1.28, 0.049), frame, PAINT) }
         for x in [-edge, edge] {
             box_at(mut m, v3(x, 1.61, 0.04), v3(0.049, 1.29, 0.048), frame, PAINT)
         }
-        box_at(mut m, v3(0.0, 1.66, 1.052), v3(width, 0.050, 0.049), frame, PAINT)
+        // The shutter, propped up over the open counter.
+        m.quad(v3(-1.30, 2.12, 1.30), v3(1.30, 2.12, 1.30), v3(1.30, 2.16, 1.06), v3(-1.30, 2.16, 1.06), frame, PAINT)
     }
     m
 }
