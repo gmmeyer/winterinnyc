@@ -597,6 +597,162 @@ fn window(d: Face, f: Style, wall: Surface, k: u32, cell: vec2f, at: vec2f,
   return s;
 }
 
+// December round the doors and in the offices (home windows and shops have their own). Each building's choice is fixed
+// by its seed, rounded so that the stoop's railings (fronts.wgsl, the same numbers there) agree with its door.
+// By day they're things, by night they light; far off each settles to its mean. Phones keep wreaths, garlands and towers.
+const BULB = vec3f(3.4,1.75,0.54);
+fn picked(seed: f32, salt: f32) -> f32 { return hash(vec2f(floor(seed*64.0+0.5),salt)); }
+fn lamps_up() -> f32 { return 0.22+0.78*F.sun_color.w; }
+// A string of small bulbs `gap` apart: u along it, off across it (m).
+fn bulbs(d: Face, u: f32, off: f32, gap: f32) -> f32 {
+  let r = length(vec2f((fract(u/gap)-0.5)*gap,off));
+  let each = band(r,-0.02,0.016,d.px)+0.16*exp(-46.0*r);
+  return mix(band(off,-0.03,0.03,d.px)*0.22,each,visible(gap,d.px));
+}
+fn needles(d: Face, q: vec2f) -> f32 { return mix(0.5,noise(q*47.0),visible(0.045,d.px)); }
+fn garland(d: Face, s: Surface, u: f32, off: f32) -> Surface {
+  if (abs(off)>0.3) { return s; }
+  let leaf = needles(d,vec2f(u,off));
+  var out = coat(s,plain(vec3f(0.018,0.082,0.033)*(0.3+1.4*leaf),d.n,0.87),band(off,-0.075-0.035*leaf,0.045+0.045*leaf,d.px));
+  out.glow += BULB*bulbs(d,u,off+0.03*sin(u*19.0),0.15)*lamps_up();
+  return out;
+}
+fn wreath(d: Face, s: Surface, w: vec2f) -> Surface {
+  if (abs(w.x)>0.34 || w.y< -0.45 || w.y>0.34) { return s; }
+  let leaf = needles(d,w);
+  let r = length(w);
+  var green = plain(vec3f(0.02,0.095,0.036)*(0.3+1.4*leaf),d.n,0.87);
+  let berry = step(0.83,hash(floor(w*24.0)))*visible(0.045,d.px);
+  green.color = mix(green.color,vec3f(0.55,0.02,0.012),berry);
+  var out = coat(s,green,band(r,0.135-0.04*leaf,0.235+0.05*leaf,d.px));
+  // The bow at its foot: two loops and two tails.
+  let q = vec2f(abs(w.x),w.y+0.19);
+  let loops = band(q.y,-0.62*q.x,0.62*q.x,d.fp.y)*band(q.x,0.012,0.13,d.fp.x);
+  let tails = band(q.x+q.y*0.42,0.0,0.048,d.fp.x)*band(q.y,-0.21,0.0,d.fp.y);
+  let knot = rect(q,vec2f(0.032,0.034),d.fp);
+  return coat(out,plain(vec3f(0.52,0.018,0.016),d.n,0.55),max(knot,max(loops,tails)));
+}
+// A lit fir `high` tall standing at q = (0,0).
+fn fir(d: Face, s: Surface, q: vec2f, high: f32, within: f32) -> Surface {
+  if (within<=0.0 || abs(q.x)>0.42*high || q.y<0.0 || q.y>high+0.15) { return s; }
+  let up = q.y/high;
+  let leaf = needles(d,q);
+  let tier = mix(0.89,0.7+0.38*fract(-up*4.3),visible(high/4.3,d.fp.y));
+  let half_width = 0.36*high*(1.0-up)*tier+0.03*(leaf-0.5);
+  let body = band(q.x,-half_width,half_width,d.fp.x)*band(q.y,0.09*high,high,d.fp.y);
+  let trunk = band(q.x,-0.04,0.04,d.fp.x)*band(q.y,0.0,0.1*high,d.fp.y);
+  let cells = q/0.13;
+  let at = fract(cells)-0.5-0.5*vec2f(hash(floor(cells))-0.5,hash(floor(cells)+7.3)-0.5);
+  let spot = mix(0.07,band(length(at)*0.13,-0.02,0.022,d.px),visible(0.13,d.px));
+  let star = band(length(q-vec2f(0,high+0.03)),-0.1,0.055,d.px);
+  var tree = plain(vec3f(0.016,0.07,0.03)*(0.3+1.4*leaf),d.n,0.3);
+  tree.glow = (BULB*1.3*spot*body+vec3f(0.02,0.05,0.022)*leaf*body)*lamps_up()+BULB*star*lamps_up();
+  tree.color = mix(tree.color,vec3f(0.5,0.36,0.08),max(star,0.5*spot));
+  tree.kind = K_GLASS;
+  return coat(s,tree,max(max(body,trunk),star)*within);
+}
+// The front door, p from the middle of its sill. A wreath and a garland round the frame on the houses; at an apartment
+// house's wide door, a tree in the hall behind the glass or a wreath on each leaf.
+fn holiday_door(d: Face, s: Surface, p: vec2f, lobby: bool, glass: f32) -> Surface {
+  var out = s;
+  let q = p-d.eye*0.06;
+  if (lobby) {
+    let choice = picked(d.seed,13.0);
+    if (choice<0.45 && F.quality.x>0.5) {
+      let behind = p-d.eye*0.8;
+      let side = select(-0.42,0.42,picked(d.seed,14.0)>0.5);
+      out = fir(d,out,behind-vec2f(side,0.02),2.0,glass*0.92);
+    } else if (choice<0.75) {
+      out = wreath(d,out,vec2f(abs(q.x)-0.46,q.y-1.66));
+    }
+  } else if (picked(d.seed,7.0)<0.5) {
+    // Below the house number.
+    out = wreath(d,out,q-vec2f(0,1.66));
+  }
+  if (picked(d.seed,11.0)<select(0.34,0.2,lobby)) {
+    let side = abs(p.x)-select(0.66,0.99,lobby);
+    let top = p.y-2.66;
+    let off = select(top,side,side>top);
+    out = garland(d,out,select(p.x,p.y,side>top),off);
+  }
+  return out;
+}
+// The same swag along a stoop's stone parapet, not the yard's low wall (iron railings carry theirs in fronts.wgsl).
+fn holiday_cheek(d: Face, s: Surface, h: f32) -> Surface {
+  if (picked(d.seed,11.0)>=0.34) { return s; }
+  return garland(d,s,d.p.x,h-0.76+0.07*abs(sin(d.p.x*4.2)));
+}
+// Strings wound along the top rails of a few buildings' fire escapes (ironwork()'s own measures).
+fn holiday_escape(d: Face, f: Style, s: Surface, below: f32) -> Surface {
+  if (F.quality.x<0.5 || picked(d.seed,29.0)>=0.17) { return s; }
+  let p = d.p+d.eye*0.73;
+  let level = f.sill-0.22;
+  let y = modulo(p.y-level,d.h);
+  let x = (fract(p.x/(4.0*f.bay)+d.seed)-0.5)*4.0*f.bay;
+  if (p.y<d.h+level || abs(x)>f.bay || p.y-y+1.02>d.p.y+below) { return s; }
+  if (hash(vec2f(floor((p.y-level)/d.h),floor(p.x/(4.0*f.bay)+d.seed)+d.seed*31.0))>0.65) { return s; }
+  let off = y-0.945-0.05*sin(x*13.0);
+  var tint = BULB;
+  if (picked(d.seed,30.0)>0.75) {
+    let i = u32(modulo(floor(x/0.14),4.0));
+    tint = select(select(vec3f(3.0,0.12,0.06),vec3f(0.12,2.2,0.4),(i&1u)==1u),select(vec3f(3.2,1.5,0.1),vec3f(0.2,0.6,3.0),(i&1u)==1u),i>1u);
+  }
+  var out = coat(s,plain(vec3f(0.015,0.05,0.022),d.n,0.7),band(off,-0.014,0.014,d.fp.y)*d.detail);
+  out.glow += tint*bulbs(d,x,off,0.14)*lamps_up()*d.detail;
+  return out;
+}
+// A few office windows with a small tree on the sill or a string of lights along the top.
+fn holiday_office(d: Face, f: Style, s: Surface, k: u32, cell: vec2f, at: vec2f) -> Surface {
+  if (k<OFFICE || k>TOWER || d.detail<=0.0 || F.quality.x<0.5 || picked(d.seed,19.0)>0.7) { return s; }
+  let r = hash(cell+d.seed*113.0);
+  if (r>0.045) { return s; }
+  let half_size = 0.5*vec2f(f.width,f.height)-0.07;
+  let p = at-vec2f(0,f.sill+0.5*f.height)-d.eye*select(0.186,0.036,f.system==CURTAIN || f.system==RIBBON);
+  let pane = rect(p,half_size,d.fp)*d.detail;
+  if (r<0.014) {
+    let high = min(1.15,1.6*half_size.y);
+    return fir(d,s,p-vec2f((r/0.014-0.5)*half_size.x,-half_size.y),high,pane);
+  }
+  var out = s;
+  let sag = half_size.y-0.1-0.09*abs(sin(p.x*4.4));
+  out.glow += BULB*bulbs(d,p.x,p.y-sag,0.13)*pane*lamps_up();
+  return out;
+}
+// The unnamed office lobby behind its wide glazing (shopfront()'s own measures): a tall tree beside the doors.
+fn holiday_lobby(d: Face, s: Surface, office: bool, world: vec3f) -> Surface {
+  let span = d.frontage.y;
+  if (!office || span<5.0 || d.p.y>3.4 || F.quality.x<0.5 || picked(d.seed,17.0)>0.65) { return s; }
+  let period = span/max(1.0,round(span/10.2));
+  let slot = floor(d.frontage.x/period);
+  let x = d.frontage.x-(slot+0.5)*period;
+  let width = 0.5*period-0.19;
+  let door_x = -min(1.68,width-0.82);
+  let stands = min(door_x+2.6,width-0.75);
+  if (stands<door_x+1.7 || signed_shop(d,world).sells>=0) { return s; }
+  let high = min(2.7,d.h-0.6);
+  let q = vec2f(x-stands,d.p.y-0.12)-d.eye*1.3;
+  let clear = band(x,-width+0.08,width-0.08,d.fp.x)*band(d.p.y,0.36,d.h-0.45,d.fp.y)
+    *(1.0-band(abs(x-door_x),-1.0,1.06,d.fp.x))*(1.0-centered_stripes((x-door_x-1.01)/1.59,0.036,d.fp.x/1.59));
+  return fir(d,s,q,high,clear*0.93);
+}
+// On very few of the tall office towers, the top floors lit red and green, two by two.
+fn holiday_crown(d: Face, f: Style, k: u32, s: Surface, below: f32) -> Surface {
+  let top = d.p.y+below;
+  if (k<OFFICE || k>TOWER || top<105.0 || below>8.0*d.h || d.p.y<d.h || picked(d.seed,23.0)>0.035) { return s; }
+  let period = vec2f(f.bay,d.h);
+  let q = d.p/period;
+  let resolve = smoothstep(vec2f(1.55),vec2f(4.1),period/d.fp);
+  let size = vec2f(f.width,f.height);
+  let pane = vec2f(band((fract(q.x)-0.5)*f.bay,-0.5*size.x,0.5*size.x,d.fp.x),
+                   band(fract(q.y)*d.h,f.sill,f.sill+size.y,d.fp.y));
+  let share = mix(size/period,pane,resolve);
+  let red = step(modulo(floor(top/d.h)-floor(q.y),4.0),1.5);
+  let both = mix(0.5,red,visible(2.0*d.h,d.fp.y));
+  var out = s;
+  out.glow = mix(s.glow,mix(vec3f(0.015,0.5,0.1),vec3f(0.75,0.02,0.015),both)*0.45,share.x*share.y*F.sun_color.w);
+  return out;
+}
+
 // Painted double leaves, a glazed transom and a stone hood. Stoop panels in
 // fronts.py are 1.50 x 3.00 m, with the landing at y=0.
 fn door(d: Face, stone: Surface, p: vec2f, lobby: bool) -> Surface {
@@ -638,11 +794,11 @@ fn door(d: Face, stone: Surface, p: vec2f, lobby: bool) -> Surface {
   s.color *= 1.0-0.39*band(p.y,2.56,2.72,d.fp.y)+0.16*band(p.y,2.72,2.82,d.fp.y);
   s.glow = vec3f(0.022,0.012,0.005)*F.sun_color.w*sat(1.0-abs(2.56-p.y));
   s = coat(s,entry,cut);
+  s = holiday_door(d,s,p,lobby,glass*cut);
   return ledge(s,d,band(p.y,2.834,2.88,d.fp.y));
 }
 fn stoop(d: Face, stone: Surface, part: u32, world: vec3f) -> Surface {
   var s = stone;
-  if (part == 4u) { return door(d,s,d.p-vec2f(0.75,0),false); }
   if (part == 1u) {
     // Project each 28 cm run / 19 cm rise onto the ramp in the viewing
     // direction. From above the tread takes over, from below only risers show.
@@ -671,6 +827,7 @@ fn stoop(d: Face, stone: Surface, part: u32, world: vec3f) -> Surface {
   }
   let h = select(d.p.y+max(d.p.x-1.2,0.0)*0.679,d.p.y+0.05,part==5u);
   s.color *= 0.88+0.12*smoothstep(-1.0,0.25,h)-0.32*band(h,0.687,0.74,d.fp.y)+0.14*band(h,0.74,0.85,d.fp.y);
+  if (part != 5u) { s = holiday_cheek(d,s,h); }
   return ledge(s,d,band(h,0.812,0.88,d.fp.y));
 }
 fn roof(d: Face, w: vec3f) -> Surface {
@@ -954,7 +1111,7 @@ fn escape(d: Face, f: Style, surface_in: Surface, below: f32) -> Surface {
   var steel = plain(IRON*0.56,d.n,0.49);
   steel.metal = 0.42;
   s = coat(s,steel,mask.x*d.detail);
-  return ledge(s,d,mask.y*d.detail);
+  return holiday_escape(d,f,ledge(s,d,mask.y*d.detail),below);
 }
 // Times Square. Keep this sequence and the eased eight-second clock in sync
 // with screens.blood, which puts a light in front of the street-facing panels.
@@ -1183,6 +1340,9 @@ fn facade(d: Face, f: Style, k: u32, flags: u32, below: f32, world: vec3f) -> Su
     s.normal += UP*(0.16-0.55*lap)*d.detail;
     s.color *= 1.0-0.4*lap*d.detail;
   }
+  // The stoop's doorway. (Called from here, not from stoop(): from there Metal lost the seed on the way, and every
+  // stoop door came out green with nothing on it.)
+  if (porch && part == 4u) { return door(d,s,d.p-vec2f(0.75,0),false); }
   if (porch) { return stoop(d,s,part,world); }
   if ((flags & INSIDE) != 0u) { return s; }
   if ((flags & CORNICE) != 0u && (below < clamp(0.36*d.h,1.0,1.6)+d.fp.y || d.n.y < -0.5)) {
@@ -1211,7 +1371,7 @@ fn facade(d: Face, f: Style, k: u32, flags: u32, below: f32, world: vec3f) -> Su
   if (!upper) {
     let retail = (flags & (RETAIL|SIGNS)) != 0u || k == STORE;
     let lobby = k == OFFICE || k == MIDCENTURY || k == TOWER || k == HOTEL || k == CONDO;
-    if (front && (retail || lobby)) { return shopfront(d,s,!retail,k==LOFT,world); }
+    if (front && (retail || lobby)) { return holiday_lobby(d,shopfront(d,s,!retail,k==LOFT,world),!retail,world); }
     s.color *= 0.69+0.31*smoothstep(0.39,0.52,d.p.y);
     s.color *= 1.0-0.26*band(d.p.y,0.39,0.453,d.fp.y);
     s = ledge(s,d,band(d.p.y,0.486,0.52,d.fp.y));
@@ -1243,6 +1403,7 @@ fn facade(d: Face, f: Style, k: u32, flags: u32, below: f32, world: vec3f) -> Su
     s.rough = 0.26; s.metal = 0.32;
   }
   if (present > 0.0) { s = window(d,f,s,k,cell,at,resolve,present); }
+  if (upper && has>0.5) { s = holiday_office(d,f,s,k,cell,at); }
   if (front && (flags & ESCAPE) != 0u && d.detail>0.0) { s = escape(d,f,s,below); }
   if (f.base > 0.0 && abs(d.p.y-f.base)<0.28) {
     let belt = d.p.y-f.base;
@@ -1340,6 +1501,7 @@ fn surface(v: V) -> Surface {
     if (kind==29u && u32(v.code.y)%4u==1u) { return cornice(d,f,plain(f.wall,n,0.73),83.4-d.p.y); }
   }
   var s = facade(d,f,k,flags,select(below_top(v),1e4,(flags & SIGNS)!=0u),v.world);
+  if (!landmark && (flags & SIGNS)==0u) { s = holiday_crown(d,f,k,s,below_top(v)); }
   if (kind == 29u) {
     let ledges = max(band(d.p.y,12.86,13.32,d.fp.y),band(d.p.y,71.0,71.54,d.fp.y));
     s = coat(s,plain(f.trim,d.n,0.68),ledges);
