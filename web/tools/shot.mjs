@@ -6,6 +6,7 @@
 // DO='js' (runs in the page after loading, e.g. hold a key: winter.input(1, 87)), CHROME=path.
 import puppeteer from 'puppeteer-core'
 import { spawn } from 'node:child_process'
+import { createServer } from 'node:net'
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 const [out, ...shots] = process.argv.slice(2)
@@ -13,7 +14,8 @@ if (!shots.length) { console.error('usage: shot.mjs OUTDIR name=query ...'); pro
 mkdirSync(out, { recursive: true })
 let url = process.env.URL, server
 if (!url) {
-  const port = 5200 + Math.floor(Math.random() * 700)
+  // A port that's free now: others may be at work on this machine.
+  const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
   server = spawn(join(import.meta.dirname, '../node_modules/.bin/vite'), ['--port', String(port), '--strictPort'], { cwd: join(import.meta.dirname, '..'), stdio: 'ignore' })
   url = `http://localhost:${port}/`
   for (let k = 0; k < 100; k++) { try { await fetch(url); break } catch { await new Promise(r => setTimeout(r, 100)) } }
