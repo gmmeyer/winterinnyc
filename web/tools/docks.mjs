@@ -3,15 +3,18 @@
 // twelve, for looking them all over after make_docks.py.
 //   REPORT=/tmp/found.json python tools/winter/check_docks.py; node tools/docks.mjs OUTDIR docks.json found.json
 // docks.json is what make_docks.py wrote, found.json what check_docks.py found in the packed city (its racks, spread over the
-// island). Options (env): JOBS=4 pages at once, ONLY=12,50 (these stations, no racks), RACKS=240, CHROME=path, WINTER_CITY.
+// island). Options (env): JOBS=4 pages at once, ONLY=12,50 (these stations, no racks), RACKS=240, CHROME=path, WINTER_CITY,
+// URL= a server that's already running. The single pictures stay in OUTDIR/pictures, by their camera: run again, it takes only new ones
+// (delete them when what they show has changed).
 import puppeteer from 'puppeteer-core'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 const [out, stationsFile, foundFile] = process.argv.slice(2)
 if (!foundFile) { console.error('usage: docks.mjs OUTDIR docks.json found.json'); process.exit(2) }
-mkdirSync(out, { recursive: true })
+mkdirSync(join(out, 'pictures'), { recursive: true })
+const file = job => join(out, 'pictures', `${job.at}.jpg`)
 const W = 640, H = 400, SHEET = 12, COLUMNS = 3
 const { stations } = JSON.parse(readFileSync(stationsFile)), { racks } = JSON.parse(readFileSync(foundFile))
 const only = process.env.ONLY?.split(',').map(Number)
@@ -42,11 +45,14 @@ if (!only) {
     jobs.push({ set: 'racks', label: `rack ${r.k}  ${r.x.toFixed(0)}, ${r.z.toFixed(0)}  ${r.variant ? 'U' : 'hoop'}`, at: look(r, 0, -2.6, 1.2, 1.6, 0.4) })
   }
 }
-const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
-const server = spawn(join(import.meta.dirname, '../node_modules/.bin/vite'), ['--port', String(port), '--strictPort'], { cwd: join(import.meta.dirname, '..'), stdio: ['ignore', 'ignore', 'inherit'] })
-process.on('exit', () => server.kill()); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(1))
-const url = `http://localhost:${port}/`
-for (let k = 0; !await fetch(url).then(() => true, () => false); k++) { if (k > 600) { server.kill(); throw new Error('the dev server did not start') } await new Promise(r => setTimeout(r, 100)) }
+let url = process.env.URL, server
+if (!url) {
+  const port = await new Promise(done => { const s = createServer().listen(0, () => { const { port } = s.address(); s.close(() => done(port)) }) })
+  server = spawn(join(import.meta.dirname, '../node_modules/.bin/vite'), ['--port', String(port), '--strictPort'], { cwd: join(import.meta.dirname, '..'), stdio: ['ignore', 'ignore', 'inherit'] })
+  process.on('exit', () => server.kill()); for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(1))
+  url = `http://localhost:${port}/`
+  for (let k = 0; !await fetch(url).then(() => true, () => false); k++) { if (k > 600) throw new Error('the dev server did not start'); await new Promise(r => setTimeout(r, 100)) }
+}
 // A browser each: pages of one browser wait for each other's frames.
 const open = () => puppeteer.launch({
   executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true,
@@ -59,6 +65,7 @@ async function work() {
   for (;;) {
     const job = jobs[next++]
     if (!job) return void await browser.close()
+    if (existsSync(file(job))) { job.picture = readFileSync(file(job), 'base64'); done++; continue }
     for (let turn = 0; turn < 2 && !job.picture; turn++) {
       const page = await browser.newPage()
       try {
@@ -70,6 +77,7 @@ async function work() {
         await page.evaluate(() => new Promise(done => { let k = 0; const f = () => ++k > 12 ? done() : requestAnimationFrame(f); f() }))
         if (await page.evaluate(() => window.winter.errors.length)) throw new Error('the game reports errors')
         job.picture = await page.screenshot({ type: 'jpeg', quality: 88, encoding: 'base64' })
+        writeFileSync(file(job), job.picture, 'base64')
       } catch (e) { if (turn) { bad++; console.log(`${job.label}: ${e.message}`) } }
       await page.close()
     }
@@ -92,6 +100,6 @@ for (const set of ['far', 'near', 'racks']) {
   }
 }
 writeFileSync(resolve(out, 'index.tsv'), 'sheet\tstation or rack\tplace (x, z)\tview\tgame address\n' + index.join('\n') + '\n')
-await browser.close(); server.kill()
+await browser.close(); server?.kill()
 console.log(`${jobs.length} pictures (${bad} failed) in ${((Date.now() - start) / 1000).toFixed(0)} s: ${resolve(out)}`)
 process.exit(bad ? 1 : 0)
