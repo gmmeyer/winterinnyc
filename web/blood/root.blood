@@ -7,6 +7,7 @@ struct Game {
     input: engine.Input
     me: walker.Walker
     lamps: lamps.Lamps
+    people: people.People
     hour: f32
     weather_kind: u32
     weather: engine.Weather
@@ -14,19 +15,21 @@ struct Game {
     still: bool
 }
 
-/// options: tier, render scale, canvas w, h, flying 0/1, x, y, z, yaw and pitch (degrees), hour, weather, still 0/1,
+/// options: tier, render scale, canvas w, h, start 0 usual 1 flying 2 on foot there, x, y, z, yaw and pitch (degrees), hour, weather, still 0/1,
 /// on a bike 0/1, field of view (degrees; 0: the usual), 0. tiles: (level, i, j) each.
 @export("game_new")
 pub fn game_new(options: [f32], tiles: [i32]) -> u64 needs { engine.Host } {
     let tier = engine.Tier.of(options[0].to_u32())
     let weather_kind = options[11].to_u32()
-    let fly = options[4] > 0.5
+    let fly = options[4] == 1.0
     let rad: f32 = 0.017453293
-    let me = if fly { walker.Walker.new(options[5].to_f64(), options[6].to_f64(), options[7].to_f64(), options[8] * rad, options[9] * rad, true) }
+    let me = if options[4] > 0.5 { walker.Walker.new(options[5].to_f64(), options[6].to_f64(), options[7].to_f64(), options[8] * rad, options[9] * rad, fly) }
         else { walker.Walker.new(-127.0, 0.0, 1445.0, 4.0 * rad, 0.03, false) }
+    let renderer = engine.Renderer.new(tier, options[1], options[2].to_u32(), options[3].to_u32())
+    let crowd = people.People.new(renderer)
     std.hot.box_new<Game>(Game {
         world: engine.World.new(tiles, tier.reach)
-        renderer: engine.Renderer.new(tier, options[1], options[2].to_u32(), options[3].to_u32())
+        renderer, people: crowd
         input: engine.Input.new(), me, lamps: lamps.Lamps.new(), hour: options[10], weather_kind
         weather: engine.Weather.of(weather_kind)
         fov: (if options[14] > 1.0 { options[14] } else { 62.0 }) * rad
@@ -64,10 +67,14 @@ pub fn tile_solid(handle: u64, id: u32, data: [f32]) {
     g.world.solids.insert(k, engine.Solid.new(g.world.tiles[k].x, g.world.tiles[k].z, data))
 }
 @export("file_ready")
-pub fn file_ready(handle: u64, id: u32, data: [u8]) {
-    let _ = handle
-    let _ = id
-    let _ = data
+pub fn file_ready(handle: u64, id: u32, data: [u8]) needs { engine.Host } {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
+    defer { std.hot.box_put<Game>(handle, move g) }
+    // Each module's files have a hundred numbers of their own.
+    match id / 100 {
+        1 => { g.people.file(mut g.renderer, id, data) }
+        _ => {}
+    }
 }
 
 @export("game_frame")
@@ -86,6 +93,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     for id in g.world.gone { g.lamps.gone(id) }
     g.world.gone.clear()
     let light = engine.light_at(g.hour, g.weather)
+    g.people.update(mut g.renderer, g.world, cam, dt)
     g.lamps.shine(mut g.renderer, cam, light.night)
     g.renderer.draw(g.world, cam, g.hour, light, g.weather, dt)
     g.input.next()

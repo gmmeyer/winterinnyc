@@ -284,6 +284,10 @@ export class Gpu {
       q.read.mapAsync(GPUMapMode.READ).then(() => {
         const t = new BigUint64Array(q.read.getMappedRange())
         const now = new Map<string, number>()
+        // Passes overlap on many GPUs, so their times don't add up; the frame's is from its first start to its last end.
+        const starts = names.map((_, k) => t[k * 2]).filter(x => x > 0n), ends = names.map((_, k) => t[k * 2 + 1])
+        const whole = Number(ends.reduce((a, b) => a > b ? a : b) - starts.reduce((a, b) => a < b ? a : b, ends[0])) / 1e6
+        if (whole > 0 && whole < 500) now.set('frame', whole)
         names.forEach((name, k) => { const ms = Number(t[k * 2 + 1] - t[k * 2]) / 1e6; if (ms > 0 && ms < 200) now.set(name, (now.get(name) ?? 0) + ms) })
         for (const [name, ms] of now) this.times.set(name, (this.times.get(name) ?? ms) * 0.9 + ms * 0.1)
         q.read.unmap(); q.busy = false

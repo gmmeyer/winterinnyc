@@ -82,6 +82,6 @@ pub fn light_at(hour: f32, w: Weather) -> Light {
     Light { dir: moon, sun, night, color: math.Vec3.new(0.010, 0.013, 0.019).scale(covered), exposure: day_exposure(sun.y, w) }
 }
 priv fn day_exposure(up: f32, w: Weather) -> f32 {
-    let day = std.f32.lerp(0.62, 0.46, std.f32.smoothstep(0.0, 0.3, up)) * (1.0 + w.clouds * 0.7)
-    std.f32.exp(std.f32.lerp(std.f32.ln(5.0), std.f32.ln(day), std.f32.smoothstep(-0.13, 0.05, up)))
+    let day = std.f32.lerp(0.62, 0.46, std.f32.smoothstep(0.0, 0.3, up)) * (1.0 + w.clouds * w.clouds * 1.7)
+    std.f32.exp(std.f32.lerp(std.f32.ln(4.2), std.f32.ln(day), std.f32.smoothstep(-0.13, 0.05, up)))
 }
