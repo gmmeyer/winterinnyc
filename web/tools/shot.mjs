@@ -3,7 +3,7 @@
 //   node tools/shot.mjs OUTDIR name="at=x,y,z,yaw,pitch&time=14.5&weather=snow" [name2=...]
 // Options (env): SIZE=1600x900, URL (else its own dev server on a free port), FRAMES=90 (drawn after all is
 // loaded), PHONE=1 (iPhone-like screen, touch and the phone tier), PERF=1 (frame time and passes),
-// CENSUS=1 (triangles drawn by each indirect set, by pipeline),
+// CENSUS=1 (triangles one frame draws, by pipeline; with &levels in the query, by mesh too),
 // DO='js' (runs in the page after loading, e.g. hold a key: winter.input(1, 87)), CHROME=path.
 import puppeteer from 'puppeteer-core'
 import { spawn } from 'node:child_process'
@@ -34,19 +34,24 @@ const browser = await puppeteer.launch({
 })
 // Records one frame's indirect draws, then reads how many instances the GPU gave each.
 async function census() {
-  const P = GPURenderPassEncoder.prototype, draw = P.drawIndexedIndirect, pipe = P.setPipeline, list = []
-  let label = ''
+  const P = GPURenderPassEncoder.prototype, draw = P.drawIndexedIndirect, plain = P.drawIndexed, pipe = P.setPipeline, list = [], direct = {}
+  let label = '', on = false
   P.setPipeline = function (p) { label = p.label; return pipe.call(this, p) }
-  P.drawIndexedIndirect = function (b, at) { list.push([label, b, at]); return draw.call(this, b, at) }
-  await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)))
-  P.setPipeline = pipe; P.drawIndexedIndirect = draw
+  P.drawIndexedIndirect = function (b, at) { if (on) list.push([label, b, at]); return draw.call(this, b, at) }
+  P.drawIndexed = function (n, ...more) { if (on) { const d = direct[label] ??= [0, 0]; d[0] += n / 3 * (more[0] ?? 1); d[1]++ } return plain.call(this, n, ...more) }
+  // Exactly one frame: all it draws goes in one submit.
+  const gpu = winter.gpu, submit = gpu.submit
+  await new Promise(done => { gpu.submit = function (w) { on = true; submit.call(this, w); on = false; gpu.submit = submit; done() } })
+  P.setPipeline = pipe; P.drawIndexedIndirect = draw; P.drawIndexed = plain
   const device = winter.gpu.device, read = device.createBuffer({ size: list.length * 20 + 4, usage: 9 }), encoder = device.createCommandEncoder()
   list.forEach(([, b, at], k) => encoder.copyBufferToBuffer(b, at, read, k * 20, 20))
   device.queue.submit([encoder.finish()]); await read.mapAsync(1)
   const words = new Uint32Array(read.getMappedRange()), sums = {}
+  if (location.search.includes('levels')) list.forEach((r, k) => { r[0] += ' of ' + words[k * 5] / 3 })
   list.forEach(([l], k) => { const s = sums[l] ??= [0, 0, 0]; s[0] += words[k * 5] / 3 * words[k * 5 + 1]; s[1] += words[k * 5 + 1]; s[2]++ })
   const rows = Object.entries(sums).filter(r => r[1][0]).sort((a, b) => b[1][0] - a[1][0])
   return `  indirect: ${Math.round(rows.reduce((n, r) => n + r[1][0], 0) / 1000)}k triangles\n` + rows.map(([l, [t, n, d]]) => `    ${l}: ${Math.round(t / 1000)}k triangles, ${n} instances, ${d} draws`).join('\n')
+    + `\n  the city's own: ${Math.round(Object.values(direct).reduce((n, d) => n + d[0], 0) / 1000)}k triangles\n` + Object.entries(direct).sort((a, b) => b[1][0] - a[1][0]).map(([l, [t, d]]) => `    ${l}: ${Math.round(t / 1000)}k triangles, ${d} draws`).join('\n')
 }
 let bad = 0
 for (const shot of shots) {

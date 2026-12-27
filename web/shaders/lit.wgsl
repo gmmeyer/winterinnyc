@@ -24,14 +24,18 @@ fn sky_mirror(d: vec3f, rough: f32) -> vec3f {
   return textureSampleLevel(sky_map, smooth_clamp, oct_pack(d) * 0.5 + 0.5, sqrt(rough) * 5.0).rgb;
 }
 fn sun_through(rel: vec3f, n: vec3f, away: f32, noise01: f32, fine: bool) -> f32 {
+  // The nearest cascade with a place for it, whatever its distance: finer, and what lies wholly inside one cascade
+  // needn't be drawn into the next (cull.wgsl).
   let count = u32(F.quality.y);
-  var c = 0u;
-  while (c < count && away > F.cascade_far[c]) { c++; }
+  if (away > F.cascade_far[count - 1u]) { return 1.0; }
+  var c = 0u; var texel = 0.0; var p = vec4f(2);
+  for (; c < count; c++) {
+    texel = F.cascade_texel[c];
+    p = F.cascades[c] * vec4f(rel + n * texel * 1.6, 1);
+    if (max(abs(p.x), abs(p.y)) < 0.985) { break; }
+  }
   if (c >= count) { return 1.0; }
-  let texel = F.cascade_texel[c];
-  let p = F.cascades[c] * vec4f(rel + n * texel * 1.6, 1);
   let uv = vec2f(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
-  if (any(uv < vec2f(0)) || any(uv > vec2f(1))) { return 1.0; }
   let px = 1.0 / F.lights.w;
   if (!fine) { return textureSampleCompareLevel(shadow_map, shadow_test, uv, c, p.z); }
   let a = noise01 * 6.2832; let turn = mat2x2f(cos(a), sin(a), -sin(a), cos(a));

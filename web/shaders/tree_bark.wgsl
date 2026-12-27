@@ -7,7 +7,7 @@ fn deform(i: VIn, inst: Inst, time: f32, before: bool) -> Local {
   let away = length(camera_rel(inst.pos) + axis);
   // Never thinner than a pixel (or a shadow texel); keep() thins it out again by dithering.
   let least = select(1.1 * F.lens.z * F.size.w, 0.0, SHADOW) * away
-    + select(0.0, 0.5 * select(F.cascade_texel.x, F.cascade_texel.y, away > F.cascade_far.x), SHADOW);
+    + select(0.0, 0.5 * F.cascade_texel[drawn_cascade], SHADOW);
   let true_radius = bark_radius(order, i.data.x, inst.data);
   let radius = max(true_radius, least);
   var p = axis + i.n.xyz * radius;

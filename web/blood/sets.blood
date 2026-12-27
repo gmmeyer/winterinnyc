@@ -68,7 +68,9 @@ pub struct SetSpec {
     /// How many views may see it: the camera, then the shadow cascades, nearest first.
     pub views: u32 = 5
     /// From this view on (1: the nearest cascade) shadows are cast by the next level.
-    pub coarse: u32 = 3
+    pub coarse: u32 = 2
+    /// No finer level than this casts shadows.
+    pub cast: u32 = 0
 }
 
 struct Block { key: u64, data: Vec<f32> }
@@ -161,7 +163,7 @@ pub fn Set.prepare(mut s: Set, l_cull: u32, l_inst: u32, views: u32, views_n: u3
     for k in 0..levels.to_u64() { far[k] = s.spec.levels[k].far }
     Host.buffer_u32(s.params, 0, [s.count, s.cap, levels, s.parts, s.spec.center.x.to_bits(), s.spec.center.y.to_bits(),
         s.spec.center.z.to_bits(), s.spec.radius.to_bits(), far[0].to_bits(), far[1].to_bits(), far[2].to_bits(), far[3].to_bits(),
-        std.num.min(views_n, s.spec.views), s.spec.shadow_far.to_bits(), detail.to_bits(), s.spec.fade.to_bits(), s.spec.coarse, s.args_at, 0, 0])
+        std.num.min(views_n, s.spec.views), s.spec.shadow_far.to_bits(), detail.to_bits(), s.spec.fade.to_bits(), s.spec.coarse, s.args_at, std.num.min(s.spec.cast, levels - 1), 0])
 }
 priv fn Set.moved(s: Set, cam: Camera) -> f64 {
     let (x, y, z) = (cam.x - s.from[0], cam.y - s.from[1], cam.z - s.from[2])

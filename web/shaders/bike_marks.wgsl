@@ -30,12 +30,16 @@ struct M { @builtin(position) at: vec4f, @location(0) uv: vec2f, @location(1) li
 @fragment fn fs(i: M) -> @location(0) vec4f {
   if (i.drop > 0.5) {
     let d = length(i.uv); if (d > 1.0) { discard; }
-    let a = (1.0 - d * d) * 0.75 * i.light.a; return vec4f(i.light.rgb * vec3f(0.55, 0.56, 0.58) * a, a);
+    let a = (1.0 - d * d * d) * 0.92 * i.light.a; return vec4f(i.light.rgb * vec3f(0.55, 0.56, 0.58) * a, a);
   }
   // Pressed snow is the same snow, darker. A shoe's print is a sole and a heel; a wheel's track runs on.
   let shoe = i.drop < -0.5; let ragged = 0.7 + 0.3 * noise(i.world.xz * 40.0);
   let waist = 1.0 - 0.24 * smoothstep(0.35, 0.0, abs(i.uv.y + 0.25));
   let print = smoothstep(1.0, 0.72, length(vec2f(i.uv.x / waist, pow(abs(i.uv.y), 2.5)))) * smoothstep(0.02, 0.09, abs(i.uv.y + 0.32));
-  let a = select(1.0 - smoothstep(0.45, 1.0, abs(i.uv.x)), print, shoe) * ragged * select(0.42, 0.52, shoe) * i.light.a;
-  return vec4f(i.light.rgb * vec3f(0.05, 0.05, 0.055) * a, a);
+  if (shoe) { let a = print * ragged * 0.60 * i.light.a; return vec4f(i.light.rgb * vec3f(0.05, 0.05, 0.055) * a, a); }
+  // A tire's groove: dark where it's pressed to the wet, the snow it pushed aside in a pale ridge along either edge.
+  let x = abs(i.uv.x + (noise(i.world.xz * 23.0) - 0.5) * 0.22);
+  let groove = (1.0 - smoothstep(0.42, 0.62, x)) * ragged * 0.74 * i.light.a;
+  let ridge = smoothstep(0.52, 0.68, x) * (1.0 - smoothstep(0.76, 1.0, x)) * 0.42 * ragged * i.light.a;
+  return vec4f(i.light.rgb * (vec3f(0.045, 0.045, 0.05) * groove + vec3f(0.27, 0.28, 0.29) * ridge), groove + ridge);
 }

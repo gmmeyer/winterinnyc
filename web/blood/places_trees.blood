@@ -91,7 +91,7 @@ fn spruce(detail: u32, color_lights: bool, tall: bool) -> engine.Mesh {
     for k in 0..count {
         let h = 0.047 + 0.953 * std.f32.pow((k.to_f32() + 0.5) / count.to_f32(), 1.22)
         let a = k.to_f32() * 2.399963 + (rand(k + 83) - 0.5) * 0.42
-        let r = tree_r(h, a) * (0.96 + 0.17 * rand(k + 712))
+        let r = tree_r(h, a) * (0.90 + 0.10 * rand(k + 712))
         let bulb = tree_p(h, a, r)
         let size = (if detail == 0 { 0.062 } else { 0.039 }) * (0.74 + 0.61 * rand(k + 539))
         if tall {
@@ -101,7 +101,95 @@ fn spruce(detail: u32, color_lights: bool, tall: bool) -> engine.Mesh {
             lightpoint(mut m, bulb, size * 1.72, WARM, [6.0, 0.24, 0.0, 1.04])
         }
     }
+    if detail > 0 { baubles(mut m, tall, 6, 4) }
     m
+}
+
+/// How a bough's needles are drawn (shaders/places_fir.wgsl): its length goes in the third number.
+const BOUGH: f32 = 10.0
+/// One flat spray of twigs, `length` m long from `foot`, bent down toward its tip and folded along its stem.
+fn bough(mut m: engine.Mesh, foot: math.Vec3, way: math.Vec3, length: f32, droop: f32, fold: f32, light: math.Vec3, c: [f32; 4]) {
+    let side = way.cross(UP).normalize_or_zero()
+    let up = side.cross(way).normalize_or_zero()
+    let first = m.count()
+    let finish: [f32; 4] = [BOUGH, 0.8, length, 0.9]
+    let half = length * 0.42
+    for j in 0..3u32 {
+        let t = j.to_f32() * 0.5
+        let mid = foot.add(way.scale(length * t)).sub(v3(0.0, droop * length * t * t, 0.0))
+        for s in [-1.0f32, 0.0, 1.0] {
+            let p = mid.add(side.scale(s * half)).sub(up.scale(std.f32.abs(s) * half * fold))
+            let n = up.add(side.scale(s * fold)).add(light.scale(0.5)).normalize_or_zero()
+            let _ = m.add(engine.Vertex { p, n, u: s, v: t, color: c, data: finish })
+        }
+    }
+    for j in 0..2u32 { for s in 0..2u32 {
+        let k = first + j * 3 + s
+        m.tri(k, k + 1, k + 4)
+        m.tri(k, k + 4, k + 3)
+    } }
+}
+/// The needled boughs of a tree one stands beside. They keep to the outline the farther models have.
+fn fir_boughs(tall: bool) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let branches: u32 = if tall { 1150 } else { 700 }
+    let size: f32 = if tall { 1.05 } else { 1.5 }
+    for k in 0..branches {
+        let t = (k.to_f32() + rand(k + 19)) / branches.to_f32()
+        // More of them low down, where the tree is wide and one's nose is.
+        let h = 0.066 + 0.924 * std.f32.pow(t, 1.2)
+        let a = k.to_f32() * 2.399963 + (rand(k + 7) - 0.5) * 0.35
+        let radius = tree_r(h, a) * (0.93 + 0.17 * rand(k + 413))
+        let long = std.f32.min(size * (0.85 + 0.45 * rand(k + 77)), radius * 0.62 + 0.12)
+        let foot = tree_p(h + 0.012, a, std.f32.max(radius - long * 1.45, 0.02))
+        let end = tree_p(h - 0.02 * (1.0 - h), a, std.f32.max(radius - long * 0.62, 0.03))
+        let out = polar(1.0, a, 0.0)
+        let green = NEEDLES[(rand(k + 5) * 4.99).to_u64()]
+        // The last number tells one spray from the next.
+        let c: [f32; 4] = [green[0], green[1], green[2], rand(k + 991)]
+        let droop = 0.04 + 0.20 * rand(k + 31)
+        bough(mut m, end, out.sub(v3(0.0, 0.02 + 0.12 * rand(k + 61), 0.0)).normalize_or_zero(), long, droop, 0.34, out, c)
+        for j in 0..5u32 {
+            let r = rand(k * 17 + j + 25)
+            let turn = (if j % 2 == 0 { -1.0f32 } else { 1.0 }) * (0.50 + 0.42 * r)
+            let way = polar(1.0, a + turn, -0.02 - 0.20 * r).normalize_or_zero()
+            let base = blend(foot, end, 0.06 + 0.22 * j.to_f32()).sub(v3(0.0, 0.03 * j.to_f32(), 0.0))
+            bough(mut m, base, way, long * (0.95 - 0.08 * j.to_f32() + 0.35 * r), droop + 0.08, 0.38, out, c)
+        }
+    }
+    m
+}
+/// What's behind and on those boughs: trunk, branches, dark within, round bulbs, and balls on the big one.
+fn fir_core(color_lights: bool, tall: bool) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.tube(ZERO, v3(0.22, 21.0, -0.25), 0.48, 0.048, 12, TIMBER, WOOD)
+    crown(mut m, 30, 34, [11.0, 0.9, 0.0, 0.1], 0.70)
+    let count: u32 = if tall { 4400 } else { 1350 }
+    for k in 0..count {
+        let h = 0.047 + 0.953 * std.f32.pow((k.to_f32() + 0.5) / count.to_f32(), 1.22)
+        let a = k.to_f32() * 2.399963 + (rand(k + 83) - 0.5) * 0.42
+        let at = tree_p(h, a, tree_r(h, a) * (0.90 + 0.10 * rand(k + 712)))
+        let size = 0.026 * (0.80 + 0.40 * rand(k + 539)) * (if tall { 1.0 } else { 1.8 })
+        let color = if color_lights { CHRISTMAS[(k % 7).to_u64()] } else { WARM }
+        let low = h < 0.22
+        orb(mut m, at, v3(size, size * (if tall { 1.3 } else { 1.05 }), size), if low { 6 } else { 5 }, if low { 4 } else { 3 }, color, if tall { [6.0, 0.24, 0.0, 1.1] } else { [6.0, 0.24, 0.0, 1.5] })
+        if low { m.tube(at.add(v3(0.0, size * 1.2, 0.0)), at.add(v3(0.0, size * 2.3, 0.0)), size * 0.55, size * 0.5, 5, GREEN, PAINT) }
+    }
+    baubles(mut m, tall, 14, 9)
+    m
+}
+/// Glass balls hanging in the tree.
+fn baubles(mut m: engine.Mesh, tall: bool, sides: u32, bands: u32) {
+    for k in 0..150u32 {
+        let h = 0.055 + 0.80 * std.f32.pow((k.to_f32() + 0.5) / 150.0, 1.3)
+        let a = k.to_f32() * 2.399963 + 1.1 + (rand(k + 1283) - 0.5) * 0.5
+        let r = (0.075 + 0.045 * rand(k + 1711)) * (if tall { 1.0 } else { 1.25 })
+        let at = tree_p(h, a, tree_r(h, a) * 1.01).sub(v3(0.0, r + 0.05, 0.0))
+        let c = [RED, GOLD, SILVER, RED, GOLD][(k % 5).to_u64()]
+        // The small tree is stood up taller than it's wide (tree_at): balls stay round.
+        orb(mut m, at, v3(r, r * (if tall { 1.0 } else { 0.83 }), r), sides, bands, c, [3.0, 0.16, 0.85, 0.0])
+        m.tube(at.add(v3(0.0, r * 0.95, 0.0)), at.add(v3(0.0, r * 1.22, 0.0)), r * 0.2, r * 0.2, 6, BRASS, METAL)
+    }
 }
 
 fn star(detail: u32) -> engine.Mesh {

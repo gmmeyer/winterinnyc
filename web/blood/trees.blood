@@ -25,6 +25,8 @@ const ROWS: u64 = 10
 /// Where the levels end (m, before the tier's detail): full meshes, light ones, cards in woods, lone trees' cards,
 /// near tiles' clumps, far tiles'.
 const ENDS: [f32; 6] = [20.0, 52.0, 380.0, 780.0, 2000.0, 11000.0]
+/// On phones: only the light meshes, and cards (sharp enough for their screens) from nearer by.
+const PHONE_ENDS: [f32; 6] = [1.0, 40.0, 380.0, 780.0, 2000.0, 11000.0]
 /// Nearer than this branches cast the shadows, farther cards do.
 const CAST: f32 = 28.0
 const FADE: f32 = 0.15
@@ -50,6 +52,7 @@ pub struct Trees {
 const NO_MESH: engine.GpuMesh = engine.GpuMesh { vertices: 0, indices: 0, count: 0 }
 
 pub fn Trees.new(mut r: engine.Renderer) -> Trees needs { engine.Host } {
+    let ends = if r.tier.level == 0 { PHONE_ENDS } else { ENDS }
     let layout = engine.Host.layout_new("[{'at':'vf','uniform':1},{'at':'f'},{'at':'f'}]")
     let uniform = engine.Host.buffer_new(192, engine.UNIFORM | engine.COPY_DST)
     let twigs = engine.Host.texture_new("{'size':[1024,1024],'format':'rgba8unorm','mips':8,'usage':'TEXTURE_BINDING COPY_DST RENDER_ATTACHMENT'}")
@@ -65,10 +68,10 @@ pub fn Trees.new(mut r: engine.Renderer) -> Trees needs { engine.Host } {
     for k in 0..SPECIES {
         let levels: Vec<engine.Level> = []
         for l in 0..2u64 {
-            levels.push(engine.Level { far: ENDS[l], parts: [engine.Part { mesh: NO_MESH, material: bark }, engine.Part { mesh: NO_MESH, material: twig }] })
+            levels.push(engine.Level { far: ends[l], parts: [engine.Part { mesh: NO_MESH, material: bark }, engine.Part { mesh: NO_MESH, material: twig }] })
         }
         // The far cascades get cards from everything.
-        species[k] = r.set_new(engine.SetSpec { levels, center: math.Vec3.ZERO, radius: 1.2, shadow_far: CAST, fade: FADE, views: 3 })
+        species[k] = r.set_new(engine.SetSpec { levels, center: math.Vec3.ZERO, radius: 1.2, shadow_far: CAST, fade: FADE, views: 3, cast: 1 })
     }
     let square = engine.Mesh.new()
     square.quad(math.Vec3.new(-1.0, 1.0, 0.0), math.Vec3.new(-1.0, -1.0, 0.0), math.Vec3.new(1.0, -1.0, 0.0), math.Vec3.new(1.0, 1.0, 0.0), [1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 0.0])
@@ -83,10 +86,10 @@ pub fn Trees.new(mut r: engine.Renderer) -> Trees needs { engine.Host } {
     let mesh = engine.upload(square)
     Trees {
         species, uniform, detail: r.tier.detail, trunks: [0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02, 0.02], lit: []
-        woods: r.set_new(cards_between(ENDS[1], ENDS[2], card, mesh))
-        lone: r.set_new(cards_between(ENDS[1], ENDS[3], card, mesh))
-        clumps: r.set_new(cards_between(ENDS[2], ENDS[4], card, mesh))
-        far: r.set_new(cards_between(ENDS[4], ENDS[5], card, mesh))
+        woods: r.set_new(cards_between(ends[1], ends[2], card, mesh))
+        lone: r.set_new(cards_between(ends[1], ends[3], card, mesh))
+        clumps: r.set_new(cards_between(ends[2], ends[4], card, mesh))
+        far: r.set_new(cards_between(ends[4], ends[5], card, mesh))
     }
 }
 /// A set of cards shown from one distance to another: its first level is empty.
@@ -129,7 +132,7 @@ priv fn vertex_buffer(m: engine.Mesh) -> u32 needs { engine.Host } {
 /// The meshes arrived.
 pub fn Trees.file(mut t: Trees, mut r: engine.Renderer, d: [u8]) needs { engine.Host } {
     let words: Vec<f32> = []
-    for e in ENDS { words.push(e * t.detail) }
+    for e in if r.tier.level == 0 { PHONE_ENDS } else { ENDS } { words.push(e * t.detail) }
     words.push(CAST * t.detail)
     words.push(0.0)
     for k in 0..ROWS * 4 { words.push(f32_at(d, 4 + k * 4)) }

@@ -32,8 +32,9 @@ fn surface(v: V) -> Surface {
   let base = scan_ground(select(select(M_SIDEWALK, M_ASPHALT, street), M_COBBLES, kind == G_COBBLES), p);
   let lying = scan_ground(select(M_SLUSH, M_SNOW, natural), p);
   let clumps = scan(M_SNOW_CLUMPS, p * 0.83 + 3.0);
-  let wall = scan(select(M_CONCRETE, M_STONE, kind == G_SEAWALL), v.uv);
+  let wx = dpdx(v.uv); let wy = dpdy(v.uv);
   if (!flat) {
+    let wall = scan_grad(select(M_CONCRETE, M_STONE, kind == G_SEAWALL), v.uv, wx, wy);
     s.color *= mix(vec3f(1), wall.tint, 0.85) * mix(1.0, wall.ao, 0.7);
     if (kind == G_SEAWALL) {
       let joint = city_joints(v.uv, foot, vec2f(1.4, 0.7), 0.03);

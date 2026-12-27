@@ -10,7 +10,7 @@ const ready = (async () => {
 let started: Promise<void> | undefined
 
 self.onmessage = async (e: MessageEvent) => {
-  const { id, url, base, solid, at: place } = e.data
+  const { id, url, base, solid } = e.data
   ;(self as any).BASE = base
   try {
     await (started ??= ready())
@@ -38,8 +38,9 @@ self.onmessage = async (e: MessageEvent) => {
       new Uint8Array(engine.memory.buffer).set(bytes, p)
       return p
     }
+    const [i, j] = url.match(/(-?\d+)_(-?\d+)\.bin/)!.slice(1).map(Number)   // which tile
     const planesAt = put(planes), tableBytes = new Uint8Array(table.buffer), tableAt = put(tableBytes)
-    const handle: bigint = engine.unpack_new(planesAt, planes.length, tableAt, table.length, head.nv, head.ni, solid ? 1 : 0, place[0], place[1])
+    const handle: bigint = engine.unpack_new(planesAt, planes.length, tableAt, table.length, head.nv, head.ni, solid ? 1 : 0, i, j, [500, 1000, 4000][Number(url.match(/lod(\d)/)![1])])
     engine.blood_free(planesAt, Math.max(planes.length, 16)); engine.blood_free(tableAt, Math.max(tableBytes.length, 16))
     const take = (which: number) => {
       const n = engine.unpack_len(handle, which) >>> 0, p = engine.blood_alloc(Math.max(n, 16), 16) >>> 0

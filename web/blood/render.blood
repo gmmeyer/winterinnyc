@@ -72,6 +72,7 @@ struct Targets {
     glow: u32
     motion: u32
     light: u32
+    near_z: u32
     near_a: u32
     near_b: u32
     steady: [u32; 2]
@@ -79,6 +80,7 @@ struct Targets {
     binds: Vec<u32>
     lit: [u32; 1]
     occlusion: [u32; 2]
+    half: u32
     blur_a: u32
     blur_b: u32
     light_bind: [u32; 2]
@@ -97,7 +99,8 @@ struct Layouts {
     lit: u32
     cull: u32
     one: u32
-    two: u32
+    near: u32
+    occlusion: u32
     three: u32
     light: u32
     clusters: u32
@@ -132,6 +135,8 @@ pub struct Renderer {
     chunk_cap: u32
     chunk_buffer: u32
     chunk_bind: u32
+    /// The shops round the player by square of street (props_shops.blood), for the painted storefronts.
+    shop_buffer: u32
     frame_buffer: u32
     frame_bind: u32
     cascade_bind: u32
@@ -156,6 +161,7 @@ pub struct Renderer {
     p_pano: u32
     p_blur: u32
     p_gather: u32
+    p_half: u32
     p_occlusion: u32
     p_occlusion_blur: u32
     p_light: u32
@@ -200,13 +206,14 @@ pub struct MaterialOptions {
 pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { Host } {
     let layouts = Layouts {
         frame: Host.layout_new("[{'at':'vfc','uniform':1},{'at':'vfc','sampler':''},{'at':'vfc','sampler':''},{'at':'vf','view':'2d-array'},{'at':'vf','view':'2d-array'},{'at':'f'}]")
-        city: Host.layout_new("[{'at':'v','read':1}]")
+        city: Host.layout_new("[{'at':'v','read':1},{'at':'f','read':1}]")
         inst: Host.layout_new("[{'at':'v','read':1},{'at':'v','read':1},{'at':'v','read':'dynamic'}]")
         cascade: Host.layout_new("[{'at':'v','uniform':'dynamic'}]")
         lit: Host.layout_new("[{'at':'vf','texture':'depth','view':'2d-array'},{'at':'vf','sampler':'comparison'},{'at':'vf'},{'at':'vf','read':1},{'at':'vf','read':1},{'at':'vf','read':1},{'at':'f','texture':'depth'}]")
         cull: Host.layout_new("[{'at':'c','uniform':1},{'at':'c','uniform':1},{'at':'c','read':1},{'at':'c','write':1},{'at':'c','write':1}]")
         one: Host.layout_new("[{'at':'f'}]")
-        two: Host.layout_new("[{'at':'f'},{'at':'f'}]")
+        near: Host.layout_new("[{'at':'f','texture':'unfilterable-float'},{'at':'f'}]")
+        occlusion: Host.layout_new("[{'at':'f','texture':'unfilterable-float'},{'at':'f'},{'at':'f'}]")
         three: Host.layout_new("[{'at':'f'},{'at':'f'},{'at':'f'}]")
         light: Host.layout_new("[{'at':'f'},{'at':'f'},{'at':'f'},{'at':'f'},{'at':'f'}]")
         clusters: Host.layout_new("[{'at':'c','read':1},{'at':'c','write':1},{'at':'c','uniform':1}]")
@@ -268,7 +275,7 @@ pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { 
     let r = Renderer {
         tier, scale, width: 0, height: 0, out_width: 0, out_height: 0, frame: 0, time: 0.0, layouts, sets: [], lamps: [], veils: [], city
         cascades: [Cascade {}, Cascade {}, Cascade {}, Cascade {}], before: Camera {}, before_jitter: math.Vec2.ZERO
-        cmd: Cmd.new(), data: [], chunk_data: [], chunk_cap: 0, chunk_buffer: 0, chunk_bind: 0, frame_buffer, frame_bind
+        cmd: Cmd.new(), data: [], chunk_data: [], chunk_cap: 0, chunk_buffer: 0, chunk_bind: 0, shop_buffer: Host.buffer_new(SHOP_BYTES, STORAGE | COPY_DST), frame_buffer, frame_bind
         cascade_bind: Host.bind_new(l.cascade, [0, BUF, which, 16])
         views_buffer: Host.buffer_new(480, UNIFORM | COPY_DST)
         args: Host.buffer_new(ARGS_WORDS * 4, STORAGE | INDIRECT | COPY_DST), args_data: [], args_used: 0
@@ -283,8 +290,9 @@ pub fn Renderer.new(tier: Tier, scale: f32, w: u32, h: u32) -> Renderer needs { 
         p_pano: Host.pipeline_new("{'shaders':['common','sky','sky_prepare'],'layouts':[${l.frame},${l.sky}],'compute':'panorama'}")
         p_blur: Host.pipeline_new("{'shaders':['common','sky','sky_prepare'],'layouts':[${l.frame},${l.sky}],'compute':'blur'}")
         p_gather: Host.pipeline_new("{'shaders':['common','sky','sky_prepare'],'layouts':[${l.frame},${l.sky}],'compute':'gather'}")
-        p_occlusion: screen_pipeline(l, "'lit','occlusion'", l.two, "fs", "'rgba16float'")
-        p_occlusion_blur: screen_pipeline(l, "'lit','occlusion_blur'", l.one, "fs", "'rgba16float'")
+        p_half: screen_pipeline(l, "'lit','occlusion_depth'", l.one, "fs", "'r32float'")
+        p_occlusion: screen_pipeline(l, "'lit','occlusion'", l.occlusion, "fs", "'rgba16float'")
+        p_occlusion_blur: screen_pipeline(l, "'lit','occlusion_blur'", l.near, "fs", "'rgba16float'")
         p_light: screen_pipeline(l, "'sky','lit','light'", l.light, "fs", "'rgba16float'")
         p_steady: screen_pipeline(l, "'lit','steady'", l.three, "fs", "'rgba16float'")
         p_down: screen_pipeline(l, "'bloom'", l.one, "down", "'rgba16float'")
@@ -366,8 +374,8 @@ pub fn Renderer.set_drop(mut r: Renderer, set: u64, key: u64) { r.sets[set].drop
 pub fn Renderer.set_all(mut r: Renderer, set: u64, data: Vec<f32>) { r.sets[set].replace_all(data) }
 
 priv fn Targets.none() -> Targets {
-    Targets { textures: [], views: [], depth: 0, color: 0, normal: 0, glow: 0, motion: 0, light: 0, near_a: 0, near_b: 0, steady: [0, 0], bloom: [],
-        binds: [], lit: [0], occlusion: [0, 0], blur_a: 0, blur_b: 0, light_bind: [0, 0], steady_bind: [0, 0], bloom_first: [0, 0],
+    Targets { textures: [], views: [], depth: 0, color: 0, normal: 0, glow: 0, motion: 0, light: 0, near_z: 0, near_a: 0, near_b: 0, steady: [0, 0], bloom: [],
+        binds: [], lit: [0], occlusion: [0, 0], half: 0, blur_a: 0, blur_b: 0, light_bind: [0, 0], steady_bind: [0, 0], bloom_first: [0, 0],
         bloom_down: [], bloom_up: [], final_bind: [0, 0] }
 }
 priv fn Targets.picture(mut t: Targets, w: u32, h: u32, format: str) -> u32 needs { Host } {
@@ -409,6 +417,7 @@ pub fn Renderer.resize(mut r: Renderer, w: u32, h: u32) needs { Host } {
     t.glow = t.picture(rw, rh, "rgba16float")
     t.motion = t.picture(rw, rh, "rg16float")
     t.light = t.picture(rw, rh, "rgba16float")
+    t.near_z = t.picture((rw + 1) / 2, (rh + 1) / 2, "r32float")
     t.near_a = t.picture((rw + 1) / 2, (rh + 1) / 2, "rgba16float")
     t.near_b = t.picture((rw + 1) / 2, (rh + 1) / 2, "rgba16float")
     t.steady = [t.picture(w, h, "rgba16float"), t.picture(w, h, "rgba16float")]
@@ -425,12 +434,13 @@ pub fn Renderer.resize(mut r: Renderer, w: u32, h: u32) needs { Host } {
         4, BUF, r.lamp_buffer, 0, 5, BUF, r.cluster_buffer, 0, 6, TEX, t.depth, 0])
     t.binds.push(lit)
     t.lit = [lit]
-    t.blur_a = t.bound(l.one, [t.near_a])
+    t.half = t.bound(l.one, [t.glow])
+    t.blur_a = t.bound(l.near, [t.near_z, t.near_a])
     for k in 0..2u64 {
         // k: the picture written this frame; the other is last frame's.
         let last = t.steady[1 - k]
         let now = t.steady[k]
-        t.occlusion[k] = t.bound(l.two, [t.normal, last])
+        t.occlusion[k] = t.bound(l.occlusion, [t.near_z, t.normal, last])
         t.light_bind[k] = t.bound(l.light, [t.color, t.normal, t.glow, t.near_b, last])
         t.steady_bind[k] = t.bound(l.three, [t.light, last, t.motion])
         t.bloom_first[k] = t.bound(l.one, [now])
@@ -590,7 +600,9 @@ pub fn Renderer.draw(mut r: Renderer, world: World, cam: Camera, hour: f32, ligh
         cmd.bind(0, r.frame_bind)
         cmd.bind_at(3, r.cascade_bind, k.to_u32() * 256)
         cmd.bind(1, r.chunk_bind)
-        r.draw_city(mut cmd, world, cam, planes[k + 1], starts, true, if k == 3 { 1200.0 } else { 700.0 })
+        // (What the nearer cascade has wholly inside, the light never looks for in this one.)
+        let room = if k > 0 { r.cascades[k - 1].radius * 0.2 } else { 1.0e9 }
+        r.draw_city(mut cmd, world, cam, planes[k + 1], starts, true, if k == 3 { 1200.0 } else { 700.0 }, planes[k], room, k == 0 || (k == 1 && r.tier.level > 0))
         for s in r.sets { if k == 0 || SPLITS[k - 1] < s.spec.shadow_far * r.tier.detail { s.draw(mut cmd, k.to_u32() + 1, r.args, cam, r.tier.detail) } }
         cmd.end()
     }
@@ -599,10 +611,11 @@ pub fn Renderer.draw(mut r: Renderer, world: World, cam: Camera, hour: f32, ligh
     cmd.render(PASS_SURFACES, t.depth, 0, 0.0, [t.color, t.normal, t.glow, t.motion], false)
     cmd.bind(0, r.frame_bind)
     cmd.bind(1, r.chunk_bind)
-    r.draw_city(mut cmd, world, cam, planes[0], starts, false, 30000.0)
+    r.draw_city(mut cmd, world, cam, planes[0], starts, false, 30000.0, planes[0], 1.0e9, true)
     for s in r.sets { s.draw(mut cmd, 0, r.args, cam, r.tier.detail) }
     cmd.end()
     if r.tier.occlusion {
+        screen_pass(mut cmd, r, PASS_OCCLUSION, t.near_z, r.p_half, t.half)
         screen_pass(mut cmd, r, PASS_OCCLUSION, t.near_a, r.p_occlusion, t.occlusion[which])
         screen_pass(mut cmd, r, PASS_OCCLUSION, t.near_b, r.p_occlusion_blur, t.blur_a)
     }
@@ -679,6 +692,10 @@ priv fn lamp_away(l: Lamp, cam: Camera) -> f32 {
     dx * dx + dz * dz
 }
 
+const SHOP_BYTES: u32 = 393216
+/// Says which shops stand round the player: SHOP_BYTES of them, as props_shops.blood lays them out.
+pub fn Renderer.set_shops(r: Renderer, table: [f32]) needs { Host } { Host.buffer_f32(r.shop_buffer, 0, table) }
+
 /// Uploads where the drawn tiles' chunks are relative to the camera; returns each tile's first slot.
 priv fn Renderer.write_chunks(mut r: Renderer, world: World, cam: Camera) -> Vec<u32> needs { Host } {
     let starts: Vec<u32> = Vec.with_capacity<u32>(world.tiles.len())
@@ -697,17 +714,25 @@ priv fn Renderer.write_chunks(mut r: Renderer, world: World, cam: Camera) -> Vec
         Host.buffer_free(r.chunk_buffer)
         Host.bind_free(r.chunk_bind)
         r.chunk_buffer = Host.buffer_new(r.chunk_cap * 32, STORAGE | COPY_DST)
-        r.chunk_bind = Host.bind_new(r.layouts.city, [0, BUF, r.chunk_buffer, 0])
+        r.chunk_bind = Host.bind_new(r.layouts.city, [0, BUF, r.chunk_buffer, 0, 1, BUF, r.shop_buffer, 0])
     }
     if n > 0 { Host.buffer_f32(r.chunk_buffer, 0, r.chunk_data.view_of()) }
     starts
 }
 
-priv fn Renderer.draw_city(r: Renderer, mut c: Cmd, world: World, cam: Camera, planes: [math.Vec4; 6], starts: Vec<u32>, shadow: bool, far: f32) {
+/// Whether all of a box is farther than `far` (m) along the ground.
+priv fn beyond(lo: math.Vec3, hi: math.Vec3, far: f32) -> bool {
+    let x = std.f32.max(std.f32.max(lo.x, -hi.x), 0.0)
+    let z = std.f32.max(std.f32.max(lo.z, -hi.z), 0.0)
+    x * x + z * z > far * far
+}
+priv fn Renderer.draw_city(r: Renderer, mut c: Cmd, world: World, cam: Camera, planes: [math.Vec4; 6], starts: Vec<u32>, shadow: bool, far: f32, nearer: [math.Vec4; 6], room: f32, banks: bool) {
     for kind in [KIND_BUILDINGS, KIND_LANDMARK_PARTS, KIND_LANDMARKS, KIND_CHURCHES, KIND_FRONTS, KIND_WATERFRONT, KIND_PLACES, KIND_STRUCTURES, KIND_BANKS, KIND_GROUND, KIND_WATER, KIND_MARKINGS] {
         let .Some(m) = r.city.lookup(kind) else { continue }
         let pipeline = if shadow { m.shadow } else { m.surface }
         if pipeline == 0 { continue }
+        // Knee-high snowbanks have a great many triangles, and shadows nobody sees from afar.
+        if kind == KIND_BANKS && !banks { continue }
         c.pipeline(pipeline)
         for k in 0..world.tiles.len() {
             let t = world.tiles[k]
@@ -719,6 +744,9 @@ priv fn Renderer.draw_city(r: Renderer, mut c: Cmd, world: World, cam: Camera, p
                 if q.finer != NONE && world.tiles[q.finer.to_u64()].shown { continue }
                 let o = math.Vec3.new((t.x - cam.x).to_f32(), (-cam.y).to_f32(), (t.z - cam.z).to_f32())
                 if !box_inside(planes, q.lo.add(o), q.hi.add(o)) { continue }
+                // Snowbanks are but a pixel or two high past this.
+                if kind == KIND_BANKS && beyond(q.lo.add(o), q.hi.add(o), if r.tier.level == 0 { 150.0 } else { 330.0 }) { continue }
+                if shadow && box_covered(nearer, q.lo.add(o), q.hi.add(o), room) { continue }
                 if !set {
                     c.vertices(t.vertices)
                     c.indices(t.indices, false)
