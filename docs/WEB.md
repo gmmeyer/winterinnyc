@@ -252,6 +252,25 @@ steps and porch one can walk up, what's solid of them, and the people sitting an
 vertex's data. `CUTS` takes out the city's block there and a second one before the wing's door; `in_gracies_way` keeps the tiles' trees and lamps off
 the house, the drive and the view of the front.
 
+### Bethesda Terrace
+
+The fountain, the terrace, the arcade and the stairs to the Mall, at 1236.75, -1813.25 (`/?at=1239.6,18.7,-1797.5,24,7&walk&time=12`).
+
+- Space: x along the terrace's front (east), z from the Lake to the Mall, y from the plaza's bricks, turned 16.5 degrees from the city's; the
+  fountain is the origin. `bethesda_terrace.blood` has every height and distance (`COURT`, `UPPER`, `MALL`, `FOOT`, `FRONT`, ...).
+- `bethesda_ground.blood` cuts the snowfield, the false brick block, kerbs and snowbanks out of the city's one tile there as it's unpacked
+  (`BETHESDA_CUTS`; `unpack.blood` calls it). New corners and indices go to the end of the tile's. `lanes` and `furnish` in `bethesda.blood` do the
+  same for the traffic's paths, the lamps and the benches.
+- `bethesda_build.blood` is the stonework's `Build`: `sweep`, `lathe`, `arcade`, `steps`, `floor`, `drift`, and `hit` for what one bumps into. Give
+  whatever one can touch both a face and a `hit`.
+- `bethesda_fountain.blood` is the stone basin and its snow, `bethesda_pieces.blood` balustrades and piers, `bethesda_people.blood` who's there.
+- `shaders/bethesda.wgsl` paints all of it, by the tag in `data.x` (`T_*` in `bethesda_build.blood` are its `case`s). `trodden()` says where
+  people walk, and is in Blood too (for footsteps): change both.
+- The bronze is sculpted by code: `tools/bethesda/make.py` (its header has the command) writes `public/bethesda/near.bin` and `far.bin`,
+  loaded within 650 m. Phones do without `near.bin`.
+- `node tools/move.mjs bethesda` walks and rides all over it.
+- `bethesda_washington.blood` is Washington Square's fountain, on the arch's line, of the same `Build` and paint (`node tools/move.mjs washington`).
+
 ## Street furniture
 
 - `props.blood` places what stands on sidewalks and roofs (prop types 3 to 26 but trees), a set per kind; `props_shapes.blood` is the

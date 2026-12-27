@@ -13,6 +13,7 @@ struct Game {
     report_in: f32
     places: places.Places
     broad: broad.Broad
+    bethesda: bethesda.Bethesda
     people: people.People
     cars: cars.Cars
     traffic: traffic.Traffic
@@ -48,7 +49,7 @@ pub fn game_new(options: [f32], tiles: [i32]) -> u64 needs { engine.Host } {
     std.hot.box_new<Game>(Game {
         world: engine.World.new(tiles, tier.reach)
         renderer, props: furniture, people: crowd, trees: woods, cars: fleet, traffic: traffic.Traffic.new(options[0].to_u32())
-        input: engine.Input.new(), me, lamps: lamps.Lamps.new(), sounds: audio.Audio.new(), places: places.Places.new(), broad: exchange, quests: quests.Quests.new(), report_in: 0.0, hour: options[10], weather_kind
+        input: engine.Input.new(), me, lamps: lamps.Lamps.new(), sounds: audio.Audio.new(), places: places.Places.new(), broad: exchange, bethesda: bethesda.Bethesda.new(), quests: quests.Quests.new(), report_in: 0.0, hour: options[10], weather_kind
         weather: engine.Weather.of(weather_kind)
         fov: (if options[14] > 1.0 { options[14] } else { 62.0 }) * rad
         still: options[12] > 0.5, alone: false
@@ -75,7 +76,7 @@ pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
     defer { std.hot.box_put<Game>(handle, move g) }
     let t = engine.TileInfo.of(g.world.tiles[id.to_u64()])
     if kind == engine.KIND_PROPS {
-        let kept = places.off_the_ice(t, data)
+        let kept = bethesda.furnish(t, places.off_the_ice(t, data))
         g.lamps.tile(id, t, kept.view_of())
         g.me.tile(g.world, id, t, kept.view_of())
         g.cars.tile(mut g.renderer, id, t, kept.view_of())
@@ -86,7 +87,7 @@ pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
         g.places.tile(id, t, kept.view_of())
         g.people.tile(id, t, kind, kept.view_of(), index)
     } else { g.people.tile(id, t, kind, data, index) }
-    if kind == engine.KIND_LANES { g.traffic.lanes(id, t, data, index) }
+    if kind == engine.KIND_LANES { let (points, kept) = bethesda.lanes(t, data, index); g.traffic.lanes(id, t, points.view_of(), kept.view_of()) }
 }
 @export("tile_solid")
 pub fn tile_solid(handle: u64, id: u32, data: [f32]) {
@@ -106,6 +107,7 @@ pub fn file_ready(handle: u64, id: u32, data: [u8]) needs { engine.Host } {
         6 => { g.broad.file(mut g.renderer, id, data) }
         7 => { g.quests.kept(data) }
         8 => { g.quests.file(id, data) }
+        9 => { g.bethesda.file(id, data) }
         _ => {}
     }
 }
@@ -127,6 +129,7 @@ fn Game.streets(mut g: Game, cam: engine.Camera, light: engine.Light, dt: f32) n
     g.trees.shine(mut g.renderer, cam, light.night)
     g.places.update(mut g.renderer, mut g.world, cam, light.night, dt)
     g.broad.update(mut g.renderer, mut g.world, cam, light.night)
+    g.bethesda.update(mut g.renderer, mut g.world, cam, light.night)
 }
 fn Game.hear(mut g: Game, cam: engine.Camera, dt: f32) needs { engine.Host } {
     g.sounds.update(audio.Facts {
@@ -226,6 +229,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     g.me.draw(mut g.renderer, g.world, mut g.people, light.night, dt)
     g.quests.album.draw(g.renderer, mut g.me, dt)
     g.quests.draw(mut g.renderer, g.world, mut g.people, g.me, mut g.places, light.night, dt)
+    if !inside { g.bethesda.people(g.renderer, g.world, mut g.people, g.me, dt) }
     if inside { g.people.only_cast(mut g.renderer) } else { g.streets(cam, light, dt) }
     g.renderer.draw(g.world, cam, g.hour, light, weather, dt)
     if inside { g.sounds.shut_out() } else { g.hear(cam, dt) }

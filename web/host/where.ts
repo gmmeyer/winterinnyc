@@ -18,6 +18,7 @@ export const PLACES: Spot[] = [
   { name: 'Washington Square', x: -968.4, z: 2959, yaw: 140, pitch: 8 },
   facing('Union Square', -429, 2571, -450, 2530),
   facing('Columbus Circle', 317, -1170, 375, -1160),
+  { name: 'Bethesda Fountain', x: 1230.2, z: -1792.2, yaw: -17, pitch: 7 },
   { name: 'Wollman Rink', x: 905, z: -1050, yaw: -50, pitch: -2 },
   { name: 'Gracie Mansion', x: 3615, z: -2022, yaw: 112, pitch: 4 },
   // (The Stock Exchange; Trinity Church shows on turning right.)

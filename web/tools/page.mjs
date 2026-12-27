@@ -80,7 +80,7 @@ const picture = (page, name) => page.screenshot({ path: resolve(out, `${name}.pn
   let s = await state(page)
   check(Math.abs(s.hour - 19) < 0.05 && s.weather === 2, `time and weather set (${s.hour.toFixed(2)}, ${s.weather})`)
   const places = await page.$$('#places button')
-  check(places.length === 12, `${places.length} places`)
+  check(places.length === 13, `${places.length} places`)
   await page.evaluate(() => [...document.querySelectorAll('#places button')].find(b => b.textContent === 'Rockefeller Center').click())
   await page.waitForFunction(() => !winter.page().travelling, { timeout: 15000 })
   await sleep(1500)

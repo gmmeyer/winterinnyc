@@ -50,9 +50,15 @@ self.onmessage = async (e: MessageEvent) => {
       return out
     }
     const vertices = take(0), solids = solid ? take(1) : new Uint8Array(0)
+    // (A tile the engine cut something out of has a table and indices of its own.)
+    const cut = take(2)
+    let indices = take(3), rows = table
+    if (cut.length) rows = new Float32Array(cut.buffer)
+    else {
+      indices = new Uint8Array((head.ni * 2 + 3) & ~3)
+      indices.set(planes.subarray(head.nv * 24))
+    }
     engine.unpack_free(handle)
-    const indices = new Uint8Array((head.ni * 2 + 3) & ~3)
-    indices.set(planes.subarray(head.nv * 24))
     // Points: kind, count, index count, then the floats and the indices.
     const points: { kind: number; data: Float32Array<ArrayBuffer>; index: Uint32Array<ArrayBuffer> }[] = []
     for (const p of head.points) {
@@ -60,8 +66,8 @@ self.onmessage = async (e: MessageEvent) => {
       const index = new Uint32Array(raw.slice(at, at + p.ni * 4).buffer); at += p.ni * 4
       points.push({ kind: p.k, data, index })
     }
-    const out = { id, vertices, indices, table, points, solids }
-    ;(self as any).postMessage(out, [vertices.buffer, indices.buffer, table.buffer, solids.buffer, ...points.flatMap(p => [p.data.buffer, p.index.buffer])])
+    const out = { id, vertices, indices, table: rows, points, solids }
+    ;(self as any).postMessage(out, [vertices.buffer, indices.buffer, rows.buffer, solids.buffer, ...points.flatMap(p => [p.data.buffer, p.index.buffer])])
   } catch (error) {
     ;(self as any).postMessage({ id, error: String(error) })
   }
