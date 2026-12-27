@@ -18,6 +18,12 @@ const asked = TIERS.indexOf(params.get('quality') ?? prefs.quality)
 const tier = asked < 0 ? autoTier() : asked
 const scale = Number(params.get('scale') ?? [0.62, 0.8, 1, 1][tier])
 
+// Files packed with gzip (public/broad) come out unpacked, however they're served.
+const unzip = async (b: ArrayBuffer) => {
+  const [p, q] = new Uint8Array(b)
+  return p === 0x1f && q === 0x8b ? new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer() : b
+}
+
 async function start() {
   const index = get(`${base}city/index.json`).then(r => r.json())
   const wasm = WebAssembly.compileStreaming(get(`${base}winter.wasm`))
@@ -91,7 +97,7 @@ async function start() {
     host_sound_at: (voice: number) => sound.at(voice),
     // Loads a file whole; the engine gets it later through file_ready(id).
     host_file_load: (id: number, p: number, n: number) => {
-      get(base + str(p, n)).then(r => r.arrayBuffer())
+      get(base + str(p, n)).then(r => r.arrayBuffer()).then(unzip)
         .then(b => files.push([id, new Uint8Array(b)])).catch(x => fail(String(x)))
     },
   }

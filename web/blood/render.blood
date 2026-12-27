@@ -376,6 +376,8 @@ pub fn Renderer.set_new(mut r: Renderer, move spec: SetSpec) -> u64 {
     r.sets.push(move s)
     r.sets.len() - 1
 }
+/// Gives a set of one part another mesh at a level (when more of it has loaded).
+pub fn Renderer.set_mesh(mut r: Renderer, set: u64, level: u64, m: Mesh) needs { Host } { r.sets[set].spec.levels[level].parts[0].mesh = upload(m) }
 pub fn Renderer.set_block(mut r: Renderer, set: u64, key: u64, move data: Vec<f32>) { r.sets[set].block(key, move data) }
 pub fn Renderer.set_drop(mut r: Renderer, set: u64, key: u64) { r.sets[set].drop_block(key) }
 pub fn Renderer.set_all(mut r: Renderer, set: u64, data: Vec<f32>) { r.sets[set].replace_all(data) }

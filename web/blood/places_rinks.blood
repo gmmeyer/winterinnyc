@@ -344,9 +344,11 @@ pub fn off_the_ice(t: engine.TileInfo, data: [f32]) -> Vec<f32> {
     let near = false
     for p in plans { if p.x > t.x - 40.0 && p.x < t.x + size + 40.0 && p.z > t.z - 40.0 && p.z < t.z + size + 40.0 { near = true } }
     let small = smalls_on(t.x, t.z, size)
+    let by_exchange = broad.about(t.x.to_f32(), t.z.to_f32(), size.to_f32())
     let out: Vec<f32> = Vec.with_capacity<f32>(data.len())
     for q in 0..data.len() / 10 {
         let p = data[q * 10..q * 10 + 10]
+        if by_exchange && broad.drops(p, t.x.to_f32() + p[0], t.z.to_f32() + p[2]) { continue }
         if near && on_a_rink(plans, t.x + p[0].to_f64(), t.z + p[2].to_f64(), 0.7) { continue }
         if any_holds(small, t.x + p[0].to_f64(), t.z + p[2].to_f64()) { continue }
         for v in p { out.push(v) }

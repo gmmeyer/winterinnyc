@@ -234,6 +234,19 @@ scales it down to its height (`LOWER`); `off_the_ice` drops the trees and air co
 - `y` is the ground there; feet go 1 to 5 m below it, so slopes need no care. `yaw` is the front's (+z), as everywhere.
 - A model's mesh is made when one of its places first comes into reach, two in a turn. Lamps and walls are laid out only near the camera.
 
+`broad.blood` is the Stock Exchange at Broad and Wall Streets, modeled from code in its own space (x north along Broad Street, z out into it;
+`broad.at`): `broad_exchange.blood` the building, `broad_street.blood` what stands before it, `broad_shapes.blood` the walls, moldings, columns
+and the reader for the carvings, `broad_stone.wgsl` the one material (its first lines list what a corner's `data` means), `places_exchange.blood` the
+spruce and wreaths. The figures of the pediment, the capitals and the like are sculpted by `tools/winter/make_broad_street.py` (with `sdf.py`; `--look DIR`
+makes pictures of them) into `public/broad/carved_near.bin` and `carved_far.bin`, loaded as one comes near (a phone only gets the second). Its walls share
+the block with others', so its `CUTS` go by the building's number too. `CLOSED` are the streets closed to cars: `unpack.blood` puts lane lines and
+plowed banks there under the ground, `places.off_the_ice` leaves parked cars out, `traffic.blood` drives none in, and `ground.wgsl` (`by_exchange`, the
+same numbers) lays them in stone.
+
+`broad_hall.blood` is Federal Hall across Wall Street, in the same sets with a space of its own (`HALL_AT`; z out to Wall Street): the temple, the
+steps and porch one can walk up, what's solid of them, and the people sitting and taking pictures there (`GUESTS`). Its bronze Washington is
+`tools/winter/washington.py`, carved with the rest; run it with a file name's start for pictures of him alone.
+
 ## Street furniture
 
 - `props.blood` places what stands on sidewalks and roofs (prop types 3 to 26 but trees), a set per kind; `props_shapes.blood` is the

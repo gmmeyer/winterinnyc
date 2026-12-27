@@ -271,3 +271,21 @@ Each file's Commons page is in `tools/reference/views.json` (`photo.page`).
   libsrtp (Cisco, BSD 3-clause), plog (MIT) and Mbed TLS 3.6.7 (Apache 2.0).
   The licenses are next to it (`LICENSE.*`) and in both downloads'
   `licenses` folder, with the engine's.
+
+### Broad and Wall Streets (web game)
+
+The Stock Exchange (`web/blood/broad*.blood`, `tools/winter/make_broad_street.py`)
+is modeled for this project; no model, texture or photo was copied. Looked at for it:
+Wikipedia, "New York Stock Exchange Building" (measures and history), and
+from Wikimedia Commons "New York Stock Exchange Broad Street facade,
+20231002 1720 1842", "New York Stock Exchange August 2017 02" and "04",
+"New York Stock Exchange January 2025", "NYSE from Federal Hall",
+"New York Stock Exchange 20170311", "New York Stock Exchange Broad Street
+facade" and "Wall Street - New York Stock Exchange".
+
+Federal Hall and J. Q. A. Ward's Washington (`web/blood/broad_hall.blood`,
+`tools/winter/washington.py`) are modeled the same way. Looked at for them:
+Wikipedia, "Federal Hall", and from Wikimedia Commons "George Washington of the
+Federal Hall", "Federal-hall-national-memorial-7", "Exterior of Federal Hall",
+"Snow covered George (25546150950)", "Statue of George Washington (Wall
+Street)" and "Federal Hall NYC 29".

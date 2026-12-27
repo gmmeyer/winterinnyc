@@ -12,6 +12,7 @@ struct Game {
     /// Seconds until the page next hears where we are.
     report_in: f32
     places: places.Places
+    broad: broad.Broad
     people: people.People
     cars: cars.Cars
     traffic: traffic.Traffic
@@ -42,11 +43,12 @@ pub fn game_new(options: [f32], tiles: [i32]) -> u64 needs { engine.Host } {
     let crowd = people.People.new(renderer)
     let fleet = cars.Cars.new(mut renderer)
     let woods = trees.Trees.new(mut renderer)
+    let exchange = broad.Broad.new(mut renderer)
     engine.Host.file_load(trees.FILE, "trees/trees.bin")
     std.hot.box_new<Game>(Game {
         world: engine.World.new(tiles, tier.reach)
         renderer, props: furniture, people: crowd, trees: woods, cars: fleet, traffic: traffic.Traffic.new(options[0].to_u32())
-        input: engine.Input.new(), me, lamps: lamps.Lamps.new(), sounds: audio.Audio.new(), places: places.Places.new(), quests: quests.Quests.new(), report_in: 0.0, hour: options[10], weather_kind
+        input: engine.Input.new(), me, lamps: lamps.Lamps.new(), sounds: audio.Audio.new(), places: places.Places.new(), broad: exchange, quests: quests.Quests.new(), report_in: 0.0, hour: options[10], weather_kind
         weather: engine.Weather.of(weather_kind)
         fov: (if options[14] > 1.0 { options[14] } else { 62.0 }) * rad
         still: options[12] > 0.5, alone: false
@@ -101,6 +103,7 @@ pub fn file_ready(handle: u64, id: u32, data: [u8]) needs { engine.Host } {
     match id / 100 {
         1 => { g.people.file(mut g.renderer, id, data) }
         3 => { g.trees.file(mut g.renderer, data) }
+        6 => { g.broad.file(mut g.renderer, id, data) }
         7 => { g.quests.kept(data) }
         8 => { g.quests.file(id, data) }
         _ => {}
@@ -114,6 +117,7 @@ fn Game.streets(mut g: Game, cam: engine.Camera, light: engine.Light, dt: f32) n
         let reach: f32 = if g.me.on_bike { 0.5 } else { 0.0 }
         g.people.meet(g.me.x, g.me.y, g.me.z, fx * reach, fz * reach)
     }
+    g.broad.folk(g.renderer, g.world, mut g.people, cam)
     g.people.update(mut g.renderer, g.world, cam, g.hour, dt)
     g.lamps.shine(mut g.renderer, cam, light.night)
     g.cars.draw(mut g.renderer, g.traffic, cam, light.night)
@@ -122,6 +126,7 @@ fn Game.streets(mut g: Game, cam: engine.Camera, light: engine.Light, dt: f32) n
     screens.Screens.shine(mut g.renderer, cam, light.night, screen_time)
     g.trees.shine(mut g.renderer, cam, light.night)
     g.places.update(mut g.renderer, mut g.world, cam, light.night, dt)
+    g.broad.update(mut g.renderer, mut g.world, cam, light.night)
 }
 fn Game.hear(mut g: Game, cam: engine.Camera, dt: f32) needs { engine.Host } {
     g.sounds.update(audio.Facts {
@@ -175,6 +180,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     if !g.me.fly && !g.alone {
         for c in g.traffic.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: c.x.to_f64(), z: c.z.to_f64(), half_x: c.half_width, half_z: c.half_length, yaw: c.yaw, vx: c.vx, vz: c.vz, low: c.y, high: c.y + c.height }) }
         g.places.near(g.me.x, g.me.z, 6.0, mut things)
+        g.broad.near(g.me.x, g.me.z, 12.0, mut things)
         g.quests.near(g.me.x, g.me.z, mut things)
         for o in g.people.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: o.x.to_f64(), z: o.z.to_f64(), half_x: 0.06, half_z: 0.06, low: o.y, high: o.y + 1.7 }) }
     }
