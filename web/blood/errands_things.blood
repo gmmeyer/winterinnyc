@@ -204,3 +204,22 @@ fn numerals(mut m: engine.Mesh, n: u32, at: math.Vec3, yaw: f32, high: f32) {
         }
     }
 }
+
+/// A mug of something hot, about where a hand closes on it.
+fn mug_mesh(color: [f32; 4], finish: [f32; 4], drink: [f32; 4]) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let low = v3(0.0, -0.047, 0.0)
+    m.tube(low, v3(0.0, 0.049, 0.0), 0.037, 0.042, 24, color, finish)
+    m.tube(v3(0.0, 0.049, 0.0), v3(0.0, 0.053, 0.0), 0.0435, 0.0430, 24, places.CREAM, finish)
+    m.tube(v3(0.0, 0.053, 0.0), v3(0.0, 0.028, 0.0), 0.0430, 0.0385, 24, places.CREAM, finish)
+    places.disk(mut m, low, 0.037, 24, color, finish)
+    places.disk(mut m, v3(0.0, 0.034, 0.0), 0.0400, 24, drink, [0.0, 0.08, 0.0, 0.0])
+    let last = v3(0.040, 0.030, 0.0)
+    for k in 1..=8u32 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() / 8.0 * PI)
+        let p = v3(0.039 + 0.030 * s, 0.002 + 0.028 * c, 0.0)
+        m.tube(last, p, 0.0052, 0.0052, 7, color, finish)
+        last = p
+    }
+    m
+}

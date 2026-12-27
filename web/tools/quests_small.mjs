@@ -1,7 +1,7 @@
 // The small quests for quests.mjs, each start to finish as a visitor would, by keys or by thumbs: met by chance on the street
 // (they aren't in the page's list until then), done with one's own steps, and remembered. mitten-leave drops it halfway, reloads and goes on.
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const NAMES = { mitten: 'The lost mitten', parcels: 'Three parcels' }
+const NAMES = { mitten: 'The lost mitten', parcels: 'Three parcels', push: 'A push', stoop: 'The stoop' }
 
 export async function small(me, name, check) {
   const [which, how] = name.split('-')
@@ -20,7 +20,7 @@ export async function small(me, name, check) {
       return { here, under: head >= 0 && here > head }
     },
   }
-  await { mitten, parcels }[which](t)
+  await { mitten, parcels, push, stoop }[which](t)
   const kept = await t.saved()
   check(kept?.[0] === 1 && kept[2] >= 1, `${name}: kept as "${which}:${kept}"`)
   await me.load()
@@ -105,3 +105,75 @@ async function parcels({ me, name, check, mine, face, says }) {
   await me.until('done', q => !mine(q).active && !q.goal, 40000); await me.picture('14_done')
 }
 const DOOR = (x, z, yaw) => ({ x, z, yaw })
+
+/** The cab on 21st Street: leaned on in whatever rhythm, until it's out. */
+async function push({ me, name, check, mine, face, says }) {
+  await me.load('&walk&at=-1251.5,0,1508.2,65,-3')
+  await me.walk(-1259.0, 1505.2, 0.6); await face(-1262.0, 1502.2)
+  await me.offered('Talk to the driver'); await me.picture('01_stuck'); await me.act()
+  await me.offered('Give him a push', 20000); await me.act()
+  await me.until('it begins', q => mine(q).active)
+  await me.walk(-1260.6, 1502.8, 0.6); await face(-1262.5, 1501.6)
+  await me.offered('Hands on the trunk'); await me.act()
+  await me.offered('Push!', 9000); await sleep(400); await me.picture('02_hands')
+  let n = 0
+  for (const end = Date.now() + 70000; Date.now() < end && (await me.quest()).goal !== "He's waiting by his door"; n++) {
+    if ((await me.quest()).prompt.includes('Push')) await me.act().catch(() => {})
+    if (n === 3) { await sleep(130); await me.picture('03_shove') }
+    if (n === 2) { await (me.touch ? me.page.tap('#b-view') : me.page.keyboard.press('KeyV')); await sleep(900); await me.picture('04_behind'); await (me.touch ? me.page.tap('#b-view') : me.page.keyboard.press('KeyV')) }
+    await sleep(700)
+  }
+  let q = await me.until('out of the snow', q => q.goal === "He's waiting by his door")
+  says(`it took ${n} pushes, on the beat or off it`); await sleep(1200); await me.picture('05_out')
+  await sleep(3500)
+  await me.walk(-1264.0, 1505.6, 0.8); await me.walk(-1271.5, 1503.0, 0.8); await me.walk(-1274.4, 1501.0, 0.5); await face(-1276.3, 1499.2); await sleep(500); await me.picture('06_door')
+  await me.offered('Take the tea', 25000); await me.picture('07_tea'); await me.act()
+  q = await me.until('a cup in the hand, and done', q => q.use === 'Sip' && !mine(q).active && !q.goal); await sleep(700); await me.sip(); await sleep(900); await me.picture('08_sip')
+  await sleep(6000); await me.picture('09_away')
+}
+
+/** Mr. Booker's steps, two scoops each, holding the key (the button) down. */
+async function stoop({ me, name, check, how, mine, face, saved, listed, says }) {
+  const T = 1.066, at = (x, z) => [3408.48 + Math.cos(T) * x + Math.sin(T) * z, -5291.88 + Math.cos(T) * z - Math.sin(T) * x]
+  await me.load('&walk&at=3416.6,0,-5287.2,61,-4')
+  await me.walk(...at(0, 4.6), 0.5); await face(...at(0, 0))
+  await me.offered('Say good morning'); await me.picture('01_snowed'); await me.act()
+  await me.offered('Take the shovel', 20000); await me.act()
+  let q = await me.until('it begins', q => mine(q).active && q.goal.startsWith('Clear'))
+  const bits = async () => { const b = (await saved())[4]; let n = 0; for (let k = 0; k < 18; k++) n += b >> k & 1; return n }
+  let shots = 0
+  for (const z of [3.9, 3.35, 3.05, 2.8, 2.5, 2.2, 1.95, 1.65, 1.35, 1.0, 0.8]) {
+    if ((await me.quest()).goal === 'Come up a minute') break
+    await me.walk(...at(0, z), 0.32); await face(...at(0, 0)); await me.until('at it', q => true)
+    // Looks down at the work.
+    if (z === 3.9 && !me.touch) await me.page.evaluate(() => winter.input(3, 0, 0, 230))
+    if ((await me.quest()).use !== 'Shovel') continue
+    const up = await me.hold(); await sleep(shots ? 1900 : 330)
+    if (!shots++) { await me.picture('02_scoop'); await sleep(220); await me.picture('03_toss'); await sleep(1300) }
+    if (z === 2.5) await me.picture('04_halfway')
+    await up(); await sleep(950)
+    if (z === 2.5 && how === 'leave') {
+      const had = await bits()
+      await me.leave(); await me.until('it lets go', q => !mine(q).active && !q.goal); await me.picture('left')
+      await me.load(); q = await me.quest()
+      check(!mine(q).active && /steps to go/.test(mine(q).progress) && await bits() === had, `${name}: left halfway, reloaded: "${mine(q).progress}", ${had} scoops still clear`)
+      await me.there((await listed()).here - 1); await me.picture('back')
+      await me.walk(...at(0, 4.4), 0.5); await face(...at(0, 0))
+      await me.offered('Take the shovel'); await me.act(); await me.until('it goes on', q => mine(q).active)
+    }
+  }
+  // Whatever's left, a step at a time.
+  for (let k = 0; k < 14 && (await bits()) < 18; k++) {
+    const b = (await saved())[4], j = [...Array(18).keys()].find(j => !(b >> j & 1)), z = j > 15 ? 1.3 : 1.2 + 0.28 * (8 - (j >> 1) - 0.5) + 0.9
+    await me.walk(...at(j % 2 ? 0.2 : -0.2, z), 0.35); await face(...at(j % 2 ? 0.46 : -0.46, z - 0.8))
+    if ((await me.quest()).use === 'Shovel') { await me.sip(); await sleep(1150) }
+  }
+  check(await bits() === 18, `${name}: all eighteen scoops`)
+  await me.until('the steps are clear', q => q.goal === 'Come up a minute')
+  await me.walk(...at(0.1, 2.0), 0.4); await face(...at(0, 0)); await me.picture('05_clear')
+  await me.offered('Take the cider', 25000); await me.act()
+  await me.until('the piano plays', async () => (await me.page.evaluate(() => winter.sound.report().playing.join(' '))).includes('errand_piano'))
+  await me.until('a cup in the hand, and done', q => q.use === 'Sip' && !mine(q).active); await sleep(800); await me.picture('06_cider')
+  await me.turn(T - 2.6 + Math.PI); await sleep(300); await me.picture('07_heap')
+  await me.turn(T + Math.PI); await sleep(300); await me.picture('08_view')
+}
