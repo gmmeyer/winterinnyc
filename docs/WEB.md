@@ -50,8 +50,8 @@ only good for comparing with themselves.
 - `web/host/`: `ui.ts` the opening sign, corner line, settings sheet, keys and mouse; `touch.ts` the walk stick, look
   drag and buttons; `where.ts` corners, temperature and the Go to list; `prefs.ts` saved settings and the device's tier.
 - Input kinds (`blood/input.blood`): 1/2 key down/up, 3 look, 4 stick, 5 wheel, 6 button, 7 pointer lock, 8 set
-  (code 1 hour, 2 weather, 3 go to x z, 4 yaw in degrees, 5 look sensitivity). Keys the player answers:
-  Shift run, Space hop or bell, E bike, V first or third person.
+  (code 1 hour, 2 weather, 3 go to x z, 4 yaw in degrees, 5 look sensitivity, 6 leave quest x). Keys the player answers:
+  Shift run, Space hop or bell, E bike, V first or third person; and see Quests for E, Q, X and L.
 - `blood/player.blood` is one's own person: on foot, on the bike (`bike.blood` rides, `bike_model.blood` draws any number of
   bikes with `Bikes.add`), the camera, tracks and slush (`marks.blood`). `Player.facts` says what one does each frame. What
   moves and should stop a player goes into `things` in `game_frame` (`player.Obstacle`: cars and people do); `player.body` draws
@@ -66,6 +66,45 @@ only good for comparing with themselves.
   `node tools/page.mjs OUTDIR` drives the page on a desktop and a phone and checks it.
 - Made offline: `tools/winter/make_corners.py` (`public/corners.json`, again when the tiles' street signs change) and
   `tools/winter/web_sounds.py` (`public/audio`).
+
+## Quests
+
+Small things to do, found by walking up to them or under "Things to do" in the settings ("Take me there"). Never forced: no
+markers, one quiet line for the goal, X (or the × by it) to stop at any time, progress kept. `blood/quests.blood` is the stage they
+share and `blood/market.blood` (Nora's list, Bryant Park) the example; `docs/QUESTS.md` is the plan.
+
+**Adding one**: a file `blood/<name>.blood` with a struct that has `card()`, `load(stage, numbers)`, `update(stage, me, ...)`,
+`draw(stage, renderer, crowd, ...)`, `leave(stage, me)` and `progress()` (what each is for: the head of `quests.blood`), then its
+line at every place in `quests.blood` marked `a line per quest`. `root.blood` needs nothing. Only the active quest may set a goal or
+take the camera or body; `update` and `draw` also run while it isn't active, so return early when the player is far.
+
+What a quest calls, all of it on the `Stage` it's given (`s`) or the player (`me`):
+
+| For | Call |
+| --- | --- |
+| Is the player there, looking at it | `quests.at(me, x, z, reach)`, `quests.away(me, x, z)` |
+| Offer something (E, Enter, a touch button) | `if s.prompt("Rent skates") { ... }`, every frame it can be done |
+| Use what's in the hand (Q, a click, a touch button) | `if s.can_use("Throw") { ... }`; `s.using` while it's held |
+| Start, finish, the goal line | `s.begin(quests.MARKET)`, `s.end()`, `s.goal("...")` |
+| Someone speaks, one line after another | `s.say("Nora", "...")` (who `""`: nobody), `s.quiet()`, `s.hush()` |
+| A handwritten note (L) | `s.note(lines, struck_bits, sign, seconds_open)`, `s.no_note()` |
+| Progress in the browser | `s.keep("market", [1, step, ...])` whole numbers, a version first; they come back in `load` |
+| Something in a hand, in both persons | `me.hands.right.carry = .Cup` (`.Bag`, `.Palm`, `.None`), `.lift` 0..1; after `Player.draw`, if `.holds()`, put the model at `.grip()` |
+| Move the body (skating) or seat it (a show) | `me.lead(player.Lead { x, y, z, yaw, vx, vz, eye, look }, pose)` every frame, `me.let_go()` |
+| Take the camera | `s.film(quests.Shot { x, y, z, yaw, pitch, fov })` every frame; it eases there and back. `s.moving`: they want to walk |
+| Sound | `let id = s.sound("market_coins")` once when near, `s.play(id, gain, x, z)`, `s.play_here(id, gain, rate)` |
+| A model here and there | `quests.Thing.new(...)`, `.put(at, turn, scale, color)`, `.send(r)` once a frame |
+| People of its own | `crowd.act(r, cam, at, yaw, outfit, pose)` in the same order every frame, a pose only when `crowd.due(...)` (`people_cast.blood`; at most `cast_room`) |
+
+E means the prompt while one is up, and the bike otherwise; riding, prompts only say to get off. The touch Bike button is always the
+bike. The body being led, the player still looks round (`look` limits how far), and E, B and Space do nothing: read the
+keys you want from `s` or add a field to `Stage` where `Quests.update` reads the input. Quests' people share `people.CAST` (56; phone 20)
+places a frame: draw yours only when near. New sounds: `tools/winter/quest_sounds.py`.
+
+The page's side is `host/quests.ts`, `quests.css` and `handwriting.ts` (the note's letters). The engine sends it `prompt=`, `use=`,
+`goal=`, `say=who|text`, `note=`, `keep=` and `quest=` lines; saved progress comes back as file 700 before the first frame.
+`winter.quests()` in the console says what's shown. `node tools/quests.mjs OUTDIR [keys] [touch] [leave]` plays the market from
+start to end by keys and by touch, and stops halfway, reloads and goes on; add a part for yours.
 
 ## Street furniture
 
@@ -94,7 +133,7 @@ only good for comparing with themselves.
   that make GPU things `needs { engine.Host }`. Touch only your files, those lines, and the smallest additions to the engine you
   need (say which in your report).
 - The tiles wind triangles clockwise (Godot's way); `Mesh` and glTF counter-clockwise. Files asked for with `Host.file_load`
-  come through `file_ready` by number: each module has a hundred of its own (people 100, player 200, trees 300, props 400, cars 500, places 600).
+  come through `file_ready` by number: each module has a hundred of its own (people 100, player 200, trees 300, props 400, cars 500, places 600, saved quests 700).
 - Your last level of polish is snow: `snow_amount(normal, world, exposure)` and `snow_color(world)` put it on what faces the sky.
 - Commit in your worktree's branch as you go (plain-English subject, no push). End with a short report: what works, how you checked
   it, picture paths, what's left, engine changes.

@@ -1,0 +1,184 @@
+/// What's bought at the market and carried: the stalls' own goods (places_gifts.blood) as things to hold, a paper bag, a cup of hot
+/// chocolate, the wooden star, and Nora's chair and table.
+namespace market
+
+const KRAFT: [f32; 4] = [0.71, 0.55, 0.37, 1.0]
+const TWINE: [f32; 4] = [0.60, 0.44, 0.27, 1.0]
+const PINE: [f32; 4] = [0.80, 0.62, 0.40, 1.0]
+const BISTRO: [f32; 4] = [0.16, 0.38, 0.27, 1.0]
+/// Takes the instance's color.
+const DYED: [f32; 4] = [1.0, 1.0, 1.0, 0.0]
+/// Indoors, or in the hand: no snow settles on it.
+const PAPER: [f32; 4] = [0.0, 0.85, 0.0, 0.0]
+const GLAZE: [f32; 4] = [0.0, 0.26, 0.0, 0.0]
+const WOOD: [f32; 4] = [2.0, 0.62, 0.0, 0.0]
+const KNIT: [f32; 4] = [4.0, 0.90, 0.0, 0.0]
+
+// Gifts, by number.
+const BAUBLE: u32 = 0
+const HAT: u32 = 1
+const SCARF: u32 = 2
+const TRAIN: u32 = 3
+const TEDDY: u32 = 4
+const MUG: u32 = 5
+const GIFTS: u32 = 6
+const COCOA: u32 = 6
+
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+
+/// A gift standing on y 0, as it stands in the stall.
+fn gift_mesh(k: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    match k {
+        BAUBLE => { places.bauble(mut m, v3(0.0, 0.085, 0.0), 0.085, DYED, 1) }
+        HAT => { places.hat(mut m, places.ZERO, DYED, 1) }
+        SCARF => {
+            for j in 0..3 {
+                let y = (j.to_f32() + 0.5) * 0.049
+                let w = 0.27 - j.to_f32() * 0.014
+                places.box_at(mut m, v3(j.to_f32() * 0.004, y, 0.0), v3(w, 0.047, 0.20), if j == 1 { places.CREAM } else { DYED }, KNIT)
+            }
+            // The fringe.
+            for j in 0..9 { places.box_at(mut m, v3(-0.112 + j.to_f32() * 0.028, 0.118, 0.106), v3(0.011, 0.050, 0.014), if j % 2 == 0 { DYED } else { places.CREAM }, KNIT) }
+        }
+        TRAIN => { places.toy_train(mut m, places.ZERO, DYED, 1) }
+        TEDDY => { places.teddy(mut m, places.ZERO, 1) }
+        _ => { places.mug(mut m, places.ZERO, 0.78, DYED, 1) }
+    }
+    m
+}
+
+/// Hot chocolate in an enamel mug, its middle at the origin: cream band, cocoa, marshmallows.
+fn cup_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let red: [f32; 4] = [0.74, 0.10, 0.10, 1.0]
+    let cocoa: [f32; 4] = [0.40, 0.22, 0.12, 1.0]
+    let low = v3(0.0, -0.047, 0.0)
+    m.tube(low, v3(0.0, -0.040, 0.0), 0.035, 0.040, 24, red, GLAZE)
+    m.tube(v3(0.0, -0.040, 0.0), v3(0.0, 0.012, 0.0), 0.040, 0.042, 24, red, GLAZE)
+    m.tube(v3(0.0, 0.012, 0.0), v3(0.0, 0.026, 0.0), 0.0424, 0.0428, 24, places.CREAM, GLAZE)
+    m.tube(v3(0.0, 0.026, 0.0), v3(0.0, 0.045, 0.0), 0.0425, 0.0435, 24, red, GLAZE)
+    m.tube(v3(0.0, 0.045, 0.0), v3(0.0, 0.049, 0.0), 0.0450, 0.0445, 24, places.CREAM, GLAZE)
+    m.tube(v3(0.0, 0.049, 0.0), v3(0.0, 0.030, 0.0), 0.0445, 0.0395, 24, places.CREAM, GLAZE)
+    places.disk(mut m, low, 0.035, 24, red, GLAZE)
+    places.disk(mut m, v3(0.0, 0.036, 0.0), 0.0415, 24, cocoa, GLAZE)
+    // Cream melting at the rim, marshmallows.
+    let puff: [f32; 4] = [0.97, 0.92, 0.84, 1.0]
+    for k in 0..6u32 {
+        let a = k.to_f32() * 1.05 + 0.3
+        let far = 0.010 + 0.019 * places.rand(k + 3)
+        let at = places.polar(far, a, 0.038 + 0.003 * places.rand(k + 11))
+        places.orb(mut m, at, v3(0.0095, 0.0075, 0.0095), 9, 5, puff, PAPER)
+    }
+    for k in 0..7u32 {
+        let a = -1.4 + 2.8 * k.to_f32() / 7.0
+        let b = -1.4 + 2.8 * (k + 1).to_f32() / 7.0
+        m.tube(v3(0.0, std.f32.sin(a) * 0.026 - 0.004, -0.036 - std.f32.cos(a) * 0.027), v3(0.0, std.f32.sin(b) * 0.026 - 0.004, -0.036 - std.f32.cos(b) * 0.027), 0.0052, 0.0052, 8, red, GLAZE)
+    }
+    m
+}
+
+/// A kraft-paper bag hanging from its handles, which are at the origin.
+fn bag_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let (w, d) = (0.135f32, 0.070f32)
+    let (top, low) = (-0.125f32, -0.425f32)
+    let dark: [f32; 4] = [0.58, 0.43, 0.28, 1.0]
+    // Fronts a little bowed, sides folded in.
+    for s in [1.0f32, -1.0] {
+        let a = v3(-w, low, d * s)
+        let b = v3(w, low, d * s)
+        let c = v3(w, top, d * s)
+        let e = v3(-w, top, d * s)
+        let mid_low = v3(0.0, low, d * 1.10 * s)
+        let mid_top = v3(0.0, top + 0.002, d * 1.16 * s)
+        if s > 0.0 {
+            m.quad(a, mid_low, mid_top, e, KRAFT, PAPER)
+            m.quad(mid_low, b, c, mid_top, KRAFT, PAPER)
+        } else {
+            m.quad(mid_low, a, e, mid_top, KRAFT, PAPER)
+            m.quad(b, mid_low, mid_top, c, KRAFT, PAPER)
+        }
+        let (fold_low, fold_top) = (v3(w * s, low, 0.0), v3(w * 0.90 * s, top, 0.0))
+        m.quad(v3(w * s, low, d), fold_low, fold_top, v3(w * s, top, d), KRAFT, PAPER)
+        m.quad(fold_low, v3(w * s, low, -d), v3(w * s, top, -d), fold_top, dark, PAPER)
+        // A twisted handle on each side, coming together in the hand.
+        for k in 0..8 {
+            let t0 = k.to_f32() / 8.0 * 3.1415927
+            let t1 = (k + 1).to_f32() / 8.0 * 3.1415927
+            let bow = d * s
+            let p = v3(-std.f32.cos(t0) * 0.055, top + std.f32.sin(t0) * 0.125, bow * (1.0 - 0.86 * std.f32.sin(t0)))
+            let q = v3(-std.f32.cos(t1) * 0.055, top + std.f32.sin(t1) * 0.125, bow * (1.0 - 0.86 * std.f32.sin(t1)))
+            m.tube(p, q, 0.0042, 0.0042, 6, TWINE, PAPER)
+        }
+        // A little fir stamped on it.
+        let z = d * 1.13 * s
+        let green: [f32; 4] = [0.13, 0.32, 0.22, 1.0]
+        for j in 0..3 {
+            let y = -0.325 + j.to_f32() * 0.034
+            let r = 0.046 - j.to_f32() * 0.011
+            places.triangle(mut m, v3(-r * s, y, z), v3(r * s, y, z), v3(0.0, y + 0.052, z + 0.002 * s), green, PAPER)
+        }
+        places.triangle(mut m, v3(-0.008 * s, -0.345, z), v3(0.008 * s, -0.345, z), v3(0.0, -0.315, z), green, PAPER)
+    }
+    m.quad(v3(-w, low, -d), v3(w, low, -d), v3(w, low, d), v3(-w, low, d), dark, PAPER)
+    // Tissue paper.
+    for k in 0..7u32 {
+        let x = -0.105 + 0.035 * k.to_f32()
+        let lean = (places.rand(k + 40) - 0.5) * 0.05
+        places.triangle(mut m, v3(x - 0.035, top - 0.03, lean), v3(x + 0.035, top - 0.03, -lean), v3(x + lean, top + 0.030 + 0.02 * places.rand(k + 50), lean * 0.5), [0.93, 0.91, 0.88, 1.0], PAPER)
+    }
+    m
+}
+
+/// A five-pointed star sawn from an old board, on a loop of red wool; its middle at the origin, facing +z.
+fn star_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let t: f32 = 0.009
+    let old = WOOD
+    for k in 0..10 {
+        let r0: f32 = if k % 2 == 0 { 0.075 } else { 0.032 }
+        let r1: f32 = if k % 2 == 0 { 0.032 } else { 0.075 }
+        let (s0, c0) = std.f32.sin_cos(k.to_f32() * 0.62831853)
+        let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() * 0.62831853)
+        let p = v3(s0 * r0, c0 * r0, 0.0)
+        let q = v3(s1 * r1, c1 * r1, 0.0)
+        let up = v3(0.0, 0.0, t)
+        places.triangle(mut m, v3(0.0, 0.0, t), q.add(up), p.add(up), PINE, old)
+        places.triangle(mut m, v3(0.0, 0.0, -t), p.sub(up), q.sub(up), PINE, old)
+        m.quad(p.sub(up), p.add(up), q.add(up), q.sub(up), TWINE, old)
+    }
+    let red: [f32; 4] = [0.75, 0.09, 0.10, 1.0]
+    m.tube(v3(-0.004, 0.068, 0.0), v3(-0.014, 0.115, 0.0), 0.0022, 0.0022, 5, red, KNIT)
+    m.tube(v3(0.004, 0.068, 0.0), v3(0.014, 0.115, 0.0), 0.0022, 0.0022, 5, red, KNIT)
+    m.tube(v3(-0.014, 0.115, 0.0), v3(0.014, 0.115, 0.0), 0.0022, 0.0022, 5, red, KNIT)
+    m
+}
+
+/// A green folding park chair with its back to -z, and beside it a round table with a lantern.
+fn chair_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let paint: [f32; 4] = [0.0, 0.42, 0.0, 0.0]
+    for x in [-0.20f32, 0.20] {
+        m.tube(v3(x, 0.0, 0.22), v3(x, 0.84, -0.27), 0.010, 0.010, 7, BISTRO, paint)
+        m.tube(v3(x, 0.0, -0.24), v3(x, 0.45, 0.19), 0.010, 0.010, 7, BISTRO, paint)
+    }
+    for z in [-0.24f32, 0.22] { m.tube(v3(-0.20, 0.06, z * 0.9), v3(0.20, 0.06, z * 0.9), 0.008, 0.008, 6, BISTRO, paint) }
+    for k in 0..6u32 { places.box_at(mut m, v3(0.0, 0.45, -0.17 + k.to_f32() * 0.069), v3(0.43, 0.016, 0.052), BISTRO, paint) }
+    for k in 0..2 { places.box_at(mut m, v3(0.0, 0.68 + k.to_f32() * 0.11, -0.175 - k.to_f32() * 0.064), v3(0.43, 0.062, 0.016), BISTRO, paint) }
+    let c = v3(0.74, 0.0, 0.10)
+    m.tube(c.add(v3(0.0, 0.03, 0.0)), c.add(v3(0.0, 0.71, 0.0)), 0.018, 0.018, 8, BISTRO, paint)
+    for k in 0..3 { m.tube(c.add(v3(0.0, 0.16, 0.0)), c.add(places.polar(0.27, k.to_f32() * 2.094 + 0.4, 0.0)), 0.011, 0.009, 6, BISTRO, paint) }
+    m.tube(c.add(v3(0.0, 0.700, 0.0)), c.add(v3(0.0, 0.722, 0.0)), 0.30, 0.30, 24, BISTRO, paint)
+    places.disk(mut m, c.add(v3(0.0, 0.722, 0.0)), 0.30, 24, BISTRO, paint)
+    // The lantern: a candle behind four posts.
+    let l = c.add(v3(0.10, 0.722, -0.10))
+    let brass: [f32; 4] = [3.0, 0.35, 0.83, 0.0]
+    places.box_at(mut m, l.add(v3(0.0, 0.010, 0.0)), v3(0.125, 0.020, 0.125), places.DARK, brass)
+    for x in [-0.054f32, 0.054] { for z in [-0.054f32, 0.054] { places.box_at(mut m, l.add(v3(x, 0.10, z)), v3(0.010, 0.17, 0.010), places.DARK, brass) } }
+    places.box_at(mut m, l.add(v3(0.0, 0.192, 0.0)), v3(0.135, 0.014, 0.135), places.DARK, brass)
+    m.tube(l.add(v3(0.0, 0.199, 0.0)), l.add(v3(0.0, 0.235, 0.0)), 0.050, 0.012, 8, places.DARK, brass)
+    m.tube(l.add(v3(0.0, 0.020, 0.0)), l.add(v3(0.0, 0.085, 0.0)), 0.021, 0.021, 10, places.CREAM, PAPER)
+    places.orb(mut m, l.add(v3(0.0, 0.108, 0.0)), v3(0.010, 0.022, 0.010), 8, 5, [1.0, 0.80, 0.42, 1.0], [6.0, 0.3, 0.0, 1.0])
+    m
+}

@@ -5,10 +5,15 @@ pub enum ShopKind { Ornaments, Knitwear, Toys, Cocoa }
 
 /// Stable stall ID and an interaction point in its public aisle near ground height.
 @derive(Copy)
-pub struct BryantShop { pub id: u32, pub kind: ShopKind, pub x: f64, pub y: f32, pub z: f64 }
+pub struct BryantShop { pub id: u32, pub kind: ShopKind, pub x: f64, pub y: f32, pub z: f64, pub yaw: f32 = 0.0 }
 
 /// Bryant Park shops whose nearby terrain has streamed, including the phone-tier subset.
 pub fn Places.bryant_shops(p: Places) -> [BryantShop] { p.batches[BRYANT_SITE].shops.view_of() }
+
+/// What of the winter places stands in the way within `radius`: stalls, and the big trees' boughs.
+pub fn Places.near(p: Places, x: f64, z: f64, radius: f64, mut out: Vec<player.Obstacle>) {
+    for b in p.batches { for o in b.solid { if std.f64.abs(o.x - x) < radius && std.f64.abs(o.z - z) < radius { out.push(o) } } }
+}
 
 fn ShopKind.display(kind: ShopKind) -> u64 {
     match kind {

@@ -67,9 +67,13 @@ pub struct People {
     breath: engine.Veil
     vapor: u32
     shared: bool = false
+    /// Who a quest puts on stage (people_cast.blood): where they stand, and their breath.
+    pub cast: Vec<math.Vec3> = []
+    cast_fog: Vec<f32> = []
+    cast_at: u64 = 0
 }
 pub fn People.new(r: engine.Renderer) -> People needs { engine.Host } {
-    let skins = figure.Skins.new(if r.tier.level == 0 { 40 } else { 136 })
+    let skins = figure.Skins.new(if r.tier.level == 0 { 40 + CAST_PHONE } else { 136 + CAST })
     let material = r.material("person", engine.MaterialOptions { skinned: true, layout: skins.layout, bind: skins.bind })
     engine.Host.file_load(FILE_FIGURE, "people/figure.bin")
     engine.Host.file_load(FILE_CLOTHES, "people/wardrobe.bin")
@@ -389,6 +393,10 @@ struct Citizen {
 pub fn People.near(p: People, x: f64, z: f64, radius: f32) -> Vec<math.Vec3> {
     let found: Vec<math.Vec3> = []
     for a in p.folk { if a.pos.away(x, z) < radius * radius { found.push(a.pos.vec()) } }
+    for a in p.cast {
+        let (dx, dz) = (a.x - x.to_f32(), a.z - z.to_f32())
+        if dx * dx + dz * dz < radius * radius { found.push(a) }
+    }
     found
 }
 
@@ -809,7 +817,7 @@ pub fn People.update(mut p: People, mut r: engine.Renderer, world: engine.World,
         p.folk[k] = a
     }
     if refresh || r.frame % 12 == 0 { p.assign(limit) }
-    let fog: Vec<f32 >= []
+    let fog = std.mem.take(mut p.cast_fog)
     for k in 0..p.folk.len() {
         let a = Citizen { ..p.folk[k] }
         let slot = a.slot

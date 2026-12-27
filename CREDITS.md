@@ -134,7 +134,9 @@ is which sound.
   are, for the ambience.
 
 The web game plays AAC copies of these (`web/public/audio`, made by
-`tools/winter/web_sounds.py`).
+`tools/winter/web_sounds.py`). Its quests' sounds (`market_*.m4a`) are made
+with numpy by `tools/winter/quest_sounds.py`; the music box plays "Silent
+Night" (Franz Xaver Gruber, 1818, public domain) in our own arrangement.
 
 ## Reference photos
 

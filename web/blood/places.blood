@@ -47,11 +47,12 @@ struct Batch {
     panes: Vec<Pane>
     deck: Option<engine.Deck> = .None
     shops: Vec<BryantShop>
+    solid: Vec<player.Obstacle>
 }
 fn Batch.new() -> Batch {
     let words: Vec<Vec<f32>> = []
     for _k in 0..SET_COUNT { words.push([]) }
-    Batch { words, lamps: [], puffs: [], panes: [], shops: [] }
+    Batch { words, lamps: [], puffs: [], panes: [], shops: [], solid: [] }
 }
 fn Batch.place(mut b: Batch, set: u64, inst: engine.Inst) {
     inst.push_to(mut b.words[set])
