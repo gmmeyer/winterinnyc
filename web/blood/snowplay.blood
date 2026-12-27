@@ -1,0 +1,483 @@
+/// Two small quests in Central Park's snow, met by chance:
+///
+///     snowplay.blood       Gerald: a snowman rolled, stacked and dressed on Cedar Hill, who stays where he was built
+///     snowplay_sled.blood  down Pilgrim Hill on a borrowed sled, and up again with its rope in one's hand
+///
+/// Saved as the other small ones are (errands.blood): `[1, step, times, active, ...]`.
+namespace snowplay
+
+const TAU: f32 = 6.2831853
+const PI: f32 = 3.1415927
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+fn ease(a: f32, b: f32, x: f32) -> f32 { std.f32.smoothstep(a, b, x) }
+fn near_to(x: f32, to: f32, rate: f32, dt: f32) -> f32 { x + (to - x) * (1.0 - std.f32.exp(-dt * rate)) }
+
+/// The lawn: its middle, and how far out one can roll.
+const LAWN_X: f64 = 1740.0
+const LAWN_Z: f64 = -2022.0
+const LAWN: f32 = 13.5
+/// The one that fell over, with Wren by it, and Pop behind her.
+const HEAP: (f64, f64) = (1735.6, -2019.6)
+const WREN: (f64, f64) = (1736.4, -2018.0)
+const POP: (f64, f64) = (1734.2, -2017.2)
+/// Where the wind took his hat; the tree with the scarf round it.
+const HAT_AT: (f64, f64) = (1751.2, -2008.6)
+const TREE: (f64, f64) = (1746.81, -2034.82)
+
+const ASKING: u32 = 0
+/// 1, 2, 3: rolling the big one, the middle, the head.
+const DRESSING: u32 = 4
+const MADE: u32 = 5
+
+/// Each ball: how high its middle is over the ground, and its radius (as the snowball fight's snowmen have them).
+const BALLS: [(f32, f32); 3] = [(0.32, 0.41), (0.87, 0.30), (1.29, 0.205)]
+const HAT_UP: f32 = 1.56
+/// How much a ball grows for every meter it's rolled, and how far before the feet its near side is.
+const GROWS: f32 = 0.027
+const REACH: f32 = 0.40
+const FIRST: f32 = 0.09
+/// Lifting one onto another (s).
+const LIFT: f32 = 1.5
+
+const HAT: u32 = 1
+const SCARF: u32 = 2
+const CARROT: u32 = 4
+
+/// Someone who walks where they're wanted.
+struct Walker { x: f64, z: f64, y: f32 = 0.0, yaw: f32 = 0.0, v: f32 = 0.0, phase: f32 = 0.0 }
+fn Walker.go(mut w: Walker, x: f64, z: f64, face: f32, fast: f32, size: f32, rate: f32, world: engine.World, dt: f32) {
+    let (dx, dz) = ((x - w.x).to_f32(), (z - w.z).to_f32())
+    let d = std.f32.hypot(dx, dz)
+    let want = if d < 0.08 || w.v < 0.05 && d < 0.55 { 0.0 } else { std.f32.min(fast, 0.25 + d * 1.5) }
+    w.v = near_to(w.v, want, 6.0, dt)
+    if want == 0.0 && w.v < 0.06 { w.v = 0.0 }
+    let step = std.f32.min(w.v * dt, d)
+    if d > 0.001 {
+        w.x += (dx / d * step).to_f64()
+        w.z += (dz / d * step).to_f64()
+    }
+    let to = if want > 0.0 { std.f32.atan2(dx, dz) } else { face }
+    w.yaw += market.round_to(w.yaw, to) * (1.0 - std.f32.exp(-dt * 6.0))
+    w.phase += rate * dt
+    let _ = size
+    if errands.ground(world, w.x.to_f32(), w.z.to_f32()) is .Some(y) { w.y = if w.y == 0.0 { y } else { near_to(w.y, y, 12.0, dt) } }
+}
+fn Walker.at(w: Walker) -> math.Vec3 { v3(w.x.to_f32(), w.y, w.z.to_f32()) }
+
+struct SnowmanModels { ball: quests.Thing, heap: quests.Thing, face: quests.Thing, hat: quests.Thing, scarf: quests.Thing, wound: quests.Thing, carrot: quests.Thing, bits: marks.Marks, tracks: errands.Tracks }
+
+pub struct Snowman {
+    step: u32
+    times: u32
+    met: bool
+    asked: bool
+    near: f32
+    /// Seconds in this step.
+    t: f32
+    /// Where he stands (x, z), and the way he looks (the tiles' yaw).
+    x: f64
+    z: f64
+    yaw: f32
+    bits: u32
+    /// The ball being rolled: where, how big (0: none yet), how it has turned; whether the hands are on it, for how long, and how fast it goes.
+    ball: math.Vec3
+    r: f32
+    turned: math.Quat
+    turns: [math.Quat; 3]
+    held: bool
+    grabbed: f32
+    v: f32
+    phase: f32
+    /// Being lifted (s; -1 not), and from where.
+    lift: f32
+    from: math.Vec3
+    laid: math.Vec3
+    told: u32
+    /// Wren and Pop have gone home to lunch: Gerald is there by himself.
+    home: bool
+    /// The picture (s; -1 not).
+    shot: f32
+    hand: u32
+    /// Ground at: the heap, the hat, the tree, and him.
+    ground: [f32; 4]
+    clock: f32
+    wren: Walker
+    pop: Walker
+    rate: (f32, f32)
+    pose: Option<figure.Pose>
+    voice: quests.Heard
+    rolls: u32
+    pat: u32
+    models: Option<SnowmanModels>
+}
+pub fn Snowman.new() -> Snowman {
+    let q = math.Quat.IDENTITY
+    Snowman { step: ASKING, times: 0, met: false, asked: false, near: 1000.0, t: 0.0, x: LAWN_X, z: LAWN_Z, yaw: 0.0, bits: 0, ball: math.Vec3.ZERO, r: 0.0, turned: q, turns: [q, q, q], held: false, grabbed: 0.0, v: 0.0, phase: 0.0, lift: -1.0, from: math.Vec3.ZERO, laid: math.Vec3.ZERO
+        told: 0, home: false, shot: -1.0, hand: 0, ground: [0.0; 4], clock: 0.0, wren: Walker { x: WREN.0, z: WREN.1, yaw: 0.9 }, pop: Walker { x: POP.0, z: POP.1, yaw: 1.2 }, rate: (0.0, 0.0), pose: .None, voice: quests.Heard {}, rolls: 0, pat: 0, models: .None }
+}
+pub fn Snowman.card() -> quests.Card { quests.Card { id: "snowman", name: "A snowman", place: "Cedar Hill, Central Park", about: "Hers keeps falling over, and there's a whole lawn of snow", x: 1743.4, z: -2014.2, yaw: 58.0 } }
+pub fn Snowman.progress(p: Snowman) -> str {
+    match p.step {
+        1 => "The big one first"
+        2 => "One ball of three"
+        3 => "Two balls of three"
+        DRESSING => "He's cold: hat, scarf, carrot"
+        MADE => "Gerald is still standing"
+        _ => ""
+    }
+}
+fn Snowman.keep(p: Snowman, mut s: quests.Stage) needs { engine.Host } {
+    s.keep("snowman", [1, p.step, p.times, if s.active == quests.SNOWMAN { 1 } else { 0 }, ((p.x - LAWN_X + 50.0) * 100.0).to_u32(), ((p.z - LAWN_Z + 50.0) * 100.0).to_u32(), (std.f32.rem_euclid(p.yaw, TAU) * 1000.0).to_u32(), p.bits])
+}
+pub fn Snowman.load(mut p: Snowman, mut s: quests.Stage, n: [u32]) {
+    if n.len() < 8 || n[0] != 1 { return }
+    p.met = true
+    p.step = std.num.min(n[1], MADE)
+    p.times = n[2]
+    p.asked = p.step > ASKING
+    p.x = LAWN_X + std.f64.clamp(n[4].to_f64() / 100.0 - 50.0, -14.0, 14.0)
+    p.z = LAWN_Z + std.f64.clamp(n[5].to_f64() / 100.0 - 50.0, -14.0, 14.0)
+    p.yaw = n[6].to_f32() / 1000.0
+    p.bits = n[7]
+    p.home = p.step == MADE
+    if p.step > ASKING && p.step < MADE { errands.on_again(mut s, n, quests.SNOWMAN) }
+}
+pub fn Snowman.leave(mut p: Snowman, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    // (One half lifted is lifted.)
+    if p.lift >= 0.0 { p.set_on(mut s) }
+    p.release(mut me)
+    p.shot = -1.0
+    if p.hand != 0 { me.hands.right.carry = .None; me.hands.right.lift = 0.0 }
+    p.hand = 0
+    p.voice.stop(0.2)
+    p.keep(mut s)
+}
+fn Snowman.release(mut p: Snowman, mut me: player.Player) {
+    if p.held || p.shot >= 0.0 { me.let_go() }
+    p.held = false
+    p.v = 0.0
+}
+/// Which ball is wanted now (0, 1, 2).
+fn Snowman.which(p: Snowman) -> u64 { (std.num.clamp(p.step, 1, 3) - 1).to_u64() }
+fn Snowman.spot(p: Snowman) -> errands.Spot { errands.Spot { x: p.x, y: p.ground[3].to_f64(), z: p.z, yaw: p.yaw } }
+pub fn Snowman.near(p: Snowman, x: f64, z: f64, mut things: Vec<player.Obstacle>) {
+    if p.near > 60.0 || p.held { return }
+    if p.step >= 2 { things.push(player.Obstacle { x: p.x, z: p.z, half_x: 0.33, half_z: 0.33, yaw: p.yaw }) }
+    things.push(player.Obstacle { x: HEAP.0, z: HEAP.1, half_x: 0.45, half_z: 0.45 })
+}
+
+pub fn Snowman.update(mut p: Snowman, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    p.near = quests.away(me, LAWN_X, LAWN_Z)
+    if p.near > 330.0 && p.step == MADE { p.home = true }
+    if p.near > 330.0 || me.fly { return }
+    if p.rolls == 0 && p.near < 90.0 {
+        p.rolls = engine.Host.sound_load("audio/snowman_roll.m4a#loop=2.5")
+        p.pat = s.sound("snowman_pat")
+    }
+    let on = s.active == quests.SNOWMAN
+    p.t += s.dt
+    p.clock -= s.dt
+    if p.clock <= 0.0 {
+        p.clock = 1.0
+        let spots = [HEAP, HAT_AT, TREE, (p.x, p.z)]
+        for k in 0..4u64 {
+            let at = spots[k]
+            if errands.ground(world, at.0.to_f32(), at.1.to_f32()) is .Some(y) { p.ground[k] = y }
+        }
+    }
+    if p.ground[0] == 0.0 || p.ground[3] == 0.0 { return }
+    if !p.met && p.near < 16.0 {
+        p.met = true
+        p.keep(mut s)
+    }
+    p.folk(s, me, world, on)
+    p.voice.keep(s, p.rolls, 0.55 * ease(0.1, 0.9, p.v), p.ball.x.to_f64(), p.ball.z.to_f64(), 7.0, true)
+    match p.step {
+        ASKING => { p.ask(mut s, mut me) }
+        MADE => { p.made(mut s, mut me, world) }
+        DRESSING => { if on { p.dress(mut s, mut me) } else { p.again(mut s, mut me) } }
+        _ => { if on { p.roll(mut s, mut me, world) } else { p.again(mut s, mut me) } }
+    }
+}
+fn Snowman.ask(mut p: Snowman, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    if !s.quiet() || !quests.at(me, p.wren.x, p.wren.z, 3.6) { return }
+    if !p.asked {
+        if s.prompt("Say hello") {
+            p.asked = true
+            s.say("Wren", "He keeps falling over. That's the third one today.")
+            s.say("Pop", "I suggested a bigger bottom. I'm told I don't understand snow.")
+        }
+    } else if s.prompt("Help build one") {
+        s.begin(quests.SNOWMAN)
+        p.step = 1
+        p.t = 0.0
+        p.told = 0
+        p.r = 0.0
+        s.say("Wren", "You roll. I'll say when. First the big one!")
+        p.keep(mut s)
+    }
+}
+fn Snowman.again(mut p: Snowman, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    if s.quiet() && quests.at(me, p.wren.x, p.wren.z, 3.6) && s.prompt("Go on with the snowman") {
+        s.begin(quests.SNOWMAN)
+        p.t = 0.0
+        p.keep(mut s)
+    }
+}
+/// Hands on the snow: it goes where one looks, and grows.
+fn Snowman.roll(mut p: Snowman, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    let k = p.which()
+    let full = BALLS[k].1
+    if p.lift >= 0.0 { p.lifting(mut s, mut me, world); return }
+    if !p.held {
+        s.goal(match k { 0 => "Roll a big one, anywhere on the lawn", 1 => "Now the middle, not so big", _ => "Now a small one, for his head" })
+        let text = if p.r > 0.0 { "Go on rolling" } else { "Roll a snowball" }
+        let out = quests.away(me, LAWN_X, LAWN_Z)
+        let here = if p.r > 0.0 { quests.at(me, p.ball.x.to_f64(), p.ball.z.to_f64(), 1.9) } else { out < LAWN - 0.5 && (k == 0 || quests.away(me, p.x, p.z) > 1.3) }
+        if out > 32.0 { s.goal("The lawn on Cedar Hill is waiting") }
+        if !here || !me.grounded || !s.prompt(text) { return }
+        p.held = true
+        p.grabbed = 0.0
+        if p.r <= 0.0 {
+            let (sin, cos) = std.f32.sin_cos(me.yaw)
+            p.r = FIRST
+            p.turned = math.Quat.IDENTITY
+            p.ball = v3(me.x.to_f32() - sin * (REACH + p.r), me.y.to_f32(), me.z.to_f32() - cos * (REACH + p.r))
+            p.laid = p.ball
+            let _ = s.play_here(p.pat, 0.30, 1.35)
+        } else {
+            me.yaw += market.round_to(me.yaw, std.f32.atan2(-(p.ball.x - me.x.to_f32()), -(p.ball.z - me.z.to_f32())))
+        }
+    }
+    p.grabbed += s.dt
+    // One's eyes go to the snow, and are one's own again.
+    if p.grabbed < 0.8 { me.pitch = near_to(me.pitch, -0.76 + 0.25 * p.r, 6.0, s.dt) }
+    me.yaw -= s.aside * 1.25 * s.dt
+    let bent = me.body_yaw + std.f32.clamp(market.round_to(me.body_yaw, me.yaw), -2.0 * s.dt, 2.0 * s.dt)
+    let done = p.r >= full - 0.001
+    let stack = std.f32.hypot(p.ball.x - p.x.to_f32(), p.ball.z - p.z.to_f32())
+    if k == 0 { s.goal(if done { "That's a good size. Where should he stand?" } else { "Push it along: it grows" }) }
+    else { s.goal(if done { "Big enough. Roll it over to him" } else { "Push it along: it grows" }) }
+    let tell = 1u32 << k.to_u32()
+    if p.told & tell == 0 && p.r > full * 0.62 && s.quiet() {
+        p.told |= tell
+        s.say("Wren", match k { 0 => "Bigger! He has to hold up two more.", 1 => "Now his tummy's coming. Hello, tummy.", _ => "Not too big. He isn't a professor." })
+    }
+    if done && k == 0 && p.grabbed > 0.5 && s.prompt("Leave it here") {
+        p.x = p.ball.x.to_f64()
+        p.z = p.ball.z.to_f64()
+        p.ground[3] = p.ball.y
+        p.yaw = me.body_yaw
+        p.turns[0] = p.turned
+        p.step = 2
+        p.t = 0.0
+        p.r = 0.0
+        let _ = s.play(p.pat, 0.5, p.x, p.z)
+        p.release(mut me)
+        s.hush()
+        s.say("Wren", "There. He's got a view of the hill.")
+        p.keep(mut s)
+        return
+    }
+    if done && k > 0 && stack < BALLS[0].1 + full + 0.85 && s.prompt("Lift it on") {
+        p.lift = 0.0
+        p.from = p.ball
+        p.v = 0.0
+        s.hush()
+        s.say("Wren", if k == 1 { "Together. One, two... HUP." } else { "Gently. That's where he thinks." })
+        return
+    }
+    if s.ahead < -0.4 && p.grabbed > 0.4 { p.release(mut me); return }
+    // The bigger, the slower.
+    let fast = std.f32.lerp(1.35, 0.95, p.r / 0.41)
+    p.v = near_to(p.v, std.f32.max(s.ahead, 0.0) * fast, 5.0, s.dt)
+    let (sin, cos) = std.f32.sin_cos(bent)
+    let ahead = v3(-sin, 0.0, -cos)
+    let was = p.ball
+    let b = p.ball.add(ahead.scale(p.v * s.dt))
+    // (Turning, it's the ball that comes round.)
+    let feet = v3(me.x.to_f32(), 0.0, me.z.to_f32()).add(ahead.scale(p.v * s.dt))
+    let swung = feet.add(ahead.scale(REACH + p.r))
+    b = v3(near_to(b.x, swung.x, 10.0, s.dt), 0.0, near_to(b.z, swung.z, 10.0, s.dt))
+    // It stays on the lawn, and goes round what stands there.
+    let (ox, oz) = (b.x - LAWN_X.to_f32(), b.z - LAWN_Z.to_f32())
+    let out = std.f32.hypot(ox, oz)
+    if out > LAWN { b = v3(LAWN_X.to_f32() + ox * LAWN / out, 0.0, LAWN_Z.to_f32() + oz * LAWN / out) }
+    for (at, wide) in [(HEAP, 0.5f32), (POP, 0.3), ((p.x, p.z), if k > 0 { 0.41f32 } else { -10.0 })] {
+        let (dx, dz) = (b.x - at.0.to_f32(), b.z - at.1.to_f32())
+        let d = std.f32.max(std.f32.hypot(dx, dz), 0.01)
+        let room = wide + p.r + 0.03
+        if d < room { b = v3(at.0.to_f32() + dx * room / d, 0.0, at.1.to_f32() + dz * room / d) }
+    }
+    let moved = v3(b.x - was.x, 0.0, b.z - was.z)
+    let went = moved.length()
+    if s.dt > 0.0 { p.v = std.f32.min(p.v, went / s.dt + 0.3) }
+    p.r = std.f32.min(p.r + went * GROWS * (if k == 2 { 0.8 } else { 1.0 }), full)
+    if went > 0.0001 { p.turned = math.Quat.from_axis_angle(v3(moved.z, 0.0, -moved.x).normalize_or_zero(), went / std.f32.max(p.r, 0.12)).mul(p.turned).normalize_or_identity() }
+    let y = errands.ground(world, b.x, b.z) ?? was.y
+    p.ball = v3(b.x, y, b.z)
+    // The feet follow, at arm's length.
+    let foot = p.ball.sub(ahead.scale(REACH + p.r))
+    let fy = errands.ground(world, foot.x, foot.z) ?? me.y.to_f32()
+    let ease_in = 1.0 - std.f32.exp(-s.dt * (if p.grabbed < 0.6 { 9.0 } else { 30.0 }))
+    let speed = went / std.f32.max(s.dt, 0.001)
+    me.lead(player.Lead { x: me.x + (foot.x.to_f64() - me.x) * ease_in.to_f64(), y: me.y + (fy.to_f64() - me.y) * ease_in.to_f64(), z: me.z + (foot.z.to_f64() - me.z) * ease_in.to_f64(), yaw: bent
+        vx: ahead.x * speed, vz: ahead.z * speed, eye: -0.60 * p.bend(), surface: player.SNOW, look: 1.1, far: 0.5 }, p.pose.clone())
+}
+/// How deep one bends over it.
+fn Snowman.bend(p: Snowman) -> f32 { std.f32.lerp(1.0, 0.42, ease(0.08, 0.42, p.r)) }
+/// Up in both arms, with Wren's help, and on.
+fn Snowman.lifting(mut p: Snowman, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    p.lift += s.dt
+    s.goal("Up he goes")
+    let k = p.which()
+    let (dx, dz) = (me.x.to_f32() - p.x.to_f32(), me.z.to_f32() - p.z.to_f32())
+    let d = std.f32.max(std.f32.hypot(dx, dz), 0.01)
+    let far = std.f32.lerp(d, 0.80, 1.0 - std.f32.exp(-s.dt * 3.5))
+    let (x, z) = (p.x.to_f32() + dx / d * far, p.z.to_f32() + dz / d * far)
+    let face = std.f32.atan2(dx, dz)
+    me.yaw += market.round_to(me.yaw, face) * (1.0 - std.f32.exp(-s.dt * 5.0))
+    let look = std.f32.atan2(BALLS[k].0 - 1.45, 0.8)
+    me.pitch = near_to(me.pitch, look, 4.0, s.dt)
+    let up = ease(0.0, 1.0, std.f32.max(p.lift - 0.15, 0.0) / (LIFT - 0.15))
+    let top = v3(p.x.to_f32(), p.ground[3] + BALLS[k].0 - BALLS[k].1 * 0.93, p.z.to_f32())
+    let mid = v3(x, p.ground[3], z).add(v3(-dx / d, 0.0, -dz / d).scale(0.38)).add(v3(0.0, if k == 1 { 1.05 } else { 1.45 }, 0.0))
+    p.ball = p.from.lerp(mid, up).lerp(mid.lerp(top, up), up)
+    let y = errands.ground(world, x, z) ?? me.y.to_f32()
+    me.lead(player.Lead { x: x.to_f64(), y: me.y + (y.to_f64() - me.y) * 0.2, z: z.to_f64(), yaw: me.body_yaw + market.round_to(me.body_yaw, face) * (1.0 - std.f32.exp(-s.dt * 7.0))
+        eye: -0.60 * p.bend() * (1.0 - ease(0.2, 0.9, p.lift)), surface: player.SNOW, look: 1.1, far: 0.6 }, p.pose.clone())
+    if p.lift >= LIFT {
+        p.set_on(mut s)
+        p.release(mut me)
+    }
+}
+fn Snowman.set_on(mut p: Snowman, mut s: quests.Stage) needs { engine.Host } {
+    p.turns[p.which()] = p.turned
+    p.lift = -1.0
+    p.r = 0.0
+    p.t = 0.0
+    p.step += 1
+    let _ = s.play(p.pat, 0.6, p.x, p.z)
+    if p.step == DRESSING {
+        s.say("Wren", "I'll do his face. The wind took his hat, over by that tree.")
+        s.say("Wren", "And his carrot is still in the old one.")
+        s.say("Pop", "My scarf's round a trunk. I tied it there so I'd remember where it was.")
+    }
+    p.keep(mut s)
+}
+/// His things, wherever they've got to.
+fn Snowman.dress(mut p: Snowman, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    let left: Vec<str> = []
+    for (bit, name) in [(HAT, "hat"), (SCARF, "scarf"), (CARROT, "carrot")] { if p.bits & (bit | bit << 3) == 0 { left.push(name.clone()) } }
+    let has = p.bits & 7 != 0
+    s.goal(if has && left.len() == 0 { "Dress him" } else { match left.len() { 3 => "Find his hat, his scarf and his carrot", 2 => "Still to find: his ${left[0]} and his ${left[1]}", _ => "Still to find: his ${left[0]}" } })
+    // One in the hand is shown: the last one picked up.
+    if p.hand != 0 { me.hands.right.carry = .Palm; me.hands.right.lift = 0.0 }
+    for (bit, at, text) in [(HAT, HAT_AT, "Pick up his hat"), (SCARF, TREE, "Untie the scarf"), (CARROT, HEAP, "Pull out the carrot")] {
+        if p.bits & (bit | bit << 3) == 0 && quests.at(me, at.0, at.1, 2.3) && s.prompt(text) {
+            p.bits |= bit
+            p.hand = bit
+            let _ = s.play_here(p.pat, 0.3, 1.5)
+            p.keep(mut s)
+            return
+        }
+    }
+    if !has || !quests.at(me, p.x, p.z, 2.1) { return }
+    let next = if p.hand != 0 && p.bits & p.hand != 0 { p.hand } else if p.bits & HAT != 0 { HAT } else if p.bits & SCARF != 0 { SCARF } else { CARROT }
+    p.hand = next
+    if !s.prompt(if next == HAT { "Put his hat on" } else if next == SCARF { "Wrap him up" } else { "Give him his nose" }) { return }
+    p.bits = p.bits - next | next << 3
+    let _ = s.play(p.pat, 0.4, p.x, p.z)
+    me.hands.right.carry = .None
+    p.hand = 0
+    if p.bits >> 3 & 7 == 7 {
+        p.step = MADE
+        p.t = 0.0
+        p.told = 0
+        p.times += 1
+        s.hush()
+        s.say("Wren", "He's looking at us!")
+        s.say("Wren", "His name is Gerald. They're all called Gerald. This is Gerald who stays.")
+        s.say("Pop", "Nobody move. Gerald, especially you. I want a picture.")
+    } else if s.quiet() {
+        s.say("Wren", if next == HAT { "Now he's somebody." } else if next == SCARF { "He says it tickles." } else { "Now he can smell the snow." })
+    }
+    p.keep(mut s)
+}
+/// All of them in Pop's picture; and from then on he's there to be said hello to.
+fn Snowman.made(mut p: Snowman, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    let on = s.active == quests.SNOWMAN
+    let c = p.spot()
+    if p.shot >= 0.0 {
+        p.shot += s.dt
+        let at = c.at(0.86, 0.0, 0.12)
+        let y = errands.ground(world, at.x, at.z) ?? p.ground[3]
+        let k = (1.0 - std.f32.exp(-s.dt * 6.0)).to_f64()
+        me.lead(player.Lead { x: me.x + (at.x.to_f64() - me.x) * k, y: me.y + (y.to_f64() - me.y) * k, z: me.z + (at.z.to_f64() - me.z) * k, yaw: me.body_yaw + market.round_to(me.body_yaw, c.yaw + PI - 0.12) * k.to_f32(), surface: player.SNOW }, p.pose.clone())
+        let eye = c.at(-0.15, 1.42, 3.5)
+        s.film(quests.Shot { x: eye.x.to_f64(), y: eye.y.to_f64(), z: eye.z.to_f64(), yaw: c.yaw, pitch: -0.13, fov: 0.80 })
+        if p.shot > 6.2 || p.shot > 2.6 && s.moving {
+            p.release(mut me)
+            p.shot = -1.0
+            me.yaw = c.yaw + PI
+            s.hush()
+            s.say("Pop", "That one goes on the refrigerator. All three of you.")
+            s.end()
+            p.keep(mut s)
+        }
+        return
+    }
+    if on {
+        s.goal("Stand with Gerald, for the picture")
+        if s.speaking() < 2.5 && quests.away(me, p.x, p.z) < 3.2 && s.prompt("Stand with Gerald") {
+            p.shot = 0.0
+            s.hush()
+            s.say("Pop", "Say snow!")
+        }
+        if p.near > 45.0 { s.end(); p.keep(mut s) }
+    } else if s.quiet() && p.t > 6.0 && quests.at(me, p.x, p.z, 2.4) && s.prompt("Say hello to Gerald") {
+        p.told += 1
+        s.say("", match p.told % 3 { 1 => "Gerald says nothing. But he's standing up.", 2 => "He's looking down the hill, the way you left him.", _ => "Small footprints, all the way round him. He's had visitors." })
+    }
+}
+
+/// Where Wren and Pop want to be.
+fn Snowman.folk(mut p: Snowman, s: quests.Stage, me: player.Player, world: engine.World, on: bool) {
+    if p.near > 150.0 { return }
+    let c = p.spot()
+    let (x, z, face) = (WREN.0, WREN.1, std.f32.atan2((me.x - p.wren.x).to_f32(), (me.z - p.wren.z).to_f32()))
+    if p.near > 45.0 { face = 0.9 }
+    let (sin, cos) = std.f32.sin_cos(me.body_yaw)
+    if on && p.step < DRESSING && p.held {
+        // Alongside, on whichever side she is.
+        let side: f32 = if (me.x - p.wren.x).to_f32() * cos - (me.z - p.wren.z).to_f32() * sin > 0.0 { -1.0 } else { 1.0 }
+        let (out, ahead) = if p.lift >= 0.0 { (0.80f32, 0.62f32) } else { (1.15f32, 0.75f32) }
+        x = me.x + (cos * side * out - sin * ahead).to_f64()
+        z = me.z + (-sin * side * out - cos * ahead).to_f64()
+        if p.lift >= 0.0 { face = std.f32.atan2((p.x - p.wren.x).to_f32(), (p.z - p.wren.z).to_f32()) }
+    } else if on && p.step < DRESSING && p.near < 30.0 {
+        // Near whoever is choosing a place, but not underfoot.
+        let away = quests.away(me, p.wren.x, p.wren.z)
+        if away < 4.5 && away > 1.2 { x = p.wren.x; z = p.wren.z } else {
+            x = me.x + (cos * 1.8 - sin * 1.0).to_f64()
+            z = me.z + (-sin * 1.8 - cos * 1.0).to_f64()
+        }
+    } else if p.step >= DRESSING {
+        let at = if p.step == DRESSING && p.t < 9.0 { c.at(-0.24, 0.0, 0.72) } else { c.at(-0.78, 0.0, 0.20) }
+        x = at.x.to_f64()
+        z = at.z.to_f64()
+        if p.step == DRESSING && p.t < 9.0 { face = c.yaw + PI - 0.25 }
+        if p.shot >= 0.0 { face = c.yaw + 0.1 }
+    }
+    p.wren.go(x, z, face, if p.held { 1.7 } else { 2.3 }, 0.66, p.rate.0, world, s.dt)
+    let (px, pz) = (POP.0, POP.1)
+    let to = std.f32.atan2((me.x - p.pop.x).to_f32(), (me.z - p.pop.z).to_f32())
+    if p.near > 45.0 { to = 1.2 }
+    if p.step == MADE {
+        let at = c.at(-0.15, 0.0, 3.75)
+        px = at.x.to_f64()
+        pz = at.z.to_f64()
+        if on { to = c.yaw + PI }
+    }
+    p.pop.go(px, pz, to, 1.3, 0.97, p.rate.1, world, s.dt)
+}

@@ -187,6 +187,8 @@ pub struct Traffic {
     heading: math.Vec2
     // The person cars stop for.
     person: math.Vec3
+    /// And somewhere else they stop for (a quest's own car in the lane); far below when there's nothing.
+    pub also: math.Vec3
     // What look_ahead found.
     gap: f32
     closing: f32
@@ -200,7 +202,7 @@ pub fn Traffic.new(tier: u32) -> Traffic {
     for _m in 0..MODELS { slots.push([]) }
     Traffic { paths: [], free: [], nodes: [], node_index: Map.new<u32, u32>(), tiles: [], parked: [], cars: [], slots, count: 0, calm: 0.0,
         max_cars, radius, rng: 0x9e3779b9, frames: 0, upkeep: 0.0, clock: 0.0, eye: math.Vec3.ZERO, heading: math.Vec2.ZERO,
-        person: math.Vec3.ZERO, gap: 0.0, closing: 0.0, cap: 0.0 }
+        person: math.Vec3.ZERO, also: math.Vec3.new(0.0, -10000.0, 0.0), gap: 0.0, closing: 0.0, cap: 0.0 }
 }
 
 @overflow(wrap)
@@ -807,16 +809,18 @@ priv fn Traffic.drive(mut t: Traffic, dt: f32) {
             }
             let c = t.cars[k]
             // A person in the way: the player, on the ground ahead.
-            let rx = t.person.x - c.at.x
-            let rz = t.person.z - c.at.z
-            if std.f32.abs(rx) < 40.0 && std.f32.abs(rz) < 40.0 && std.f32.abs(t.person.y - c.at.y) < 2.5 {
-                let (dx, dz) = std.f32.sin_cos(c.yaw)
-                let ahead = rx * dx + rz * dz - c.length * 0.5
-                if ahead > -0.5 && ahead < PERSON_AHEAD && std.f32.abs(rx * dz - rz * dx) < SIZES[c.model.to_u64()][1] * 0.5 + PERSON_SIDE {
-                    let gap = ahead - PERSON_GAP
-                    if gap < t.gap {
-                        t.gap = gap
-                        t.closing = c.v
+            for who in [t.person, t.also] {
+                let rx = who.x - c.at.x
+                let rz = who.z - c.at.z
+                if std.f32.abs(rx) < 40.0 && std.f32.abs(rz) < 40.0 && std.f32.abs(who.y - c.at.y) < 2.5 {
+                    let (dx, dz) = std.f32.sin_cos(c.yaw)
+                    let ahead = rx * dx + rz * dz - c.length * 0.5
+                    if ahead > -0.5 && ahead < PERSON_AHEAD && std.f32.abs(rx * dz - rz * dx) < SIZES[c.model.to_u64()][1] * 0.5 + PERSON_SIDE {
+                        let gap = ahead - PERSON_GAP
+                        if gap < t.gap {
+                            t.gap = gap
+                            t.closing = c.v
+                        }
                     }
                 }
             }

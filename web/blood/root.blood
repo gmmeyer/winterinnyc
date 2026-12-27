@@ -179,6 +179,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
         for o in g.people.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: o.x.to_f64(), z: o.z.to_f64(), half_x: 0.06, half_z: 0.06, low: o.y, high: o.y + 1.7 }) }
     }
     g.quests.snowballs.about(g.traffic, mut g.people, g.me)
+    g.quests.push.about(mut g.traffic)
     g.quests.update(mut g.input, mut g.me, g.world, g.places, g.hour, dt)
     g.quests.sky(mut g.hour, mut g.weather, dt)
     g.quests.build(mut g.world)

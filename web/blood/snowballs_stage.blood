@@ -25,7 +25,9 @@ fn skin(mut m: engine.Mesh, points: [math.Vec3], nu: u32, nv: u32, color: [f32; 
         for j in 0..=nv {
             let du = points[(std.num.min(i + 1, nu) * row + j).to_u64()].sub(points[((if i > 0 { i - 1 } else { 0 }) * row + j).to_u64()])
             let dv = points[(i * row + std.num.min(j + 1, nv)).to_u64()].sub(points[(i * row + (if j > 0 { j - 1 } else { 0 })).to_u64()])
-            let n = du.cross(dv).normalize_or_zero()
+            let out = du.cross(dv)
+            // (At a pole all of a ring is one point, but for rounding.)
+            let n = if out.length_sq() < 0.000000000001 { math.Vec3.ZERO } else { out.normalize_or_zero() }
             let p = points[(i * row + j).to_u64()]
             let _ = m.add(engine.Vertex { p, n: if n.length_sq() < 0.5 { v3(0.0, 1.0, 0.0) } else { n }, color, data })
         }

@@ -4,11 +4,13 @@ import { saveQuests } from './prefs'
 import { strike, write } from './handwriting'
 import type { Spot } from './where'
 
-type Quest = { name: string; place: string; about: string; x: number; z: number; yaw: number; active: boolean; progress: string; kind: number }
+type Quest = { name: string; place: string; about: string; x: number; z: number; yaw: number; active: boolean; progress: string; met: boolean }
 type Setup = {
   hud: HTMLElement; send: (kind: number, code: number, x: number, y: number) => void
   playing: () => boolean; go: (spot: Spot) => void; leave: (quest: number) => void
 }
+// Quests from this number on are small ones.
+const SMALL = 7
 const ACT = 13, USE = 81, LEAVE = 88, DUCK = 67
 // A finger's pixel on the held throw button turns this many of a mouse's: finer than looking (touch.ts), it's an aim.
 const AIM = 1.7
@@ -32,7 +34,7 @@ export function makeQuests({ hud, send, playing, go, leave }: Setup) {
   const note = make('button', 'note', hud)
   say.setAttribute('aria-live', 'polite'); prompt.setAttribute('aria-live', 'polite')
   aim.hidden = duck.hidden = goalBox.hidden = say.hidden = prompt.hidden = use.hidden = note.hidden = true
-  const list = document.querySelector<HTMLElement>('#quests')!, small = document.querySelector<HTMLElement>('#small-quests')!
+  const list = document.querySelector<HTMLElement>('#quests')!
   const all: Quest[] = []
 
   // A button is its key, for as long as it's held.
@@ -100,12 +102,13 @@ export function makeQuests({ hud, send, playing, go, leave }: Setup) {
 
   // ---- The list ----
   const redraw = () => {
-    list.replaceChildren(); small.replaceChildren()
-    small.parentElement!.hidden = !all.some(q => q.kind === 1)
+    list.replaceChildren()
+    let small = false
     all.forEach((q, k) => {
-      // A small one not met yet stays a surprise.
-      if (q.kind === 2) return
-      const row = make('div', '', q.kind ? small : list)
+      // The small ones are met by chance: they're listed, under a line of their own, once they have been.
+      if (k >= SMALL && !q.met) return
+      if (k >= SMALL && !small) { small = true; make('h3', '', list, 'Small things').className = 'small-things' }
+      const row = make('div', '', list)
       row.className = 'quest'
       const words = make('div', '', row, '<b></b><span></span><i></i>')
       words.children[0].textContent = q.name
@@ -159,7 +162,7 @@ export function makeQuests({ hud, send, playing, go, leave }: Setup) {
           break
         case 'keep': saveQuests(value); break
         case 'quest':
-          all[Number(f[0])] = { name: f[1], place: f[2], about: f[3], x: Number(f[4]), z: Number(f[5]), yaw: Number(f[6]), active: f[7] === '1', progress: f[8] ?? '', kind: Number(f[9] ?? 0) }
+          all[Number(f[0])] = { name: f[1], place: f[2], about: f[3], x: Number(f[4]), z: Number(f[5]), yaw: Number(f[6]), active: f[7] === '1', progress: f[8] ?? '', met: f[9] !== '0' }
           redraw()
           break
       }

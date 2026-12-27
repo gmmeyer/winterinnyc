@@ -1,0 +1,225 @@
+/// The small quests' things: a mitten and its stick, parcels, a basket on a rope, an open door and the hall behind it, house numbers.
+namespace errands
+
+const KRAFT: [f32; 4] = [0.70, 0.54, 0.37, 1.0]
+/// (The instance's own color.)
+const ANY: [f32; 4] = [1.0, 1.0, 1.0, 0.0]
+const PAPER: [f32; 4] = [4.0, 0.72, 0.0, 0.12]
+const IRON: [f32; 4] = [0.10, 0.10, 0.11, 1.0]
+/// Lit from within, not much.
+const GLOW: [f32; 4] = [6.0, 0.6, 0.0, 0.16]
+
+/// A child's, about its palm: fingers up (+y), the thumb to +x, the palm to +z.
+fn mitten_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let wool: [f32; 4] = [4.0, 0.82, 0.0, 0.0]
+    let red: [f32; 4] = [0.80, 0.07, 0.08, 1.0]
+    places.orb(mut m, v3(0.0, 0.018, 0.0), v3(0.042, 0.062, 0.021), 16, 10, red, wool)
+    places.orb(mut m, v3(0.0, -0.012, 0.0), v3(0.036, 0.040, 0.021), 14, 8, red, wool)
+    // The thumb.
+    m.tube(v3(0.026, -0.014, 0.004), v3(0.052, 0.016, 0.006), 0.014, 0.013, 9, red, wool)
+    places.orb(mut m, v3(0.053, 0.018, 0.006), v3(0.0135, 0.0135, 0.0135), 9, 6, red, wool)
+    // The cuff, ribbed in white, and a snowflake on the back.
+    for k in 0..4u32 {
+        let y = -0.082 + 0.011 * k.to_f32()
+        let c: [f32; 4] = if k % 2 == 0 { places.CREAM } else { red }
+        m.tube(v3(0.0, y, 0.0), v3(0.0, y + 0.011, 0.0), 0.0315, 0.0315, 14, c, wool)
+    }
+    for k in 0..3u32 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() * 1.0471976)
+        m.tube(v3(-0.021 * s, 0.018 - 0.021 * c, -0.0205), v3(0.021 * s, 0.018 + 0.021 * c, -0.0205), 0.0028, 0.0028, 4, places.CREAM, wool)
+    }
+    m
+}
+fn stick_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let bark: [f32; 4] = [0.30, 0.22, 0.16, 1.0]
+    m.tube(v3(0.0, -0.20, 0.0), v3(0.012, 0.24, 0.0), 0.011, 0.009, 7, bark, places.WOOD)
+    m.tube(v3(0.012, 0.24, 0.0), v3(0.0, 0.50, 0.0), 0.009, 0.006, 7, bark, places.WOOD)
+    m.tube(v3(0.010, 0.20, 0.0), v3(0.085, 0.30, 0.02), 0.006, 0.003, 6, bark, places.WOOD)
+    m
+}
+/// In brown paper and red string, about its middle.
+fn parcel_mesh(x: f32, y: f32, z: f32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let string: [f32; 4] = [0.74, 0.10, 0.10, 1.0]
+    m.box(v3(-x, -y, -z), v3(x, y, z), KRAFT, PAPER)
+    let t: f32 = 0.0022
+    m.box(v3(-0.004, -y - t, -z - t), v3(0.004, y + t, z + t), string, places.CLOTH)
+    m.box(v3(-x - t, -y - t, -0.004), v3(x + t, y + t, 0.004), string, places.CLOTH)
+    for s in [-1.0f32, 1.0] {
+        m.tube(v3(0.0, y, 0.0), v3(s * 0.030, y + 0.016, 0.012), 0.0022, 0.0022, 5, string, places.CLOTH)
+        m.tube(v3(s * 0.030, y + 0.016, 0.012), v3(0.0, y + 0.003, 0.003), 0.0022, 0.0022, 5, string, places.CLOTH)
+    }
+    m
+}
+fn letter_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.box(v3(-0.082, -0.0018, -0.056), v3(0.082, 0.0018, 0.056), places.CREAM, PAPER)
+    m.tube(v3(-0.080, 0.0022, -0.054), v3(0.0, 0.0022, 0.008), 0.0009, 0.0009, 4, KRAFT, PAPER)
+    m.tube(v3(0.080, 0.0022, -0.054), v3(0.0, 0.0022, 0.008), 0.0009, 0.0009, 4, KRAFT, PAPER)
+    places.disk(mut m, v3(0.0, 0.0024, 0.008), 0.012, 14, places.RED, PAPER)
+    m
+}
+/// Woven, its handle's top at the origin: it hangs from there.
+fn basket_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let cane: [f32; 4] = [0.66, 0.47, 0.27, 1.0]
+    let dark: [f32; 4] = [0.50, 0.33, 0.18, 1.0]
+    for k in 0..7u32 {
+        let y = -0.42 + 0.028 * k.to_f32()
+        let r = 0.150 + 0.007 * k.to_f32()
+        m.tube(v3(0.0, y, 0.0), v3(0.0, y + 0.014, 0.0), r, r + 0.007, 18, if k % 2 == 0 { cane } else { dark }, places.WOOD)
+        m.tube(v3(0.0, y + 0.014, 0.0), v3(0.0, y + 0.028, 0.0), r + 0.007, r + 0.004, 18, if k % 2 == 0 { cane } else { dark }, places.WOOD)
+    }
+    places.disk(mut m, v3(0.0, -0.400, 0.0), 0.148, 18, dark, places.WOOD)
+    for k in 0..10u32 {
+        let a = k.to_f32() / 10.0 * PI
+        let b = (k + 1).to_f32() / 10.0 * PI
+        m.tube(v3(std.f32.cos(a) * 0.19, -0.225 + std.f32.sin(a) * 0.225, 0.0), v3(std.f32.cos(b) * 0.19, -0.225 + std.f32.sin(b) * 0.225, 0.0), 0.008, 0.008, 6, dark, places.WOOD)
+    }
+    m
+}
+/// Half a meter of rope, downward from the origin.
+fn rope_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.tube(v3(0.0, -0.502, 0.0), v3(0.0, 0.0, 0.0), 0.0065, 0.0065, 6, [0.72, 0.63, 0.47, 1.0], places.CLOTH)
+    m
+}
+fn clementine_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    places.orb(mut m, v3(0.0, 0.0, 0.0), v3(0.034, 0.030, 0.034), 16, 10, [0.93, 0.47, 0.08, 1.0], [0.0, 0.42, 0.0, 0.0])
+    m.quad(v3(0.0, 0.029, -0.005), v3(0.026, 0.038, 0.004), v3(0.030, 0.036, 0.012), v3(0.004, 0.030, 0.006), [0.16, 0.34, 0.14, 1.0], places.CLOTH)
+    m
+}
+/// A handwritten card, taped to the door: seen from +z.
+fn card_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.quad(v3(-0.105, -0.075, 0.0), v3(0.105, -0.075, 0.0), v3(0.105, 0.075, 0.0), v3(-0.105, 0.075, 0.0), places.CREAM, PAPER)
+    let ink: [f32; 4] = [0.12, 0.14, 0.32, 1.0]
+    for k in 0..5u32 {
+        let y = 0.048 - 0.024 * k.to_f32()
+        let x: f32 = -0.085
+        for j in 0..5u32 {
+            let long = 0.018 + 0.022 * rand(k * 7 + j)
+            if x + long > 0.088 { break }
+            m.tube(v3(x, y, 0.002), v3(x + long, y + 0.004 * (rand(k + j * 5) - 0.5), 0.002), 0.0022, 0.0022, 4, ink, PAPER)
+            x += long + 0.010
+        }
+    }
+    m.box(v3(-0.02, 0.066, 0.0), v3(0.02, 0.084, 0.0015), [0.82, 0.80, 0.70, 1.0], PAPER)
+    m
+}
+
+/// The hall of a brownstone with its lamp on, painted flat as a stage set just off the closed doors, and the two leaves standing open.
+/// The doorway's own space: x across, y up from the sill, z out.
+fn hall_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let z: f32 = 0.05
+    let (w, h) = (0.50f32, 2.05f32)
+    let (bw, b0, b1) = (0.24f32, 0.46f32, 1.62f32)
+    let wall: [f32; 4] = [0.62, 0.44, 0.27, 1.0]
+    let side: [f32; 4] = [0.46, 0.31, 0.19, 1.0]
+    let floor: [f32; 4] = [0.27, 0.15, 0.09, 1.0]
+    m.quad(v3(-bw, b0, z), v3(bw, b0, z), v3(bw, b1, z), v3(-bw, b1, z), wall, GLOW)
+    m.quad(v3(-w, 0.0, z), v3(-bw, b0, z), v3(-bw, b1, z), v3(-w, h, z), side, GLOW)
+    m.quad(v3(bw, b0, z), v3(w, 0.0, z), v3(w, h, z), v3(bw, b1, z), side, GLOW)
+    m.quad(v3(-w, 0.0, z), v3(w, 0.0, z), v3(bw, b0, z), v3(-bw, b0, z), floor, GLOW)
+    m.quad(v3(-bw, b1, z), v3(bw, b1, z), v3(w, h, z), v3(-w, h, z), [0.55, 0.45, 0.33, 1.0], GLOW)
+    // A runner on the floor, a door at the end, a lamp, a coat on its hook.
+    m.quad(v3(-0.26, 0.0, z + 0.004), v3(0.26, 0.0, z + 0.004), v3(0.13, b0, z + 0.004), v3(-0.13, b0, z + 0.004), [0.48, 0.10, 0.10, 1.0], GLOW)
+    m.quad(v3(-0.11, b0, z + 0.004), v3(0.11, b0, z + 0.004), v3(0.11, 1.28, z + 0.004), v3(-0.11, 1.28, z + 0.004), [0.30, 0.18, 0.11, 1.0], GLOW)
+    m.quad(v3(-0.44, 0.75, z + 0.004), v3(-0.33, 0.80, z + 0.004), v3(-0.34, 1.45, z + 0.004), v3(-0.41, 1.50, z + 0.004), [0.15, 0.20, 0.30, 1.0], GLOW)
+    places.orb(mut m, v3(0.0, 1.60, z + 0.02), v3(0.055, 0.060, 0.02), 12, 8, places.WARM, places.BULB)
+    m
+}
+/// One leaf, hinged at the origin's upright, closed toward +x; its outside to +z.
+fn leaf_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let oak: [f32; 4] = [0.36, 0.15, 0.07, 1.0]
+    let edge: [f32; 4] = [0.26, 0.10, 0.05, 1.0]
+    m.box(v3(0.0, 0.01, -0.022), v3(0.49, 0.62, 0.022), oak, places.WOOD)
+    m.box(v3(0.0, 0.62, -0.022), v3(0.09, 2.05, 0.022), oak, places.WOOD)
+    m.box(v3(0.40, 0.62, -0.022), v3(0.49, 2.05, 0.022), oak, places.WOOD)
+    m.box(v3(0.09, 1.92, -0.022), v3(0.40, 2.05, 0.022), oak, places.WOOD)
+    m.box(v3(0.09, 0.62, -0.006), v3(0.40, 1.92, 0.006), [0.42, 0.40, 0.33, 1.0], [0.0, 0.12, 0.0, 0.0])
+    m.box(v3(0.08, 0.10, -0.028), v3(0.41, 0.52, 0.028), edge, places.WOOD)
+    m.tube(v3(0.445, 0.82, 0.045), v3(0.445, 1.16, 0.045), 0.009, 0.009, 7, places.BRASS, places.METAL)
+    m
+}
+/// The lower sash of a window thrown up: the room behind it, lit, and its sill. About the sill's middle.
+fn window_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let frame: [f32; 4] = [0.88, 0.85, 0.78, 1.0]
+    m.quad(v3(-0.42, 0.0, 0.03), v3(0.42, 0.0, 0.03), v3(0.42, 0.86, 0.03), v3(-0.42, 0.86, 0.03), [0.66, 0.46, 0.26, 1.0], GLOW)
+    m.quad(v3(-0.42, 0.0, 0.034), v3(-0.27, 0.0, 0.034), v3(-0.33, 0.86, 0.034), v3(-0.42, 0.86, 0.034), [0.55, 0.14, 0.13, 1.0], GLOW)
+    m.quad(v3(0.27, 0.0, 0.034), v3(0.42, 0.0, 0.034), v3(0.42, 0.86, 0.034), v3(0.33, 0.86, 0.034), [0.55, 0.14, 0.13, 1.0], GLOW)
+    m.box(v3(-0.47, 0.0, 0.0), v3(-0.42, 0.90, 0.07), frame, places.PAINT)
+    m.box(v3(0.42, 0.0, 0.0), v3(0.47, 0.90, 0.07), frame, places.PAINT)
+    m.box(v3(-0.47, 0.85, 0.0), v3(0.47, 0.91, 0.07), frame, places.PAINT)
+    m.box(v3(-0.52, -0.06, 0.0), v3(0.52, 0.0, 0.15), places.STONE, places.MASONRY)
+    m
+}
+/// A baby in a blanket, asleep: upright against somebody's shoulder, the head at the top.
+fn baby_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let blanket: [f32; 4] = [0.93, 0.80, 0.42, 1.0]
+    places.orb(mut m, v3(0.0, 0.0, 0.0), v3(0.088, 0.155, 0.080), 16, 12, blanket, places.CLOTH)
+    places.orb(mut m, v3(0.0, 0.165, 0.004), v3(0.057, 0.064, 0.061), 14, 10, [0.45, 0.28, 0.20, 1.0], [0.0, 0.6, 0.0, 0.0])
+    places.orb(mut m, v3(0.0, 0.190, -0.012), v3(0.060, 0.052, 0.058), 14, 8, places.CREAM, places.CLOTH)
+    m.tube(v3(0.0, 0.105, 0.0), v3(0.0, 0.130, 0.0), 0.070, 0.062, 14, blanket, places.CLOTH)
+    m
+}
+
+// ---- House numbers ----
+
+/// Each numeral's strokes in a box 6 wide and 10 high: corner by corner, 15 lifts the pen.
+fn strokes(d: u32) -> [(u32, u32); 13] {
+    let up = (15u32, 15u32)
+    match d {
+        0 => [(2, 0), (0, 2), (0, 8), (2, 10), (4, 10), (6, 8), (6, 2), (4, 0), (2, 0), up, up, up, up]
+        1 => [(1, 8), (3, 10), (3, 0), up, (1, 0), (5, 0), up, up, up, up, up, up, up]
+        2 => [(0, 8), (2, 10), (4, 10), (6, 8), (6, 6), (0, 0), (6, 0), up, up, up, up, up, up]
+        3 => [(0, 9), (2, 10), (4, 10), (6, 8), (5, 6), (3, 5), (5, 4), (6, 2), (4, 0), (2, 0), (0, 1), up, up]
+        4 => [(4, 0), (4, 10), (0, 3), (6, 3), up, up, up, up, up, up, up, up, up]
+        5 => [(6, 10), (1, 10), (0, 5), (3, 6), (6, 4), (6, 2), (4, 0), (2, 0), (0, 1), up, up, up, up]
+        6 => [(5, 10), (2, 8), (0, 4), (0, 2), (2, 0), (4, 0), (6, 2), (6, 4), (4, 6), (1, 5), up, up, up]
+        7 => [(0, 10), (6, 10), (2, 0), up, up, up, up, up, up, up, up, up, up]
+        8 => [(3, 5), (1, 7), (1, 9), (3, 10), (5, 9), (5, 7), (3, 5), (0, 3), (0, 1), (3, 0), (6, 1), (6, 3), (3, 5)]
+        _ => [(1, 0), (4, 2), (6, 6), (6, 8), (4, 10), (2, 10), (0, 8), (0, 6), (2, 4), (5, 5), up, up, up]
+    }
+}
+/// A number in gold leaf, `high` tall, about `at`, facing yaw.
+fn numerals(mut m: engine.Mesh, n: u32, at: math.Vec3, yaw: f32, high: f32) {
+    let gold: [f32; 4] = [0.95, 0.72, 0.30, 1.0]
+    let u = high / 10.0
+    for k in 0..3u32 {
+        let d = if k == 0 { n / 100 } else if k == 1 { n / 10 % 10 } else { n % 10 }
+        let left = (k.to_f32() - 1.0) * 8.6 * u - 3.0 * u
+        let path = strokes(d)
+        for j in 0..12u64 {
+            let (a, b) = (path[j], path[j + 1])
+            if a.0 == 15 || b.0 == 15 { continue }
+            m.tube(places.at_offset(at, left + a.0.to_f32() * u, (a.1.to_f32() - 5.0) * u, 0.0, yaw), places.at_offset(at, left + b.0.to_f32() * u, (b.1.to_f32() - 5.0) * u, 0.0, yaw), 0.72 * u, 0.72 * u, 5, gold, [3.0, 0.42, 0.55, 0.0])
+        }
+    }
+}
+
+/// A mug of something hot, about where a hand closes on it.
+fn mug_mesh(color: [f32; 4], finish: [f32; 4], drink: [f32; 4]) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let low = v3(0.0, -0.047, 0.0)
+    m.tube(low, v3(0.0, 0.049, 0.0), 0.037, 0.042, 24, color, finish)
+    m.tube(v3(0.0, 0.049, 0.0), v3(0.0, 0.053, 0.0), 0.0435, 0.0430, 24, places.CREAM, finish)
+    m.tube(v3(0.0, 0.053, 0.0), v3(0.0, 0.028, 0.0), 0.0430, 0.0385, 24, places.CREAM, finish)
+    places.disk(mut m, low, 0.037, 24, color, finish)
+    places.disk(mut m, v3(0.0, 0.034, 0.0), 0.0400, 24, drink, [0.0, 0.08, 0.0, 0.0])
+    let last = v3(0.040, 0.030, 0.0)
+    for k in 1..=8u32 {
+        let (s, c) = std.f32.sin_cos(k.to_f32() / 8.0 * PI)
+        let p = v3(0.039 + 0.030 * s, 0.002 + 0.028 * c, 0.0)
+        m.tube(last, p, 0.0052, 0.0052, 7, color, finish)
+        last = p
+    }
+    m
+}

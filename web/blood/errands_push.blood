@@ -1,0 +1,503 @@
+/// A push: Amadou's cab is stuck in the slush by a snowbank on West 21st Street. He rocks it with the engine; somebody has to lean on
+/// the trunk, and the closer to the engine's growl they push, the higher it swings, until it's over the rim. Nobody's keeping count:
+/// a push at the wrong moment helps a little, too. Tea for two at the end.
+namespace errands
+
+/// Its middle when it's stuck, looking west along the curb with its tail in the snow, and the street's own way.
+const RUT: Spot = Spot { x: -1263.7, y: 7.0, z: 1501.05, yaw: -2.077 }
+const TILT: f32 = 0.13
+const TAIL: f32 = 2.285
+const WHEEL: f32 = 0.36
+/// The wheels rock in a hollow: seconds there and back, how far they swing by themselves (m), and how far the rim is.
+const ROCK: f32 = 2.3
+const SELF: f32 = 0.13
+const RIM: f32 = 0.55
+
+const STUCK: u32 = 0
+const ROCKING: u32 = 1
+const OUT: u32 = 2
+const GONE: u32 = 3
+
+struct PushModels { car: u64, heaps: quests.Thing, cup: quests.Thing, slush: marks.Marks, steam: Steam, exhaust: u32, exhaust_bind: u32, exhaust_buffer: u32 }
+@derive(Copy)
+struct PushSounds { on: bool = false, spin: u32 = 0, idle: u32 = 0, door: u32 = 0, horn: u32 = 0, thud: u32 = 0, sip: u32 = 0 }
+
+/// Something hot to drink in the player's right hand, until it's empty.
+struct Cup { left: f32 = 0.0, sip: f32 = 0.0, held: bool = false }
+fn Cup.hold(mut c: Cup, mut s: quests.Stage, mut me: player.Player, sound: u32) needs { engine.Host } {
+    if c.left <= 0.0 {
+        if c.held && me.hands.right.carry == .Cup { me.hands.right.carry = .None; me.hands.right.lift = 0.0 }
+        c.held = false
+        return
+    }
+    c.held = true
+    me.hands.right.carry = .Cup
+    if c.sip > 0.0 {
+        let was = c.sip
+        c.sip += s.dt
+        if was < 0.62 && c.sip >= 0.62 { let _ = s.play_here(sound, 0.4, 1.0) }
+        if c.sip > 2.1 {
+            c.sip = 0.0
+            c.left = if c.left < 0.25 { 0.0 } else { c.left - 0.17 }
+        }
+    } else if !me.on_bike && s.can_use("Sip") {
+        c.sip = 0.001
+    }
+    me.hands.right.lift = if c.sip > 0.0 { ease(0.0, 0.55, c.sip) * (1.0 - ease(1.35, 2.0, c.sip)) } else { 0.0 }
+}
+fn Cup.drop(mut c: Cup, mut me: player.Player) {
+    if c.held { me.hands.right.carry = .None; me.hands.right.lift = 0.0 }
+    c.left = 0.0
+    c.held = false
+}
+
+pub struct Push {
+    step: u32
+    times: u32
+    met: bool
+    near: f32
+    asked: bool
+    /// Seconds in this step.
+    t: f32
+    /// The rocking: turns so far, how far it swings, where the car is along the street from its rut, and how fast.
+    phase: f32
+    swing: f32
+    u: f32
+    v: f32
+    roll: f32
+    /// The player's shove (s since, -1 none), and how many.
+    shove: f32
+    shoves: u32
+    held: bool
+    grabbed: f32
+    idle_for: f32
+    pushed: bool
+    /// The driver: 0 outside by the trunk, 1 in his seat; and between.
+    inside: f32
+    getting: f32
+    strides: f32
+    tea: u32
+    cup: Cup
+    road: Option<(f32, f32)>
+    ahead: f32
+    pose: Option<figure.Pose>
+    voice: quests.Heard
+    sounds: PushSounds
+    models: Option<PushModels>
+}
+pub fn Push.new() -> Push {
+    Push { step: STUCK, times: 0, met: false, near: 1000.0, asked: false, t: 0.0, phase: 0.0, swing: SELF, u: 0.0, v: 0.0, roll: 0.0, shove: -1.0, shoves: 0, held: false, grabbed: 0.0, idle_for: 0.0, pushed: false, inside: 0.0, getting: 0.0
+        strides: 0.0, tea: 0, cup: Cup {}, road: .None, ahead: 100.0, pose: .None, voice: quests.Heard {}, sounds: PushSounds {}, models: .None }
+}
+pub fn Push.card() -> quests.Card { quests.Card { id: "push", name: "A push", place: "West 21st Street, Chelsea", about: "A cab, a snowbank, and wheels going round", x: -1256.6, z: 1505.6, yaw: 68.0 } }
+pub fn Push.progress(p: Push) -> str { if p.step == ROCKING { "Still in the snow" } else if p.times > 0 { "You ride free in one cab" } else { "" } }
+fn Push.keep(p: Push, mut s: quests.Stage) needs { engine.Host } { s.keep("push", [1, p.step, p.times, if s.active == quests.PUSH { 1 } else { 0 }]) }
+pub fn Push.load(mut p: Push, mut s: quests.Stage, n: [u32]) {
+    if n.len() < 3 || n[0] != 1 { return }
+    p.met = true
+    p.times = n[2]
+    // (Out of the snow is as good as done: `finish` has counted it.)
+    p.step = if n[1] == ROCKING { ROCKING } else { STUCK }
+    p.asked = p.step == ROCKING
+    if p.step == ROCKING { on_again(mut s, n, quests.PUSH) }
+}
+pub fn Push.leave(mut p: Push, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    p.release(mut me)
+    p.cup.drop(mut me)
+    if p.step == OUT && p.tea < 2 { p.tea = 2; p.t = 0.0 }
+    p.keep(mut s)
+}
+fn Push.release(mut p: Push, mut me: player.Player) {
+    if p.held { me.let_go() }
+    p.held = false
+    p.shove = -1.0
+}
+/// Where the car is: in its rut, or `u` along the way out, which swings over into the lane.
+fn Push.car(p: Push) -> Spot {
+    let over = 2.75 * ease(0.5, 11.0, p.u)
+    let slope = 2.75 * (ease(0.5, 11.0, p.u + 0.1) - ease(0.5, 11.0, p.u - 0.1)) / 0.2
+    let yaw = RUT.yaw + TILT * (1.0 - ease(0.0, 2.5, p.u)) + std.f32.atan2(slope, 1.0)
+    let at = RUT.at(over, 0.0, p.u)
+    Spot { x: at.x.to_f64(), y: (if p.road is .Some(y) { y.0 } else { 7.0 }).to_f64(), z: at.z.to_f64(), yaw }
+}
+/// Once a frame, before update: cars stop for it, and it for them.
+pub fn Push.about(mut p: Push, mut t: traffic.Traffic) {
+    t.also = v3(0.0, -10000.0, 0.0)
+    p.ahead = 100.0
+    if p.near > 330.0 || p.step != OUT { return }
+    let c = p.car()
+    t.also = c.at(0.0, 0.0, -1.4)
+    for b in t.near(c.x, c.z, 24.0) {
+        let (x, z) = c.local(b.x.to_f64(), b.z.to_f64())
+        if std.f32.abs(x) < 1.7 && z > 0.0 { p.ahead = std.f32.min(p.ahead, z - TAIL - b.half_length) }
+    }
+}
+pub fn Push.near(p: Push, x: f64, z: f64, mut things: Vec<player.Obstacle>) {
+    if p.near > 60.0 || p.step == GONE || p.held { return }
+    let c = p.car()
+    let high = c.y.to_f32() + 1.69
+    things.push(player.Obstacle { x: c.x, z: c.z, half_x: 0.93, half_z: TAIL, yaw: c.yaw, low: c.y.to_f32(), high })
+}
+
+pub fn Push.update(mut p: Push, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    let on = s.active == quests.PUSH
+    p.near = quests.away(me, RUT.x, RUT.z)
+    if p.near > 330.0 {
+        if p.step == GONE || p.step == OUT { p.step = STUCK; p.asked = false; p.u = 0.0; p.v = 0.0; p.tea = 0; p.inside = 0.0; p.swing = SELF; p.shoves = 0; p.road = .None }
+        p.voice.stop(0.2)
+        if p.held { p.release(mut me) }
+        return
+    }
+    if me.fly { return }
+    if !p.sounds.on && p.near < 160.0 {
+        p.sounds = PushSounds { on: true, spin: s.sound("errand_spin"), idle: engine.Host.sound_load("audio/errand_idle.m4a#loop=2.4"), door: s.sound("home_door"), horn: s.sound("horn_2"), thud: s.sound("skate_thud"), sip: s.sound("market_sip") }
+    }
+    p.t += s.dt
+    let c = p.car()
+    if p.near < 170.0 && p.step != GONE {
+        let (front, back) = (c.at(0.0, 0.0, 1.4), c.at(0.0, 0.0, -1.4))
+        if world.terrain_under(front.x.to_f64(), 60.0, front.z.to_f64(), 90.0) is .Some(a) {
+            if world.terrain_under(back.x.to_f64(), 60.0, back.z.to_f64(), 90.0) is .Some(b) { p.road = .Some(((a.y + b.y) * 0.5, std.f32.atan2(a.y - b.y, 2.8))) }
+        }
+        p.voice.keep(s, p.sounds.idle, 0.30, c.x, c.z, 9.0, true)
+    } else { p.voice.stop(0.5) }
+    p.cup.hold(mut s, mut me, p.sounds.sip)
+    if p.road is .None { return }
+    if p.near < 14.0 && !p.met {
+        p.met = true
+        p.keep(mut s)
+    }
+    p.driver(s.dt)
+    p.rock(mut s, on)
+    match p.step {
+        STUCK => { p.ask(mut s, mut me) }
+        ROCKING => { if on { p.work(mut s, mut me, world) } else { p.ask(mut s, mut me) } }
+        OUT => { p.out(mut s, mut me, on) }
+        _ => {}
+    }
+}
+/// He walks round to his door and gets in, or out again.
+fn Push.driver(mut p: Push, dt: f32) {
+    let want: f32 = if p.step == STUCK { 0.0 } else if p.step == ROCKING { 1.0 } else if p.v < 0.05 && p.t > 1.0 && p.tea < 2 { 0.0 } else { 1.0 }
+    // (After it's out he only has to step out of the door.)
+    let rate: f32 = if p.step == OUT { 1.4 } else { 0.32 }
+    p.getting = if p.inside < want { 1.0 } else if p.inside > want { -1.0 } else { 0.0 }
+    p.inside = if p.inside < want { std.f32.min(p.inside + dt * rate, want) } else { std.f32.max(p.inside - dt * rate, want) }
+    p.strides += dt * 0.95
+}
+fn Push.ask(mut p: Push, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    let at = p.car().at(0.9, 0.0, -2.9)
+    if !quests.at(me, at.x.to_f64(), at.z.to_f64(), 3.6) || !s.quiet() { return }
+    if !p.asked {
+        if s.prompt("Talk to the driver") {
+            p.asked = true
+            s.say("Amadou", "Three snowstorms I drive through this week. Then I stop for one coffee.")
+            s.say("Amadou", "I give her gas, she digs. She doesn't need a tow truck. She needs one person behind.")
+        }
+    } else if s.prompt("Give him a push") {
+        s.begin(quests.PUSH)
+        p.step = ROCKING
+        p.t = 0.0
+        p.swing = SELF
+        p.shoves = 0
+        s.say("Amadou", "Good! I rock her, there and back. When she growls, you push!")
+        p.keep(mut s)
+    }
+}
+/// The engine's part: there and back in the hollow, with the wheels going round.
+fn Push.rock(mut p: Push, mut s: quests.Stage, on: bool) needs { engine.Host } {
+    if p.shove >= 0.0 { p.shove = if p.shove > 1.0 { -1.0 } else { p.shove + s.dt } }
+    if p.step != ROCKING { return }
+    let going = on && p.inside >= 1.0
+    if !going {
+        p.swing = near_to(p.swing, 0.0, 1.2, s.dt)
+        p.phase += s.dt / ROCK
+        p.u = p.swing * std.f32.sin(p.phase * TAU)
+        return
+    }
+    let was = std.f32.fract(p.phase)
+    p.phase += s.dt / ROCK
+    let now = std.f32.fract(p.phase)
+    let c = p.car()
+    if was < 0.70 && now >= 0.70 { let _ = s.play(p.sounds.spin, 0.55 + p.swing * 0.5, c.x, c.z) }
+    p.swing = near_to(p.swing, if p.swing < SELF { SELF } else { p.swing - 0.012 }, 0.9, s.dt)
+    let (sin, cos) = std.f32.sin_cos(p.phase * TAU)
+    let old = p.u
+    p.u = p.swing * sin
+    p.roll += (p.u - old) / WHEEL + ease(0.0, 0.7, cos) * 24.0 * s.dt
+}
+/// The player's: hands on the trunk, and a shove when asked.
+fn Push.work(mut p: Push, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    let c = p.car()
+    let stand = c.at(-0.18, 0.0, -TAIL - 0.50)
+    let (x, z) = (stand.x.to_f64(), stand.z.to_f64())
+    if !p.held {
+        s.goal(if p.inside < 1.0 { "He's getting in" } else { "Lean on the trunk" })
+        if quests.at(me, c.at(0.0, 0.0, -TAIL).x.to_f64(), c.at(0.0, 0.0, -TAIL).z.to_f64(), 2.4) && s.prompt("Hands on the trunk") {
+            p.held = true
+            p.shove = -1.0
+            p.idle_for = 0.0
+            p.grabbed = 0.0
+        } else { return }
+    }
+    let cos = std.f32.cos((p.phase + 0.02) * TAU)
+    s.goal(if p.swing > 0.42 { "Nearly over! Once more" } else { "Push when she growls" })
+    p.idle_for += s.dt
+    // One's eyes go to one's hands.
+    p.grabbed += s.dt
+    if p.grabbed < 0.7 { 
+        me.pitch = near_to(me.pitch, -0.45, 7.0, s.dt)
+        me.yaw += market.round_to(me.yaw, c.yaw + PI) * (1.0 - std.f32.exp(-s.dt * 7.0))
+    }
+    // Back or aside: let go of it. Ahead is a push, like the key.
+    let ahead = s.ahead > 0.5
+    let press = p.inside >= 1.0 && s.prompt("Push!") || ahead && !p.pushed
+    p.pushed = ahead
+    if s.ahead < -0.5 || std.f32.abs(s.aside) > 0.6 {
+        p.release(mut me)
+        return
+    }
+    if press && p.inside >= 1.0 && (p.shove < 0.0 || p.shove > 0.75) {
+        p.shove = 0.0
+        p.shoves += 1
+        p.idle_for = 0.0
+        let good = std.f32.max(cos, 0.0)
+        p.swing += 0.034 + 0.064 * good
+        let _ = s.play(p.sounds.thud, 0.16 + 0.14 * good, x, z)
+        if s.quiet() {
+            if p.shoves == 2 { s.say("Amadou", if good > 0.45 { "Yes! Like this! Again!" } else { "Listen to her! When she growls!" }) }
+            else if p.swing > 0.40 && p.swing < 0.50 { s.say("Amadou", "She's coming! She's coming!") }
+        }
+    }
+    if p.idle_for > 7.0 && s.quiet() {
+        p.idle_for = 0.0
+        s.say("Amadou", "And... NOW!")
+    }
+    if p.swing >= RIM && std.f32.fract(p.phase) > 0.10 && std.f32.fract(p.phase) < 0.24 {
+        p.step = OUT
+        p.t = 0.0
+        p.v = 1.6
+        p.tea = 0
+        p.times += 1
+        p.release(mut me)
+        s.hush()
+        let _ = s.play(p.sounds.spin, 0.9, c.x, c.z)
+        s.say("Amadou", "Ohhh! OHHH! You see? You see her?")
+        p.keep(mut s)
+        return
+    }
+    let y = if world.terrain_under(x, me.y.to_f32() + 0.8, z, 2.5) is .Some(f) { f.y } else { me.y.to_f32() }
+    let k = 1.0 - std.f32.exp(-s.dt * 9.0)
+    let face = c.yaw + PI
+    let lean = p.leaning()
+    me.lead(player.Lead { x: me.x + (x - me.x) * k.to_f64(), y: me.y + (y.to_f64() - me.y) * k.to_f64(), z: me.z + (z - me.z) * k.to_f64(), yaw: me.body_yaw + market.round_to(me.body_yaw, face) * k
+        eye: -0.16 - 0.10 * lean, surface: player.PAVEMENT, look: 1.0, far: 0.8 }, p.pose.clone())
+}
+/// How much of one's weight is on it.
+fn Push.leaning(p: Push) -> f32 { if p.shove < 0.0 { 0.0 } else { ease(0.0, 0.14, p.shove) * (1.0 - ease(0.45, 0.95, p.shove)) } }
+
+/// Out: into the lane, a stop, the tea, and away.
+fn Push.out(mut p: Push, mut s: quests.Stage, mut me: player.Player, on: bool) needs { engine.Host } {
+    let c = p.car()
+    let stop: f32 = 12.0
+    if p.tea < 2 || p.inside < 1.0 {
+        // Brakes in time for the spot.
+        let room = std.f32.min(stop - p.u, p.ahead - 1.5)
+        let want = std.f32.min(4.2, std.f32.sqrt(std.f32.max(room, 0.0) * 3.0))
+        p.v = if p.v < want { std.f32.min(p.v + 2.4 * s.dt, want) } else { std.f32.max(want, p.v - 6.0 * s.dt) }
+        if room < 0.05 { p.v = 0.0 }
+    } else {
+        let want = std.f32.min(8.5, std.f32.sqrt(std.f32.max(p.ahead - 3.0, 0.0) * 3.5))
+        p.v = if p.v < want { std.f32.min(p.v + 1.7 * s.dt, want) } else { std.f32.max(want, p.v - 6.0 * s.dt) }
+    }
+    p.u += p.v * s.dt
+    p.roll += p.v * s.dt / WHEEL
+    let door = c.at(1.5, 0.0, 0.2)
+    let away = quests.away(me, door.x.to_f64(), door.z.to_f64())
+    if p.tea >= 2 {
+        if p.inside >= 1.0 && p.t > 3.0 && p.t - s.dt <= 3.0 { let _ = s.play(p.sounds.horn, 0.45, c.x, c.z) }
+        if p.inside >= 1.0 && p.t > 3.5 && p.t - s.dt <= 3.5 { let _ = s.play(p.sounds.horn, 0.45, c.x, c.z) }
+        if p.u > 118.0 || p.u > 40.0 && p.near > 120.0 { p.step = GONE; p.keep(mut s) }
+        return
+    }
+    if on { s.goal(if p.tea == 0 { "He's waiting by his door" } else { "Tea for two" }) }
+    if p.tea == 0 && p.inside <= 0.0 && away < 6.0 && s.quiet() {
+        p.tea = 1
+        s.say("Amadou", "You see? One person. One person, and a little bad language.")
+        s.say("Amadou", "My wife packs two cups. Every day, two. I ask her, who is the other one for? She says, you'll see.")
+    }
+    let served = p.tea == 1 && s.speaking() < 3.0 && away < 3.2 && s.prompt("Take the tea")
+    if served {
+        s.hush()
+        p.cup.left = 1.0
+        s.say("Amadou", "Mint, a lot of sugar. And in this cab you never pay. Never! You see me, you wave.")
+    }
+    // Whoever has gone their way already is honked at all the same.
+    if served || p.t > 25.0 && away > 25.0 {
+        p.tea = 2
+        p.t = if served { -4.5 } else { 0.0 }
+        if s.active == quests.PUSH { s.end() }
+        p.keep(mut s)
+    }
+}
+
+fn amadou_look() -> people.Outfit { people.Outfit { coat: 0x7a4b22, skin: 0x5a3626, cut: 1, hat: 2, scarf: true, seed: 0.37, scale: 1.0, width: 1.05 } }
+/// Leaning on something at the hands' height, one leg back; k: with all one's weight.
+fn shoving(g: figure.Rig, t: f32, k: f32) -> figure.Pose {
+    let p = people.standing(g, t)
+    let hips = g.joint(p, figure.HIPS).p
+    g.put_hips(mut p, hips.add(v3(0.0, -0.13 - 0.07 * k, -0.14 + 0.13 * k)))
+    g.twist(mut p, figure.SPINE, math.Quat.from_rotation_x(0.42 + 0.24 * k))
+    g.reach(mut p, figure.LEG_L, v3(0.12, 0.09, 0.02), v3(0.1, 0.0, 1.0))
+    g.reach(mut p, figure.LEG_R, v3(-0.13, 0.13, -0.52), v3(-0.1, 0.0, 1.0))
+    for i in 0..2u64 {
+        let s: f32 = if i == 0 { 1.0 } else { -1.0 }
+        let arm = if i == 0 { figure.ARM_L } else { figure.ARM_R }
+        g.reach(mut p, arm, v3(0.25 * s, 1.13, 0.47), v3(s * 0.9, -0.7, -0.4))
+        // Palms on the metal, fingers up.
+        g.set_turn(mut p, arm + 2, math.Quat.from_rotation_x(-1.25).mul(math.Quat.from_rotation_y(-1.5708 * s)).mul(g.rest_turn(arm + 2)))
+    }
+    g.set_turn(mut p, figure.HEAD, math.Quat.from_rotation_x(0.10 + 0.25 * k).mul(g.rest_turn(figure.HEAD)))
+    p
+}
+
+pub fn Push.draw(mut p: Push, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32) needs { engine.Host } {
+    if p.held && crowd.rig.ready() { p.pose = .Some(shoving(crowd.rig, s.time.to_f32(), p.leaning())) }
+    if p.near > 260.0 { return }
+    let .Some(road) = p.road else { return }
+    if p.models is .None { p.models = .Some(PushModels.new(mut r)) }
+    let .Some(a) = std.mem.take(mut p.models) else { return }
+    let t = s.time.to_f32()
+    let c = p.car()
+    let cam = me.cam
+    let here = p.step != GONE
+    let data: Vec<f32> = []
+    let (sin, cos) = std.f32.sin_cos(p.phase * TAU)
+    let revs = if p.step == ROCKING && s.active == quests.PUSH && p.inside >= 1.0 { ease(0.0, 0.7, cos) } else if p.step == OUT && p.u < 2.5 { 0.8f32 } else { 0.0 }
+    if here {
+        // Down in its hollow behind, up over the rim as it swings; the engine shakes it.
+        let deep = 0.085 * (1.0 - ease(0.35, 1.5, p.u))
+        let tip = road.1 + (deep - 0.05 * p.u / RIM * (if p.step == ROCKING { 1.0 } else { 0.0 })) / 2.8 + 0.004 * revs * std.f32.sin(t * 61.0)
+        let turn = math.Quat.from_rotation_y(c.yaw).mul(math.Quat.from_rotation_x(-tip)).mul(math.Quat.from_rotation_z(0.012 * sin * p.swing / RIM + 0.006 * revs * std.f32.sin(t * 47.0)))
+        let lights = traffic.LIGHT_DRIVING | (if p.step == OUT && p.tea >= 2 { traffic.LIGHT_TAXI_SIGN } else { traffic.LIGHT_LEFT | traffic.LIGHT_RIGHT }) | (if p.step == OUT && p.v < 1.0 || p.step == STUCK { traffic.LIGHT_BRAKING } else { 0u32 })
+        engine.Inst { pos: v3(c.x.to_f32(), road.0 - deep * 0.5, c.z.to_f32()), turn: [turn.x, turn.y, turn.z, turn.w], seed: 0.93, data: [12.0, lights.to_f32(), p.roll, 1.0] }.push_to(mut data)
+        if night > 0.05 && p.near < 150.0 {
+            let (fx, fz) = std.f32.sin_cos(c.yaw)
+            let nose = c.at(0.0, 0.75, TAIL + 0.1)
+            r.lamps.push(engine.Lamp { x: nose.x.to_f64(), y: (road.0 + 0.75).to_f64(), z: nose.z.to_f64(), reach: 24.0, color: v3(9.0, 8.4, 7.2).scale(night), dir: v3(fx, -0.16, fz).normalize_or_zero(), cone: 0.84, soft: 0.7 })
+        }
+    } else { for _k in 0..16 { data.push(0.0) } }
+    r.set_all(a.car, data)
+    // What it dug itself into: heaps before and behind the back wheels, and slush off them when they spin.
+    let rut = Spot { y: road.0.to_f64(), yaw: RUT.yaw + TILT, ..RUT }
+    for side in [-1.0f32, 1.0] {
+        a.heaps.put(rut.at(0.74 * side, 0.02, -2.02), math.Quat.from_rotation_y(rut.yaw + side), 1.0, places.WHITE)
+        a.heaps.put(rut.at(0.80 * side, -0.02, -0.72), math.Quat.from_rotation_y(rut.yaw + 2.0 * side), 0.82, places.WHITE)
+    }
+    if revs > 0.15 && p.near < 60.0 {
+        let (fx, fz) = std.f32.sin_cos(c.yaw)
+        for side in [-1.0f32, 1.0] {
+            let n = (revs * s.dt * 95.0 + 0.5 + 0.5 * a.slush.chance()).to_u32()
+            for _k in 0..n {
+                let (h, j, q) = (a.slush.chance(), a.slush.chance(), a.slush.chance())
+                let from = c.at(0.80 * side + 0.09 * h, 0.12, -1.62)
+                let fast = 2.6 + 1.7 * j
+                a.slush.drop(r, v3(from.x, road.0 + 0.10, from.z), v3(-fx * fast + fz * (0.5 * side + 0.5 * h), 1.7 + 1.1 * q, -fz * fast - fx * (0.5 * side + 0.5 * h)), 0.016 + 0.020 * (q + 1.0) * (q + 1.0) * 0.5)
+            }
+        }
+    }
+    a.slush.draw(mut r)
+    if here && p.near < 60.0 {
+        let pipe = c.at(0.5, 0.0, -TAIL - 0.02)
+        let (fx, fz) = std.f32.sin_cos(c.yaw)
+        engine.Host.buffer_f32(a.exhaust_buffer, 0, [pipe.x, road.0 + 0.3, pipe.z, 0.4, -fx, -fz, 0.0, 0.0])
+        r.veils.push(engine.Veil { pipeline: a.exhaust, bind: a.exhaust_bind, vertices: 4, instances: 5 })
+    }
+    p.act(s, r, mut crowd, me, mut a, c, road.0)
+    let (hand, turn) = me.hands.right.grip()
+    let sips = p.cup.left > 0.0 && me.hands.right.holds()
+    a.cup.put(if sips { hand } else { v3(c.x.to_f32(), -60.0, c.z.to_f32()) }, turn, 1.0, places.WHITE)
+    if sips { a.steam.puff(hand.add(v3(0.0, 0.05, 0.0)), 0.030, 0.22) }
+    a.heaps.send(mut r)
+    a.cup.send(mut r)
+    a.steam.draw(mut r)
+    p.models = .Some(a)
+}
+/// Amadou: at a loss behind his cab, on the way round it, and by his door with a cup in each hand.
+fn Push.act(mut p: Push, s: quests.Stage, r: engine.Renderer, mut crowd: people.People, me: player.Player, mut a: PushModels, c: Spot, y: f32) {
+    let t = s.time.to_f32()
+    let gone = v3(c.x.to_f32(), -60.0, c.z.to_f32())
+    let mine = gone
+    let theirs = gone
+    let look = amadou_look()
+    if p.inside < 1.0 && p.step != GONE && p.near < 160.0 {
+        let k = p.inside
+        let at = gone
+        let yaw = c.yaw
+        let walks = p.getting != 0.0 && p.step != OUT
+        if p.step == OUT {
+            at = c.at(1.42, 0.0, 0.10)
+            yaw = c.yaw + 2.5
+        } else {
+            // Out into the street, round the corner of the trunk, along to the door.
+            let (a0, a1, a2) = (c.at(1.00, 0.0, -2.95), c.at(1.42, 0.0, -2.2), c.at(1.36, 0.0, 0.30))
+            at = if k < 0.24 { a0.lerp(a1, k / 0.24) } else { a1.lerp(a2, (k - 0.24) / 0.76) }
+            yaw = if k <= 0.0 { c.yaw + 2.7 } else if k < 0.24 { c.yaw + 0.5 } else { c.yaw }
+        }
+        at.y = y
+        let far = quests.away(me, at.x.to_f64(), at.z.to_f64())
+        let pose: Option<figure.Pose> = .None
+        if crowd.rig.ready() && crowd.due(at, me.cam, r.frame) {
+            let g = crowd.rig
+            let seen = 1.0 - ease(8.0, 13.0, far)
+            let (way, tilt) = regard(at, yaw, 1.65, me)
+            if walks { pose = .Some(g.stride(1.25, p.strides)) }
+            else {
+                let q = standing(g, t, std.f32.lerp(0.9, way, seen), std.f32.lerp(0.35, tilt, seen), if s.quiet() { 0.0 } else { 0.8 }, 0.0)
+                let chest = g.joint(q, figure.CHEST).p
+                if p.step == OUT {
+                    // One cup for himself, the other held out until it's taken.
+                    let (l, rr) = (chest.add(v3(0.10, -0.06, 0.28)), chest.add(v3(-0.16, -0.05, 0.40)))
+                    market.hand(g, mut q, true, l, 1.3)
+                    let world = math.Quat.from_rotation_y(yaw)
+                    mine = at.add(world.mul_vec3(l.add(v3(-0.05, 0.03, 0.06)).scale(look.scale)))
+                    if p.tea < 2 {
+                        market.hand(g, mut q, false, rr, 1.3)
+                        theirs = at.add(world.mul_vec3(rr.add(v3(0.05, 0.03, 0.06)).scale(look.scale)))
+                    }
+                } else if s.quiet() {
+                    // Hands on his hips, shaking his head at the wheel.
+                    market.hand(g, mut q, true, v3(0.21, 1.02, 0.07), 0.2)
+                    market.hand(g, mut q, false, v3(-0.21, 1.02, 0.07), 0.2)
+                }
+                pose = .Some(q)
+            }
+        }
+        crowd.act(r, me.cam, at, yaw, look, move pose)
+    }
+    for v in [mine, theirs] {
+        a.cup.put(v, math.Quat.IDENTITY, 1.0, places.WHITE)
+        if v.y > -50.0 { a.steam.puff(v.add(v3(0.0, 0.05, 0.0)), 0.030, 0.20) }
+    }
+}
+fn PushModels.new(mut r: engine.Renderer) -> PushModels needs { engine.Host } {
+    let table = car_kit.table()
+    let kit = engine.Host.buffer_new((table.len() * 4).to_u32(), engine.STORAGE | engine.COPY_DST)
+    engine.Host.buffer_u32(kit, 0, table.view_of())
+    let kit_layout = engine.Host.layout_new("[{'at':'vf','read':1}]")
+    let paint = r.material("car", engine.MaterialOptions { layout: kit_layout, bind: engine.Host.bind_new(kit_layout, [0, engine.BUF, kit, 0]) })
+    let phone = r.tier.level == 0
+    let lods: Vec<engine.Level> = []
+    for (k, far) in [(1u32, 22.0f32), (2, 75.0), (3, 260.0)] { lods.push(engine.Level { far: if phone { far * 0.8 } else { far }, parts: [engine.Part { mesh: engine.upload(cars.build(traffic.TAXI, k)), material: paint }] }) }
+    let car = r.set_new(engine.SetSpec { levels: lods, center: v3(0.0, 0.85, 0.0), radius: 3.1, shadow_far: if phone { 40.0 } else { 90.0 }, moving: true, coarse: 1 })
+    let white = r.material("snow_things", engine.MaterialOptions { two_sided: true })
+    let heap = engine.Mesh.new()
+    snowballs.ball_of_snow(mut heap, v3(0.0, 0.0, 0.0), 0.34, 0.62, 2.3, 22, 12)
+    snowballs.ball_of_snow(mut heap, v3(0.20, -0.02, 0.10), 0.22, 0.66, 5.1, 16, 9)
+    snowballs.ball_of_snow(mut heap, v3(-0.17, -0.03, -0.14), 0.20, 0.60, 7.7, 16, 9)
+    let stuff = r.material("places_material", engine.MaterialOptions { two_sided: true })
+    let layout = engine.Host.layout_new("[{'at':'v','read':1}]")
+    let exhaust_buffer = engine.Host.buffer_new(32, engine.STORAGE | engine.COPY_DST)
+    PushModels { car, heaps: quests.Thing.new(mut r, white, move heap, 0.5, 90.0), cup: quests.Thing.new(mut r, stuff, mug_mesh([0.60, 0.62, 0.64, 1.0], places.METAL, [0.62, 0.42, 0.10, 1.0]), 0.1, 40.0), slush: marks.Marks.new(r), steam: Steam.new(r)
+        exhaust: r.veil_pipeline("car_exhaust", layout), exhaust_bind: engine.Host.bind_new(layout, [0, engine.BUF, exhaust_buffer, 0]), exhaust_buffer }
+}

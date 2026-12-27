@@ -11,10 +11,10 @@ export async function windows(me, name, check) {
   const kept = () => me.page.evaluate(() => localStorage.getItem('winter.quests').match(/windows:[\d,]+/)?.[0])
   const halfway = name.endsWith('leave')
   // Not on the page's list until it's been met: then by its name there.
-  const met = () => me.page.evaluate(() => [...document.querySelectorAll('#small-quests .quest')].some(q => q.textContent.includes('Five windows')))
+  const met = () => me.page.evaluate(() => [...document.querySelectorAll('#quests .quest')].some(q => q.textContent.includes('Five windows')))
   const listed = async () => {
     await me.sheet()
-    await me.page.evaluate(() => [...document.querySelectorAll('#small-quests .quest')].find(q => q.textContent.includes('Five windows')).querySelectorAll('button').forEach(b => { if (b.textContent === 'Take me there') b.click() }))
+    await me.page.evaluate(() => [...document.querySelectorAll('#quests .quest')].find(q => q.textContent.includes('Five windows')).querySelectorAll('button').forEach(b => { if (b.textContent === 'Take me there') b.click() }))
     await me.page.waitForFunction(() => !winter.page().travelling, { timeout: 20000 }); await sleep(600)
   }
   const put = async (a, b) => {

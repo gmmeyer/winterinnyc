@@ -42,7 +42,7 @@ pub const COUNT: u64 = 44
 const EARLIER: u32 = 1
 
 /// The quests a stamp is given for, by the name their progress is saved under. (Home has two: the tree, and Christmas Eve.)
-const QUESTS: [str; 16] = ["market", "skating", "show", "home", "snowballs", "lighting", "carols", "home", "mitten", "parcels", "push", "stoop", "snowman", "sled", "windows", "photo"]
+const QUESTS: [str; 16] = ["market", "skating", "show", "home", "snowballs", "lighting", "carols", "home", "mitten", "parcels", "push", "stoop", "snowman", "sledding", "windows", "photo"]
 const EVE: u64 = 7
 const SMALL: u64 = 8
 /// Whether quest stamp k is earned, from what its quest saved. A small one says how often it was finished in its third number.

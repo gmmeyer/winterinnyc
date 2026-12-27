@@ -1,0 +1,423 @@
+/// Four small quests, met by chance: each has one person, one thing to do with one's hands, and one warm moment at the end.
+///
+///     errands.blood          what they share, and the lost mitten (the Village)
+///     errands_parcels.blood  three parcels, by bike from a diner on Amsterdam Avenue
+///     errands_push.blood     a push for a taxi stuck in a snowbank (W 21st Street)
+///     errands_stoop.blood    an old neighbor's steps (Mount Morris Park West)
+///     errands_things.blood   models; errands_tracks.blood: prints and snow on the ground
+///
+/// Each saves `[1, step, times, active, ...]`: times is how often it was finished, so 1 or more means done. A quest is in the page's
+/// list once it has saved anything (`Quests.met`), which it does when it's first noticed. None counts toward Christmas Eve.
+namespace errands
+
+const TAU: f32 = 6.2831853
+const PI: f32 = 3.1415927
+fn v3(x: f32, y: f32, z: f32) -> math.Vec3 { math.Vec3.new(x, y, z) }
+fn ease(a: f32, b: f32, x: f32) -> f32 { std.f32.smoothstep(a, b, x) }
+/// Toward `to` by as much as a time constant's share of dt.
+fn near_to(x: f32, to: f32, rate: f32, dt: f32) -> f32 { x + (to - x) * (1.0 - std.f32.exp(-dt * rate)) }
+fn rand(k: u32) -> f32 { places.rand(k) }
+
+/// A place on a street with a way it faces (the tiles' yaw: front = (sin, cos)); its own space is x to its left as it looks out, z out.
+@derive(Copy)
+struct Spot { x: f64, y: f64, z: f64, yaw: f32 }
+fn Spot.at(p: Spot, x: f32, y: f32, z: f32) -> math.Vec3 {
+    let (s, c) = std.f32.sin_cos(p.yaw)
+    v3(p.x.to_f32() + c * x + s * z, p.y.to_f32() + y, p.z.to_f32() + c * z - s * x)
+}
+fn Spot.local(p: Spot, x: f64, z: f64) -> (f32, f32) {
+    let (s, c) = std.f32.sin_cos(p.yaw)
+    let (dx, dz) = ((x - p.x).to_f32(), (z - p.z).to_f32())
+    (c * dx - s * dz, s * dx + c * dz)
+}
+/// The way someone at `at` facing `yaw` turns the head to the player, and up or down to their eyes.
+fn regard(at: math.Vec3, yaw: f32, tall: f32, me: player.Player) -> (f32, f32) {
+    let (dx, dz) = (me.x.to_f32() - at.x, me.z.to_f32() - at.z)
+    let up = me.y.to_f32() + 1.6 + me.rise - at.y - tall
+    (std.f32.clamp(market.round_to(yaw, std.f32.atan2(dx, dz)), -1.25, 1.25), -std.f32.clamp(std.f32.atan2(up, std.f32.hypot(dx, dz)), -0.7, 0.7))
+}
+/// Someone standing about: the head's way, how much they talk with their hands, how high they wave.
+fn standing(r: figure.Rig, t: f32, look: f32, pitch: f32, talk: f32, wave: f32) -> figure.Pose {
+    let pose = people.standing(r, t)
+    // Hands together against the cold.
+    let rub = 0.014 * std.f32.sin(t * 8.0) * ease(0.2, 0.6, std.f32.sin(t * 0.4))
+    let open = talk * (0.5 + 0.5 * std.f32.sin(t * 2.1))
+    market.hand(r, mut pose, true, v3(0.06, 1.11 + rub, 0.28).lerp(v3(0.27, 1.12, 0.36), open * 0.7), 0.4 + 0.5 * open)
+    market.hand(r, mut pose, false, v3(-0.05, 1.09 - rub, 0.29).lerp(v3(-0.29, 1.19, 0.38), open).lerp(v3(-0.36 - 0.06 * std.f32.sin(t * 8.0), 1.64, 0.20), wave), 0.4 + 0.8 * std.f32.max(open, wave))
+    market.head(r, mut pose, look, pitch + 0.045 * talk * std.f32.sin(t * 3.3))
+    pose
+}
+/// Something held on the page's side: a quest that was on when the page was closed goes on.
+fn on_again(mut s: quests.Stage, n: [u32], which: u64) { if n.len() > 3 && n[0] == 1 && n[3] == 1 { s.active = which } }
+
+// ---- 7: the lost mitten ----
+
+/// The way she went: x, z, and whether it's been salted there (no prints). Up Barrow Street, round into Bedford, round into Grove.
+const WAY: [[f32; 3]; 18] = [
+    [-1604.2, 2878.9, 0.0], [-1610.5, 2881.0, 0.0], [-1617.4, 2883.6, 0.0], [-1628.2, 2888.0, 0.0], [-1637.0, 2891.6, 1.0]
+    [-1650.0, 2896.9, 1.0], [-1654.7, 2896.4, 0.0], [-1658.3, 2888.9, 0.0], [-1662.6, 2878.6, 0.0], [-1666.2, 2870.7, 0.0], [-1669.5, 2862.6, 0.0]
+    [-1672.5, 2855.7, 1.0], [-1679.3, 2840.6, 1.0], [-1676.9, 2838.2, 1.0], [-1669.4, 2835.5, 0.0], [-1657.6, 2831.2, 0.0], [-1647.6, 2827.4, 0.0], [-1642.6, 2825.2, 0.0]
+]
+/// Over the snowbank, across the street, over the other one, to the steps she sits on.
+const ACROSS: [[f32; 2]; 5] = [[-1642.6, 2825.2], [-1643.1, 2822.4], [-1643.7, 2817.0], [-1644.1, 2814.2], [-1644.3, 2812.3]]
+/// The mitten on its stick; the shop window she stopped at; the steps.
+const FOUND: (f64, f64) = (-1603.6, 2880.9)
+const WINDOW: (f64, f64) = (-1663.0, 2877.3)
+const STEPS: Spot = Spot { x: -1644.36, y: 6.33, z: 2811.37, yaw: 0.417 }
+
+const LOOKING: u32 = 0
+const FOLLOWING: u32 = 1
+const GIVEN: u32 = 2
+const HOME_AGAIN: u32 = 3
+
+struct MittenModels { tracks: Tracks, mitten: quests.Thing, stick: quests.Thing }
+/// A step of hers: how far along, where, and whether the snow kept it.
+@derive(Copy)
+struct Print { s: f32, at: math.Vec3, kept: bool }
+
+pub struct Mitten {
+    step: u32
+    times: u32
+    met: bool
+    /// Seconds since it was handed over, and since a print was last near.
+    t: f32
+    lost: f32
+    /// What's been said: bit 0 salt, 1 the window, 2 across, 3 hello, 4 salt again.
+    told: u32
+    prints: Vec<Print>
+    up: f32
+    clap: f32
+    near: bool
+    models: Option<MittenModels>
+    rustle: u32
+    five: u32
+    clock: f32
+    /// The top of the snowbank where the stick stands, and her hands as they were last posed (from her feet, in the world).
+    bank: f32
+    hands: [math.Vec3; 2]
+    turns: [math.Quat; 2]
+}
+pub fn Mitten.new() -> Mitten {
+    Mitten { step: LOOKING, times: 0, met: false, t: 0.0, lost: 0.0, told: 0, prints: [], up: 0.0, clap: -1.0, near: false, models: .None, rustle: 0, five: 0, clock: 0.0, bank: 0.0
+        hands: [math.Vec3.ZERO; 2], turns: [math.Quat.IDENTITY; 2] }
+}
+pub fn Mitten.card() -> quests.Card { quests.Card { id: "mitten", name: "The lost mitten", place: "Barrow Street, the Village", about: "Somebody small walked home without it, and the snow remembers which way", x: -1602.2, z: 2878.8, yaw: 110.0 } }
+pub fn Mitten.progress(m: Mitten) -> str { if m.step == FOLLOWING { "It's in your hand" } else if m.times > 0 { "Left is back with Right" } else { "" } }
+fn Mitten.keep(m: Mitten, mut s: quests.Stage) needs { engine.Host } { s.keep("mitten", [1, m.step, m.times, if s.active == quests.MITTEN { 1 } else { 0 }]) }
+pub fn Mitten.load(mut m: Mitten, mut s: quests.Stage, n: [u32]) {
+    if n.len() < 3 || n[0] != 1 { return }
+    m.met = true
+    m.step = if n[1] == FOLLOWING { FOLLOWING } else { LOOKING }
+    m.times = n[2]
+    if m.step == FOLLOWING { on_again(mut s, n, quests.MITTEN) }
+}
+pub fn Mitten.leave(mut m: Mitten, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    me.hands.right.carry = .None
+    me.hands.right.lift = 0.0
+    if m.step == GIVEN { m.done(mut s) }
+    m.keep(mut s)
+}
+fn Mitten.done(mut m: Mitten, mut s: quests.Stage) needs { engine.Host } {
+    m.step = HOME_AGAIN
+    m.times += 1
+    if s.active == quests.MITTEN { s.end() }
+    m.keep(mut s)
+}
+
+/// The ground's height, plowed snow and all.
+fn ground(world: engine.World, x: f32, z: f32) -> Option<f32> {
+    let .Some(f) = world.terrain_under(x.to_f64(), 60.0, z.to_f64(), 90.0) else { return .None }
+    .Some(f.y + world.bank_over(x.to_f64(), f.y, z.to_f64()))
+}
+/// Her steps, as the ground lies.
+fn Mitten.walk(mut m: Mitten, world: engine.World) {
+    let all: Vec<Print> = []
+    let s: f32 = 0.0
+    let step: f32 = 0.36
+    let along: f32 = 0.0
+    for k in 0..WAY.len() - 1 {
+        let (ax, az, bx, bz) = (WAY[k][0], WAY[k][1], WAY[k + 1][0], WAY[k + 1][1])
+        let long = std.f32.hypot(bx - ax, bz - az)
+        while along < long {
+            let f = along / long
+            let (x, z) = (ax + (bx - ax) * f, az + (bz - az) * f)
+            let .Some(y) = ground(world, x, z) else { return }
+            all.push(Print { s, at: v3(x, y, z), kept: WAY[k][2] == 0.0 })
+            s += step
+            along += step
+        }
+        along -= long
+    }
+    for k in 0..ACROSS.len() - 1 {
+        let long = std.f32.hypot(ACROSS[k + 1][0] - ACROSS[k][0], ACROSS[k + 1][1] - ACROSS[k][1])
+        while along < long {
+            let f = along / long
+            let (x, z) = (std.f32.lerp(ACROSS[k][0], ACROSS[k + 1][0], f), std.f32.lerp(ACROSS[k][1], ACROSS[k + 1][1], f))
+            let .Some(y) = ground(world, x, z) else { return }
+            // Only where the snow's plowed up: the street itself is wet and black.
+            all.push(Print { s: 1000.0 + s, at: v3(x, y, z), kept: world.bank_over(x.to_f64(), y, z.to_f64()) > 0.10 || world.bank_over(x.to_f64(), y - 0.4, z.to_f64()) > 0.10 })
+            s += step
+            along += step
+        }
+        along -= long
+    }
+    let .Some(top) = ground(world, FOUND.0.to_f32(), FOUND.1.to_f32()) else { return }
+    m.bank = top
+    m.prints = all
+}
+/// Snow nobody shovelled along it, salt where somebody did, and her prints on top.
+fn Mitten.lay(m: Mitten, mut t: Tracks) needs { engine.Host } {
+    let n = m.prints.len()
+    let k: u64 = 0
+    while k + 8 < n {
+        let (a, b) = (m.prints[k], m.prints[k + 8])
+        if a.s < 1000.0 && b.s < 1000.0 { let _ = t.lay(if a.kept && b.kept { DUST } else { SALT }, a.at, b.at.sub(a.at), if a.kept && b.kept { 1.9 } else { 2.4 }) }
+        k += 8
+    }
+    let side: f32 = 1.0
+    for j in 0..n {
+        let p = m.prints[j]
+        if !p.kept || j + 1 >= n { continue }
+        let way = (if j > 0 { m.prints[j + 1].at.sub(m.prints[j - 1].at) } else { m.prints[1].at.sub(p.at) }).normalize_or_zero()
+        let out = v3(-way.z, 0.0, way.x).normalize_or_zero()
+        side = -side
+        // She weaves a little, and now and then lands on both feet.
+        let sway = 0.13 * std.f32.sin(p.s * 0.83) + 0.06 * std.f32.sin(p.s * 2.1)
+        let toe = way.add(out.scale(side * 0.16)).normalize_or_zero()
+        let hop = j % 37 > 33
+        let at = p.at.add(out.scale(sway + side * (if hop { 0.075 } else { 0.06 }))).add(way.scale(if hop && side > 0.0 { -0.33 } else { 0.0 })).sub(toe.scale(0.10))
+        let _ = t.lay(PRINT, at, toe.scale(0.20), 0.105)
+    }
+    // Two feet side by side, toes to the glass.
+    for x in [-0.09f32, 0.09] {
+        let toes = v3(0.92, 0.0, -0.39)
+        let at = v3(WINDOW.0.to_f32(), m.close(WINDOW.0, WINDOW.1).at.y, WINDOW.1.to_f32()).add(v3(0.39, 0.0, 0.92).scale(x))
+        if x < 0.0 { let _ = t.lay(DUST, at.sub(toes.scale(0.6)), toes.scale(1.0), 1.0) }
+        let _ = t.lay(PRINT, at, toes.scale(0.20), 0.105)
+    }
+}
+/// The step of hers nearest to a place.
+fn Mitten.close(m: Mitten, x: f64, z: f64) -> Print {
+    let best = m.prints[0]
+    let least: f32 = 1000000.0
+    for p in m.prints {
+        let d = std.f32.hypot((x - p.at.x.to_f64()).to_f32(), (z - p.at.z.to_f64()).to_f32())
+        if d < least {
+            least = d
+            best = p
+        }
+    }
+    best
+}
+
+pub fn Mitten.update(mut m: Mitten, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
+    let on = s.active == quests.MITTEN
+    let start = quests.away(me, FOUND.0, FOUND.1)
+    let end = quests.away(me, STEPS.x, STEPS.z)
+    m.near = std.f32.min(start, end) < 190.0
+    if !m.near {
+        // Another day, another mitten.
+        if m.step == HOME_AGAIN { m.step = LOOKING; m.told = 0 }
+        if !on { return }
+    }
+    if me.fly { return }
+    if m.rustle == 0 && m.near {
+        m.rustle = s.sound("home_rustle")
+        m.five = s.sound("skate_clap")
+    }
+    m.clock -= s.dt
+    if m.prints.len() == 0 && m.near && m.clock <= 0.0 {
+        m.clock = 0.7
+        m.walk(world)
+    }
+    if m.prints.len() == 0 { return }
+    m.clap = if m.clap >= 0.0 { m.clap + s.dt } else { -1.0 }
+    // She stands up for anyone who comes over.
+    m.up = std.f32.clamp(m.up + (if end < 6.5 || m.step == GIVEN { s.dt } else { -s.dt }) / 0.9, 0.0, 1.0)
+    if !m.met && start < 7.0 {
+        m.met = true
+        m.keep(mut s)
+    }
+    if m.step == LOOKING || m.step == FOLLOWING && !on {
+        if quests.at(me, FOUND.0, FOUND.1, 3.0) && s.prompt(if m.step == LOOKING { "Pick up the mitten" } else { "Follow the footprints" }) {
+            s.begin(quests.MITTEN)
+            m.step = FOLLOWING
+            m.lost = 0.0
+            m.told = 0
+            let _ = s.play_here(m.rustle, 0.35, 1.5)
+            s.say("", "A small red mitten. Somebody stood it on a stick, so it would be seen.")
+            s.say("", "And small footprints, going on up the street.")
+            m.keep(mut s)
+        }
+        if m.step == LOOKING && end < 3.2 && s.quiet() && m.told & 8 == 0 && s.prompt("Say hello") {
+            m.told |= 8
+            s.say("Pilar", "I had two mittens. Now I only have Right.")
+            s.say("Pilar's father", "We came along Barrow, and round by Bedford. It could be anywhere by now.")
+            m.met = true
+            m.keep(mut s)
+        }
+    }
+    if !on { return }
+    match m.step {
+        FOLLOWING => { m.follow(mut s, mut me, end) }
+        GIVEN => { m.give(mut s, mut me) }
+        _ => {}
+    }
+}
+fn Mitten.follow(mut m: Mitten, mut s: quests.Stage, mut me: player.Player, end: f32) needs { engine.Host } {
+    me.hands.right.carry = .Palm
+    me.hands.right.lift = 0.0
+    let p = m.close(me.x, me.z)
+    let off = quests.away(me, p.at.x.to_f64(), p.at.z.to_f64())
+    m.lost = if off < 5.0 && p.kept { 0.0 } else { m.lost + s.dt }
+    let over = p.s >= 1000.0 && off < 6.0
+    s.goal(if over || end < 14.0 { "Whose is it? She can't be far" } else if m.lost > 1.2 { "No prints here, it's salted. Look about" } else { "Follow the small footprints" })
+    if s.quiet() && !me.on_bike {
+        // (Seventy meters along: the first corner. The second is at a hundred and twenty.)
+        if m.lost > 7.0 && p.s > 28.0 && p.s < 75.0 && m.told & 1 == 0 {
+            m.told |= 1
+            s.say("", "Salt, and not a print in it. She didn't cross, or she'd have climbed the snow. So: round the corner?")
+        } else if m.lost > 7.0 && p.s > 95.0 && p.s < 150.0 && m.told & 16 == 0 {
+            m.told |= 16
+            s.say("", "Swept clean again. The snow starts once more round the corner, on Grove Street.")
+        } else if quests.away(me, WINDOW.0, WINDOW.1) < 2.0 && m.told & 2 == 0 {
+            m.told |= 2
+            s.say("", "Two feet side by side, toes to the glass. Somebody looked in here for quite a while.")
+        } else if over && end > 7.0 && m.told & 4 == 0 {
+            m.told |= 4
+            s.say("", "Up over the snowbank here, on hands and knees. And across the street, somebody's sitting on the steps with one hand up a sleeve.")
+        }
+    }
+    let at = STEPS.at(0.0, 0.0, 0.5)
+    if quests.at(me, at.x.to_f64(), at.z.to_f64(), 3.0) && s.prompt("Is this yours?") {
+        s.hush()
+        m.step = GIVEN
+        m.t = 0.0
+        s.say("Pilar", "That's mine! That's Left!")
+        s.say("Pilar", "This one's Right. Left goes for walks.")
+        s.say("Pilar's father", "Third time this week. We gave them names so she'd notice who's missing.")
+        s.say("Pilar", "You have to do the high five now. It's how they say thank you.")
+        m.keep(mut s)
+    }
+}
+fn Mitten.give(mut m: Mitten, mut s: quests.Stage, mut me: player.Player) needs { engine.Host } {
+    m.t += s.dt
+    me.hands.right.lift = if m.t < 1.4 { ease(0.0, 0.7, m.t) } else { 0.0 }
+    me.hands.right.to = v3(0.02, -0.22, 0.52)
+    if m.t > 1.4 && m.clap < 0.0 { me.hands.right.carry = .None }
+    s.goal("Left and Right are together again")
+    if m.clap >= 0.0 {
+        me.hands.right.carry = .Palm
+        me.hands.right.to = v3(-0.24, 0.14, 0.52)
+        me.hands.right.lift = ease(0.1, 0.6, m.clap) * (1.0 - ease(1.15, 1.5, m.clap))
+        if m.clap - s.dt < 0.62 && m.clap >= 0.62 { let _ = s.play_here(m.five, 0.55, 0.85) }
+        if m.clap > 1.7 {
+            me.hands.right.carry = .None
+            m.clap = -1.0
+            s.say("Pilar", "It's warm. You kept it warm!")
+            m.done(mut s)
+        }
+        return
+    }
+    let at = STEPS.at(0.0, 0.0, 0.5)
+    if m.t > 3.0 && s.quiet() && quests.away(me, at.x.to_f64(), at.z.to_f64()) < 3.0 && s.prompt("High five") { m.clap = 0.0 }
+    // Whoever walks off without it is forgiven.
+    if quests.away(me, STEPS.x, STEPS.z) > 16.0 { m.done(mut s) }
+}
+
+fn pilar_look() -> people.Outfit { people.Outfit { coat: 0x2f7f86, skin: 0xcb8d69, cut: 0, hat: 3, scarf: true, seed: 0.22, scale: 0.67, width: 1.04 } }
+fn father_look() -> people.Outfit { people.Outfit { coat: 0x33415c, skin: 0xb97754, cut: 1, hat: 2, scarf: true, beard: true, bag: 2, seed: 0.61, scale: 0.98, width: 1.04 } }
+
+pub fn Mitten.draw(mut m: Mitten, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player) needs { engine.Host } {
+    if !m.near || m.prints.len() == 0 { return }
+    if m.models is .None {
+        let cloth = r.material("places_material", engine.MaterialOptions { two_sided: true })
+        let tracks = Tracks.new(r, 720)
+        m.lay(mut tracks)
+        m.models = .Some(MittenModels { tracks, mitten: quests.Thing.new(mut r, cloth, mitten_mesh(), 0.12, 90.0), stick: quests.Thing.new(mut r, cloth, stick_mesh(), 0.4, 60.0) })
+    }
+    let .Some(a) = std.mem.take(mut m.models) else { return }
+    let t = s.time.to_f32()
+    let gone = v3(FOUND.0.to_f32(), -60.0, FOUND.1.to_f32())
+    let bank = v3(FOUND.0.to_f32(), m.bank, FOUND.1.to_f32())
+    let red: [f32; 4] = [0.80, 0.07, 0.08, 1.0]
+    a.stick.put(bank, math.Quat.from_rotation_z(0.10), 1.0, places.WHITE)
+    let (hand, turn) = me.hands.right.grip()
+    let lying = m.step == LOOKING
+    // Lost, in the hand, or back on hers: three things, each always in the same place in the set.
+    a.mitten.put(if lying { bank.add(v3(-0.05, 0.50, 0.0)) } else { gone }, math.Quat.from_rotation_y(0.9).mul(math.Quat.from_rotation_z(0.10)), 1.0, red)
+    let held = m.step == FOLLOWING && s.active == quests.MITTEN || m.step == GIVEN && m.t < 1.1
+    a.mitten.put(if held && me.hands.right.holds() { hand.add(v3(0.0, 0.015, 0.0)) } else { gone }, turn.mul(math.Quat.from_rotation_y(0.4)).mul(math.Quat.from_rotation_x(1.45)), 0.95, red)
+    // Pilar and her father, on the steps.
+    let cam = me.cam
+    let up = ease(0.0, 1.0, m.up)
+    let look = pilar_look()
+    let at = STEPS.at(-0.05, 0.0, 0.10 + 0.42 * up)
+    let far = quests.away(me, STEPS.x, STEPS.z)
+    let on_hand = [gone, gone]
+    let turns = [math.Quat.IDENTITY, math.Quat.IDENTITY]
+    if far < 150.0 {
+        let pose: Option<figure.Pose> = .None
+        let both = m.step == HOME_AGAIN || m.step == GIVEN && m.t > 1.1
+        if crowd.rig.ready() && crowd.due(at, cam, r.frame) {
+            let g = crowd.rig
+            let (way, tilt) = regard(at, STEPS.yaw, 1.0, me)
+            let seen = 1.0 - ease(7.0, 11.0, far)
+            let p = g.pose(figure.SIT, t)
+            let glad = if both { 1.0f32 } else { 0.0 }
+            let stand = standing(g, t * (1.0 + 0.3 * glad), way * seen, tilt * seen, if s.quiet() { 0.0 } else { 0.5 }, 0.0)
+            p.blend(stand, up)
+            // The cold one goes up the other sleeve; with both on, she looks at them and can't stand still.
+            let hop = glad * std.f32.abs(std.f32.sin(t * 7.0)) * 0.05 * (if m.step == GIVEN { 1.0 } else { 0.3 })
+            g.put_hips(mut p, g.joint(p, figure.HIPS).p.add(v3(0.0, hop, 0.0)))
+            let chest = g.joint(p, figure.CHEST).p
+            if !both { market.hand(g, mut p, true, chest.add(v3(-0.05, -0.02, 0.23)), 0.3); market.hand(g, mut p, false, chest.add(v3(0.07, -0.08, 0.20)), 0.3) }
+            else {
+                let five = if m.step == GIVEN && m.t > 6.0 || m.clap >= 0.0 { ease(0.0, 1.0, m.t - 6.0) } else { 0.0 }
+                market.hand(g, mut p, true, chest.add(v3(0.12, -0.05 + 0.03 * std.f32.sin(t * 6.0), 0.27)), 1.0)
+                market.hand(g, mut p, false, chest.add(v3(-0.12, -0.05 - 0.03 * std.f32.sin(t * 6.0), 0.27)).lerp(chest.add(v3(-0.36, 0.52, 0.22)), five), 1.3)
+            }
+            market.head(g, mut p, way * seen, tilt * seen - 0.1 * up)
+            pose = .Some(p)
+        }
+        // Mittens over her hands: where the hands were posed last.
+        if pose is .Some(p) {
+            let g = crowd.rig
+            let q = math.Quat.from_rotation_y(STEPS.yaw)
+            for i in 0..2u64 {
+                let b = if i == 0 { figure.HAND_L } else { figure.HAND_R }
+                let (h, e) = (g.joint(p, b).p, g.joint(p, b - 1).p)
+                let dir = h.sub(e).normalize_or_zero()
+                m.hands[i] = q.mul_vec3(h.add(dir.scale(0.075)).scale(look.scale))
+                m.turns[i] = q.mul(math.Quat.from_rotation_arc(v3(0.0, 1.0, 0.0), dir))
+            }
+        }
+        crowd.act(r, cam, at, STEPS.yaw, look, move pose)
+        for i in 0..2u64 {
+            on_hand[i] = if i == 1 || both { at.add(m.hands[i]) } else { gone }
+            turns[i] = m.turns[i]
+        }
+        let dad = STEPS.at(1.0, 0.0, 0.85)
+        let faces = STEPS.yaw - 0.55
+        let pose: Option<figure.Pose> = .None
+        if crowd.rig.ready() && crowd.due(dad, cam, r.frame) {
+            let g = crowd.rig
+            let (way, tilt) = regard(dad, faces, 1.62, me)
+            let seen = (1.0 - ease(6.0, 9.0, far)) * (if m.step == LOOKING || m.step == FOLLOWING { 0.6 } else { 1.0 })
+            let p = standing(g, t, std.f32.lerp(0.5, way, seen), std.f32.lerp(0.45, tilt, seen), if m.step == GIVEN { 0.8 } else { 0.0 }, 0.0)
+            // Through his pockets once more.
+            if !both {
+                let dig = std.f32.sin(t * 2.6)
+                market.hand(g, mut p, true, v3(0.19, 0.98 + 0.05 * dig, 0.13), 0.2)
+                market.hand(g, mut p, false, v3(-0.19, 0.98 - 0.05 * dig, 0.13), 0.2)
+            }
+            pose = .Some(p)
+        }
+        crowd.act(r, cam, dad, faces, father_look(), move pose)
+    }
+    for i in 0..2u64 { a.mitten.put(on_hand[i], turns[i], 1.25, red) }
+    a.mitten.send(mut r)
+    a.stick.send(mut r)
+    a.tracks.draw(mut r)
+    m.models = .Some(move a)
+}
