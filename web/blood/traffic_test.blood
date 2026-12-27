@@ -1,0 +1,59 @@
+/// The traffic's behaviour on made-up streets: `blood test`.
+namespace traffic
+
+/// A street heading east (+x) through two blocks: a lane up to a signal at node 2, and one on past it.
+priv fn street(signal: f32) -> Traffic {
+    let t = Traffic.new(2)
+    let data: Vec<f32> = []
+    for lane in 0..2u64 {
+        for k in 0..2u64 {
+            let x = lane.to_f32() * 210.0 + k.to_f32() * 190.0 + 10.0
+            for v in [x, 0.0, 50.0, (lane + 1).to_f32(), (lane + 2).to_f32(), 11.0, 0.0, 1.0,
+                if lane == 0 { signal } else { -1.0 }, if lane == 0 { 1.0f32 } else { 0.0 }] { data.push(v) }
+        }
+    }
+    let index: Vec<u32> = [0, 1, 0xffffffff, 2, 3, 0xffffffff]
+    t.lanes(0, engine.TileInfo { lod: 0, x: 0.0, z: 0.0 }, data, index)
+    t
+}
+priv fn run(mut t: Traffic, seconds: f32, clock: f64, px: f64, pz: f64) {
+    let at = clock
+    for _k in 0..(seconds * 30.0).to_u32() {
+        // Seen from high above the street, so nothing new appears close by.
+        t.update(200.0, 50.0, 0.0, 1.0 / 30.0, at, px, 0.0, pz)
+        at += 1.0 / 30.0
+    }
+}
+priv fn lone(mut t: Traffic, s: f32) {
+    t.max_cars = 0
+    t.add_car(0, s, SEDAN, 100.0)
+}
+
+test "a car stops at red and goes on green" {
+    let t = street(0.0)
+    lone(mut t, 100.0)
+    // Offset 0: red from 28.8 s to 60 s of the cycle.
+    run(mut t, 25.0, 30.0, 0.0, -500.0)
+    assert t.cars[0].v < 0.1
+    assert t.cars[0].at.x < 200.0 && t.cars[0].at.x > 180.0
+    run(mut t, 15.0, 60.0, 0.0, -500.0)
+    assert t.cars[0].at.x > 215.0
+}
+
+test "a car stops for a person and keeps off the car ahead" {
+    let t = street(-1.0)
+    t.max_cars = 0
+    t.add_car(0, 120.0, SEDAN, 100.0)
+    t.add_car(0, 40.0, SEDAN, 100.0)
+    run(mut t, 30.0, 0.0, 160.0, 50.0)
+    assert t.cars[0].v < 0.1
+    let front = t.cars[0].at.x + t.cars[0].length * 0.5
+    assert front > 154.0 && front < 159.0
+    assert t.cars[1].v < 0.1
+    let gap = (t.cars[0].at.x - t.cars[0].length * 0.5) - (t.cars[1].at.x + t.cars[1].length * 0.5)
+    assert gap > 1.0 && gap < 4.0
+    // Others can ask what's there.
+    assert t.near(t.cars[0].at.x.to_f64(), 50.0, 1.0).len() == 1
+    let (mx, mz) = t.push_out(t.cars[0].at.x.to_f64(), 0.0, 50.6, 0.3)
+    assert std.f32.abs(mx) < 0.01 && mz > 0.3
+}

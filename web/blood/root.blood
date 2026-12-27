@@ -13,6 +13,10 @@ struct Game {
     report_in: f32
     places: places.Places
     people: people.People
+    cars: cars.Cars
+    traffic: traffic.Traffic
+    /// Cars and people aren't in the way (tools/move.mjs, to time a walk or a ride).
+    alone: bool
     trees: trees.Trees
     hour: f32
     weather_kind: u32
@@ -35,15 +39,16 @@ pub fn game_new(options: [f32], tiles: [i32]) -> u64 needs { engine.Host } {
         (if there { options[8] } else { 4.0 }) * rad, if there { options[9] * rad } else { 0.0 }, fly, options[13] > 0.5, options[15] > 0.5)
     let furniture = props.Props.new(mut renderer)
     let crowd = people.People.new(renderer)
+    let fleet = cars.Cars.new(mut renderer)
     let woods = trees.Trees.new(mut renderer)
     engine.Host.file_load(trees.FILE, "trees/trees.bin")
     std.hot.box_new<Game>(Game {
         world: engine.World.new(tiles, tier.reach)
-        renderer, props: furniture, people: crowd, trees: woods
+        renderer, props: furniture, people: crowd, trees: woods, cars: fleet, traffic: traffic.Traffic.new(options[0].to_u32())
         input: engine.Input.new(), me, lamps: lamps.Lamps.new(), sounds: audio.Audio.new(), places: places.Places.new(), report_in: 0.0, hour: options[10], weather_kind
         weather: engine.Weather.of(weather_kind)
         fov: (if options[14] > 1.0 { options[14] } else { 62.0 }) * rad
-        still: options[12] > 0.5
+        still: options[12] > 0.5, alone: false
     })
 }
 
@@ -69,11 +74,14 @@ pub fn tile_points(handle: u64, id: u32, kind: u32, data: [f32], index: [u32]) {
     if kind == engine.KIND_PROPS {
         g.lamps.tile(id, t, data)
         g.me.tile(g.world, id, t, data)
+        g.cars.tile(mut g.renderer, id, t, data)
+        g.traffic.parked(id, t, data)
         g.props.tile(mut g.renderer, g.world, id, t, data)
         g.trees.tile(mut g.renderer, id, t, data)
         g.sounds.tile(id, t, data)
         g.places.tile(id, t, data)
     }
+    if kind == engine.KIND_LANES { g.traffic.lanes(id, t, data, index) }
     g.people.tile(id, t, kind, data, index)
 }
 @export("tile_solid")
@@ -90,7 +98,6 @@ pub fn file_ready(handle: u64, id: u32, data: [u8]) needs { engine.Host } {
     // Each module's files have a hundred numbers of their own.
     match id / 100 {
         1 => { g.people.file(mut g.renderer, id, data) }
-        2 => { g.me.file(mut g.renderer, id, data) }
         3 => { g.trees.file(mut g.renderer, data) }
         _ => {}
     }
@@ -115,16 +122,26 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     if g.input.held('T') { g.hour = std.f32.rem_euclid(g.hour + dt * 1.5, 24.0) }
     if !g.still { g.hour = std.f32.rem_euclid(g.hour + dt / 240.0, 24.0) }
     g.weather = g.weather.toward(engine.Weather.of(g.weather_kind), 1.0 - std.f32.exp(-dt * 0.4))
-    // What moves and one runs into: people when riding (on foot one brushes past them), and cars go here too.
+    // Cars go by the signals' clock (the renderer's time), and stop for the player, walking or riding: their feet, or the
+    // eye's while looking round near the ground.
+    let from = g.me.cam
+    if g.me.fly { g.traffic.update(from.x, from.z, from.yaw, dt, g.renderer.time, from.x, from.y - 1.66, from.z) }
+    else { g.traffic.update(from.x, from.z, from.yaw, dt, g.renderer.time, g.me.x, g.me.y, g.me.z) }
+    // What moves and one runs into, where it is now: cars, and people, who on foot also give way softly (bump).
     let things: Vec<player.Obstacle> = []
-    if g.me.on_bike { for o in g.people.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: o.x.to_f64(), z: o.z.to_f64(), half_x: 0.2, half_z: 0.2, low: o.y, high: o.y + 1.7 }) } }
+    if !g.me.fly && !g.alone {
+        for c in g.traffic.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: c.x.to_f64(), z: c.z.to_f64(), half_x: c.half_width, half_z: c.half_length, yaw: c.yaw, vx: c.vx, vz: c.vz, low: c.y, high: c.y + c.height }) }
+        for o in g.people.near(g.me.x, g.me.z, 4.0) { things.push(player.Obstacle { x: o.x.to_f64(), z: o.z.to_f64(), half_x: 0.06, half_z: 0.06, low: o.y, high: o.y + 1.7 }) }
+    }
     g.me.update(g.world, g.input, g.weather, things.view_of(), g.fov, dt)
-    if !g.me.fly && !g.me.on_bike { g.people.bump(g.world, mut g.me.x, g.me.y, mut g.me.z, dt) }
+    if !g.me.fly && !g.me.on_bike && !g.alone { g.people.bump(g.world, mut g.me.x, g.me.y, mut g.me.z, dt) }
     let cam = g.me.cam
     g.world.update(cam.x, cam.z)
     for id in g.world.gone {
         g.lamps.gone(id)
         g.me.gone(id)
+        g.cars.gone(mut g.renderer, id)
+        g.traffic.gone(id)
         g.props.gone(mut g.renderer, id)
         g.trees.gone(mut g.renderer, id)
         g.sounds.gone(id)
@@ -133,9 +150,10 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     }
     g.world.gone.clear()
     let light = engine.light_at(g.hour, g.weather)
+    g.me.draw(mut g.renderer, g.world, mut g.people, light.night, dt)
     g.people.update(mut g.renderer, g.world, cam, g.hour, dt)
-    g.me.draw(mut g.renderer, g.world, g.people.rig, light.night, dt)
     g.lamps.shine(mut g.renderer, cam, light.night)
+    g.cars.draw(mut g.renderer, g.traffic, cam, light.night)
     g.props.update(mut g.renderer, g.world, cam, light.night)
     let screen_time = (g.renderer.time + dt.to_f64()).to_f32()
     screens.Screens.shine(mut g.renderer, cam, light.night, screen_time)
@@ -180,4 +198,38 @@ pub fn game_ray(handle: u64, x: f32, y: f32, z: f32, dx: f32, dz: f32, far: f32)
     let .Some(g) = std.hot.try_box_take<Game>(handle) else { return far }
     defer { std.hot.box_put<Game>(handle, move g) }
     g.world.ray(x.to_f64(), y, z.to_f64(), math.Vec3.new(dx, 0.0, dz), far)
+}
+
+/// The cars (what 0) or people (1) within `radius` of the player, for tools/move.mjs: x, z, yaw, half width, half length, speed
+/// of each. Returns how many.
+@export("game_near")
+pub fn game_near(handle: u64, what: u32, radius: f32, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }
+    defer { std.hot.box_put<Game>(handle, move g) }
+    let n: u64 = 0
+    let put = [0.0f32; 6]
+    if what == 0 {
+        for c in g.traffic.near(g.me.x, g.me.z, radius) {
+            if (n + 1) * 6 > out.len() { break }
+            put = [c.x, c.z, c.yaw, c.half_width, c.half_length, std.f32.hypot(c.vx, c.vz)]
+            for k in 0..6u64 { out[n * 6 + k] = put[k] }
+            n += 1
+        }
+    } else {
+        for o in g.people.near(g.me.x, g.me.z, radius) {
+            if (n + 1) * 6 > out.len() { break }
+            put = [o.x, o.z, 0.0, 0.0, 0.0, 0.0]
+            for k in 0..6u64 { out[n * 6 + k] = put[k] }
+            n += 1
+        }
+    }
+    n.to_u32()
+}
+
+/// Cars and people stand in the way (0) or don't (1), for tools/move.mjs.
+@export("game_alone")
+pub fn game_alone(handle: u64, on: u32) {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return }
+    defer { std.hot.box_put<Game>(handle, move g) }
+    g.alone = on != 0
 }

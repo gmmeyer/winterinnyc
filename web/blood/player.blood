@@ -294,7 +294,8 @@ pub struct Player {
     last_track: Spot
     near: Vec<Obstacle>
     tiles: Vec<TilePosts>
-    body: Body
+    /// Of the walk's clip against the ground covered.
+    rate: f32
     bikes: bike_model.Bikes
     marks: marks.Marks
 }
@@ -307,12 +308,11 @@ pub fn Player.new(mut r: engine.Renderer, x: f64, y: f64, z: f64, yaw: f32, pitc
         may_fly: may_fly || fly, fly, free: engine.Camera { x, y, z, yaw, pitch }, placed: false, start_riding: riding, vx: 0.0, vz: 0.0, vy: 0.0, grounded: false, rest: 0.0, before: here, ride_before: bike.Ride {}
         energy: 1.0, air: 0.0, lost: 0.0, safe: here, safer: here, safe_clock: 0.0, want_hop: 0.0, under: Tread {}, climb: 0.0, deep: 0.0, rise: 0.0, dip: 0.0
         dip_speed: 0.0, phase: 0.0, gait: 0.0, body_yaw: yaw, twist: 0.0, lean_ahead: 0.0, lean_side: 0.0, seat: 0.0, seat_from: here, idle_look: 0.0, zoom: 2.6, back: 2.6
-        bob: 0.0, effort: 0.0, shown: here, shown_ride: bike.Ride {}, time: 0.0, last_track: here, near: [], tiles: [], body: Body.new(r)
+        bob: 0.0, effort: 0.0, shown: here, shown_ride: bike.Ride {}, time: 0.0, last_track: here, near: [], tiles: [], rate: 0.9
         bikes: bike_model.Bikes.new(mut r), marks: marks.Marks.new(r) }
 }
 pub fn Player.tile(mut p: Player, world: engine.World, id: u32, t: engine.TileInfo, data: [f32]) { if t.lod == 0 { p.tiles.push(posts(world, id, t, data)) } }
 pub fn Player.gone(mut p: Player, id: u32) { p.tiles.retain { t => t.id != id } }
-pub fn Player.file(mut p: Player, mut r: engine.Renderer, id: u32, data: [u8]) needs { engine.Host } { p.body.file(mut r, id, data) }
 
 /// Moves the player by a frame. things: cars and people near.
 pub fn Player.update(mut p: Player, world: engine.World, input: engine.Input, weather: engine.Weather, things: [Obstacle], fov: f32, dt: f32) {
@@ -860,7 +860,7 @@ priv fn Player.stride(mut p: Player, v: f32, dt: f32) {
     p.twist = if p.third { 0.0 } else { std.f32.clamp(turn_to(p.body_yaw, p.yaw), -1.1, 1.1) }
     if v > 0.12 && p.grounded {
         let was = p.phase
-        let by = p.body.rate * dt
+        let by = p.rate * dt
         p.phase += if back { -by } else { by }
         // The left foot comes down as the clips begin, the right one half way.
         let one = std.f32.floor(p.phase) != std.f32.floor(was)
@@ -935,8 +935,8 @@ priv fn Player.look(mut p: Player, world: engine.World, v: f32, fov: f32, dt: f3
     p.cam = engine.Camera { x, y: y.to_f64(), z, yaw: p.yaw, pitch: p.pitch, fov: fov + 0.04 * std.f32.smoothstep(4.0, 9.0, v) }
 }
 
-/// Draws the body, the bike, their light and what they leave behind. After update; before the renderer draws.
-pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, rig: figure.Rig, night: f32, dt: f32) needs { engine.Host } {
+/// Draws the body, the bike, their light and what they leave behind. After update; before People.update, which draws the body.
+pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, night: f32, dt: f32) needs { engine.Host } {
     if p.owned && p.placed {
         let b = p.shown_ride
         let lights = p.on_bike || p.seat > 0.0
@@ -957,8 +957,9 @@ pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, r
     if !p.placed { return }
     p.leave_marks(r, dt)
     p.marks.draw(mut r)
+    let rig = crowd.rig
     if !rig.ready() { return }
-    p.body.rate = rig.stride_rate(std.f32.max(p.gait, 0.35))
+    p.rate = rig.stride_rate(std.f32.max(p.gait, 0.35))
     let pose = p.on_foot(world, rig)
     let k = std.f32.smoothstep(0.0, 1.0, p.seat)
     // On foot, in the first person: the head where the eyes are, whatever the clip does with it.
@@ -985,7 +986,7 @@ pub fn Player.draw(mut p: Player, mut r: engine.Renderer, world: engine.World, r
         at.z = std.f64.lerp(at.z, b.z, k.to_f64())
         turn = turn.nlerp(b.turn(), k)
     }
-    p.body.draw(mut r, rig, pose, math.Vec3.new(at.x.to_f32(), at.y.to_f32(), at.z.to_f32()), turn, SIZE, own)
+    body(mut crowd, pose, math.Vec3.new(at.x.to_f32(), at.y.to_f32(), at.z.to_f32()), turn, SIZE, own)
 }
 
 /// Standing, walking, running, in the air: the pose, with the feet on the ground that's there.
@@ -1071,28 +1072,9 @@ priv fn Player.leave_marks(mut p: Player, r: engine.Renderer, dt: f32) needs { e
     }
 }
 
-/// The body one sees: for now the bare mannequin. To dress it, give `draw` other sets.
-pub struct Body { skins: figure.Skins, material: engine.Material, set: Option<u64>, rate: f32 }
-pub const FILE_BODY: u32 = 201
-pub fn Body.new(r: engine.Renderer) -> Body needs { engine.Host } {
-    let skins = figure.Skins.new(1)
-    let material = r.material("mannequin", engine.MaterialOptions { skinned: true, layout: skins.layout, bind: skins.bind })
-    engine.Host.file_load(FILE_BODY, "people/mannequin.bin")
-    Body { skins, material, set: .None, rate: 0.9 }
-}
-pub fn Body.file(mut b: Body, mut r: engine.Renderer, id: u32, data: [u8]) needs { engine.Host } {
-    if id != FILE_BODY { return }
-    let mesh = engine.upload(engine.Mesh.read(data))
-    b.set = .Some(r.set_new(engine.SetSpec { levels: [engine.Level { far: 60.0, parts: [engine.Part { mesh, material: b.material }] }],
-        center: math.Vec3.new(0.0, 0.95, 0.0), radius: 1.3, shadow_far: 60.0, moving: true }))
-}
-/// at, turn, size: where the figure's model space goes. own: seen from inside its head (leave off what would be in the eyes).
-pub fn Body.draw(mut b: Body, mut r: engine.Renderer, rig: figure.Rig, pose: figure.Pose, at: math.Vec3, turn: math.Quat, size: f32, own: bool) needs { engine.Host } {
-    let .Some(set) = b.set else { return }
-    b.skins.put(rig, 0, rig.joints(pose))
-    b.skins.send()
-    let out: Vec<f32> = []
-    let i = engine.Inst { pos: at, scale: size, turn: [turn.x, turn.y, turn.z, turn.w], data: [0.0, if own { 1.0 } else { 0.0 }, 0.0, 0.0] }
-    i.push_to(mut out)
-    r.set_all(set, out)
+/// The body one sees, in the crowd's clothes. To swap it, draw something else here.
+/// at, turn, size: where the figure's model space goes. own: seen from inside its head (left out, with the scarf round it).
+fn body(mut crowd: people.People, pose: figure.Pose, at: math.Vec3, turn: math.Quat, size: f32, own: bool) {
+    crowd.skins.put(crowd.rig, people.PLAYER, crowd.rig.joints(pose))
+    crowd.dress_turned(people.PLAYER, at, turn, people.Outfit { scale: size, scarf: !own }, own)
 }

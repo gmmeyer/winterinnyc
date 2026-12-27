@@ -30,6 +30,7 @@ puts you there on foot (the engine finds the ground) instead of flying, `&bike` 
 the body where it is to look about, and lands there again.
 
     node tools/move.mjs [part ...]    # walks, runs and rides by the keys and stick at 20, 30 and 144 fps, and checks (about a minute)
+    # (its `cars`, `people`, `amid*` and blundering parts have the traffic and the crowd in the way; the timed ones don't)
     TRY='{"at":"-133,14,1445,-29,0&walk","run":[{"seconds":4,"keys":["W",16]}]}' node tools/move.mjs    # plays that, prints where one is
 **Look at your pictures**, compare them with real photos of winter New York in your mind, and keep going until they hold
 up: at eye level, close and far, noon, dusk (time=16.8), night (time=19), clear and snowing. Zero errors printed.
@@ -53,8 +54,8 @@ only good for comparing with themselves.
   Shift run, Space hop or bell, E bike, V first or third person.
 - `blood/player.blood` is one's own person: on foot, on the bike (`bike.blood` rides, `bike_model.blood` draws any number of
   bikes with `Bikes.add`), the camera, tracks and slush (`marks.blood`). `Player.facts` says what one does each frame. What
-  moves and should stop a player goes into `things` in `game_frame` (`player.Obstacle`); `Body.draw` draws the body and is
-  the one place to swap it. E gets on a bike at a dock or one's own (which comes when there's neither), B brings it, S brakes.
+  moves and should stop a player goes into `things` in `game_frame` (`player.Obstacle`: cars and people do); `player.body` draws
+  the body, in the crowd's clothes, and is the one place to swap it. E gets on a bike at a dock or one's own (which comes when there's neither), B brings it, S brakes.
 - Ask the ground through `solid.blood`: `floor_under`, `footing` (over hairline gaps), `push_out`, `ray`, `bank_over` (plowed snow).
 - The engine tells the page `state=hour,x,z,yaw,mode,weather,tiles awaited` four times a second (`root.blood`).
   `mode` is `walk`, `bike` (the Hop button reads Bell) or `fly`.
