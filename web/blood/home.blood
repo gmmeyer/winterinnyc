@@ -42,7 +42,7 @@ fn keepsake(k: u64) -> Keepsake {
     match k {
         STAR => Keepsake { id: "market", name: "wooden star", a: "a", line: "The twin of Nora's star. There was enough of the old floorboard for two." }
         SKATES => Keepsake { id: "skating", name: "pair of skates", a: "a", line: "All the way round, holding hands, then not holding hands." }
-        DANCER => Keepsake { id: "show", name: "dancer", a: "a", line: "Row twelve, on the aisle. For an hour nobody in the whole house was cold." }
+        DANCER => Keepsake { id: "show", name: "dancer", a: "a", line: "Row six, on the aisle. For an hour nobody in the whole house was cold." }
         SNOWBALL => Keepsake { id: "snowballs", name: "snowball in mittens", a: "a", line: "Somebody saved one. It won't melt, and it's never been thrown." }
         GLASS => Keepsake { id: "lighting", name: "bulb from the big tree", a: "a", line: "The whole square counted down together, and then nobody could say a word." }
         BELL => Keepsake { id: "carols", name: "little bell", a: "a", line: "It gives the first note. After that, you just need neighbors." }
