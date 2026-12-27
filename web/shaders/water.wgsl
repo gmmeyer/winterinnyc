@@ -9,14 +9,24 @@ fn floes(p: vec2f) -> vec2f {  // distance to the nearest floe's rim, its number
 }
 fn surface(v: V) -> Surface {
   let p = v.world.xz; let pond = v.world.y > 1.5;   // sea level water is the rivers
-  let t = F.cam.w; let near = visible(3.0, max(fwidth(p.x), fwidth(p.y)));
-  var tilt = vec2f(0);
+  let foot = max(length(dpdx(p)), length(dpdy(p)));
+  let t = F.cam.w;
+  var tilt = vec2f(0); var rough = 0.12;
   if (!pond) {
-    let d = 0.4; let a = p * 0.23 + vec2f(t * 0.25, t * 0.11); let b = p * 0.61 - vec2f(t * 0.31, -t * 0.2);
-    let h = noise(a) + 0.5 * noise(b);
-    tilt = vec2f(h - noise(a + vec2f(d, 0)) - 0.5 * noise(b + vec2f(d, 0)), h - noise(a + vec2f(0, d)) - 0.5 * noise(b + vec2f(0, d))) * 0.35 * near;
+    // Wind waves of falling size; those too small to see turn into roughness, which keeps the sun's road wide.
+    var k = 0.22; var steep = 0.085; var turn = 0.4; var lost = 0.0;
+    for (var o = 0; o < 7; o++) {
+      let dir = vec2f(cos(turn), sin(turn)); let clear = visible(6.283 / k, foot * 2.0);
+      let bend = noise(p * k * 0.13 + f32(o) * 7.0) * 5.0;
+      let phase = dot(p, dir) * k + sqrt(9.81 * k) * t + bend;
+      tilt += dir * cos(phase) * steep * clear * (0.5 + noise(p * k * 0.09 - f32(o)));
+      lost += steep * steep * (1.0 - clear);
+      k *= 1.9; steep *= 0.97; turn += 1.13 + f32(o) * 0.37;
+    }
+    let gust = 0.55 + 0.9 * fbm(p * 0.006 + vec2f(t * 0.01, 0));
+    tilt *= gust; rough = clamp(sqrt(lost) * 1.6 * gust + 0.06, 0.06, 0.42);
   }
-  var s = plain(vec3f(0.018, 0.028, 0.030), normalize(vec3f(tilt.x, 1, tilt.y)), 0.12);
+  var s = plain(vec3f(0.014, 0.026, 0.028), normalize(vec3f(tilt.x, 1, tilt.y)), rough);
   let drift = p + vec2f(-0.08, 0.2) * t;
   let f = floes(select(drift / 5.5, p / 30.0, pond));
   let pack = select(smoothstep(0.52, 0.72, fbm(drift * 0.006 + 3.0)), 1.0, pond);
