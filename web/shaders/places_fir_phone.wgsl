@@ -39,6 +39,7 @@ fn surface(v: V) -> Surface {
     s.glow = pow(c, vec3f(0.67)) * v.color.a * 2.0 * mix(0.30, 2.6, F.sun_color.w) * (1.12 - 0.45 * dot(v.uv, v.uv));
     if (v.inst.x > 0.0) {
       let d = lit_at(v.data.xyz, v.inst, 1.0); let on = smoothstep(0.0, 0.008, d);
+      s.color *= mix(1.0, 0.15 + 0.85 * on, v.inst.x);   // (dark glass: seen from afar they're drawn too big to stay bright)
       s.glow *= mix(1.0, on * (1.5 * v.inst.z + 7.0 * v.inst.w * exp(-max(d, 0.0) * 26.0)), v.inst.x);
     }
     return s;
