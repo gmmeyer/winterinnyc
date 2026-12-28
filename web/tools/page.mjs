@@ -2,6 +2,7 @@
 // Drives the page in real Chrome as a visitor would, on a desktop and on a phone, checks what happens and takes
 // pictures of it.   node tools/page.mjs OUTDIR        (needs WINTER_CITY in a git worktree, as shot.mjs does)
 import puppeteer from 'puppeteer-core'
+import { loaded } from './loaded.mjs'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { mkdirSync } from 'node:fs'
@@ -36,7 +37,7 @@ async function open(viewport, query = '&time=14.6', fresh = false) {
   page.on('response', r => { if (r.status() >= 400) bad.push(`${r.status()} ${r.url()}`) })
   if (!fresh) await page.evaluateOnNewDocument(() => localStorage.getItem('winter.quests') ?? localStorage.setItem('winter.quests', 'story:1,1'))
   await page.goto(`${url}?cover${query}`)
-  await page.waitForSelector('#walk:not([hidden])', { timeout: 60000 })
+  await loaded(page, bad)
   return { page, bad, context }
 }
 // The mouse may be caught by the city: freeing it opens the settings, as Esc does.

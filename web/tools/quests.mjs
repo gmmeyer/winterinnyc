@@ -24,6 +24,7 @@
 // Env: TIME=17 WEATHER=snow (what the pictures show), VIEW=third, UPRIGHT=1 (the phone held so).
 // The player walks by real keys or touches; only the turning (keys) is handed to the engine as so much mouse.
 import puppeteer from 'puppeteer-core'
+import { loaded } from './loaded.mjs'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { mkdirSync } from 'node:fs'
@@ -81,7 +82,7 @@ async function visit({ touch, viewport }, name) {
     /** (`more`: a place to begin at, "&walk&at=x,0,z,yaw,pitch".) */
     async load(more = '') {
       await page.goto(`${url}?cover${more.includes('&time=') ? '' : `&time=${process.env.TIME ?? 16.6}`}&weather=${process.env.WEATHER ?? 'flurries'}${more}`)
-      await page.waitForSelector('#walk:not([hidden])', { timeout: 60000 })
+      await loaded(page, bad)
       await (touch ? page.tap('#walk') : page.click('#walk'))
       await sleep(700)
     },
