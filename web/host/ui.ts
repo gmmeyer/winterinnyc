@@ -267,16 +267,17 @@ export function makePage(canvas: HTMLCanvasElement, { base, tier, prefs, sound, 
   })
   addEventListener('wheel', e => { if (playing()) send(5, 0, 0, Math.sign(e.deltaY)) }, { passive: true })
 
-  // By what's at hand: nothing, one's own bike, one to unlock (root.blood's state line).
+  // By what's at hand: nothing, one's own bike, one to unlock; or 3, indoors, where the page doesn't speak of them (root.blood's state line).
   const BIKE = ['find a bike', 'get on', 'unlock a bike'], BIKE_BUTTON = ['Find a bike', 'Get on', 'Unlock']
   /** The key hints and buttons say what they do on foot, on the bike or on the ice. */
   const words = [...document.querySelectorAll<HTMLElement>('#hints i')].map(el => ({ el, walk: el.textContent! }))
   function show_mode() {
     document.body.dataset.mode = state.mode
+    document.body.classList.toggle('indoors', state.bike === 3)
     for (const { el, walk } of words) el.textContent = (state.mode === 'bike' ? el.dataset.ride : state.mode === 'skate' ? el.dataset.skate : undefined) ?? walk
     $('#b-jump').textContent = state.mode === 'bike' ? 'Bell' : 'Hop'
-    if (state.mode === 'walk') $('#hint-bike').textContent = BIKE[state.bike]
-    $('#b-bike').textContent = state.mode === 'bike' ? 'Get off' : BIKE_BUTTON[state.bike]
+    if (state.mode === 'walk') $('#hint-bike').textContent = BIKE[state.bike] ?? BIKE[0]
+    $('#b-bike').textContent = state.mode === 'bike' ? 'Get off' : BIKE_BUTTON[state.bike] ?? BIKE_BUTTON[0]
   }
 
   /** Where the nearest bike is, in words: 1 one's own or 2 one to unlock, how far, how far round to the left (degrees), x, z. */

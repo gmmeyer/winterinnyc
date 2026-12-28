@@ -32,3 +32,4 @@
 @keyframes title{0%{opacity:0}18%,72%{opacity:1}to{opacity:0}}
 @media (prefers-reduced-motion:reduce){[data-story=out] #title{opacity:1}}
 #again{margin-top:18px;width:100%;min-height:42px;border:1px solid var(--line);border-radius:6px;background:none}
+.indoors :is(#b-bike,.keys span:has(#hint-bike)){display:none !important}
