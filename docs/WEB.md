@@ -400,7 +400,9 @@ The fountain, the terrace, the arcade and the stairs to the Mall, at 1236.75, -1
 - `Rink.plan` keeps furniture and trees off the ice (`off_the_ice` in `places_rinks.blood`, before anything sees the tile's points).
 - `NO_DECKS` in `unpack.blood` lists bridge decks the city builder got wrong; `unpack_new` therefore takes the tile's i and j.
 - Decorated firs have a third level for standing beside them (`fir_core`, `fir_boughs` in `places_trees.blood`, needles cut out by
-  `places_fir.wgsl`), not on phones.
+  `places_fir.wgsl`), not on phones. Phones have firs of their own (`places_trees_phone.blood`, `places_fir_phone.wgsl`; the sellers' bound ones too):
+  one opaque draw with no holes in it, a triangle to a twig, lights and balls as disks that turn to the eye. Each bough has a rank: walking away, the
+  high ones fold up and the rest grow (`thinned`), so the levels change unseen. Change `RANKS` and the levels' distances together with it.
 
 ## Rules
 
