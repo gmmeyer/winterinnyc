@@ -142,6 +142,8 @@ async function trade(t, how) {
 
 async function edge(t) {
   const { me, name, check, top, aim, mine } = t
+  // The other two were done some other day: this one is the third.
+  await me.page.evaluateOnNewDocument(() => { if (!localStorage.getItem('winter.quests')) localStorage.setItem('winter.quests', 'empire:1,0,1,0,0;harbor:1,0,1,0') })
   await t.start()
   await t.meet('Is this the line?', 'Go up with her')
   await t.ride()
@@ -161,6 +163,7 @@ async function edge(t) {
   await sleep(6500); await me.picture('11_calling')
   check((await t.saved())[2] === 1, `${name}: done, and one may stay as long as one likes`)
   for (const [x, z] of [[33.5, 27.4], [27, 24.8], [24.6, 14.2]]) await me.walk(...top(x, z), 0.8)
+  check(await me.page.evaluate(() => winter.album().days[47] > 0), `${name}: all three tops: that's a stamp too`)
   await t.down()
   await t.done()
 }

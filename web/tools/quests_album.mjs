@@ -2,16 +2,21 @@
 // snow and a look back at them earn more; J opens the book. album-touch: the same book by thumbs, from the settings. album-old: a save
 // nobody could read, and one from a later version with more stamps than there are now. album-long: the ones that take many walks (Broadway,
 // Fifth along the park, the rinks, the weathers, both rivers), each piece of them walked or ridden on the ground there is; album-hours: the ones
-// for an hour, a place or a sky. Both begin with nothing, and their clock runs faster than ours.
+// for an hour, a place or a sky. Both begin with nothing, and their clock runs faster than ours. album-street: a lamp post, a bell, a kilometer,
+// one's own window and the book itself; album-falls: down on the ice, and a snowball down the collar. (All three towers: decks-edge.)
 const SET = { hour: 1, weather: 2 }
 const sleep = ms => new Promise(r => setTimeout(r, ms))
+import { loaded } from './loaded.mjs'
 import { clock } from './quests_subway.mjs'
-const RIVERS = 16, FIFTH = 17, BROADWAY = 18, TREE = 19, MALL = 21, RINKS = 22, BRIDGE = 23, DAWN = 24, MIDNIGHT = 25, WEATHERS = 26, PRINTS = 27, FLAKE = 38, SMALL_HOURS = 41
+const RIVERS = 16, FIFTH = 17, BROADWAY = 18, TREE = 19, MALL = 21, RINKS = 22, BRIDGE = 23, DAWN = 24, MIDNIGHT = 25, WEATHERS = 26, PRINTS = 27, WINDOW = 30, BELL = 31, KILOMETER = 32, LAMP = 35, FLAKE = 38, FELL = 39, COLLAR = 40, SMALL_HOURS = 41, BOOK = 43
 /// album.blood's marks on Broadway, and its rinks.
 const MARKS = [[-2345, 5887], [-1899, 5109], [-1440, 4371], [-956, 3607], [-495, 2827], [-329, 1931], [-227, 1078], [-88, 247], [256, -671], [286, -1572], [336, -2475], [759, -3367], [1199, -4146], [1512, -4990], [1978, -5835], [2368, -6552], [2800, -7318], [3267, -8160], [3695, -8933], [3966, -9793], [4319, -10583], [4622, -11392], [5100, -12033], [5946, -12486], [6635, -13186], [7071, -13938]]
 const RINK_SPOTS = [[598, -71], [165, 471], [931, -1086]]
 /// From the Hudson to the East River on foot, round the island's foot.
 const SHORE = [[-2656, 6126], [-2589, 6213], [-2556, 6264], [-2526, 6250], [-2470, 6225], [-2410, 6225], [-2274, 6285], [-2240, 6278], [-2143, 6256]]
+
+/// Lorraine's rooms: a place in the house's own meters (as quests_story.mjs has it).
+const HOME = (x, z) => [654.99 + Math.cos(-.5088) * x + Math.sin(-.5088) * z, -2679.405 + Math.cos(-.5088) * z - Math.sin(-.5088) * x]
 
 export async function album(me, name, check) {
   const { page } = me
@@ -74,8 +79,52 @@ export async function album(me, name, check) {
     // On a bridge's walk, over the river.
     await put(-936, 5806, -137); await ahead(20); await until('out on the bridge', () => has(BRIDGE)); await me.picture('02_bridge')
   }
+  async function street() {
+    await me.load('&walk')
+    // A lamp post on W 57th's block by the park, from four meters: snow off the ground, and level at the pole.
+    const [x, z] = [1062.14, -593.69]
+    for (const from of [0, 1.57, 3.14, -1.57]) {
+      if (await has(LAMP)) break
+      await put(x + Math.sin(from) * 4, z + Math.cos(from) * 4, from * 180 / Math.PI)
+      const p = await me.at(); await me.turn(Math.atan2(p.x - x, p.z - z)); await tip(.1)
+      const q = async ms => { await page.keyboard.down('KeyQ'); await sleep(ms); await page.keyboard.up('KeyQ') }
+      await q(100); await sleep(1300); await q(1000); await sleep(1500); await me.picture('01_lamp')
+    }
+    await until('a lamp post hit with a snowball', () => has(LAMP))
+    // The bell, at whoever is ahead.
+    await me.load('&walk&bike&at=13,0,-67,160,0&time=13')
+    for (let k = 0; k < 24 && !await has(BELL); k++) { await page.keyboard.press('Space'); await sleep(250); await me.look(700) }
+    await until('somebody waves back at a bell', () => has(BELL)); await me.picture('02_bell')
+    // A kilometer round and round on the Great Lawn, where there's nobody at that hour.
+    await set(SET.hour, 5); await put(1600, -2586, 0); await fast(3)
+    await page.evaluate(() => { winter.input(1, 87); winter.input(1, 65) }); let rode = 0, was = await me.at()
+    for (const end = Date.now() + 100000; Date.now() < end && !await has(KILOMETER); await sleep(60)) { const p = await me.at(); rode += Math.hypot(p.x - was.x, p.z - was.z); was = p }
+    await page.evaluate(() => { winter.input(2, 87); winter.input(2, 65) }); await fast(1); console.log(`     ${name}: rode ${rode.toFixed(0)} m`)
+    await until('a kilometer without touching anyone', () => has(KILOMETER), 1000); await me.picture('03_kilometer')
+    // Home: snow through the window, then the book on the table.
+    await page.evaluate(() => localStorage.setItem('winter.quests', 'story:1,1;' + (localStorage.getItem('winter.quests') ?? '').replace(/story:[^;]*;?/, '')))
+    await page.goto(new URL('?cover', page.url()).href); await loaded(page, me.bad); await page.click('#walk'); await sleep(1800); await me.picture('04_home'); await set(SET.weather, 2); await me.walk(...HOME(2.4, -1.6), .35); await me.turn(-.5088 + Math.PI)
+    await until('snow from one\'s own window', () => has(WINDOW), 12000); await me.picture('04_window')
+    await me.walk(...HOME(1.6, -4.9), .4); { const p = await me.at(), [u, v] = HOME(.6, -4.5); await me.turn(Math.atan2(p.x - u, p.z - v)) }
+    await me.offered('Open the album'); await me.act(); await until('the book is open', async () => (await state()).open)
+    await until('and that is a stamp too', () => has(BOOK)); await sleep(700); await me.picture('05_book')
+  }
+  async function falls() {
+    // Into the rink's wall at full speed.
+    await me.load(); await me.there(1); await me.offered('Rent a pair of skates'); await me.act()
+    const spot = (along, out) => [605.80 - .485 * along + .874 * out, -67.04 + .874 * along + .485 * out]
+    await me.until('skates in the hand', q => q.goal.includes('gate') && q.prompt.includes('Hand the skates back'), 12000)
+    await me.walk(...spot(.3, 4.2), .5); await me.walk(...spot(0, 1.9), .4); await me.offered('Lace up'); await me.act(); await sleep(4300)
+    for (let k = 0; k < 8 && !await has(FELL); k++) { await me.turn(-.35 + k * 2.9); await page.evaluate(() => winter.input(1, 16)); await me.push('W'); await sleep(5000) }
+    await me.push(''); await page.evaluate(() => winter.input(2, 16)); await until('down on the ice', () => has(FELL)); await me.picture('01_down')
+    // In the middle of the snowball fight, standing still.
+    await me.load('&walk&at=799.5,0,-1612.5,236,0'); await me.offered('Join the snowball fight'); await me.act(); await me.until('the round begins', q => q.goal.startsWith('Knock the hats off'))
+    await page.evaluate(() => winter.input(8, 3, 805, -1611.6))
+    await until('one down the collar', () => has(COLLAR), 60000); await me.picture('02_collar')
+  }
   const J = () => page.evaluate(() => (document.querySelector('#album[open]') ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyJ', bubbles: true })))
-  if (/long|hours/.test(name)) { await page.evaluateOnNewDocument(clock, 60); await (name.endsWith('long') ? long : hours)(); check(!me.bad.length, `${name}: no errors ${me.bad.slice(0, 4).join(' | ')}`); return me.context.close() }
+  const own = { long, hours, street, falls }[name.split('-')[1]]
+  if (own) { if (own !== falls) await page.evaluateOnNewDocument(clock, 60); await own(); check(!me.bad.length, `${name}: no errors ${me.bad.slice(0, 4).join(' | ')}`); return me.context.close() }
   await me.load()
 
   if (name.endsWith('old')) {
