@@ -76,7 +76,7 @@ pub struct Places {
     batches: Vec<Batch>
     material: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
     fir: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
-    /// The firs on phones (places_trees_phone.blood).
+    /// The firs on phones, and the bound ones at the sellers' everywhere (places_trees_phone.blood).
     fir_phone: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
     vapor: Layer = Layer {}
     glass: Layer = Layer {}
@@ -179,7 +179,7 @@ fn Places.ensure(mut p: Places, mut r: engine.Renderer, set: u64) needs { engine
     let (y, radius, near, far) = dimensions(set)
     let no_shadow = set == STAR || set == CRYSTAL || set == MANHOLE || set == WREATH || set == STRING || (set >= ORNAMENT_DISPLAY && set <= COCOA_DISPLAY)
     let mat = if no_shadow { engine.Material { shadow: 0, ..p.material } } else { p.material }
-    if r.tier.level == 0 && (set == SPRUCE || set == SMALL_SPRUCE || set == SELLER_FIR) {
+    if set == SELLER_FIR || r.tier.level == 0 && (set == SPRUCE || set == SMALL_SPRUCE) {
         if p.fir_phone.surface == 0 { p.fir_phone = r.material("places_fir_phone", engine.MaterialOptions { two_sided: true }) }
         let tall = set == SPRUCE
         let bound = set == SELLER_FIR
