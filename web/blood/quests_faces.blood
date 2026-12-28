@@ -1,0 +1,60 @@
+/// A row of people before the camera, to look at faces side by side (tools/faces.mjs; setting 22, `winter.input(8, 22, page, meters)`).
+/// Pages from 0 are those one meets, by name; from 100, passers-by. Setting 23 turns them (degrees), and has them talk.
+namespace quests
+
+@derive(Copy)
+pub struct Row { page: f32 = -1.0, off: f32 = 1.4, turn: f32 = 0.0, talk: f32 = 0.0 }
+const ACROSS: u64 = 5
+
+/// Everybody with a name. None when there are no more.
+fn known(k: u64) -> Option<people.Outfit> {
+    .Some(match k {
+        0 => home.neighbor_look()
+        1 => market.nora_look()
+        2 => home.luc_look()
+        3 => errands.dolores_look()
+        4 => subway.dolores()
+        5 => carols.bea_look()
+        6 => decks.june_look()
+        7 => decks.augie_look()
+        8 => decks.marisol_look()
+        9 => errands.amadou_look()
+        10 => errands.booker_look()
+        11 => errands.father_look()
+        12 => errands.pilar_look()
+        13 => lighting.dot_look()
+        14 => lighting.june_look()
+        15 => lighting.grandpa_look()
+        16 => skating.keeper_look()
+        17 => skating.posy_look()
+        18 => skating.grandpa_look()
+        19 => show.usher_look()
+        20 => subway.busker_look()
+        21 => snowplay.wren_look()
+        22 => snowplay.pop_look(true)
+        23 => snowplay.mari_look()
+        24 => people.Outfit { scale: 0.96 }
+        k if k >= 25 && k <= 28 => photo.who(k - 25)
+        29 => carols.singer(0, 0)
+        k if k >= 30 && k <= 36 => snowballs.member(k - 30).look
+        _ => { return .None }
+    })
+}
+
+pub fn Row.draw(w: Row, r: engine.Renderer, mut crowd: people.People, cam: engine.Camera) {
+    if w.page < 0.0 || !crowd.rig.ready() { return }
+    let page = w.page.to_u64()
+    let (s, c) = std.f32.sin_cos(cam.yaw)
+    for j in 0..ACROSS {
+        let look = people.Outfit.of(((page - page % 100) * 37 + page % 100 * ACROSS + j).to_u32())
+        if page < 100 {
+            let .Some(who) = known(page * ACROSS + j) else { continue }
+            look = who
+        }
+        let aside = (j.to_f32() - (ACROSS - 1).to_f32() * 0.5) * 0.53
+        // (Everybody's chin at the same height, whatever the ground.)
+        let at = math.Vec3.new(cam.x.to_f32() - s * w.off + c * aside, cam.y.to_f32() - 1.665 * look.scale, cam.z.to_f32() - c * w.off - s * aside)
+        let t = r.time.to_f32() + j.to_f32() * 3.0
+        crowd.act(r, cam, at, cam.yaw + w.turn * 0.017453293, look, .Some(people.standing(crowd.rig, t)))
+    }
+}

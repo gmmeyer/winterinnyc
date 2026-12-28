@@ -304,6 +304,8 @@ pub struct Quests {
     album: album.Album
     /// Seconds until one's bike, being ridden, is next remembered.
     bike_in: f32
+    /// Faces in a row, for tools/faces.mjs.
+    row: Row = Row {}
 }
 pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new(), show: show.Show.new(), snowballs: snowballs.Snowballs.new(), home: home.Home.new(), lighting: lighting.Lighting.new(), carols: carols.Carols.new()
     mitten: errands.Mitten.new(), parcels: errands.Parcels.new(), push: errands.Push.new(), stoop: errands.Stoop.new()
@@ -456,6 +458,8 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
         if s.code == 7 { q.stage.today = s.x.to_u32() }
         if s.code == 21 { q.stage.ride = .Some((s.x, s.y)) }
         if s.code == 20 { q.stage.cue = .Some((s.x, s.y)) }
+        if s.code == 22 { q.row.page = s.x; q.row.off = s.y }
+        if s.code == 23 { q.row.turn = s.x; q.row.talk = s.y }
     }
     if input.hit('X') && q.home.story.on && q.home.story.awake { q.home.leave_story(mut q.stage, true) }
     else if input.hit('X') && active != NONE { q.leave(active, mut me) }
@@ -593,6 +597,7 @@ pub fn Quests.draw(mut q: Quests, mut r: engine.Renderer, world: engine.World, m
     q.photo.draw(q.stage, mut r, mut crowd, me, night)
     q.decks.draw(mut q.stage, mut r, mut crowd, me, night)
     q.subway.draw(mut q.stage, mut r, mut crowd, me, night)
+    q.row.draw(r, mut crowd, me.cam)
 }
 /// A quest's own file has come (root.blood's file_ready; 800 and up).
 pub fn Quests.file(mut q: Quests, id: u32, data: [u8]) { q.show.file(id, data) }
