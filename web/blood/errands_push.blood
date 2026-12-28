@@ -326,7 +326,7 @@ fn Push.out(mut p: Push, mut s: quests.Stage, mut me: player.Player, on: bool) n
         s.say("Amadou", "You see? One person. One person, and a little bad language.")
         s.say("Amadou", "My wife packs two cups. Every day, two. I ask her, who is the other one for? She says, you'll see.")
     }
-    let served = p.tea == 1 && s.speaking() < 3.0 && away < 3.2 && s.prompt("Take the tea")
+    let served = p.tea == 1 && s.speaking() < 3.0 && away < 4.5 && s.prompt("Take the tea")
     if served {
         s.hush()
         p.cup.left = 1.0
