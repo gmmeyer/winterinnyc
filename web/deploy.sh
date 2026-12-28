@@ -12,14 +12,14 @@ rm -rf "$out"; mkdir -p "$out"
 cp -R dist/. "$out/"
 cp -cR "$city" "$out/city" 2>/dev/null || cp -R "$city" "$out/city"
 cp ../CREDITS.md "$out/credits.txt"
-# A test for now: not for search engines. Names with a hash in them never change.
+# Search engines may list the page, but not the city's data files. Names with a hash in them never change.
 cat > "$out/_headers" <<'H'
 /*
-  X-Robots-Tag: noindex
   Strict-Transport-Security: max-age=86400
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 /city/*
+  X-Robots-Tag: noindex
   Cache-Control: public, max-age=3600
 H
 big=$(find "$out" -type f -size +25600k); [ -z "$big" ] || { echo "over Cloudflare's 25 MiB a file: $big" >&2; exit 1; }
