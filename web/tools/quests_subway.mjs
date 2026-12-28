@@ -148,6 +148,8 @@ export async function subway(me, name, check) {
     // A reload under way.
     await page.reload(); check(/come in/.test(await come(false)), `${name}: reloaded under way, a visit like any other`); await indoors('after it')
     await page.keyboard.press('KeyV'); await sleep(600); await page.keyboard.press('KeyV'); await me.picture('01_home')
+    const offered = () => page.evaluate(() => document.querySelector('#hint-bike').offsetParent !== null)
+    check(!(await offered()), `${name}: indoors no bike is offered`)
     // The quality changed under way: in the street above.
     await under(); await page.evaluate(() => document.exitPointerLock()); await sleep(300); if (!(await page.evaluate(() => winter.page().open))) await page.keyboard.press('Escape'); await sleep(300)
     await Promise.all([page.waitForNavigation(), page.click('#quality input[value="medium"] + span')]); check(/walk/.test(await come(false)), `${name}: the quality changed under way: to the street`); await page.waitForFunction(() => winter.settled(), { timeout: 60000 }); await sleep(800)
@@ -159,7 +161,7 @@ export async function subway(me, name, check) {
     await page.keyboard.press('KeyX'); await page.waitForFunction(() => ['out', ''].includes(winter.page().story), { timeout: 30000 }); await sleep(2500); await indoors('out on the stoop'); p = await me.at(); await key(true); await sleep(1500); await key(false)
     const e = await me.at(); check(Math.hypot(e.x - p.x, e.z - p.z) > .5, `${name}: and off one goes`)
     // (Up the street, where E isn't the neighbor's.)
-    await page.evaluate(() => winter.input(8, 3, 687, -2654.7)); await sleep(1500); await page.keyboard.press('KeyE'); q = await me.until('where there are bikes', q => q.aside); check(/^The nearest bikes/.test(q.aside), `${name}: "${q.aside}"`); return end()
+    await page.evaluate(() => winter.input(8, 3, 687, -2654.7)); await sleep(1500); await page.keyboard.press('KeyE'); q = await me.until('where there are bikes', q => q.aside); check(/^The nearest bikes/.test(q.aside), `${name}: "${q.aside}"`); check(await offered(), `${name}: and out here one is`); return end()
   }
   if (how === 'late') {
     // (For a look at one stop: STOP=8.30 is thirty seconds after leaving stop 8 uptown.)
