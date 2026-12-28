@@ -50,6 +50,11 @@ const YIELD_DISTANCE: f32 = 8.0
 const PERSON_AHEAD: f32 = 25.0
 const PERSON_SIDE: f32 = 0.9
 const PERSON_GAP: f32 = 2.0
+/// The least room (m) under the ground that makes a stretch of lane a tunnel, and what a vehicle needs over its roof.
+const COVERED: f32 = 0.3
+const OVER_ROOF: f32 = 0.1
+/// Clearance under the open sky.
+const SKY: f32 = 99.0
 const STRAIGHT_ANGLE: f32 = 0.61
 const U_TURN_ANGLE: f32 = 2.62
 const CONNECTOR_STEP: f32 = 2.5
@@ -77,6 +82,10 @@ struct Path {
     along: Vec<f32>
     length: f32
     speed: f32
+    /// How far the ground is over each point (m; 0: open sky); empty where none of it runs under ground.
+    cover: Vec<f32> = []
+    /// The least of that.
+    room: f32 = 99.0
     /// The cars on it, the front-most first.
     cars: Vec<u32>
     // Lanes.
@@ -142,6 +151,8 @@ pub struct Car {
     pub seed: f32
     /// Its place among its model's instances.
     pub slot: u32
+    /// Under ground too low for it (a tunnel the city's records put just below the street): not to be seen or met.
+    pub hidden: bool = false
 }
 
 /// A car as others see it.
@@ -240,6 +251,24 @@ priv fn Traffic.point(t: Traffic, p: u32, d: f32) -> math.Vec3 {
     t.paths[k].points[lo].lerp(t.paths[k].points[lo + 1], (d - a) / span)
 }
 
+/// The room (m) between a path and the ground over it, `d` along: SKY where it's open, or where a tunnel's mouth is.
+priv fn Traffic.room_over(t: Traffic, p: u32, d: f32) -> f32 {
+    let k = p.to_u64()
+    if t.paths[k].cover.len() == 0 { return SKY }
+    let lo: u64 = 0
+    while lo + 2 < t.paths[k].points.len() && d > t.paths[k].along[lo + 1] { lo += 1 }
+    let a = t.paths[k].cover[lo]
+    let b = t.paths[k].cover[lo + 1]
+    if a < COVERED || b < COVERED { return SKY }
+    let span = t.paths[k].along[lo + 1] - t.paths[k].along[lo]
+    if span <= 0.0001 { return a }
+    std.f32.lerp(a, b, std.f32.clamp((d - t.paths[k].along[lo]) / span, 0.0, 1.0))
+}
+/// Whether a model gets through a lane without its roof in the street above.
+fn Traffic.fits(t: Traffic, model: u32, lane: u32) -> bool {
+    t.paths[lane.to_u64()].room >= SIZES[model.to_u64()][2] + OVER_ROOF
+}
+
 priv fn Traffic.node(mut t: Traffic, id: u32) -> u32 {
     if t.node_index.lookup(id) is .Some(n) { return n }
     let n = t.nodes.len().to_u32()
@@ -261,13 +290,15 @@ priv fn Traffic.add_path(mut t: Traffic, move path: Path) -> u32 {
 }
 
 /// A near tile's driving lanes: points of 10 floats (position, (from node, to node, speed), (lane, lanes), (signal
-/// phase, how it ends)), lanes separated by the index 0xffffffff.
+/// phase, how it ends)), lanes separated by the index 0xffffffff. All but the position are the first point's; on the others
+/// the last is how far under the ground the lane is there, as a negative number.
 pub fn Traffic.lanes(mut t: Traffic, id: u32, info: engine.TileInfo, data: [f32], index: [u32]) {
     if info.lod != 0 { return }
     let ox = info.x.to_f32()
     let oz = info.z.to_f32()
     let tile = TileLanes { id, lanes: [], totals: [], lo: math.Vec2.new(1000000.0, 1000000.0), hi: math.Vec2.new(-1000000.0, -1000000.0) }
     let points: Vec<math.Vec3> = []
+    let cover: Vec<f32> = []
     let first: u64 = 0
     let total: f32 = 0.0
     for i in index {
@@ -275,8 +306,15 @@ pub fn Traffic.lanes(mut t: Traffic, id: u32, info: engine.TileInfo, data: [f32]
             if points.len() == 0 { first = i.to_u64() }
             let b = i.to_u64() * 10
             points.push(math.Vec3.new(ox + data[b], data[b + 1], oz + data[b + 2]))
+            cover.push(std.f32.max(-data[b + 9], 0.0))
             continue
         }
+        // (The first point's is as the second's: its own number says how the lane ends.)
+        let under = std.mem.take(mut cover)
+        if under.len() > 1 { under[0] = under[1] }
+        let room = SKY
+        for u in under { if u >= COVERED { room = std.f32.min(room, u) } }
+        if room == SKY { under.clear() }
         if points.len() < 2 {
             points.clear()
             continue
@@ -303,7 +341,7 @@ pub fn Traffic.lanes(mut t: Traffic, id: u32, info: engine.TileInfo, data: [f32]
         let start_dir = flat(points[1].sub(points[0]))
         let end_dir = flat(points[points.len() - 1].sub(points[points.len() - 2]))
         let path = Path { live: true, connector: false, points: std.mem.take(mut points), along, length, speed, cars: [], tile: id,
-            from_node, to_node, lane: f[6].to_u32(), lanes, signal: f[8], at_intersection: f[9] > 0.5, priority: f[9] > 1.5,
+            cover: under, room, from_node, to_node, lane: f[6].to_u32(), lanes, signal: f[8], at_intersection: f[9] > 0.5, priority: f[9] > 1.5,
             start_dir, end_dir }
         let k = t.add_path(path)
         let a = t.node(from_node).to_u64()
@@ -443,7 +481,13 @@ priv fn Traffic.way(mut t: Traffic, from: u32, to: u32) -> u32 {
         speed = std.f32.clamp(std.f32.sqrt(TURN_GRIP * radius), MIN_TURN_SPEED, std.f32.max(speed, MIN_TURN_SPEED))
     }
     let node = t.node(t.paths[a].to_node)
-    let k = t.add_path(Path { live: true, connector: true, points, along, length, speed, cars: [], in_lane: from, out_lane: to, turn, node })
+    // Under ground from one tunnel into the next.
+    let cover: Vec<f32> = []
+    let (na, nb) = (t.paths[a].cover.len(), t.paths[b].cover.len())
+    if na > 0 && nb > 0 && t.paths[a].cover[na - 1] >= COVERED && t.paths[b].cover[0] >= COVERED {
+        for d in along { cover.push(std.f32.lerp(t.paths[a].cover[na - 1], t.paths[b].cover[0], d / length)) }
+    }
+    let k = t.add_path(Path { live: true, connector: true, points, along, length, speed, cover, cars: [], in_lane: from, out_lane: to, turn, node })
     t.paths[a].ways.push((to, k))
     k
 }
@@ -864,6 +908,12 @@ priv fn Traffic.route(mut t: Traffic, i: u32) {
     t.cars[k].going = false
     t.cars[k].wait = 0.0
     let next = t.pick_next(path)
+    // Another way, if there's one, for what's too tall for that.
+    let tries: u32 = 0
+    while next != NONE && tries < 6 && !t.fits(t.cars[k].model, next) {
+        next = t.pick_next(path)
+        tries += 1
+    }
     let via = if next != NONE { t.way(path, next) } else { NONE }
     t.cars[k].next = next
     t.cars[k].via = via
@@ -914,8 +964,8 @@ priv fn Traffic.move_on(mut t: Traffic) {
     }
 }
 
-/// The point `d` along the car's path, or back on the paths it came from when d is negative.
-priv fn Traffic.back_point(t: Traffic, c: Car, from: f32) -> math.Vec3 {
+/// The path `from` along the car's own, or back on those it came from when that's negative, and how far along it.
+priv fn Traffic.back_on(t: Traffic, c: Car, from: f32) -> (u32, f32) {
     let d = from
     let path = c.path
     if d < 0.0 && c.prev != NONE && t.paths[c.prev.to_u64()].live {
@@ -926,11 +976,15 @@ priv fn Traffic.back_point(t: Traffic, c: Car, from: f32) -> math.Vec3 {
             d += t.paths[path.to_u64()].length
         }
     }
+    (path, d)
+}
+priv fn Traffic.back_point(t: Traffic, c: Car, from: f32) -> math.Vec3 {
+    let (path, d) = t.back_on(c, from)
     t.point(path, d)
 }
 
 /// Where each car is drawn: its axles on the path, so it swings through turns and pitches on slopes.
-priv fn Traffic.place(mut t: Traffic, dt: f32) {
+fn Traffic.place(mut t: Traffic, dt: f32) {
     for k in 0..t.cars.len() {
         let c = t.cars[k]
         if !c.live { continue }
@@ -944,6 +998,12 @@ priv fn Traffic.place(mut t: Traffic, dt: f32) {
             t.cars[k].pitch = std.f32.atan2(front.y - back.y, run)
         }
         t.cars[k].at = front.lerp(back, 0.5)
+        let hidden = false
+        for part in [0.0f32, 0.5, 1.0] {
+            let (path, d) = t.back_on(c, c.s - c.length * part)
+            if t.room_over(path, d) < SIZES[c.model.to_u64()][2] + OVER_ROOF { hidden = true }
+        }
+        t.cars[k].hidden = hidden
         t.cars[k].roll = std.f32.rem_euclid(c.roll + c.v * dt / WHEEL_RADII[c.model.to_u64()], 6.2831853)
     }
 }
@@ -1101,7 +1161,8 @@ priv fn Traffic.spawn(mut t: Traffic, tries: u32, anywhere: bool) {
             if t.tiles[tile].totals[mid] < spot { lo = mid + 1 } else { hi = mid }
         }
         let lane = t.tiles[tile].lanes[lo]
-        let model = t.pick_model(lane)
+        let picked = t.pick_model(lane)
+        let model = if t.fits(picked, lane) { picked } else { SEDAN }
         let length = SIZES[model.to_u64()][0]
         let span = t.paths[lane.to_u64()].length - length - 2.0 * SPAWN_END_ROOM
         if span <= 0.0 { continue }
@@ -1193,7 +1254,7 @@ pub fn Traffic.near(t: Traffic, x: f64, z: f64, radius: f32) -> Vec<Body> {
     let px = x.to_f32()
     let pz = z.to_f32()
     for c in t.cars {
-        if !c.live { continue }
+        if !c.live || c.hidden { continue }
         if std.f32.hypot(c.at.x - px, c.at.z - pz) <= radius + c.length * 0.5 { out.push(moving_body(c)) }
     }
     let reach = radius.to_f64() + 8.0

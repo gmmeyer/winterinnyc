@@ -939,8 +939,8 @@ pub fn Cars.draw(mut c: Cars, mut r: engine.Renderer, t: traffic.Traffic, cam: e
     for model in 0..9u64 {
         let data: Vec<f32> = Vec.with_capacity<f32>(t.slots[model].len() * 16)
         for id in t.slots[model] {
-            if id == 0xffffffff {
-                // An empty place: nothing, but the others keep theirs (for their motion).
+            if id == 0xffffffff || t.cars[id.to_u64()].hidden {
+                // An empty place, or one under the street: nothing, but the others keep theirs (for their motion).
                 for _k in 0..16 { data.push(0.0) }
                 continue
             }
@@ -960,7 +960,7 @@ pub fn Cars.draw(mut c: Cars, mut r: engine.Renderer, t: traffic.Traffic, cam: e
     let shine: Vec<(f32, u64)> = []
     for i in 0..t.cars.len() {
         let car = t.cars[i]
-        if !car.live { continue }
+        if !car.live || car.hidden { continue }
         let dx = car.at.x - cam.x.to_f32()
         let dz = car.at.z - cam.z.to_f32()
         let away = dx * dx + dz * dz

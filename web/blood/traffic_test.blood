@@ -57,3 +57,59 @@ test "a car stops for a person and keeps off the car ahead" {
     let (mx, mz) = t.push_out(t.cars[0].at.x.to_f64(), 0.0, 50.6, 0.3)
     assert std.f32.abs(mx) < 0.01 && mz > 0.3
 }
+
+/// A street heading east that splits at x = 110: two lanes lie on straight ahead, the second under `room` m of ground
+/// from x = 130 on (kept there as a negative number).
+priv fn fork(room: f32) -> Traffic {
+    let t = Traffic.new(2)
+    let data: Vec<f32> = []
+    let index: Vec<u32> = []
+    for lane in 0..3u64 {
+        for k in 0..4u64 {
+            let x = (if lane == 0 { 10.0f32 } else { 112.0 }) + k.to_f32() * 30.0
+            let z = 50.0 + (if lane == 2 { k.to_f32() * 0.1 } else { 0.0 })
+            let under = if lane == 2 && k > 0 { -room } else { 0.0 }
+            for v in [x, 0.0, z, (if lane == 0 { 1.0f32 } else { 2.0 }), (lane + 2).to_f32(), 11.0, 0.0, 1.0, -1.0, under] { data.push(v) }
+            index.push((lane * 4 + k).to_u32())
+        }
+        index.push(BREAK)
+    }
+    t.lanes(0, engine.TileInfo { lod: 0, x: 0.0, z: 0.0 }, data, index)
+    t.max_cars = 0
+    t
+}
+
+test "a truck keeps out of a tunnel too low for it" {
+    let cars_below: u32 = 0
+    for seed in 1..25u32 {
+        for model in [BOX_TRUCK, SEDAN] {
+            let t = fork(2.4)
+            t.rng = seed * 7919
+            t.add_car(0, 40.0, model, 50.0)
+            let to = t.cars[0].next
+            assert to != NONE
+            if model == BOX_TRUCK { assert t.fits(BOX_TRUCK, to) }
+            if t.paths[to.to_u64()].cover.len() > 0 { cars_below += 1 }
+        }
+    }
+    // Cars go either way.
+    assert cars_below > 3
+}
+
+test "a car isn't seen or met where the ground is lower than its roof" {
+    for (room, there) in [(1.0f32, false), (2.4, true)] {
+        let t = fork(room)
+        t.add_car(2, 60.0, SEDAN, 20.0)
+        t.place(0.01)
+        assert t.cars[0].hidden != there
+        assert (t.near(t.cars[0].at.x.to_f64(), t.cars[0].at.z.to_f64(), 1.0).len() == 1) == there
+        // At the mouth, and on the open lane, it is.
+        t.cars[0].s = 6.0
+        t.place(0.01)
+        assert !t.cars[0].hidden || room < 1.5
+        let open = fork(room)
+        open.add_car(1, 60.0, SEDAN, 20.0)
+        open.place(0.01)
+        assert !open.cars[0].hidden
+    }
+}
