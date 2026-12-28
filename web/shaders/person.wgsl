@@ -1,17 +1,34 @@
 // tools/tailor.py supplies the pattern pieces in bind space. Outfit bits
-// select the cut, hair/hat, luggage, what is in each hand (3: nothing, and skates for shoes), scarf, beard, and from bit 12 the snow on it.
+// select the cut, hair/hat, luggage, what is in each hand (3: nothing, and skates for shoes), scarf, (one free), and from bit 12 the snow on it.
+// The face is face.wgsl's: whose it is comes with the bones' slot (data.x), what it's doing with the bones.
+fn mostly(who: Who) -> bool { return who.woman > 0.5; }
+// The shape is the same a frame ago, but for the bones: made once for both.
+var<private> shaped: Local;
+var<private> worn: bool;
 fn deform(i: VIn, inst: Inst, time: f32, before: bool) -> Local {
+  if (before) {
+    if (!worn) { return Local(vec3f(0), vec3f(0,1,0)); }
+    return skinned(i, inst, true, shaped.p, shaped.n);
+  }
   let tag = u32(i.data.w);
   let flags = u32(abs(inst.data.y));
   let cut = flags & 3u;
   let cap = (flags >> 2u) & 7u;
   let bag = (flags >> 5u) & 3u;
   let hold = (flags >> 7u) & 3u;
+  // Whose head it is, for all that's on it.
+  let head = tag <= 7u || tag == 29u || tag == 30u;
+  let bits = u32(inst.data.x) >> 8u;
+  var who: Who;
+  if (head) { who = who_is(bits, inst.seed, dye(u32(inst.data.w))); }
+  let bun = head && mostly(who) && who.style == 3u && cap < 2u;
+  let lengthy = head && (cap == 1u || (mostly(who) && cap != 4u)) && !(mostly(who) && who.style == 3u);
   var chosen = true;
   switch tag {
-    case 3u: { chosen = cap == 1u; }
+    case 1u: { chosen = !lengthy; }
+    case 3u: { chosen = lengthy; }
     case 4u, 29u: { chosen = cap == 2u || cap == 3u; }
-    case 5u: { chosen = cap == 3u; }
+    case 5u: { chosen = cap == 3u || bun; }
     case 6u, 7u: { chosen = cap == 4u; }
     case 32u: { chosen = (flags & 512u) != 0u && inst.seed < .62; }
     case 8u: { chosen = (flags & 512u) != 0u; }
@@ -22,25 +39,49 @@ fn deform(i: VIn, inst: Inst, time: f32, before: bool) -> Local {
     case 22u, 23u: { chosen = hold == 2u; }
     case 24u, 25u: { chosen = cut == 1u; }
     case 13u, 14u, 28u: { chosen = hold != 3u; }
-    case 30u: { chosen = (flags & 1024u) != 0u; }
+    case 30u: { chosen = (bits & 64u) != 0u; }
     default: {}
   }
+  worn = chosen;
   if (!chosen) { return Local(vec3f(0), vec3f(0,1,0)); }
   var p = i.p;
   var n = i.n.xyz;
-  if (tag == 2u && cap <= 1u) {
-    let crown = smoothstep(1.72,1.84,p.y);
-    p.y += crown*(inst.seed-.41)*.046 - p.x*crown*.157;
-    p.x += crown*(inst.seed-.5)*.029;
+  if (tag <= 1u || tag == 30u) {
+    let first = bitcast<vec4u>(bones[0]);
+    let at = first.x + (u32(inst.data.x) & 255u) * 106u;
+    said = vec3f(bones[at + 1u].w, bones[at + 3u].w, bones[at + 5u].w);
+    if (inst.data.y < 0.0) { said = vec3f(singing(inst.seed), 0.25, 0.0); }
+    if (tag == 0u) { p = features(p, who, said); }
+    if (tag == 1u) { p = ear(p, who); }
   }
-  if (tag == 0u && p.z > .09) {
-    let tip = smoothstep(.09,.115,p.z);
-    p.z += tip*(fract(inst.seed*23.0)-.5)*.008;
+  let q = (p - vec3f(0, 1.685, 0)) * 1000.0;
+  if ((tag == 2u || tag == 3u) && cap >= 2u && cap <= 3u) {
+    // Flat under a hat.
+    let under = smoothstep(22.0, 48.0, q.y);
+    p = mix(p, vec3f(0, 1.70, -.008) + (p - vec3f(0, 1.70, -.008)) * vec3f(.84,.80,.84), under);
+  } else if (tag == 2u) {
+    let up = smoothstep(40.0, 110.0, q.y);
+    if (who.style == 1u) {   // parted, and brushed over
+      let over = smoothstep(-34.0, -18.0, q.x) - 0.5;
+      p.y += up * (.012 * over + .007 * sin(q.x * .045 + 1.0)) ; p.z += up * .006;
+    } else if (who.style == 2u) {   // curls
+      let lump = sin(q.x * .21 + who.seed * 40.0) * sin(q.y * .23) * sin(q.z * .20);
+      p += normalize(n) * (.010 * smoothstep(-20.0, 60.0, q.y) + .006 * lump);
+    } else if (who.style == 0u) { p -= n * .0035 * up; }
   }
-  if (tag == 2u && (cap == 2u || cap == 3u)) { p = (p - vec3f(0,1.68,0))*vec3f(.94,.72,.89)+vec3f(0,1.68,0); }
-  if (tag <= 7u || tag == 29u || tag == 30u) {
+  if (tag == 3u) {
+    let hangs = smoothstep(-20.0, -120.0, q.y);
+    if (who.style == 1u) { p.y -= hangs * .085; p.x *= 1.0 + .10 * hangs; }
+    if (who.style == 2u) {
+      let lump = sin(q.y * .19 + who.seed * 30.0 + q.x * .06) * sin((q.x + q.z) * .16);
+      let free = select(1.0, hangs, cap >= 2u);
+      p += normalize(n) * (.013 * free + .008 * lump * free); p.y += .018 * hangs;
+    }
+  }
+  if (tag == 5u && bun) { p = vec3f(0, 1.752, -.112) + (p - vec3f(0, 1.875, -.034)) * vec3f(.86, .80, .80); }
+  if (head) {
     let jaw = 1.0 - smoothstep(1.58, 1.69, p.y);
-    p.x *= (0.94 + 0.12 * inst.seed + jaw * (fract(inst.seed * 7.0) - 0.5) * 0.24) / sqrt(inst.size.x);
+    p.x *= (0.965 + 0.07 * inst.seed) / sqrt(inst.size.x);
     if (inst.scale < 0.8) { p = (p - vec3f(0,1.57,0)) * 1.15 + vec3f(0,1.57,0); }
   }
   if (tag == 9u || tag == 16u || tag == 25u || tag == 27u) {
@@ -59,62 +100,31 @@ fn deform(i: VIn, inst: Inst, time: f32, before: bool) -> Local {
     p += n * (0.006 - 0.007 * cos(wave)) * mask;
     n -= select(vec3f(0,1,0), vec3f(sign(p.x),0,0),arm) * (0.29 * sin(wave) * mask);
   }
-  return skinned(i, inst, before, p, n);
+  shaped = Local(p, n);
+  return skinned(i, inst, false, p, n);
 }
 
 fn dye(rgb: u32) -> vec3f {
   return vec3f(f32(rgb >> 16u), f32((rgb >> 8u) & 255u), f32(rgb & 255u)) / 255.0;
 }
-fn spot(q: vec2f, radii: vec2f) -> f32 {
-  let d = q / radii;
-  return exp(-dot(d,d));
-}
-
-// Coordinates in mm. Both eyes have a soft lid shadow, a narrow almond
-// opening and a dark upper line. Whites stay shaded under the brow.
-fn complexion(p: vec3f, skin: vec3f, hair: vec3f, seed: f32, beard: bool, sings: bool) -> vec3f {
-  let q = vec2f(abs(p.x),p.y-1.685)*1000.0;
-  let e = q - vec2f(31,0);
-  let age = smoothstep(0.76,0.88,seed);
-  let shadow = spot(e,vec2f(21,13)) + 0.36*spot(e+vec2f(0,9),vec2f(16,5));
-  var c = skin * (1.0 - 0.31*shadow);
-  let blush = spot(q-vec2f(45,-28),vec2f(23,17)) + spot(q-vec2f(0,-36),vec2f(16,12));
-  c *= 1.0 + vec3f(0.085,-0.115,-0.084)*blush;
-  let brow = e.y - 16.0 - (seed-0.5)*4.0 + 0.02*(e.x-3.0)*(e.x-3.0);
-  c = mix(c, hair*0.76, 0.87*spot(vec2f(e.x,brow),vec2f(19,3.7)));
-  let t = e.x / 14.5;
-  let opening = max(0.0,1.0-t*t);
-  let lid = e.y-0.93*t;
-  let upper = (3.2+fract(seed*9.3))*opening;
-  let eye = smoothstep(-1.3,0.8,min(upper-lid, lid+2.9*opening))*smoothstep(1.1,0.9,abs(t));
-  let iris = length(e-vec2f(-0.5,1.2));
-  c = mix(c, mix(vec3f(.61,.55,.49),vec3f(.16,.102,.083),smoothstep(5.9,4.3,iris)),eye);
-  c = mix(c, vec3f(.12,.077,.065), 0.89*spot(vec2f(e.x,lid-upper),vec2f(14,1.65)));
-  c *= 1.0-0.14*age*spot(vec2f(e.x,lid+8.0*opening+3.5),vec2f(18,1.7));
-  c *= 1.0-0.54*spot(q-vec2f(8.5,-42),vec2f(4.1,2.2));
-  let m = q.y + 75.0 - (0.001+0.004*seed)*q.x*q.x + 0.8*cos(q.x*0.31);
-  let lip = vec2f(q.x,m);
-  c = mix(c,skin*vec3f(0.94,0.63,0.68), 0.86*spot(lip,vec2f(21,6)));
-  c *= 1.0-0.53*spot(lip,vec2f(22,1.6));
-  c *= 1.0-0.16*spot(q-vec2f(0,-85),vec2f(15,3));
-  if (sings) {
-    // Open for a long vowel, then the next; nobody's quite with the others.
-    let t = F.cam.w * 2.24 + seed * 1.7;
-    let o = 3.0 + 7.5 * smoothstep(-0.75, 0.5, sin(t) + 0.45 * sin(t * 2.0 + seed * 6.0));
-    let at = vec2f(q.x / (17.0 - 0.45 * o), (m + 0.55 * o) / o);
-    c = mix(c, skin*vec3f(0.80,0.42,0.44), smoothstep(1.45, 1.15, length(at)));
-    c = mix(c, vec3f(.085,.022,.024), smoothstep(1.05, 0.85, length(at)));
-  }
-  if (beard) {
-    let mask = smoothstep(-51.0,-75.0,q.y-0.017*q.x*q.x) * (1.0-spot(lip,vec2f(28,14)));
-    c = mix(c, hair, mask*0.85);
-  }
-  return mix(skin,c,smoothstep(.023,.057,p.z));
+/// Open for a long vowel, then the next; nobody's quite with the others.
+fn singing(seed: f32) -> f32 {
+  let t = F.cam.w * 2.24 + seed * 1.7;
+  return 0.30 + 0.62 * smoothstep(-0.75, 0.5, sin(t) + 0.45 * sin(t * 2.0 + seed * 6.0));
 }
 
 fn keep(v: V) -> bool {
-  if ((u32(abs(v.inst.y)) & 2048u) == 0u) { return true; }
   let tag = u32(v.data.w + .5);
+  if ((tag == 2u || tag == 3u) && v.color.r < .9) {
+    // Hair ends in strands.
+    let p = v.data.xyz; let round = atan2(p.x, p.z + .01) * 95.0;
+    if (v.color.r < .10 + select(.40, .75, tag == 3u) * noise(vec2f(round * 1.3, p.y * 30.0))) { return false; }
+    let bits = u32(v.inst.x) >> 8u; let style = (bits >> 7u) & 3u; let q = (p - vec3f(0, 1.685, 0)) * 1000.0;
+    // Long hair hangs open from its parting; an old man's may be gone on top.
+    if (tag == 3u && style == 1u && q.z > 20.0 && q.y < 76.0 - .013 * q.x * q.x - 5.0 * noise(vec2f(round * .9, 3.0))) { return abs(q.x) > 54.0; }
+    if (tag == 2u && (bits & 4u) == 0u && (bits & 3u) == 3u && style == 3u && q.y > 26.0 + 16.0 * noise(vec2f(round * .5, 1.0)) - .10 * q.z) { return false; }
+  }
+  if ((u32(abs(v.inst.y)) & 2048u) == 0u) { return true; }
   return tag > 8u && tag != 26u && tag != 29u && tag != 30u && tag != 31u && dot(v.rel,v.rel) > .036;
 }
 
@@ -134,6 +144,17 @@ fn splats(p: vec3f, snow: u32, seed: f32) -> f32 {
   return most;
 }
 
+// Hair: locks and the strands in them, each catching the light a little differently.
+fn strands(p: vec3f, who: Who, n: ptr<function, vec3f>, rough: ptr<function, f32>, way: Turned, footprint: f32) -> vec3f {
+  let curly = who.style == 2u;
+  let u = atan2(p.x, p.z + .01) * 95.0 + select(0.0, sin(p.y * 90.0 + p.x * 40.0) * 5.0, curly);
+  let lock = noise(vec2f(u * .16, p.y * select(7.0, 60.0, curly) + 3.0)); let hairs = noise(vec2f(u * 1.1, p.y * select(12.0, 50.0, curly)));
+  let seen = visible(.0016, footprint); let bend = (lock - .5) * .55 + (hairs - .5) * .6 * seen;
+  *n = normalize(*n + normalize(way.x * p.z - way.z * p.x + vec3f(1e-5)) * bend);
+  *rough = .68;
+  return who.hair * (.72 + .30 * lock + .30 * mix(.5, hairs, seen));
+}
+
 fn surface(v: V) -> Surface {
   let tag = u32(v.data.w + 0.5);
   let p = v.data.xyz;
@@ -142,13 +163,16 @@ fn surface(v: V) -> Surface {
   let cut = flags & 3u;
   let coat = dye(u32(v.inst.z));
   let skin = dye(u32(v.inst.w));
-  let hair = mix(mix(vec3f(.107,.074,.058),vec3f(.53,.328,.179), pow(fract(seed*15.1),3.0)),
-                 vec3f(.65,.625,.58),smoothstep(.78,.96,seed));
+  let bits = u32(v.inst.x) >> 8u;
   let a = fract(seed*23.37);
   let knit = select(select(vec3f(.155,.17,.204),vec3f(.758,.693,.554),a>.34),
                     select(vec3f(.54,.113,.134),vec3f(.78,.484,.115),a>.89),a>.65);
   let bag = mix(vec3f(.135,.133,.14),vec3f(.42,.278,.18),fract(seed*9.1));
-  let footprint = max(length(dpdx(p)),length(dpdy(p)));
+  let across = dpdx(p); let down = dpdy(p); let across_rel = dpdx(v.rel); let down_rel = dpdy(v.rel);
+  let footprint = max(length(across),length(down));
+  // Only heads need to know whose they are.
+  var who: Who; var way: Turned;
+  if (tag <= 5u) { who = who_is(bits, seed, skin); way = turned(across, down, across_rel, down_rel); }
   let uv = vec2f(p.x+p.z*.71,p.y);
   let fluff = noise(uv*285.0) - .5;
   let thread = visible(.009,footprint);
@@ -157,14 +181,19 @@ fn surface(v: V) -> Surface {
   var grain = .09;
   var n = normalize(v.normal);
   switch tag {
-    case 0u: { c = complexion(p,skin,hair,seed,(flags & 1024u)!=0u,v.inst.y<0.0); rough=.56; grain=.024; }
-    case 31u: { c=skin*.85; }
-    case 1u: { c=skin*vec3f(.99,.84,.84)*(1.0-.27*spot(p.yz-vec2f(1.66,.0),vec2f(.016,.009))); }
-    case 2u,3u,30u: {
-      c=hair*(.95+.11*sin(uv.x*640.0+p.y*96.0)*thread);
-      rough=.71; grain=.23;
+    case 0u: {
+      let to = -normalize(v.rel);
+      let face = paint_face(p, skin, who, v.color.gba, normalize(vec3f(dot(to, way.x), dot(to, way.y), dot(to, way.z))), vec4f(0), footprint * 1000.0);
+      c = face.color; rough = face.rough; grain = 0.0;
+      n = normalize(n - way.x * face.bump.x - way.y * face.bump.y);
+      n = normalize(mix(n, way.x * face.globe.x + way.y * face.globe.y + way.z * face.globe.z, face.eye));
     }
+    case 31u: { c=skin*.80; grain=.02; }
+    case 1u: { c=skin*mix(vec3f(1),vec3f(1.04,.86,.84),.35+.5*who.light)*mix(vec3f(.62,.45,.40),vec3f(1),v.color.r); rough=.6; grain=.02; }
+    case 2u,3u: { c = strands(p, who, &n, &rough, way, footprint); grain = 0.0; c *= mix(.72, 1.0, smoothstep(.1, .9, v.color.r)); }
+    case 30u: { c=mix(vec3f(.06,.055,.055),mix(vec3f(.30,.17,.09),vec3f(.42,.36,.25),step(.75,fract(seed*31.0))),step(.45,fract(seed*31.0))); rough=.28; }
     case 4u,5u,8u,11u,29u,32u: {
+      if (tag == 5u && (flags & 28u) != 12u) { c = strands(p, who, &n, &rough, way, footprint); grain = 0.0; break; }
       c=select(knit,coat*.79,tag==11u);
       if (tag==8u || tag==32u) {
         c=mix(knit,vec3f(.14,.164,.206),.36);
@@ -204,7 +233,7 @@ fn surface(v: V) -> Surface {
     case 26u: { c*=.77+thread*.055*sin(uv.x*835.0); grain=.21; }
     default: {}
   }
-  c *= v.color.r * (1.0 + grain*fluff*thread);
+  c *= select(v.color.r, 1.0, tag >= 1u && tag <= 3u) * (1.0 + grain*fluff*thread);
   var s = plain(srgb(c),n,rough);
   if (tag<=1u) { s.kind=K_SKIN; }
   if (F.weather.y>0.0 && !in_room(v.rel) && (tag==4u || tag==5u || tag==6u || tag==7u || tag==9u || tag==10u || tag==17u)) {

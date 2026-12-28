@@ -194,7 +194,7 @@ settle at 3.7 m/s, with Shift at 5.9; a hit of more than 4 m/s into the boards, 
 `roll` (the head leans), `far` (the view from behind stands back) and `skates` (no shoes; whoever leads draws what's there
 instead). Places at a rink are told from its gate, so all three work alike. `People.on_ice` is whom the rinks' own skaters go
 round and never into; `People.skates` is how near the camera they get skates. Sounds: `tools/winter/skating_sounds.py`.
-`blood test` holds the ice's unit tests, `node tools/move.mjs skating` plays all three rinks at 30 and 144 frames a second.
+`blood test --engine vm` holds the ice's unit tests, `node tools/move.mjs skating` plays all three rinks at 30 and 144 frames a second.
 
 Bringing home a tree (`home.blood` the rules, the parlor's and what's saved; `home_folk.blood` Luc at the stand, the guests and Christmas
 Eve; `home_stage.blood` drawing; `home_things.blood` firs and ornaments; `home_room.blood` the parlor and the apartment's solid; `home_back.blood` the rooms behind it;
@@ -279,7 +279,7 @@ a dance, look: `node tools/show.mjs OUTDIR finale.60@0 ...` takes pictures at an
 
 **The snowball fight** (`snowballs*.blood`, Sheep Meadow) is also what lets anyone scoop a ball wherever there's snow underfoot and they
 look down at it. `snowballs.blood` has the rules and the player's hands, `_fly` the flight (steps of its own, so an arc is the same at any
-frame rate; `blood test` runs its tests) and what a ball meets, `_team` how the others play, `_pose` their bodies, `_stage` what's drawn. Powder, splats, dents and the snow
+frame rate; `blood test --engine vm` runs its tests) and what a ball meets, `_team` how the others play, `_pose` their bodies, `_stage` what's drawn. Powder, splats, dents and the snow
 at the view's edges are one buffer of marks in `shaders/snowballs.wgsl`. Snow on a coat is `Outfit.snow` (two bits a place; `person.wgsl`),
 for anybody in the crowd; `Citizen.hit` makes a passer-by brush it off (`people_snow.blood`). The export `game_snow` tells the tools the state
 of the game and every ball. `quests.mjs` parts: `snow-keys`, `snow-touch`, `snow-leave`, and `snow-throws` (the same arc at 30, 60 and 144
@@ -301,6 +301,29 @@ the next time. `_sled` is Pilgrim Hill: `Ride.step` moves the sled 120 times a s
 of it) and has tests; `_hill` draws it, with the children on saucers. If trees move there, `POSTS` (what one can run into) has to follow. Parts:
 `snowman-keys`, `snowman-touch`, `snowman-leave`, `snowman-dress`, `snowman-dress_touch` (from three balls on), `sled-keys`, `sled-touch`, `sled-leave`.
 The tests run with `blood test --engine vm -k snowplay`.
+
+## Faces
+
+Everybody is one mesh and one shader, and everybody has a face of their own.
+
+- `tools/heads.py` sculpts the head everyone shares (sockets, lids, nose, lips, ears, short hair, long hair, glasses) for
+  `tools/tailor.py` (`public/people/wardrobe.bin`) and `tools/show_dancer.py`. Run both after changing it.
+- `shaders/face.wgsl` makes it somebody's: `features` moves the vertices (jaw, nose, brow, age, a beard's thickness, a smile, an open
+  mouth), `paint_face` draws brows, eyes, lids, lips, lines, beards and what the cold does to cheeks. It knows in millimeters where
+  heads.py put things: change both. `person.wgsl` does the hair, and the hat over it.
+- `blood/people_faces.blood` says whose is whose. `Face` is 16 bits (age, woman, hair, glasses, style, nose, jaw, beard, light
+  eyes), which travel in an instance's `data.x` above the 8 bits of the bones' slot. Passers-by get theirs from the outfit's seed.
+- **Someone with a name**: add a constant and a line in `known_face`, and give the outfit `who: people.THEM` wherever they appear.
+  The face is then the same in every scene. The name in a caption finds the same constant (`called`), and that's whose mouth moves.
+- Mouth, smile and attention (0..1 each) ride in the unused fourth number of the first three bones. `Quests` tells
+  `crowd.hear` what's being said and `People.express` does the rest; there's nothing to call for an ordinary line. Blinking and
+  small eye movements are the shader's; heads sway a little in `People.alive`.
+- Only the two near levels (to 17 m) have modeled features, the finest to 6.5 m (2.4 m on a phone); the far ones are about as light as
+  the old ones were. `deform` shapes a vertex once for this frame and the last, and `paint_face` asks for noise only where something
+  uses it: keep both so. Time changes with `perf.mjs` against a third, unchanged build, which shows what is only the machine.
+
+To look: `node tools/faces.mjs OUTDIR [page ...]` takes rows of five, pages 0 to 7 the people with names, 100 and up passers-by (`TIME`,
+`TURN`, `TALK=1`, `PHONE=1`; its header has the rest). In the page: `winter.input(8, 22, page, meters)` and `winter.input(8, 23, degrees, talk)`.
 
 ## The subway
 

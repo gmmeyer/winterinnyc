@@ -370,7 +370,7 @@ pub fn Show.draw(mut m: Show, mut s: quests.Stage, mut r: engine.Renderer, mut c
     let (px, pz) = (me.x.to_f32(), me.z.to_f32())
     // The box office: a cardigan and a knitted hat, elbows near the counter.
     let desk = m.before(v3(BOOTH_X, 0.0, BOOTH_Z - 0.12))
-    let seller = people.Outfit { coat: 0x5b2a45, skin: 0xb97754, cut: 0, hat: 1, scarf: true, seed: 0.62, scale: 0.92, width: 0.94 }
+    let seller = people.Outfit { who: people.BOX_OFFICE, coat: 0x5b2a45, skin: 0xb97754, cut: 0, hat: 1, scarf: true, seed: 0.62, scale: 0.92, width: 0.94 }
     let give = if m.sale >= 0.0 { ease(0.7, OFFERED, m.sale) * (1.0 - ease(HANDED, HANDED + 0.1, m.sale)) } else { 0.0 }
     let pose: Option<figure.Pose> = if rig && crowd.due(desk, cam, m.frame) { .Some(clerk(crowd.rig, m.time, give, heading(desk, px, pz) )) } else { .None }
     crowd.act(r, cam, desk, FRONT_YAW, seller, move pose)
@@ -395,7 +395,7 @@ pub fn Show.draw(mut m: Show, mut s: quests.Stage, mut r: engine.Renderer, mut c
         m.front = .Some(move f)
     }
 }
-fn usher_look() -> people.Outfit { people.Outfit { coat: 0x57192f, skin: 0xdba381, cut: 0, hat: 0, scarf: false, seed: 0.24, scale: 0.97, width: 0.94 } }
+fn usher_look() -> people.Outfit { people.Outfit { who: people.USHER, coat: 0x57192f, skin: 0xdba381, cut: 0, hat: 0, scarf: false, seed: 0.24, scale: 0.97, width: 0.94 } }
 /// How far to the side (radians, + to their left) the player is for somebody at the front.
 fn heading(at: math.Vec3, px: f32, pz: f32) -> f32 { std.f32.clamp(short(FRONT_YAW, std.f32.atan2(px - at.x, pz - at.z)), -1.0, 1.0) }
 

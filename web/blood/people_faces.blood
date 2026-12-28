@@ -1,0 +1,267 @@
+/// Whose face it is, and what it's doing. shaders/face.wgsl makes and paints it; tools/faces.mjs shows everybody's in rows.
+///
+/// People with a name have their face here, once, so that they're the same wherever one meets them: `Outfit.who`. Anybody
+/// else's comes from their seed. `Stage.say` moves the mouth of whoever has the name it was given, or else of the nearest one.
+namespace people
+
+// Hair, of a face.
+const BLACK: u32 = 0
+const DARK: u32 = 1
+const BROWN: u32 = 2
+const AUBURN: u32 = 3
+const BLOND: u32 = 4
+const GRAYING: u32 = 5
+const GRAY: u32 = 6
+const WHITE: u32 = 7
+
+@derive(Copy)
+struct Face {
+    /// Child, young, middling, old.
+    age: u32 = 1
+    woman: bool = false
+    hair: u32 = 1
+    /// A man's: close, parted, curls, close. A woman's: to the jaw, long, curls, up in a knot.
+    style: u32 = 0
+    glasses: bool = false
+    /// Small, straight, broad, long.
+    nose: u32 = 1
+    /// Oval, round, square, long.
+    jaw: u32 = 0
+    /// None, full, trimmed, only a moustache. (Some without have a day's stubble.)
+    beard: u32 = 0
+    /// Blue, green or hazel eyes; else brown.
+    light: bool = false
+}
+fn Face.bits(f: Face) -> u32 {
+    f.age | (if f.woman { 4 } else { 0 }) | (f.hair << 3) | (if f.glasses { 64 } else { 0 }) | (f.style << 7) | (f.nose << 9) | (f.jaw << 11) | (f.beard << 13) | (if f.light { 32768 } else { 0 })
+}
+
+/// Somebody speaks who isn't in the table: the one nearest the player.
+const ANYONE: u32 = 1000
+/// All at once (quests_faces.blood).
+pub const ALL: u32 = 1001
+/// Everybody with a name of their own. (Namesakes have a number each: June of the sky deck, and little June at the tree.)
+pub const SAM: u32 = 1
+pub const NORA: u32 = 2
+pub const LUC: u32 = 3
+pub const DOLORES: u32 = 4
+pub const WINNIE: u32 = 5
+pub const BEA: u32 = 6
+pub const JUNE: u32 = 7
+pub const AUGIE: u32 = 8
+pub const MARISOL: u32 = 9
+pub const AMADOU: u32 = 10
+pub const BOOKER: u32 = 11
+pub const PILAR: u32 = 12
+pub const PILARS_FATHER: u32 = 13
+pub const DOT: u32 = 14
+pub const LITTLE_JUNE: u32 = 15
+pub const JUNES_GRANDFATHER: u32 = 16
+pub const SKATE_MAN: u32 = 17
+pub const POSY: u32 = 18
+pub const POSYS_GRANDPA: u32 = 19
+pub const USHER: u32 = 20
+pub const DRUMMER: u32 = 21
+pub const LITTLE_WREN: u32 = 22
+pub const POP: u32 = 23
+pub const LITTLE_MARISOL: u32 = 24
+pub const ONESELF: u32 = 25
+pub const TOBE: u32 = 26
+pub const NGOZI: u32 = 27
+pub const GRANDMA: u32 = 28
+pub const CHIDI: u32 = 29
+pub const JOSIE: u32 = 30
+pub const DEV: u32 = 31
+pub const AUNT_BEA: u32 = 32
+pub const PIP: u32 = 33
+pub const SOL: u32 = 34
+pub const WREN: u32 = 35
+pub const MINA: u32 = 36
+pub const ROSALBA: u32 = 37
+pub const OKAFOR: u32 = 38
+pub const BELL: u32 = 39
+pub const LINDQVIST: u32 = 40
+pub const BOX_OFFICE: u32 = 41
+pub const OPAL: u32 = 42
+pub const THEO: u32 = 43
+pub const MARGUERITE: u32 = 44
+pub const FELIX: u32 = 45
+pub const ADLER: u32 = 46
+pub const RUTH: u32 = 47
+
+fn known_face(who: u32) -> Face {
+    match who {
+        SAM => Face { age: 2, hair: BROWN, style: 1, jaw: 2, beard: 2 }
+        NORA => Face { age: 3, woman: true, hair: WHITE, glasses: true, nose: 0, jaw: 1, light: true }
+        LUC => Face { age: 2, hair: AUBURN, nose: 3, jaw: 2, beard: 1, light: true }
+        DOLORES => Face { age: 2, woman: true, hair: BLACK, nose: 1, jaw: 1 }
+        // (Her glasses are the subway's, all fogged.)
+        WINNIE => Face { age: 3, woman: true, hair: WHITE, style: 2, nose: 0, jaw: 1 }
+        BEA => Face { age: 2, woman: true, hair: GRAYING, style: 2, nose: 2, jaw: 1 }
+        JUNE => Face { woman: true, hair: BLACK, style: 2, nose: 2 }
+        AUGIE => Face { age: 3, hair: GRAY, style: 3, glasses: true, nose: 3, jaw: 3, beard: 3 }
+        MARISOL => Face { age: 2, woman: true, hair: DARK, style: 1, nose: 1 }
+        AMADOU => Face { hair: BLACK, nose: 2, jaw: 3, beard: 2 }
+        BOOKER => Face { age: 3, hair: WHITE, glasses: true, nose: 2, jaw: 2, beard: 2 }
+        PILAR => Face { age: 0, woman: true, hair: DARK, style: 1, nose: 0, jaw: 1 }
+        PILARS_FATHER => Face { age: 2, hair: BLACK, nose: 1, jaw: 2, beard: 3 }
+        DOT => Face { age: 2, woman: true, hair: GRAYING, nose: 1, jaw: 2 }
+        LITTLE_JUNE => Face { age: 0, woman: true, hair: BLACK, style: 2, nose: 2 }
+        JUNES_GRANDFATHER => Face { age: 3, hair: WHITE, nose: 2, jaw: 3, beard: 2 }
+        SKATE_MAN => Face { age: 2, hair: BLACK, nose: 3, beard: 2 }
+        POSY => Face { age: 0, woman: true, hair: AUBURN, style: 1, nose: 0, light: true }
+        POSYS_GRANDPA => Face { age: 3, hair: WHITE, nose: 3, jaw: 1, beard: 1, light: true }
+        USHER => Face { woman: true, hair: BROWN, style: 3, nose: 0, light: true }
+        DRUMMER => Face { hair: BLACK, style: 2, nose: 2, jaw: 0, beard: 1 }
+        LITTLE_WREN => Face { age: 0, woman: true, hair: BLACK, style: 2, nose: 0, jaw: 1 }
+        POP => Face { age: 3, hair: GRAY, nose: 2, jaw: 2, beard: 1 }
+        LITTLE_MARISOL => Face { age: 0, woman: true, hair: DARK, style: 1 }
+        ONESELF => Face { hair: BROWN, nose: 1 }
+        TOBE => Face { age: 0, hair: BLACK, nose: 2, jaw: 1 }
+        NGOZI => Face { woman: true, hair: BLACK, style: 1, nose: 2 }
+        GRANDMA => Face { age: 3, woman: true, hair: GRAY, style: 2, glasses: true, nose: 2, jaw: 1 }
+        CHIDI => Face { age: 2, hair: BLACK, nose: 2, jaw: 2, beard: 2 }
+        JOSIE => Face { age: 0, woman: true, hair: DARK, style: 1, nose: 0, jaw: 1 }
+        DEV => Face { hair: BLACK, nose: 3, jaw: 0, beard: 2 }
+        AUNT_BEA => Face { age: 2, woman: true, hair: BLACK, style: 2, nose: 2, jaw: 1 }
+        PIP => Face { age: 0, hair: BLOND, nose: 0, jaw: 1, light: true }
+        SOL => Face { age: 3, hair: GRAY, nose: 3, jaw: 3 }
+        WREN => Face { woman: true, hair: BLACK, style: 1, nose: 2 }
+        MINA => Face { age: 0, woman: true, hair: BLACK, style: 0, nose: 1 }
+        ROSALBA => Face { age: 3, woman: true, hair: GRAY, style: 1, nose: 3, jaw: 1 }
+        OKAFOR => Face { hair: BLACK, glasses: true, nose: 2, jaw: 0 }
+        BELL => Face { age: 3, woman: true, hair: WHITE, style: 2, nose: 2, jaw: 0 }
+        LINDQVIST => Face { age: 3, hair: WHITE, style: 1, nose: 1, jaw: 3, beard: 1, light: true }
+        BOX_OFFICE => Face { woman: true, hair: DARK, glasses: true, nose: 1 }
+        OPAL => Face { age: 2, woman: true, hair: BLACK, style: 2, nose: 2, jaw: 1 }
+        THEO => Face { age: 2, hair: BROWN, nose: 1, jaw: 2, beard: 1, light: true }
+        MARGUERITE => Face { age: 2, woman: true, hair: GRAYING, style: 0, nose: 3 }
+        FELIX => Face { hair: BLOND, style: 1, nose: 3, jaw: 3, light: true }
+        ADLER => Face { age: 3, hair: GRAY, nose: 3, jaw: 0, beard: 1, glasses: true }
+        RUTH => Face { woman: true, hair: DARK, style: 1, nose: 1 }
+        _ => Face {}
+    }
+}
+/// Who goes by a name when they speak; 0: nobody one sees. (Namesakes are never met in one place: the speaker is whichever is on stage.)
+pub fn called(name: str) -> u32 {
+    match name {
+        "" | "You" | "The intercom" | "Everyone" => 0
+        "Sam" | "The neighbor" => SAM, "Nora" => NORA, "Luc" => LUC, "Dolores" => DOLORES, "Winnie" => WINNIE, "Bea" => BEA, "June" => JUNE
+        "Augie" => AUGIE, "Marisol" => MARISOL, "Amadou" => AMADOU, "Mr. Booker" => BOOKER, "Pilar" => PILAR, "Pilar's father" => PILARS_FATHER
+        "Dot" => DOT, "Her grandfather" => JUNES_GRANDFATHER, "The skate man" => SKATE_MAN, "Posy" => POSY, "Grandpa" => POSYS_GRANDPA
+        "The usher" => USHER, "The drummer" => DRUMMER, "Wren" => WREN, "Pop" => POP, "Tobe" => TOBE, "Ngozi" => NGOZI, "Grandma" => GRANDMA
+        "Chidi" => CHIDI, "Josie" => JOSIE, "Dev" => DEV, "Aunt Bea" => AUNT_BEA, "Pip" => PIP, "Sol" => SOL, "Mina" => MINA, "Rosalba" => ROSALBA
+        "Mr. Okafor" => OKAFOR, "Miss Bell" => BELL, "Mr. Lindqvist" => LINDQVIST, "The box office" => BOX_OFFICE, "Opal" => OPAL, "Theo" => THEO
+        "Marguerite" => MARGUERITE, "Felix" => FELIX, "Mr. Adler" => ADLER, "Ruth" => RUTH
+        _ => ANYONE
+    }
+}
+/// Whether somebody goes by a speaker's name: themselves or a namesake.
+fn answers(who: u32, voice: u32) -> bool {
+    who != 0 && (who == voice || voice == JUNE && who == LITTLE_JUNE || voice == MARISOL && who == LITTLE_MARISOL || voice == WREN && who == LITTLE_WREN)
+}
+
+/// Anybody's face, by their seed: hair and eyes that go with the skin, gray with the years.
+fn Outfit.face(o: Outfit) -> u32 {
+    if o.who != 0 { return known_face(o.who).bits() }
+    let k = mix(o.seed.to_bits() ^ o.skin)
+    let j = mix(k ^ 0x51ed27)
+    let red = (o.skin >> 16) & 255
+    // (Dark, olive, fair.)
+    let tone: u32 = if red < 0xb0 { 0 } else if red < 0xdc { 1 } else { 2 }
+    let woman = o.hat == 1 || !o.beard && k % 100 < 52
+    let age = if o.scale < 0.8 { 0u32 } else if o.seed > 0.80 { 3 } else if (k >> 8) % 100 < 36 { 2 } else { 1 }
+    let any = (j >> 4) % 100
+    let hair = if age == 3 { if any < 55 { GRAY } else { WHITE } } else if age == 2 && any < 30 { GRAYING } else {
+        match tone {
+            0 => if any < 82 { BLACK } else { DARK }
+            1 => if any < 40 { BLACK } else if any < 80 { DARK } else { BROWN }
+            _ => if any < 28 { DARK } else if any < 62 { BROWN } else if any < 76 { AUBURN } else { BLOND }
+        }
+    }
+    let way = (j >> 12) % 100
+    let style = if tone == 0 && way < 55 { 2u32 } else if way < 40 { 1 } else if way < 58 { 2 } else if way < 72 { 3 } else { 0 }
+    let shape = (j >> 20) % 100
+    let nose = if tone == 0 && shape < 60 { 2u32 } else if shape < 38 { 1 } else if shape < 62 { 0 } else if shape < 80 { 3 } else { 2 }
+    Face { age, woman, hair, style, nose, glasses: (k >> 16) % 100 < (if age == 3 { 46 } else if age == 0 { 6 } else { 17 }), jaw: (k >> 23) % 4
+        beard: if !o.beard { 0 } else if any % 5 < 2 { 1 } else if any % 5 < 4 { 2 } else { 3 }, light: tone == 2 && (j >> 3) % 2 == 0 || tone == 1 && j % 11 == 0 }.bits()
+}
+/// The first number of an instance: the slot of their bones, and over it whose face.
+pub fn Outfit.head(o: Outfit, slot: u64) -> f32 { (slot.to_u32() | (o.face() << 8)).to_f32() }
+
+// ---- What faces do ----
+
+/// Who is speaking, and how far their mouth is open, this frame.
+@derive(Copy)
+struct Talk {
+    voice: u32 = 0, open: f32 = 0.0
+    time: f64 = 0.0, dt: f32 = 0.0
+    /// The unnamed one nearest the player, of who acted last frame, and in this one so far.
+    near: u64 = 9999, best: u64 = 9999, least: f32 = 9.0
+}
+/// Once a frame, before anybody acts: called(name) of who's speaking, how open the mouth is meant to be (0..1), and the clock.
+pub fn People.hear(mut p: People, voice: u32, open: f32, time: f64) {
+    p.talk.dt = std.f32.clamp((time - p.talk.time).to_f32(), 0.0, 0.1)
+    p.talk.time = time
+    p.talk.voice = voice
+    // A mouth has some weight.
+    p.talk.open += (open - p.talk.open) * (1.0 - std.f32.exp(-p.talk.dt * 26.0))
+    p.talk.near = p.talk.best
+    p.talk.best = 9999
+    p.talk.least = 5.0
+}
+/// How open the mouth is, so far (s) into a line: by its letters, at the pace one reads it.
+pub fn mouth(text: str, t: f32) -> f32 {
+    let at = t * 15.5
+    let k = at.to_u64()
+    if t < 0.0 || k + 1 >= text.len() { return 0.0 }
+    let f = at - k.to_f32()
+    vowel(text.byte(k)) * (1.0 - f) + vowel(text.byte(k + 1)) * f
+}
+fn vowel(c: u8) -> f32 {
+    match c | 32 {
+        'a' => 0.95, 'o' => 0.80, 'e' => 0.55, 'u' => 0.45, 'i' | 'y' => 0.42
+        'm' | 'b' | 'p' => 0.0, 'f' | 'v' | 'w' => 0.10
+        _ => if c >= 65 { 0.24 } else if c == 32 { 0.18 } else { 0.0 }
+    }
+}
+/// Two passers-by in conversation, with no words to go by: turn about, in bursts.
+fn chatter(time: f32, seed: f32, mine: bool) -> f32 {
+    let turn = std.f32.sin(time * 0.61 + seed) > 0.0
+    if turn != mine { return 0.0 }
+    let s = std.f32.sin(time * 15.0) + 0.7 * std.f32.sin(time * 23.7 + 1.0) + 0.6 * std.f32.sin(time * 6.1 + seed * 9.0)
+    std.f32.clamp(s * 0.30, 0.0, 0.7)
+}
+/// Someone on stage: speaking or not, their look (a smile, eyes for the player) comes and goes softly.
+fn People.express(mut p: People, k: u64, slot: u64, look: Outfit, d2: f32) {
+    let near = d2 < 20.0
+    if look.who == 0 && d2 < p.talk.least && k < 5000 {
+        p.talk.least = d2
+        p.talk.best = k
+    }
+    let speaks = p.talk.voice == ALL || answers(look.who, p.talk.voice) || p.talk.voice == ANYONE && look.who == 0 && p.talk.near == k
+    let way = 1.0 - std.f32.exp(-p.talk.dt * 3.5)
+    let was = p.skins.face_of(slot)
+    let smile: f32 = if speaks { 0.50 } else if near && look.who != 0 { 0.62 } else { 0.38 }
+    let heed: f32 = if speaks { 1.0 } else if near && (look.who != 0 || p.talk.voice != 0) { 0.9 } else { 0.0 }
+    p.skins.face(slot, if speaks { p.talk.open } else { 0.0 }, was[1] + (smile - was[1]) * way, was[2] + (heed - was[2]) * way)
+}
+/// A head is never quite still, and stresses its words.
+fn People.alive(p: People, slot: u64, look: Outfit, mut pose: figure.Pose) {
+    let t = p.talk.time.to_f32() + look.seed * 70.0
+    let says = p.skins.face_of(slot)[0]
+    let yaw = 0.022 * std.f32.sin(t * 0.83) + 0.014 * std.f32.sin(t * 1.91 + 2.0)
+    let nod = 0.012 * std.f32.sin(t * 1.27) + 0.05 * says * std.f32.sin(t * 3.1)
+    let lean = 0.020 * std.f32.sin(t * 0.57 + 1.0) + 0.03 * says * std.f32.sin(t * 1.7)
+    p.rig.twist(mut pose, figure.HEAD, math.Quat.from_rotation_y(yaw).mul(math.Quat.from_rotation_x(nod)).mul(math.Quat.from_rotation_z(lean)))
+}
+
+test "a named face is one face, and a line's letters move the mouth" {
+    let a = Outfit { who: called("Luc"), hat: 2, seed: 0.66 }
+    let b = Outfit { who: called("Luc"), hat: 0, seed: 0.1, skin: 0x111111 }
+    assert a.face() == b.face() && a.face() < 65536
+    assert called("Somebody else") == ANYONE && called("") == 0
+    assert mouth("aaaa", 0.1) > 0.9 && mouth("mmmm", 0.1) == 0.0 && mouth("aaaa", 3.0) == 0.0
+    // (Slot and face together are a whole number a float holds.)
+    assert a.head(191).to_u32() & 255 == 191 && a.head(191).to_u32() >> 8 == a.face()
+}

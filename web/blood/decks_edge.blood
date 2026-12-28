@@ -223,7 +223,7 @@ fn Edge.up_top(mut e: Edge, mut s: quests.Stage, me: player.Player, stay: f32, s
     }
 }
 
-fn june_look() -> people.Outfit { people.Outfit { coat: 0xb8902c, skin: 0x935e43, cut: 0, hat: 1, scarf: true, seed: 0.46, scale: 0.95, width: 0.96 } }
+fn june_look() -> people.Outfit { people.Outfit { who: people.JUNE, coat: 0xb8902c, skin: 0x935e43, cut: 0, hat: 1, scarf: true, seed: 0.46, scale: 0.95, width: 0.96 } }
 fn Decks.edge_draw(mut d: Decks, s: quests.Stage, r: engine.Renderer, mut crowd: people.People, me: player.Player) {
     if d.near[EDGE] < 110.0 && d.ground[EDGE] != 0.0 && d.place == STREET && me.cam.y < 160.0 && d.edge.waits() { d.stands(EDGE, june_look(), s, r, mut crowd, me, 0.0) }
     if d.at != EDGE || !d.edge.up_here() || d.place == STREET { return }

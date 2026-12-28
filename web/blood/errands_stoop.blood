@@ -147,7 +147,7 @@ fn Stoop.treat(mut p: Stoop, mut s: quests.Stage, mut me: player.Player, close: 
     }
 }
 
-fn booker_look() -> people.Outfit { people.Outfit { coat: 0x4b3550, skin: 0x6b412c, cut: 1, hat: 0, scarf: true, beard: true, seed: 0.93, scale: 0.95, width: 1.0 } }
+fn booker_look() -> people.Outfit { people.Outfit { who: people.BOOKER, coat: 0x4b3550, skin: 0x6b412c, cut: 1, hat: 0, scarf: true, beard: true, seed: 0.93, scale: 0.95, width: 1.0 } }
 
 pub fn Stoop.draw(mut p: Stoop, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player) needs { engine.Host } {
     p.snow.draw(s, mut r, crowd.rig, me, p.near)

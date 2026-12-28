@@ -12,13 +12,13 @@ struct Member { name: str, team: u32, kid: bool, look: people.Outfit }
 /// In the order they turn up: a phone has the first five. Our side (0) wears blues, theirs (1) reds.
 fn member(k: u64) -> Member {
     match k {
-        0 => Member { name: "Josie", team: 0, kid: true, look: people.Outfit { coat: 0x2f7fb4, skin: 0xcb8d69, cut: 0, hat: 3, scarf: true, seed: 0.40, scale: 0.735, width: 1.02 } }
-        1 => Member { name: "Dev", team: 0, kid: false, look: people.Outfit { coat: 0x24506e, skin: 0xa56d4f, cut: 0, hat: 2, scarf: false, beard: true, seed: 0.53, scale: 0.985, width: 1.06 } }
-        2 => Member { name: "Aunt Bea", team: 1, kid: false, look: people.Outfit { coat: 0xb23a34, skin: 0x935e43, cut: 0, hat: 3, scarf: true, seed: 0.72, scale: 0.91, width: 1.08 } }
-        3 => Member { name: "Pip", team: 1, kid: true, look: people.Outfit { coat: 0xd48a29, skin: 0xf0c1a4, cut: 0, hat: 3, scarf: true, seed: 0.38, scale: 0.70, width: 1.04 } }
-        4 => Member { name: "Sol", team: 1, kid: false, look: people.Outfit { coat: 0x8a3044, skin: 0xe8b797, cut: 2, hat: 2, scarf: true, seed: 0.89, scale: 0.96, width: 1.02 } }
-        5 => Member { name: "Wren", team: 0, kid: false, look: people.Outfit { coat: 0x3d8f86, skin: 0x6f422e, cut: 0, hat: 1, scarf: true, seed: 0.45, scale: 0.92, width: 0.90 } }
-        _ => Member { name: "Mina", team: 1, kid: true, look: people.Outfit { coat: 0xc2543c, skin: 0xb97754, cut: 0, hat: 2, scarf: true, seed: 0.50, scale: 0.77, width: 1.0 } }
+        0 => Member { name: "Josie", team: 0, kid: true, look: people.Outfit { who: people.JOSIE, coat: 0x2f7fb4, skin: 0xcb8d69, cut: 0, hat: 3, scarf: true, seed: 0.40, scale: 0.735, width: 1.02 } }
+        1 => Member { name: "Dev", team: 0, kid: false, look: people.Outfit { who: people.DEV, coat: 0x24506e, skin: 0xa56d4f, cut: 0, hat: 2, scarf: false, beard: true, seed: 0.53, scale: 0.985, width: 1.06 } }
+        2 => Member { name: "Aunt Bea", team: 1, kid: false, look: people.Outfit { who: people.AUNT_BEA, coat: 0xb23a34, skin: 0x935e43, cut: 0, hat: 3, scarf: true, seed: 0.72, scale: 0.91, width: 1.08 } }
+        3 => Member { name: "Pip", team: 1, kid: true, look: people.Outfit { who: people.PIP, coat: 0xd48a29, skin: 0xf0c1a4, cut: 0, hat: 3, scarf: true, seed: 0.38, scale: 0.70, width: 1.04 } }
+        4 => Member { name: "Sol", team: 1, kid: false, look: people.Outfit { who: people.SOL, coat: 0x8a3044, skin: 0xe8b797, cut: 2, hat: 2, scarf: true, seed: 0.89, scale: 0.96, width: 1.02 } }
+        5 => Member { name: "Wren", team: 0, kid: false, look: people.Outfit { who: people.WREN, coat: 0x3d8f86, skin: 0x6f422e, cut: 0, hat: 1, scarf: true, seed: 0.45, scale: 0.92, width: 0.90 } }
+        _ => Member { name: "Mina", team: 1, kid: true, look: people.Outfit { who: people.MINA, coat: 0xc2543c, skin: 0xb97754, cut: 0, hat: 2, scarf: true, seed: 0.50, scale: 0.77, width: 1.0 } }
     }
 }
 

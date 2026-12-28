@@ -8,7 +8,7 @@ struct Puff { @builtin(position) at:vec4f, @location(0) uv:vec2f, @location(1) t
   let t = fract(F.cam.w*(.28+.062*b.forward.w)+b.mouth.w-.038*j)*3.0;
   let spread = t * (.12+.012*j);
   let wind = vec3f(F.weather.z,.9,F.weather.w);
-  let p = b.mouth.xyz - F.cam.xyz - F.cam_frac.xyz + b.forward.xyz*(.03+.30*t)
+  let p = b.mouth.xyz - F.cam.xyz - F.cam_frac.xyz + b.forward.xyz*(.075+.27*t)
         + wind*.14*t*t + vec3f(sin(j*4.0),cos(j*5.0),sin(j))*.045*t;
   let q = vec2f(f32(i&1u),f32(i>>1u))*2.0-1.0;
   let mid = F.view_proj*vec4f(p,1);

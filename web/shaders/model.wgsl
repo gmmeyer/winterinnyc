@@ -20,6 +20,7 @@ struct VIn {
   @location(4) data: vec4f, @location(5) joints: vec4u, @location(6) weights: vec4f,
 }
 struct Local { p: vec3f, n: vec3f }
+var<private> said: vec3f;            // what deform has to tell surface about the whole instance, in v.color.gba
 var<private> drawn_cascade: u32;   // which the shadow pass is drawing
 struct V {
   @builtin(position) at: vec4f,
@@ -42,7 +43,7 @@ fn model_vertex(i: VIn) -> V {
   v.rel = v.foot + turned;
   v.world = inst.pos + turned;
   v.normal = rotate(inst.turn, normalize(l.n / size));
-  v.uv = i.uv; v.color = i.color; v.data = i.data; v.local = l.p; v.local_normal = l.n;
+  v.uv = i.uv; v.color = i.color + vec4f(0, said); v.data = i.data; v.local = l.p; v.local_normal = l.n;
   v.inst = inst.data; v.seed = inst.seed;
   return v;
 }

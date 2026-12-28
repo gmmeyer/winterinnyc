@@ -41,10 +41,10 @@ fn strap(k: u32) -> math.Vec3 {
 /// Who they are. (They keep one family's colors: plum, mustard, a good green.)
 fn who(k: u64) -> people.Outfit {
     match k {
-        0 => people.Outfit { coat: 0x2e4a3e, skin: 0x8f5d42, cut: 1, hat: 0, scarf: true, seed: 0.23, width: 1.05, hold: 1 }
-        1 => people.Outfit { coat: 0x6d2a4a, skin: 0xa06a4b, cut: 1, hat: 3, scarf: true, seed: 0.52, width: 0.98 }
-        2 => people.Outfit { coat: 0xb8862f, skin: 0x855539, cut: 2, hat: 2, scarf: true, seed: 0.81, width: 1.10 }
-        _ => people.Outfit { coat: 0xb23a2c, skin: 0x9a6446, cut: 0, hat: 3, scarf: false, seed: 0.12, width: 1.06 }
+        0 => people.Outfit { who: people.CHIDI, coat: 0x2e4a3e, skin: 0x8f5d42, cut: 1, hat: 0, scarf: true, seed: 0.23, width: 1.05, hold: 1 }
+        1 => people.Outfit { who: people.NGOZI, coat: 0x6d2a4a, skin: 0xa06a4b, cut: 1, hat: 3, scarf: true, seed: 0.52, width: 0.98 }
+        2 => people.Outfit { who: people.GRANDMA, coat: 0xb8862f, skin: 0x855539, cut: 2, hat: 2, scarf: true, seed: 0.81, width: 1.10 }
+        _ => people.Outfit { who: people.TOBE, coat: 0xb23a2c, skin: 0x9a6446, cut: 0, hat: 3, scarf: false, seed: 0.12, width: 1.06 }
     }
 }
 

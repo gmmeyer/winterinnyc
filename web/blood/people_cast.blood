@@ -34,6 +34,12 @@ pub fn People.act(mut p: People, r: engine.Renderer, cam: engine.Camera, at: mat
     if k < p.cast_room(r) {
         slot = limit + 16 + k
         if move pose is .Some(q) {
+            let (sx, sz) = (at.x - cam.x.to_f32(), at.z - cam.z.to_f32())
+            let d2 = sx * sx + sz * sz
+            if d2 < 200.0 {
+                p.express(k, slot, look, d2)
+                p.alive(slot, look, mut q)
+            }
             let joints = p.rig.joints(q)
             let head = joints[figure.HEAD]
             p.skins.put(p.rig, slot, joints)

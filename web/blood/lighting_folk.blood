@@ -235,9 +235,9 @@ fn seat_up(r: figure.Rig, below: Watcher, kid: Watcher) -> f32 { 1.545 * below.l
 
 // ---- The three with names ----
 
-fn dot_look() -> people.Outfit { people.Outfit { coat: 0xc4611c, skin: 0xb97754, cut: 2, hat: 2, scarf: true, seed: 0.71, scale: 0.92, width: 1.12 } }
-fn june_look() -> people.Outfit { people.Outfit { coat: 0xd7a02c, skin: 0x935e43, cut: 0, hat: 3, scarf: true, seed: 0.22, scale: 0.70, width: 1.02 } }
-fn grandpa_look() -> people.Outfit { people.Outfit { coat: 0x2f4438, skin: 0x935e43, cut: 1, hat: 2, scarf: true, beard: true, seed: 0.55, scale: 0.97, width: 1.02 } }
+fn dot_look() -> people.Outfit { people.Outfit { who: people.DOT, coat: 0xc4611c, skin: 0xb97754, cut: 2, hat: 2, scarf: true, seed: 0.71, scale: 0.92, width: 1.12 } }
+fn june_look() -> people.Outfit { people.Outfit { who: people.LITTLE_JUNE, coat: 0xd7a02c, skin: 0x935e43, cut: 0, hat: 3, scarf: true, seed: 0.22, scale: 0.70, width: 1.02 } }
+fn grandpa_look() -> people.Outfit { people.Outfit { who: people.JUNES_GRANDFATHER, coat: 0x2f4438, skin: 0x935e43, cut: 1, hat: 2, scarf: true, beard: true, seed: 0.55, scale: 0.97, width: 1.02 } }
 
 /// June: on tiptoe behind the coats, trotting along, both hands on the lever.
 fn Lighting.june_pose(l: Lighting, r: figure.Rig, m: Mood, look: f32, near: f32) -> figure.Pose {

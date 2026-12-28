@@ -29,6 +29,8 @@ pub struct Outfit {
     pub skates: bool = false
     /// Mouth open, singing.
     pub sings: bool = false
+    /// Somebody with a name, and so a face of their own (people_faces.blood); 0: anybody.
+    pub who: u32 = 0
 }
 
 @overflow(wrap)
@@ -81,6 +83,7 @@ pub struct People {
     pub berth: f32 = 0.0
     cast_fog: Vec<f32> = []
     cast_at: u64 = 0
+    talk: Talk = Talk {}
     /// Whom the rinks' skaters go round and give way to: x, z, and how fast (a quest's skaters; skating.blood sets it).
     pub on_ice: Vec<[f32; 4]> = []
     /// How near the camera they have skates drawn for them (m; skating.blood).
@@ -88,7 +91,7 @@ pub struct People {
 }
 pub fn People.new(r: engine.Renderer) -> People needs { engine.Host } {
     let skins = figure.Skins.new(if r.tier.level == 0 { 40 + CAST_PHONE } else { 136 + CAST })
-    let material = r.material("person", engine.MaterialOptions { skinned: true, layout: skins.layout, bind: skins.bind })
+    let material = r.material_sharing("person", "'face',", engine.MaterialOptions { skinned: true, layout: skins.layout, bind: skins.bind })
     engine.Host.file_load(FILE_FIGURE, "people/figure.bin")
     engine.Host.file_load(FILE_CLOTHES, "people/wardrobe.bin")
     let layout = engine.Host.layout_new("[{'at':'v','read':1}]")
@@ -129,7 +132,8 @@ pub fn People.file(mut p: People, mut r: engine.Renderer, id: u32, data: [u8]) n
     if id == FILE_CLOTHES {
         let levels: Vec<engine.Level> = []
         let at: u64 = 0
-        for far in [6.5f32, 17.0, 44.0, 155.0] {
+        // (A phone's screen shows no more of the finest head than this near.)
+        for far in [if r.tier.level == 0 { 2.4f32 } else { 6.5 }, 17.0, 44.0, 155.0] {
             let mesh = engine.upload(unpack_clothes(data, mut at))
             levels.push(engine.Level { far, parts: [engine.Part { mesh, material: p.material }] })
         }
@@ -149,7 +153,7 @@ pub fn People.dress_turned(mut p: People, slot: u64, pos: math.Vec3, turn: math.
     // (All 24 bits a float has for whole numbers are taken: singing is the sign.)
     let flags = outfit.cut | (outfit.hat << 2) | (outfit.bag << 5) | ((if outfit.skates { 3u32 } else { outfit.hold }) << 7) |
         (if outfit.scarf { 512 } else { 0 }) | (if outfit.beard { 1024 } else { 0 }) | (if own { 2048 } else { 0 }) | (outfit.snow << 12)
-    i.data = [slot.to_f32(), if outfit.sings { -flags.to_f32() } else { flags.to_f32() }, outfit.coat.to_f32(), outfit.skin.to_f32()]
+    i.data = [outfit.head(slot), if outfit.sings { -flags.to_f32() } else { flags.to_f32() }, outfit.coat.to_f32(), outfit.skin.to_f32()]
     i.seed = outfit.seed
     i.scale = outfit.scale
     i.size = math.Vec3.new(outfit.width, 1.0, 0.5 + 0.5 * outfit.width)
@@ -959,6 +963,13 @@ pub fn People.update(mut p: People, mut r: engine.Renderer, world: engine.World,
                 let pose = posture(p.rig, a, p.time)
                 a.brushing(p.rig, mut pose, p.time)
                 a.waving(p.rig, mut pose)
+                if a.distance < 144.0 {
+                    // Talking by turns; pleased to be waved at, taken aback by snow.
+                    let struck = a.hit > SNOWY - BRUSH
+                    let says = if struck { 0.35f32 } else if a.action == TALK { chatter(p.time, a.pair * 0.5, a.pair > 0.0) } else { 0.0 }
+                    p.skins.face(slot, says, if a.wave > 0.0 { 0.9 } else if a.action == TALK || a.action == COUPLE { 0.5 } else { 0.12 + 0.36 * a.look.seed }, if a.wave > 0.0 { 1.0 } else { 0.0 })
+                    p.alive(slot, a.look, mut pose)
+                }
                 let joints = p.rig.joints(pose)
                 p.skins.put(p.rig, slot, joints)
                 if a.distance < 64.0 && fog.len() < 512 {

@@ -250,6 +250,19 @@ pub fn Skins.put(mut s: Skins, r: Rig, slot: u64, joints: Vec<Joint>) {
         at += 8
     }
 }
+/// What a slot's face does (0..1 each): how far the mouth is open, a smile, eyes for whoever looks. Kept in the numbers the bones leave free.
+pub fn Skins.face(mut s: Skins, slot: u64, open: f32, smile: f32, heed: f32) {
+    if slot >= s.slots { return }
+    let at = slot * SLOT + 7
+    s.now[at] = open
+    s.now[at + 8] = smile
+    s.now[at + 16] = heed
+}
+pub fn Skins.face_of(s: Skins, slot: u64) -> [f32; 3] {
+    if slot >= s.slots { return [0.0, 0.0, 0.0] }
+    let at = slot * SLOT + 7
+    [s.now[at], s.now[at + 8], s.now[at + 16]]
+}
 /// Once a frame, after every put and before the renderer draws. Last frame's bones stay in the buffer's other half.
 pub fn Skins.send(mut s: Skins) needs { engine.Host } {
     if s.used == 0 { return }

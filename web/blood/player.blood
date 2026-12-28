@@ -1162,6 +1162,6 @@ priv fn Player.leave_marks(mut p: Player, r: engine.Renderer, dt: f32) needs { e
 /// at, turn, size: where the figure's model space goes. own: seen from inside its head (left out, with the scarf round it).
 fn body(mut crowd: people.People, undressed: bool, snow: u32, pose: figure.Pose, at: math.Vec3, turn: math.Quat, size: f32, own: bool, skates: bool) {
     crowd.skins.put(crowd.rig, people.PLAYER, crowd.rig.joints(pose))
-    let look = if undressed { people.Outfit { scale: size, coat: 0x9a8c74, cut: 2, hat: 0, scarf: false } } else { people.Outfit { scale: size, scarf: !own, snow, skates } }
+    let look = if undressed { people.Outfit { who: people.ONESELF, scale: size, coat: 0x9a8c74, cut: 2, hat: 0, scarf: false } } else { people.Outfit { who: people.ONESELF, scale: size, scarf: !own, snow, skates } }
     crowd.dress_turned(people.PLAYER, at, turn, look, own)
 }

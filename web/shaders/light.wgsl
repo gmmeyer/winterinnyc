@@ -79,8 +79,9 @@ fn stars(d: vec3f) -> vec3f {
   var facing = sat(nl);
   if (kind == K_SNOW) { facing = sat((nl + 0.18) / 1.18); }              // light wanders inside snow
   if (kind == K_LEAF) { facing = sat(nl) * 0.7 + 0.3 * abs(nl); }
-  if (kind == K_SKIN) { facing = sat((nl + 0.3) / 1.3); }
-  var light = base * F.sun_color.rgb * (facing * sun);
+  // Light goes a little way into skin and comes out redder, past where the surface turns from the sun.
+  let through = select(vec3f(facing), saturate((vec3f(nl) + vec3f(0.36, 0.20, 0.13)) / vec3f(1.36, 1.20, 1.13)), kind == K_SKIN);
+  var light = base * F.sun_color.rgb * (through * sun);
   var shine = ggx(n, look, F.sun.xyz, rough, f0) * F.sun_color.rgb * sun * PI;
   if (kind == K_SNOW && away < 40.0) {  // crystals
     let w = rel + F.cam.xyz + F.cam_frac.xyz; let cell = floor(w * 90.0);
