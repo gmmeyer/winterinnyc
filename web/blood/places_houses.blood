@@ -1,0 +1,581 @@
+/// Small buildings with a face of their own: the subway's control houses at Bowling Green and 72nd Street, the octagons
+/// of Stuyvesant Square and the fireboat house in East River Park. As in places_small_models.blood: each at its own size
+/// (m), +z the front, the ground at y = 0. Drawn after photographs and the Landmarks Commission's reports.
+namespace places
+
+/// Laid in a running bond (places_material.wgsl).
+const BRICK: [f32; 4] = [10.0, 0.80, 0.0, 1.0]
+const BUFF: [f32; 4] = [0.67, 0.58, 0.455, 1.0]
+const RED_BRICK: [f32; 4] = [0.44, 0.26, 0.21, 1.0]
+const DARK_BRICK: [f32; 4] = [0.27, 0.16, 0.13, 1.0]
+const OAK: [f32; 4] = [0.60, 0.40, 0.20, 1.0]
+const SEAMED: [f32; 4] = [0.36, 0.38, 0.38, 1.0]
+const COPPER: [f32; 4] = [0.38, 0.52, 0.46, 1.0]
+const STEEL_GREEN: [f32; 4] = [0.13, 0.24, 0.19, 1.0]
+const SIGN_BLUE: [f32; 4] = [0.16, 0.27, 0.40, 1.0]
+
+/// Adds another mesh, swung round the middle: by a quarter turn (TAU / 4) its front faces +x.
+fn swung(mut m: engine.Mesh, part: engine.Mesh, angle: f32) {
+    let first = m.count()
+    let (s, c) = std.f32.sin_cos(angle)
+    for v in 0..part.count().to_u64() {
+        let k = v * engine.VERTEX_WORDS
+        let (x, z) = (f32.from_bits(part.vertices[k]), f32.from_bits(part.vertices[k + 2]))
+        let n = part.vertices[k + 3]
+        let (nx, nz) = (as_signed(n & 255), as_signed((n >> 16) & 255))
+        m.vertices.push((x * c + z * s).to_bits())
+        m.vertices.push(part.vertices[k + 1])
+        m.vertices.push((z * c - x * s).to_bits())
+        m.vertices.push(as_byte(nx * c + nz * s) | (n & 0xff00) | (as_byte(nz * c - nx * s) << 16))
+        for w in 4..engine.VERTEX_WORDS { m.vertices.push(part.vertices[k + w]) }
+    }
+    for i in part.indices { m.indices.push(first + i) }
+}
+fn as_signed(b: u32) -> f32 { if b > 127 { b.to_f32() - 256.0 } else { b.to_f32() } }
+fn as_byte(v: f32) -> u32 { (std.f32.round(std.f32.clamp(v, -127.0, 127.0)) + 256.0).to_u32() & 255 }
+
+/// A wall seen from in front and behind, from `foot` up to a line of (x, y) from left to right.
+fn gable_wall(mut m: engine.Mesh, line: [(f32, f32)], foot: f32, z0: f32, z1: f32, color: [f32; 4], data: [f32; 4]) {
+    for j in 0..line.len() - 1 {
+        let ((x0, y0), (x1, y1)) = (line[j], line[j + 1])
+        m.quad(v3(x0, foot, z1), v3(x1, foot, z1), v3(x1, y1, z1), v3(x0, y0, z1), color, data)
+        m.quad(v3(x1, foot, z0), v3(x0, foot, z0), v3(x0, y0, z0), v3(x1, y1, z0), color, data)
+    }
+}
+/// The stones on such a wall: `thick`, along the same line.
+fn gable_stones(mut m: engine.Mesh, line: [(f32, f32)], thick: f32, z0: f32, z1: f32, color: [f32; 4], data: [f32; 4]) {
+    for j in 0..line.len() - 1 {
+        let ((x0, y0), (x1, y1)) = (line[j], line[j + 1])
+        let long = std.f32.max(std.f32.sqrt((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)), 0.001)
+        let (ox, oy) = ((y0 - y1) / long * thick, (x1 - x0) / long * thick)
+        m.quad(v3(x0, y0, z1), v3(x1, y1, z1), v3(x1 + ox, y1 + oy, z1), v3(x0 + ox, y0 + oy, z1), color, data)
+        m.quad(v3(x1, y1, z0), v3(x0, y0, z0), v3(x0 + ox, y0 + oy, z0), v3(x1 + ox, y1 + oy, z0), color, data)
+        m.quad(v3(x0 + ox, y0 + oy, z1), v3(x1 + ox, y1 + oy, z1), v3(x1 + ox, y1 + oy, z0), v3(x0 + ox, y0 + oy, z0), color, data)
+        m.quad(v3(x0, y0, z0), v3(x1, y1, z0), v3(x1, y1, z1), v3(x0, y0, z1), color, data)
+    }
+}
+/// The top of an arch about (x, y), as a line from left to right.
+fn arched(mut line: Vec<(f32, f32)>, x: f32, y: f32, r: f32, from: f32, to: f32, n: u32) {
+    for k in 0..=n {
+        let (s, c) = std.f32.sin_cos((from + (to - from) * k.to_f32() / n.to_f32()) * RAD)
+        line.push((x + r * c, y + r * s))
+    }
+}
+/// A disc that faces the front.
+fn roundel(mut m: engine.Mesh, at: math.Vec3, r: f32, n: u32, color: [f32; 4], data: [f32; 4]) {
+    for k in 0..n {
+        let (s0, c0) = std.f32.sin_cos(k.to_f32() / n.to_f32() * TAU)
+        let (s1, c1) = std.f32.sin_cos((k + 1).to_f32() / n.to_f32() * TAU)
+        triangle(mut m, at, at.add(v3(r * c0, r * s0, 0.0)), at.add(v3(r * c1, r * s1, 0.0)), color, data)
+    }
+}
+/// Corner stones on a front wall at x (their middle), long and short by turns.
+fn corner_stones(mut m: engine.Mesh, x: f32, z: f32, y0: f32, y1: f32, detail: u32) {
+    if detail == 0 { block(mut m, x, z, 0.27, 0.03, y0, y1, LIMESTONE, MASONRY) }
+    else {
+        let n = ((y1 - y0) / 0.42).to_u32()
+        let h = (y1 - y0) / n.to_f32()
+        for k in 0..n { block(mut m, x, z, if k % 2 == 0 { 0.32 } else { 0.21 }, 0.03, y0 + h * k.to_f32() + 0.008, y0 + h * (k + 1).to_f32() - 0.008, LIMESTONE, MASONRY) }
+    }
+}
+/// A window in a front wall: its stone lintel and sill, the frame and the room behind.
+fn small_window(mut m: engine.Mesh, x: f32, z: f32, half: f32, y0: f32, y1: f32, frame: [f32; 4], lit: bool) {
+    block(mut m, x, z, half + 0.10, 0.05, y1, y1 + 0.16, LIMESTONE, MASONRY)
+    block(mut m, x, z + 0.03, half + 0.10, 0.07, y0 - 0.12, y0, LIMESTONE, MASONRY)
+    block(mut m, x, z, half, 0.015, y0, y1, frame, PAINT)
+    block(mut m, x, z + 0.012, half - 0.05, 0.012, y0 + 0.05, y1 - 0.05, if lit { ROOM } else { PANE_DARK }, if lit { ROOM_LIT } else { PANE })
+}
+
+/// A lamp's glass globe.
+fn globe(mut m: engine.Mesh, at: math.Vec3, r: f32, detail: u32) { if detail > 0 { orb(mut m, at, v3(r, r, r), 12, 8, WARM, GLOW) } else { round_light(mut m, at, r, WARM, GLOW) } }
+/// The stop's number, h high (the signs' alphabet has letters only).
+fn seventy_two(mut m: engine.Mesh, at: math.Vec3, h: f32, color: [f32; 4], data: [f32; 4]) {
+    let seven: [(f32, f32); 4] = [(-0.62, 0.42), (-0.12, 0.42), (-0.28, 0.02), (-0.38, -0.45)]
+    let two: [(f32, f32); 9] = [(0.12, 0.24), (0.17, 0.38), (0.31, 0.45), (0.46, 0.39), (0.51, 0.24), (0.44, 0.04), (0.26, -0.20), (0.11, -0.42), (0.56, -0.42)]
+    for line in [seven[0..4], two[0..9]] {
+        for j in 0..line.len() - 1 {
+            let ((x0, y0), (x1, y1)) = (line[j], line[j + 1])
+            m.tube(at.add(v3(x0 * h, y0 * h, 0.0)), at.add(v3(x1 * h, y1 * h, 0.0)), 0.062 * h, 0.062 * h, 5, color, data)
+        }
+    }
+}
+
+/// 72nd Street's control house (Heins & LaFarge, 1904): a nave with a Flemish gable at both ends between low aisles.
+/// 11.34 x 15.36 x 7.0.
+fn control_house(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let n: u32 = if detail > 0 { 14 } else { 7 }
+    block(mut m, 0.0, 0.0, 5.52, 7.52, -1.4, 0.50, LIMESTONE, MASONRY)
+    block(mut m, 0.0, 0.0, 5.45, 7.45, 0.50, 3.44, BUFF, BRICK)
+    block(mut m, 0.0, 0.0, 5.48, 7.48, 1.88, 2.00, LIMESTONE, MASONRY)
+    for s in [-1.0f32, 1.0] {
+        // The aisles' roofs, their gutters, and the louvers over them.
+        let (x0, x1) = (s * 5.67, s * 2.62)
+        let (p, q, r, t) = (v3(x0, 3.52, 7.62), v3(x0, 3.52, -7.62), v3(x1, 4.52, -7.62), v3(x1, 4.52, 7.62))
+        if s > 0.0 { m.quad(p, q, r, t, SEAMED, PAINT) } else { m.quad(q, p, t, r, SEAMED, PAINT) }
+        block(mut m, s * 5.60, 0.0, 0.07, 7.62, 3.40, 3.52, SEAMED, PAINT)
+        if detail > 0 { for k in 0..25u32 {
+            let z = (k.to_f32() - 12.0) * 0.6
+            m.tube(v3(x0, 3.54, z), v3(x1, 4.54, z), 0.018, 0.018, 4, SEAMED, PAINT)
+        } }
+        block(mut m, s * 2.50, 0.0, 0.08, 7.0, 4.40, 5.12, IRON, PAINT)
+        if detail > 0 { for k in 0..5u32 { block(mut m, s * 2.60, 0.0, 0.03, 7.0, 4.62 + 0.10 * k.to_f32(), 4.66 + 0.10 * k.to_f32(), SEAMED, PAINT) } }
+        // The nave's roof, a long skylight either side of its ridge.
+        let (e, h, g) = (s * 2.80, s * 1.55, s * 0.10)
+        for (a, b, ya, yb, color, finish) in [(e, h, 5.12f32, 5.42f32, SEAMED, PAINT), (h, g, 5.42, 5.76, [0.42, 0.48, 0.47, 1.0], [0.0, 0.18, 0.0, 0.55])] {
+            let (p, q, r, t) = (v3(a, ya, 7.2), v3(a, ya, -7.2), v3(b, yb, -7.2), v3(b, yb, 7.2))
+            if s > 0.0 { m.quad(p, q, r, t, color, finish) } else { m.quad(q, p, t, r, color, finish) }
+        }
+        if detail > 0 { for k in 0..11u32 { m.tube(v3(h, 5.43, (k.to_f32() - 5.0) * 1.35), v3(g, 5.77, (k.to_f32() - 5.0) * 1.35), 0.025, 0.025, 4, SEAMED, PAINT) } }
+        // Small windows down the sides, in pairs.
+        let w = engine.Mesh.new()
+        for z in [-6.3f32, -3.6, -2.4, 0.2, 1.4, 4.4, 5.6] { small_window(mut w, z, 5.46, 0.27, 2.12, 2.96, CREAM, true) }
+        put(mut m, w, if s > 0.0 { 1 } else { 3 })
+    }
+    block(mut m, 0.0, 0.0, 0.14, 7.2, 5.72, 5.82, SEAMED, PAINT)
+    // (The two ends are alike.)
+    let f = engine.Mesh.new()
+    let left: [(f32, f32); 2] = [(-5.45, 3.44), (-2.75, 4.42)]
+    let right: [(f32, f32); 2] = [(2.75, 4.42), (5.45, 3.44)]
+    gable_wall(mut f, left, 3.42, 7.2, 7.45, BUFF, BRICK)
+    gable_wall(mut f, right, 3.42, 7.2, 7.45, BUFF, BRICK)
+    let top: Vec<(f32, f32)> = [(-2.32, 4.98), (-1.75, 4.98), (-1.42, 5.12), (-1.18, 5.40), (-1.10, 5.70)]
+    arched(mut top, 0.0, 5.84, 1.02, 172.0, 8.0, n)
+    for (x, y) in [(1.10f32, 5.70f32), (1.18, 5.40), (1.42, 5.12), (1.75, 4.98), (2.32, 4.98)] { top.push((x, y)) }
+    gable_wall(mut f, top, 4.0, 7.24, 7.60, BUFF, BRICK)
+    gable_stones(mut f, top, 0.12, 7.16, 7.67, LIMESTONE, MASONRY)
+    block(mut f, 0.0, 7.40, 2.78, 0.20, 0.0, 4.10, BUFF, BRICK)
+    block(mut f, 0.0, 7.40, 2.82, 0.24, 0.0, 0.50, LIMESTONE, MASONRY)
+    for s in [-1.0f32, 1.0] {
+        block(mut f, s * 2.55, 7.40, 0.24, 0.24, 4.0, 5.24, BUFF, BRICK)
+        block(mut f, s * 2.55, 7.40, 0.31, 0.27, 5.24, 5.36, LIMESTONE, MASONRY)
+        block(mut f, s * 2.55, 7.40, 0.15, 0.15, 5.36, 5.42, LIMESTONE, MASONRY)
+        orb(mut f, v3(s * 2.55, 5.57, 7.40), v3(0.17, 0.17, 0.17), n, 6, LIMESTONE, MASONRY)
+        orb(mut f, v3(s * 1.72, 5.24, 7.40), v3(0.14, 0.14, 0.14), n, 6, LIMESTONE, MASONRY)
+        corner_stones(mut f, s * 5.20, 7.46, 0.5, 3.36, detail)
+        block(mut f, s * 1.68, 7.62, 0.22, 0.05, 0.0, 2.90, LIMESTONE, MASONRY)
+        block(mut f, s * 1.74, 7.63, 0.34, 0.05, 1.50, 1.88, LIMESTONE, MASONRY)
+        for x in [3.85f32, 4.48] { small_window(mut f, s * x, 7.46, 0.30, 2.12, 2.92, CREAM, true) }
+        // The lamps on their brackets.
+        block(mut f, s * 1.95, 7.62, 0.10, 0.04, 3.30, 3.85, IRON, METAL)
+        block(mut f, s * 1.95, 7.80, 0.03, 0.18, 3.60, 3.66, IRON, METAL)
+        block(mut f, s * 1.95, 7.94, 0.08, 0.08, 3.48, 3.60, IRON, METAL)
+        globe(mut f, v3(s * 1.95, 3.35, 7.94), 0.17, detail)
+    }
+    // The great arch: its stones, the green iron window, and the doors under that.
+    let ring: Vec<(f32, f32)> = []
+    arched(mut ring, 0.0, 2.86, 1.46, 180.0, 0.0, n)
+    gable_stones(mut f, ring, 0.40, 7.50, 7.68, LIMESTONE, MASONRY)
+    gable_wall(mut f, ring, 2.86, 7.60, 7.615, ROOM, ROOM_LIT)
+    block(mut f, 0.0, 7.62, 0.20, 0.09, 4.22, 4.92, LIMESTONE, MASONRY)
+    for s in [-1.0f32, 1.0] { block(mut f, s * 0.95, 7.60, 0.20, 0.06, 4.05, 4.60, LIMESTONE, MASONRY) }
+    for x in [-1.08f32, -0.62, 0.0, 0.62, 1.08] {
+        let h = std.f32.sqrt(1.44 * 1.44 - x * x)
+        block(mut f, x, 7.63, if x == 0.0 { 0.02 } else { 0.035 }, 0.03, 2.86, 2.86 + h, STEEL_GREEN, PAINT)
+    }
+    if detail > 0 {
+        for x in [-0.85f32, -0.31, 0.31, 0.85] { block(mut f, x, 7.63, 0.012, 0.015, 2.9, 2.84 + std.f32.sqrt(1.42 * 1.42 - x * x), STEEL_GREEN, PAINT) }
+        for y in [3.32f32, 3.75] { block(mut f, 0.0, 7.63, std.f32.sqrt(1.42 * 1.42 - (y - 2.86) * (y - 2.86)), 0.02, y - 0.015, y + 0.015, STEEL_GREEN, PAINT) }
+    }
+    block(mut f, 0.0, 7.60, 1.46, 0.14, 2.52, 2.78, STEEL_GREEN, PAINT)
+    let peak: [(f32, f32); 3] = [(-0.80, 2.98), (0.0, 3.34), (0.80, 2.98)]
+    gable_wall(mut f, peak, 2.78, 7.55, 7.72, STEEL_GREEN, PAINT)
+    gable_stones(mut f, peak, 0.06, 7.52, 7.76, COPPER, PAINT)
+    block(mut f, 0.0, 7.58, 1.46, 0.03, 0.02, 2.52, ROOM, ROOM_LIT)
+    for x in [-1.05f32, -0.35, 0.35, 1.05] {
+        block(mut f, x, 7.62, 0.33, 0.03, 0.04, 2.46, OAK, WOOD)
+        block(mut f, x, 7.65, 0.23, 0.015, 1.05, 2.28, ROOM, ROOM_LIT)
+        block(mut f, x + 0.24, 7.68, 0.02, 0.03, 0.95, 1.30, BRASS, METAL)
+    }
+    // The number on its plaque.
+    block(mut f, 0.0, 7.60, 0.40, 0.05, 5.32, 5.98, LIMESTONE, MASONRY)
+    block(mut f, 0.0, 7.60, 0.27, 0.05, 5.15, 6.15, LIMESTONE, MASONRY)
+    block(mut f, 0.0, 7.62, 0.34, 0.05, 5.38, 5.92, SIGN_BLUE, PAINT)
+    block(mut f, 0.0, 7.62, 0.21, 0.05, 5.21, 6.09, SIGN_BLUE, PAINT)
+    seventy_two(mut f, v3(0.0, 5.65, 7.68), 0.42, CREAM, UNLIT)
+    put(mut m, f, 0)
+    put(mut m, f, 2)
+    m
+}
+
+/// Its younger neighbor over 72nd Street (2002): green steel and glass, a barrel of a roof over buff brick. 13.6 x 27.72 x 8.4.
+fn glass_house(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let n: u32 = if detail > 0 { 14 } else { 8 }
+    block(mut m, 0.0, 0.0, 6.55, 13.55, -1.4, 0.35, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, 0.0, 6.48, 13.48, 0.35, 2.55, BUFF, BRICK)
+    block(mut m, 0.0, 0.0, 6.40, 13.40, 2.55, 3.90, ROOM, ROOM_LIT)
+    for y in [2.50f32, 3.84] { block(mut m, 0.0, 0.0, 6.56, 13.56, y, y + 0.14, STEEL_GREEN, PAINT) }
+    for s in [-1.0f32, 1.0] {
+        // Posts, and between them louvers.
+        for k in 0..10u32 { block(mut m, s * 6.52, (k.to_f32() - 4.5) * 2.98, 0.07, 0.07, 0.35, 3.98, STEEL_GREEN, PAINT) }
+        for x in [-6.45f32, -4.5, -2.5, 2.5, 4.5, 6.45] { block(mut m, x, s * 13.52, 0.07, 0.07, 0.35, 3.98, STEEL_GREEN, PAINT) }
+        for k in 0..if detail > 0 { 5u32 } else { 2u32 } {
+            let y = if detail > 0 { 2.82 + 0.20 * k.to_f32() } else { 2.95 + 0.42 * k.to_f32() }
+            block(mut m, s * 6.45, 0.0, 0.03, 13.4, y, y + 0.06, STEEL_GREEN, PAINT)
+            for x in [-1.0f32, 1.0] { block(mut m, x * 4.45, s * 13.45, 2.0, 0.03, y, y + 0.06, STEEL_GREEN, PAINT) }
+        }
+        // The low roofs, hipped at the ends.
+        let (a, b, c, d) = (v3(s * 6.80, 4.00, 13.86), v3(s * 6.80, 4.00, -13.86), v3(s * 2.52, 5.25, -12.2), v3(s * 2.52, 5.25, 12.2))
+        if s > 0.0 { m.quad(a, b, c, d, SEAMED, PAINT) } else { m.quad(b, a, d, c, SEAMED, PAINT) }
+        for z in [-1.0f32, 1.0] {
+            let (e, f) = (v3(s * 2.52, 4.00, z * 13.86), v3(s * 2.52, 5.25, z * 12.2))
+            let g = v3(s * 6.80, 4.00, z * 13.86)
+            if s * z > 0.0 { triangle(mut m, e, g, f, SEAMED, PAINT) } else { triangle(mut m, g, e, f, SEAMED, PAINT) }
+        }
+        block(mut m, s * 6.74, 0.0, 0.07, 13.86, 3.90, 4.02, STEEL_GREEN, PAINT)
+        block(mut m, 0.0, s * 13.80, 6.80, 0.07, 3.90, 4.02, STEEL_GREEN, PAINT)
+        if detail > 0 { for k in 0..19u32 {
+            let z = (k.to_f32() - 9.0) * 1.33
+            m.tube(v3(s * 6.8, 4.02, z), v3(s * 2.52, 5.27, z), 0.02, 0.02, 4, SEAMED, PAINT)
+        } }
+        // The windows under the barrel.
+        block(mut m, s * 2.42, 0.0, 0.03, 13.3, 5.15, 6.0, ROOM, ROOM_LIT)
+        for y in [5.18f32, 5.92] { block(mut m, s * 2.48, 0.0, 0.07, 13.42, y, y + 0.10, STEEL_GREEN, PAINT) }
+        for k in 0..if detail > 0 { 28u32 } else { 10u32 } {
+            let z = if detail > 0 { (k.to_f32() - 13.5) * 0.985 } else { (k.to_f32() - 4.5) * 2.95 }
+            block(mut m, s * 2.47, z, 0.05, 0.04, 5.2, 6.0, STEEL_GREEN, PAINT)
+        }
+    }
+    // The barrel: metal along the top, where the snow lies, and glass down its sides.
+    for k in 0..n {
+        let (a, b) = ((180.0 - 180.0 * k.to_f32() / n.to_f32()) * RAD, (180.0 - 180.0 * (k + 1).to_f32() / n.to_f32()) * RAD)
+        let ((s0, c0), (s1, c1)) = (std.f32.sin_cos(a), std.f32.sin_cos(b))
+        let glass = s0 + s1 < 1.24
+        let (p, q) = (v3(2.52 * c0, 6.0 + 2.32 * s0, 13.55), v3(2.52 * c1, 6.0 + 2.32 * s1, 13.55))
+        m.quad(p, q, v3(q.x, q.y, -13.55), v3(p.x, p.y, -13.55), if glass { [0.40, 0.43, 0.38, 1.0] } else { SEAMED }, if glass { [6.0, 0.2, 0.0, 0.10] } else { PAINT })
+    }
+    let bow: Vec<(f32, f32)> = []
+    arched(mut bow, 0.0, 6.0, 2.42, 180.0, 0.0, n)
+    // (Its ribs show on the glass.)
+    for k in 0..if detail > 0 { 10u32 } else { 2u32 } {
+        let z = if detail > 0 { (k.to_f32() - 4.5) * 2.98 } else { (k.to_f32() - 0.5) * 26.8 }
+        for j in 0..n {
+            let ((x0, y0), (x1, y1)) = (bow[j.to_u64()], bow[(j + 1).to_u64()])
+            m.tube(v3(x0 * 1.045, 6.0 + (y0 - 6.0) * 0.965, z), v3(x1 * 1.045, 6.0 + (y1 - 6.0) * 0.965, z), 0.06, 0.06, 4, STEEL_GREEN, PAINT)
+        }
+    }
+    let f = engine.Mesh.new()
+    gable_wall(mut f, bow, 2.6, 13.30, 13.50, ROOM, ROOM_LIT)
+    gable_stones(mut f, bow, 0.10, 13.30, 13.62, STEEL_GREEN, PAINT)
+    for x in [-2.45f32, -1.23, 0.0, 1.23, 2.45] {
+        let h = std.f32.sqrt(std.f32.max(2.46 * 2.46 - x * x, 0.0))
+        block(mut f, x, 13.54, 0.05, 0.06, if x * x > 4.0 { 0.35 } else { 2.62 }, 6.0 + h, STEEL_GREEN, PAINT)
+    }
+    for y in [2.62f32, 3.86, 5.05, 5.98] { block(mut f, 0.0, 13.54, 2.5, 0.05, y, y + 0.12, STEEL_GREEN, PAINT) }
+    if detail > 0 { for x in [-1.84f32, -0.62, 0.62, 1.84] { block(mut f, x, 13.53, 0.025, 0.04, 2.7, 6.0 + std.f32.sqrt(2.4 * 2.4 - x * x), STEEL_GREEN, PAINT) } }
+    // The number, in a round of its own.
+    roundel(mut f, v3(0.0, 6.95, 13.64), 0.72, 24, CREAM, UNLIT)
+    roundel(mut f, v3(0.0, 6.95, 13.66), 0.64, 24, SIGN_BLUE, [6.0, 0.3, 0.0, 0.10])
+    seventy_two(mut f, v3(0.0, 6.95, 13.68), 0.66, WHITE, [6.0, 0.3, 0.0, 0.16])
+    // Doors across the front.
+    block(mut f, 0.0, 13.50, 2.42, 0.05, 0.02, 2.62, ROOM, ROOM_LIT)
+    for k in 0..6u32 {
+        let x = (k.to_f32() - 2.5) * 0.80
+        block(mut f, x, 13.57, 0.37, 0.03, 0.04, 2.40, OAK, WOOD)
+        block(mut f, x, 13.60, 0.27, 0.015, 0.90, 2.24, ROOM, ROOM_LIT)
+        block(mut f, x + (if k % 2 == 0 { 0.29 } else { -0.29 }), 13.63, 0.015, 0.03, 0.95, 1.35, BRASS, METAL)
+    }
+    for x in [-1.23f32, 1.23] { globe(mut f, v3(x, 3.45, 13.74), 0.13, detail) }
+    put(mut m, f, 0)
+    put(mut m, f, 2)
+    // A small gable on the side toward Broadway's crossing.
+    let g = engine.Mesh.new()
+    let brow: Vec<(f32, f32)> = []
+    arched(mut brow, 7.2, 4.0, 1.25, 180.0, 0.0, n)
+    gable_wall(mut g, brow, 2.6, 6.2, 6.62, ROOM, ROOM_LIT)
+    gable_stones(mut g, brow, 0.10, 4.4, 6.72, SEAMED, PAINT)
+    for x in [5.98f32, 7.2, 8.42] { block(mut g, x, 6.60, 0.05, 0.06, 0.35, if x == 7.2 { 5.24 } else { 4.05 }, STEEL_GREEN, PAINT) }
+    for y in [2.55f32, 3.92] { block(mut g, 7.2, 6.60, 1.25, 0.06, y, y + 0.12, STEEL_GREEN, PAINT) }
+    put(mut m, g, 1)
+    m
+}
+
+/// Bowling Green's control house in Battery Park (Heins & LaFarge, 1905): a gable that steps up to an arch over a clock.
+/// 7.6 x 13.52 x 6.3.
+fn battery_house(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let n: u32 = if detail > 0 { 14 } else { 7 }
+    // The hall, and the lower exit hall behind it.
+    block(mut m, 0.0, 1.02, 3.68, 4.50, -1.4, 0.42, [0.36, 0.35, 0.34, 1.0], MASONRY)
+    block(mut m, 0.0, 1.02, 3.60, 4.42, 0.42, 4.45, BUFF, BRICK)
+    block(mut m, 0.0, 1.02, 3.66, 4.48, 3.22, 3.36, LIMESTONE, MASONRY)
+    block(mut m, 0.0, 1.02, 3.72, 4.54, 4.32, 4.46, LIMESTONE, MASONRY)
+    for s in [-1.0f32, 1.0] {
+        let (p, q, r, t) = (v3(s * 3.80, 4.44, 5.3), v3(s * 3.80, 4.44, -3.3), v3(0.0, 5.10, -3.3), v3(0.0, 5.10, 5.3))
+        if s > 0.0 { m.quad(p, q, r, t, SEAMED, PAINT) } else { m.quad(q, p, t, r, SEAMED, PAINT) }
+        if detail > 0 { for k in 0..14u32 {
+            let z = -3.1 + 0.62 * k.to_f32()
+            m.tube(v3(s * 3.8, 4.46, z), v3(0.0, 5.12, z), 0.018, 0.018, 4, SEAMED, PAINT)
+        } }
+        let w = engine.Mesh.new()
+        for z in [-3.7f32, -1.05, 1.6] { small_window(mut w, s * z, 3.61, 0.46, 2.10, 3.04, [0.30, 0.22, 0.14, 1.0], true) }
+        for z in [-5.15f32, 3.10] { corner_stones(mut w, s * z, 3.62, 0.42, 3.20, detail) }
+        put(mut m, w, if s > 0.0 { 1 } else { 3 })
+    }
+    block(mut m, 0.0, -5.05, 3.05, 1.65, -1.4, 0.42, [0.36, 0.35, 0.34, 1.0], MASONRY)
+    block(mut m, 0.0, -5.05, 2.98, 1.58, 0.42, 2.95, BUFF, BRICK)
+    block(mut m, 0.0, -5.05, 3.05, 1.65, 2.90, 3.30, COPPER, PAINT)
+    block(mut m, 0.0, -5.05, 3.16, 1.71, 3.30, 3.42, COPPER, PAINT)
+    m.quad(v3(3.1, 3.42, -6.7), v3(-3.1, 3.42, -6.7), v3(-3.1, 3.95, -3.45), v3(3.1, 3.95, -3.45), COPPER, PAINT)
+    let e = engine.Mesh.new()
+    for s in [-1.0f32, 1.0] { corner_stones(mut e, s * 2.70, 6.64, 0.42, 2.88, detail) }
+    for x in [-1.55f32, 0.0, 1.55] {
+        block(mut e, x, 6.63, 0.66, 0.05, 0.0, 2.72, LIMESTONE, MASONRY)
+        block(mut e, x, 6.68, 0.52, 0.02, 0.02, 2.42, OAK, WOOD)
+        block(mut e, x, 6.70, 0.36, 0.012, 1.10, 2.20, ROOM, ROOM_LIT)
+        block(mut e, x, 6.72, 0.40, 0.03, 0.98, 1.03, BRASS, METAL)
+    }
+    put(mut m, e, 2)
+    // Both gables: straight copings that step to an arch.
+    let top: Vec<(f32, f32)> = [(-3.62, 4.72), (-1.62, 5.28), (-1.62, 5.52), (-1.24, 5.52)]
+    arched(mut top, 0.0, 4.94, 1.20, 142.0, 38.0, n)
+    for (x, y) in [(1.24f32, 5.52f32), (1.62, 5.52), (1.62, 5.28), (3.62, 4.72)] { top.push((x, y)) }
+    for back in [false, true] {
+        let f = engine.Mesh.new()
+        let z: f32 = if back { 3.44 } else { 5.48 }
+        gable_wall(mut f, top, 4.2, z - 0.36, z, BUFF, BRICK)
+        gable_stones(mut f, top, 0.13, z - 0.44, z + 0.08, LIMESTONE, MASONRY)
+        block(mut f, 0.0, z - 0.18, 0.19, 0.30, 5.94, 6.30, LIMESTONE, MASONRY)
+        for s in [-1.0f32, 1.0] {
+            // The corners: triglyphs over the band, a scroll on top.
+            block(mut f, s * 3.32, z, 0.32, 0.06, 3.36, 4.32, LIMESTONE, MASONRY)
+            block(mut f, s * 3.32, z - 0.02, 0.40, 0.12, 4.32, 4.62, LIMESTONE, MASONRY)
+            orb(mut f, v3(s * 3.45, 4.95, z - 0.18), v3(0.20, 0.23, 0.24), n, 6, LIMESTONE, MASONRY)
+            if detail > 0 { for k in 0..3u32 { block(mut f, s * 3.32 + (k.to_f32() - 1.0) * 0.18, z + 0.07, 0.05, 0.02, 3.62, 4.18, LIMESTONE, MASONRY) } }
+            corner_stones(mut f, s * 3.30, z + 0.02, 0.42, 3.20, detail)
+        }
+        // The bull's-eye, its keystones, and fruit in the arch over it.
+        let y: f32 = 4.92
+        roundel(mut f, v3(0.0, y, z + 0.03), 0.86, 28, LIMESTONE, MASONRY)
+        for k in 0..28u32 {
+            let ((s0, c0), (s1, c1)) = (std.f32.sin_cos(k.to_f32() / 28.0 * TAU), std.f32.sin_cos((k + 1).to_f32() / 28.0 * TAU))
+            m_ring(mut f, v3(0.70 * c0, y + 0.70 * s0, z + 0.05), v3(0.70 * c1, y + 0.70 * s1, z + 0.05), detail)
+        }
+        block(mut f, 0.0, z + 0.04, 0.95, 0.07, y - 0.11, y + 0.11, LIMESTONE, MASONRY)
+        block(mut f, 0.0, z + 0.04, 0.12, 0.07, y - 0.98, y + 1.0, LIMESTONE, MASONRY)
+        if detail > 0 { for k in 0..17u32 {
+            if k == 8 { continue }
+            let (s, c) = std.f32.sin_cos((26.0 + 8.0 * k.to_f32()) * RAD)
+            orb(mut f, v3(0.99 * c, y + 0.99 * s, z + 0.02), v3(0.085, 0.085, 0.06), 6, 4, [0.70, 0.62, 0.46, 1.0], MASONRY)
+        } }
+        if back {
+            // A sun, in terracotta.
+            roundel(mut f, v3(0.0, y, z + 0.13), 0.54, 24, [0.62, 0.42, 0.29, 1.0], MASONRY)
+            for k in 0..12u32 {
+                let (s, c) = std.f32.sin_cos(k.to_f32() / 12.0 * TAU)
+                f.tube(v3(0.16 * c, y + 0.16 * s, z + 0.14), v3(0.48 * c, y + 0.48 * s, z + 0.14), 0.05, 0.015, 4, [0.72, 0.54, 0.38, 1.0], MASONRY)
+            }
+            orb(mut f, v3(0.0, y, z + 0.13), v3(0.15, 0.15, 0.08), 10, 5, [0.72, 0.54, 0.38, 1.0], MASONRY)
+        } else {
+            roundel(mut f, v3(0.0, y, z + 0.13), 0.55, 28, IRON, METAL)
+            roundel(mut f, v3(0.0, y, z + 0.14), 0.50, 28, CREAM, [6.0, 0.4, 0.0, 0.10])
+            for k in 0..12u32 {
+                let (s, c) = std.f32.sin_cos(k.to_f32() / 12.0 * TAU)
+                f.tube(v3(0.34 * c, y + 0.34 * s, z + 0.15), v3(0.45 * c, y + 0.45 * s, z + 0.15), 0.014, 0.018, 4, IRON, UNLIT)
+            }
+            f.tube(v3(0.0, y, z + 0.16), v3(-0.19, y + 0.13, z + 0.16), 0.022, 0.012, 4, IRON, UNLIT)
+            f.tube(v3(0.0, y, z + 0.17), v3(0.18, y - 0.36, z + 0.17), 0.016, 0.008, 4, IRON, UNLIT)
+        }
+        put(mut m, f, if back { 2 } else { 0 })
+    }
+    // The porch: square columns, a pediment with its scroll, oak doors and a globe over them.
+    block(mut m, 0.0, 5.95, 1.95, 0.80, -1.4, 0.16, [0.42, 0.41, 0.39, 1.0], MASONRY)
+    for s in [-1.0f32, 1.0] {
+        block(mut m, s * 1.20, 5.95, 0.23, 0.42, 0.16, 2.72, LIMESTONE, MASONRY)
+        block(mut m, s * 1.20, 5.97, 0.28, 0.46, 0.16, 0.46, LIMESTONE, MASONRY)
+        block(mut m, s * 1.20, 5.98, 0.30, 0.48, 2.72, 3.02, LIMESTONE, MASONRY)
+    }
+    block(mut m, 0.0, 5.92, 1.05, 0.40, 2.62, 3.10, LIMESTONE, MASONRY)
+    let peak: [(f32, f32); 5] = [(-1.62, 3.10), (-1.30, 3.22), (0.0, 3.70), (1.30, 3.22), (1.62, 3.10)]
+    gable_wall(mut m, peak, 3.02, 5.50, 6.42, LIMESTONE, MASONRY)
+    gable_stones(mut m, peak, 0.13, 5.46, 6.54, LIMESTONE, MASONRY)
+    m.tube(v3(-0.30, 3.90, 6.44), v3(0.30, 3.90, 6.44), 0.12, 0.12, n, LIMESTONE, MASONRY)
+    for s in [-1.0f32, 1.0] { orb(mut m, v3(s * 0.32, 3.88, 6.46), v3(0.11, 0.16, 0.15), n, 6, LIMESTONE, MASONRY) }
+    block(mut m, 0.0, 6.42, 0.86, 0.04, 2.92, 3.24, [0.60, 0.57, 0.50, 1.0], MASONRY)
+    sign(mut m, "BOWLING GREEN", v3(0.0, 3.08, 6.47), 0.15, STEEL_GREEN, UNLIT)
+    globe(mut m, v3(0.0, 3.40, 6.60), 0.12, detail)
+    block(mut m, 0.0, 5.92, 0.98, 0.10, 0.16, 2.62, OAK, WOOD)
+    for s in [-1.0f32, 1.0] {
+        block(mut m, s * 0.44, 6.04, 0.40, 0.03, 0.20, 2.52, OAK, WOOD)
+        block(mut m, s * 0.44, 6.07, 0.27, 0.012, 1.10, 2.30, ROOM, ROOM_LIT)
+        block(mut m, s * 0.44, 6.07, 0.36, 0.012, 0.22, 0.42, BRASS, METAL)
+        block(mut m, s * 0.10, 6.10, 0.018, 0.04, 1.00, 1.40, BRASS, METAL)
+    }
+    m
+}
+fn m_ring(mut m: engine.Mesh, a: math.Vec3, b: math.Vec3, detail: u32) { m.tube(a, b, 0.05, 0.05, if detail > 0 { 6 } else { 3 }, LIMESTONE, MASONRY) }
+
+/// Eight flat sides, from one distance and height to another.
+fn eight_sides(mut m: engine.Mesh, d0: f32, y0: f32, d1: f32, y1: f32, color: [f32; 4], data: [f32; 4]) {
+    for k in 0..8u32 {
+        let (a, b) = (((k.to_f32() + 0.5) * TAU / 8.0), ((k.to_f32() - 0.5) * TAU / 8.0))
+        let long: f32 = 1.08239
+        m.quad(polar(d0 * long, a, y0), polar(d0 * long, b, y0), polar(d1 * long, b, y1), polar(d1 * long, a, y1), color, data)
+    }
+}
+/// One of Stuyvesant Square's pair of comfort stations (the Parks Department, 1936): an octagon of brick; women's door in
+/// front, men's behind. 8.06 across, 5.3 high.
+fn octagon(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    eight_sides(mut m, 4.03, -1.4, 4.03, 0.62, LIMESTONE, MASONRY)
+    eight_sides(mut m, 4.03, 0.62, 3.93, 0.70, LIMESTONE, MASONRY)
+    eight_sides(mut m, 3.93, 0.70, 3.93, 3.36, RED_BRICK, BRICK)
+    for (y, h, d) in [(3.36f32, 0.20f32, 3.99f32), (3.92, 0.22, 4.03)] {
+        eight_sides(mut m, 3.90, y, d, y, LIMESTONE, MASONRY)
+        eight_sides(mut m, d, y, d, y + h, LIMESTONE, MASONRY)
+        eight_sides(mut m, d, y + h, 3.70, y + h, LIMESTONE, MASONRY)
+    }
+    eight_sides(mut m, 3.93, 3.56, 3.93, 3.92, RED_BRICK, BRICK)
+    eight_sides(mut m, 3.80, 4.12, 0.22, 5.12, SEAMED, PAINT)
+    eight_sides(mut m, 0.22, 5.12, 0.22, 5.24, SEAMED, PAINT)
+    eight_sides(mut m, 0.30, 5.24, 0.0, 5.30, SEAMED, PAINT)
+    for k in 0..8u32 {
+        if detail > 0 { m.tube(polar(3.80 * 1.08239, (k.to_f32() + 0.5) * TAU / 8.0, 4.13), polar(0.23, (k.to_f32() + 0.5) * TAU / 8.0, 5.13), 0.03, 0.03, 4, SEAMED, PAINT) }
+        let s = engine.Mesh.new()
+        if k % 2 == 1 {
+            // A window on each slanting side, small panes in a green frame.
+            block(mut s, 0.0, 3.94, 0.66, 0.05, 2.86, 3.04, LIMESTONE, MASONRY)
+            block(mut s, 0.0, 3.97, 0.62, 0.08, 1.36, 1.48, LIMESTONE, MASONRY)
+            block(mut s, 0.0, 3.94, 0.52, 0.03, 1.48, 2.86, GREEN, PAINT)
+            block(mut s, 0.0, 3.965, 0.46, 0.012, 1.54, 2.80, ROOM, ROOM_LIT)
+            if detail > 0 {
+                for j in 0..3u32 { block(mut s, (j.to_f32() - 1.0) * 0.23, 3.98, 0.012, 0.01, 1.54, 2.80, GREEN, PAINT) }
+                for j in 0..5u32 { block(mut s, 0.0, 3.98, 0.46, 0.01, 1.74 + 0.21 * j.to_f32(), 1.765 + 0.21 * j.to_f32(), GREEN, PAINT) }
+            }
+        } else if k % 4 == 0 {
+            // A door, two steps up, its stone frame studded.
+            block(mut s, 0.0, 4.35, 1.05, 0.55, -1.4, 0.26, STONE, MASONRY)
+            block(mut s, 0.0, 4.18, 0.95, 0.38, -1.4, 0.51, STONE, MASONRY)
+            block(mut s, 0.0, 3.96, 0.80, 0.08, 0.51, 3.16, LIMESTONE, MASONRY)
+            block(mut s, 0.0, 4.03, 0.50, 0.03, 0.52, 2.62, GREEN, PAINT)
+            for x in [-0.22f32, 0.22] { for y in [0.70f32, 1.65] { block(mut s, x, 4.06, 0.16, 0.012, y, y + 0.80, [0.16, 0.30, 0.24, 1.0], PAINT) } }
+            block(mut s, 0.0, 4.06, 0.50, 0.012, 2.64, 2.90, GREEN, PAINT)
+            sign(mut s, if k == 0 { "WOMEN" } else { "MEN" }, v3(0.0, 2.77, 4.08), 0.14, CREAM, UNLIT)
+            block(mut s, 0.38, 4.09, 0.025, 0.03, 1.45, 1.65, BRASS, METAL)
+            if detail > 0 {
+                for j in 0..8u32 { for x in [-0.65f32, 0.65] { orb(mut s, v3(x, 0.75 + 0.31 * j.to_f32(), 4.04), v3(0.045, 0.045, 0.03), 6, 4, LIMESTONE, MASONRY) } }
+                for j in 0..4u32 { orb(mut s, v3((j.to_f32() - 1.5) * 0.32, 3.03, 4.04), v3(0.045, 0.045, 0.03), 6, 4, LIMESTONE, MASONRY) }
+            }
+            block(mut s, 0.0, 4.10, 0.04, 0.10, 3.20, 3.26, IRON, METAL)
+            globe(mut s, v3(0.0, 3.34, 4.18), 0.12, detail)
+        } else if k == 2 {
+            // Glass blocks.
+            block(mut s, 0.0, 3.94, 0.80, 0.05, 1.40, 1.52, LIMESTONE, MASONRY)
+            block(mut s, 0.0, 3.93, 0.70, 0.03, 1.52, 2.86, [0.50, 0.58, 0.56, 1.0], [6.0, 0.2, 0.0, 0.05])
+            if detail > 0 {
+                for j in 0..6u32 { block(mut s, (j.to_f32() - 2.5) * 0.232, 3.965, 0.012, 0.01, 1.52, 2.86, LIMESTONE, UNLIT) }
+                for j in 0..5u32 { block(mut s, 0.0, 3.965, 0.70, 0.01, 1.74 + 0.223 * j.to_f32(), 1.764 + 0.223 * j.to_f32(), LIMESTONE, UNLIT) }
+            }
+        }
+        swung(mut m, s, k.to_f32() * TAU / 8.0)
+    }
+    m
+}
+
+/// The fireboat house in East River Park (1941), home of Marine Company 66: brick in the plain manner of its day, a round
+/// bay looking down the river and a tower to dry the hoses in. 8.98 x 17.34 x 16.
+fn fireboat_house(detail: u32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let n: u32 = if detail > 0 { 12 } else { 6 }
+    block(mut m, 0.0, -0.45, 4.44, 8.20, -1.4, 0.40, GRANITE_PALE, MASONRY)
+    block(mut m, 0.0, -0.45, 4.38, 8.14, 0.40, 7.72, RED_BRICK, BRICK)
+    block(mut m, 0.0, -0.45, 4.49, 8.25, 7.72, 7.92, LIMESTONE, MASONRY)
+    block(mut m, 0.0, -0.45, 4.25, 8.02, 7.80, 7.94, SLATE, PAINT)
+    // Courses set back into the shade.
+    for y in [0.95f32, 1.62, 2.29, 2.96, 3.63, 4.30, 4.97, 5.64, 6.31, 6.98] {
+        if detail == 0 && y != 2.96 && y != 4.97 && y != 6.98 { continue }
+        block(mut m, 0.0, -0.45, 4.386, 8.146, y, y + 0.055, DARK_BRICK, MASONRY)
+        if y > 0.8 { block(mut m, 0.0, -7.30, 1.386, 1.336, y + 7.4, y + 7.455, DARK_BRICK, MASONRY) }
+    }
+    block(mut m, 0.0, -7.30, 1.38, 1.33, 7.7, 15.70, RED_BRICK, BRICK)
+    block(mut m, 0.0, -7.30, 1.46, 1.36, 15.70, 15.90, LIMESTONE, MASONRY)
+    block(mut m, 0.0, -7.30, 1.30, 1.25, 15.80, 16.0, SLATE, PAINT)
+    for turns in 0..4u32 {
+        let t = engine.Mesh.new()
+        // (Louvers near its top.)
+        let out = if turns % 2 == 0 { 1.33f32 } else { 1.38 }
+        block(mut t, 0.0, out + 0.012, 0.42, 0.012, 13.5, 14.9, IRON, PAINT)
+        if detail > 0 { for k in 0..7u32 { block(mut t, 0.0, out + 0.03, 0.42, 0.02, 13.58 + 0.19 * k.to_f32(), 13.64 + 0.19 * k.to_f32(), STEEL, PAINT) } }
+        let at = engine.Mesh.new()
+        put(mut at, t, turns)
+        moved_to(mut m, at, v3(0.0, 0.0, -7.30))
+    }
+    // The bay: a shallow curve, five windows wide, under a low parapet.
+    let (r, back) = (5.05f32, 3.55f32)
+    for k in 0..n {
+        let (a, b) = ((-32.0 + 64.0 * k.to_f32() / n.to_f32()) * RAD, (-32.0 + 64.0 * (k + 1).to_f32() / n.to_f32()) * RAD)
+        let ((s0, c0), (s1, c1)) = (std.f32.sin_cos(a), std.f32.sin_cos(b))
+        for (y0, y1, more, color, finish) in [(-1.4f32, 0.40f32, 0.06f32, GRANITE_PALE, MASONRY), (0.40, 1.50, 0.0, RED_BRICK, BRICK), (1.50, 1.60, 0.05, LIMESTONE, MASONRY), (1.60, 3.20, -0.06, PANE_DARK, PANE),
+            (3.20, 4.40, 0.0, RED_BRICK, BRICK), (4.40, 4.58, 0.07, LIMESTONE, MASONRY)] {
+            m.quad(boat_bay(s0, c0, y0, more), boat_bay(s1, c1, y0, more), boat_bay(s1, c1, y1, more), boat_bay(s0, c0, y1, more), color, finish)
+        }
+        triangle(mut m, boat_bay(s0, c0, 4.58, 0.07), boat_bay(s1, c1, 4.58, 0.07), v3(0.0, 4.58, 7.0), SLATE, PAINT)
+        triangle(mut m, boat_bay(s1, c1, 1.60, 0.05), v3(0.0, 1.60, 7.0), boat_bay(s0, c0, 1.60, 0.05), LIMESTONE, MASONRY)
+    }
+    // (The brick at its ends, and the steel between the panes.)
+    for k in 0..if detail > 0 { 16u32 } else { 6u32 } {
+        let share = k.to_f32() / (if detail > 0 { 15.0 } else { 5.0 })
+        let (s, c) = std.f32.sin_cos((-27.0 + 54.0 * share) * RAD)
+        let thick = if detail == 0 || k % 3 == 0 { 0.05f32 } else { 0.018 }
+        m.tube(v3((r - 0.04) * s, 1.6, back + (r - 0.04) * c), v3((r - 0.04) * s, 3.2, back + (r - 0.04) * c), thick, thick, 4, IRON, PAINT)
+    }
+    for s in [-1.0f32, 1.0] { for a in [28.2f32, 30.6] {
+        let (x, c) = std.f32.sin_cos(a * RAD)
+        m.tube(v3(s * (r - 0.09) * x, 1.6, back + (r - 0.09) * c), v3(s * (r - 0.09) * x, 3.2, back + (r - 0.09) * c), 0.17, 0.17, 8, RED_BRICK, BRICK)
+    } }
+    // Windows: over the bay, along both sides, behind.
+    let front = engine.Mesh.new()
+    for x in [-1.9f32, 1.35] { steel_sash(mut front, x, 7.69, 0.62, 5.15, 6.75, detail) }
+    put(mut m, front, 0)
+    for side in [1u32, 3] {
+        let w = engine.Mesh.new()
+        for k in 0..5u32 {
+            let x = (k.to_f32() - 2.0) * 3.05 + 0.45
+            steel_sash(mut w, if side == 1 { x } else { -x }, 4.38, 0.62, 5.15, 6.75, detail)
+            if side == 1 && k == 2 { continue }
+            steel_sash(mut w, if side == 1 { x } else { -x }, 4.38, 0.62, 1.55, 3.15, detail)
+        }
+        if side == 1 {
+            // The door to the river: dark leaves under glass blocks, a globe either side.
+            block(mut w, 0.45, 4.40, 1.12, 0.07, 0.0, 3.40, LIMESTONE, MASONRY)
+            block(mut w, 0.45, 4.44, 0.92, 0.05, 0.04, 2.42, IRON, PAINT)
+            for x in [-0.46f32, 0.46] { block(mut w, 0.45 + x, 4.49, 0.30, 0.012, 1.25, 2.20, PANE_DARK, PANE) }
+            block(mut w, 0.45, 4.45, 0.92, 0.04, 2.50, 3.20, [0.50, 0.58, 0.56, 1.0], [6.0, 0.2, 0.0, 0.05])
+            for x in [-1.35f32, 1.35] {
+                block(mut w, 0.45 + x, 4.45, 0.04, 0.10, 2.40, 2.46, IRON, METAL)
+                globe(mut w, v3(0.45 + x, 2.58, 4.56), 0.13, detail)
+            }
+        }
+        put(mut m, w, side)
+    }
+    let rear = engine.Mesh.new()
+    for x in [-3.0f32, 3.0] { for y in [1.55f32, 5.15] { steel_sash(mut rear, x, 8.59, 0.55, y, y + 1.6, detail) } }
+    put(mut m, rear, 2)
+    // The flagpole, bare today, and the boiler's flue.
+    m.tube(v3(2.9, 7.9, 1.5), v3(2.9, 14.2, 1.5), 0.06, 0.03, 6, WHITE, PAINT)
+    orb(mut m, v3(2.9, 14.25, 1.5), v3(0.09, 0.09, 0.09), 7, 5, BRASS, METAL)
+    block(mut m, -2.6, -3.2, 0.45, 0.45, 7.9, 9.3, RED_BRICK, BRICK)
+    m
+}
+/// On the bay's curve, `more` out from its brick, at an angle's sine and cosine.
+fn boat_bay(s: f32, c: f32, y: f32, more: f32) -> math.Vec3 { v3((5.05 + more) * s, y, 3.55 + (5.05 + more) * c) }
+/// A window of black steel in brick, its sill of stone.
+fn steel_sash(mut m: engine.Mesh, x: f32, z: f32, half: f32, y0: f32, y1: f32, detail: u32) {
+    block(mut m, x, z + 0.03, half + 0.08, 0.06, y0 - 0.10, y0, LIMESTONE, MASONRY)
+    block(mut m, x, z + 0.005, half, 0.012, y0, y1, IRON, PAINT)
+    let mid = (y0 + y1) * 0.5
+    block(mut m, x, z + 0.012, half - 0.06, 0.012, y0 + 0.06, mid - 0.03, PANE_DARK, PANE)
+    block(mut m, x, z + 0.012, half - 0.06, 0.012, mid + 0.03, y1 - 0.06, PANE_DARK, PANE)
+    if detail > 0 { block(mut m, x, z + 0.02, 0.015, 0.012, y0, y1, IRON, PAINT) }
+}
+/// Adds another mesh, moved.
+fn moved_to(mut m: engine.Mesh, part: engine.Mesh, by: math.Vec3) {
+    let first = m.count()
+    for v in 0..part.count().to_u64() {
+        let k = v * engine.VERTEX_WORDS
+        for (w, d) in [(0u64, by.x), (1, by.y), (2, by.z)] { m.vertices.push((f32.from_bits(part.vertices[k + w]) + d).to_bits()) }
+        for w in 3..engine.VERTEX_WORDS { m.vertices.push(part.vertices[k + w]) }
+    }
+    for i in part.indices { m.indices.push(first + i) }
+}

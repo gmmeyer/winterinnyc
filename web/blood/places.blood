@@ -31,8 +31,8 @@ const ORNAMENT_DISPLAY: u64 = 26
 const KNIT_DISPLAY: u64 = 27
 const TOY_DISPLAY: u64 = 28
 const COCOA_DISPLAY: u64 = 29
-/// (30 to 45: the small buildings, places_small.blood.)
-const SET_COUNT: u64 = 46
+/// (30 to 50: the small buildings, places_small.blood.)
+const SET_COUNT: u64 = 51
 const NO_SET: u64 = 999
 
 @derive(Copy)
@@ -78,6 +78,7 @@ pub struct Places {
     fir: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
     /// The firs on phones, and the bound ones at the sellers' everywhere (places_trees_phone.blood).
     fir_phone: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
+    outside: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
     vapor: Layer = Layer {}
     glass: Layer = Layer {}
     arch: u64 = NO_SET
@@ -178,7 +179,6 @@ fn Places.ensure(mut p: Places, mut r: engine.Renderer, set: u64) needs { engine
     if p.material.surface == 0 { p.material = r.material("places_material", .{ two_sided: true }) }
     let (y, radius, near, far) = dimensions(set)
     let no_shadow = set == STAR || set == CRYSTAL || set == MANHOLE || set == WREATH || set == STRING || (set >= ORNAMENT_DISPLAY && set <= COCOA_DISPLAY)
-    let mat = if no_shadow { engine.Material { shadow: 0, ..p.material } } else { p.material }
     if set == SELLER_FIR || r.tier.level == 0 && (set == SPRUCE || set == SMALL_SPRUCE) {
         if p.fir_phone.surface == 0 { p.fir_phone = r.material("places_fir_phone", engine.MaterialOptions { two_sided: true }) }
         let tall = set == SPRUCE
@@ -191,6 +191,10 @@ fn Places.ensure(mut p: Places, mut r: engine.Renderer, set: u64) needs { engine
         p.sets[set] = r.set_new(engine.SetSpec { levels, center: v3(0.0, y, 0.0), radius, shadow_far: if tall { 85.0 } else { 65.0 }, cast: if bound { 1 } else { 2 } })
         return
     }
+    // (The houses are closed: only their outsides need drawing.)
+    let closed = set >= FIRST_SMALL + (CONTROL_HOUSE - ELEVATOR).to_u64()
+    if closed && p.outside.surface == 0 { p.outside = r.material("places_material", .{}) }
+    let mat = if no_shadow { engine.Material { shadow: 0, ..p.material } } else if closed { p.outside } else { p.material }
     let levels: Vec<engine.Level> = []
     let fir = (set == SPRUCE || set == SMALL_SPRUCE) && r.tier.level > 0
     if fir {

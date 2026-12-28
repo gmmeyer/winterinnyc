@@ -12,7 +12,11 @@ pub fn Places.bryant_shops(p: Places) -> [BryantShop] { p.batches[BRYANT_SITE].s
 
 /// What of the winter places stands in the way within `radius`: stalls, and the big trees' boughs.
 pub fn Places.near(p: Places, x: f64, z: f64, radius: f64, mut out: Vec<player.Obstacle>) {
-    for b in p.batches { for o in b.solid { if std.f64.abs(o.x - x) < radius && std.f64.abs(o.z - z) < radius { out.push(o) } } }
+    // (From its sides, not its middle: a house is longer than one reaches.)
+    for b in p.batches { for o in b.solid {
+        let far = radius + (o.half_x + o.half_z).to_f64()
+        if std.f64.abs(o.x - x) < far && std.f64.abs(o.z - z) < far { out.push(o) }
+    } }
 }
 
 fn ShopKind.display(kind: ShopKind) -> u64 {

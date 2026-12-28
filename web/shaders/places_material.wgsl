@@ -14,16 +14,16 @@ fn blade_cuts(t: vec2f, fp: f32) -> f32 {
 // The big tree while a quest has its lights (places_show.blood): inst.x how far they're the quest's, y how high they're lit
 // (0..1 up the tree), z how bright, w how much the ones just coming on flare.
 fn lit_at(v: V, soft: f32) -> f32 { return v.inst.y - v.local.y / 23.2 - (hash(floor(v.local.xz * 5.0) + floor(v.local.y * 5.0)) - 0.5) * 0.045 * soft; }
+fn fine_at(p: vec3f) -> f32 { return noise(p.xz * 29.0 + vec2f(p.y * 24.0, p.y * 17.0)); }
 fn surface(v: V) -> Surface {
   let p = v.local;
   let world = v.world;
   var n = normalize(v.normal);
   let tag = u32(v.data.x + 0.5);
-  let pixel = max(length(dpdx(p)), length(dpdy(p)));
+  let across = dpdx(p); let down = dpdy(p); let pixel = max(length(across), length(down));
   let fp = max(length(dpdx(world.xz)), length(dpdy(world.xz)));
 
   let field = noise(p.xz * 1.5 + vec2f(p.y * 0.77, p.y * 0.39));
-  let fine = noise(p.xz * 29.0 + vec2f(p.y * 24.0, p.y * 17.0));
   let tint = select(v.color.rgb, mix(v.color.rgb, vec3f(v.inst.y, v.inst.z, v.inst.w), 0.75), v.color.a < 0.5);
   var c = srgb(tint);
   var rough = v.data.y;
@@ -35,7 +35,7 @@ fn surface(v: V) -> Surface {
   var dust_mask = 1.0;
   switch tag {
     case 1u: {
-      c *= mix(0.75, 1.15, field * 0.72 + fine * 0.28);
+      c *= mix(0.75, 1.15, field * 0.72 + fine_at(p) * 0.28);
       let courses = abs(fract(p.y * 2.0 + 0.03) - 0.5);
       c *= 1.0 - smoothstep(0.467, 0.5, courses) * visible(0.042, pixel) * (1.0 - abs(n.y)) * 0.22;
     }
@@ -62,7 +62,7 @@ fn surface(v: V) -> Surface {
       open = 0.70 + 0.30 * sat(v.uv.y);
       if (tag == 5u && v.inst.x > 0.0) {
         // Boughs in the light of their own bulbs.
-        let d = lit_at(v, 0.3); let near = 0.35 + 0.9 * noise(vec2f(atan2(p.z, p.x) * 9.0, p.y * 1.9)) * fine;
+        let d = lit_at(v, 0.3); let near = 0.35 + 0.9 * noise(vec2f(atan2(p.z, p.x) * 9.0, p.y * 1.9)) * fine_at(p);
         glow += c * vec3f(1.0, 0.66, 0.36) * near * near * smoothstep(-0.01, 0.05, d) * (v.inst.z + 2.5 * v.inst.w * exp(-max(d, 0.0) * 16.0)) * v.inst.x * F.sun_color.w;
       }
       if (tag == 9u) {
@@ -71,6 +71,14 @@ fn surface(v: V) -> Surface {
         let cord = (1.0 - smoothstep(0.012, 0.065, net)) * visible(0.026, pixel);
         c = mix(c, vec3f(0.48, 0.50, 0.40), cord * 0.78);
       }
+    }
+    case 10u: {
+      // Brick, 215 by 68 mm in a running bond; a plain wall from afar.
+      let face = abs(cross(across, down)); let flat = 1.0 - abs(n.y); let g = vec2f(select(p.x, p.z, face.x > face.z) / 0.225, p.y / 0.076); let row = floor(g.y);
+      let q = vec2f(g.x + 0.5 * (row - 2.0 * floor(row * 0.5)), g.y); let near = visible(0.05, pixel) * flat;
+      let joint = max(smoothstep(0.44, 0.47, abs(fract(q.x) - 0.5)), smoothstep(0.38, 0.44, abs(fract(q.y) - 0.5)));
+      c *= mix(0.86, 1.10, field) * mix(1.0, 0.80 + 0.42 * hash(floor(q)), near);
+      c = mix(c, vec3f(0.36, 0.33, 0.29), joint * 0.55 * near);
     }
     case 11u: { c *= 0.26; kind = K_LEAF; open = 0.35; dust_mask = 0.0; }
     case 6u: {
@@ -100,7 +108,7 @@ fn surface(v: V) -> Surface {
       let g = vec2f(p.x * 24.0 + p.z * 24.0, p.z * 24.0 - p.x * 24.0);
       let diamonds = 1.0 - smoothstep(0.065, 0.19, length(fract(g) - 0.5));
       let rings = smoothstep(0.945, 0.985, cos(length(p.xz) * 81.0));
-      c *= mix(0.60, 0.96, fine) + (diamonds + rings) * visible(0.035, pixel) * 0.23;
+      c *= mix(0.60, 0.96, fine_at(p)) + (diamonds + rings) * visible(0.035, pixel) * 0.23;
     }
     default: { c *= mix(0.87, 1.10, field); }
   }
