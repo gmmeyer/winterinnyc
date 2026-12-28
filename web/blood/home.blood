@@ -488,7 +488,8 @@ fn Home.haul(mut h: Home, mut s: quests.Stage, mut me: player.Player, stand: f32
         h.held = BIKE
         let _ = s.play_here(h.sounds.net, 0.35, 1.3)
     }
-    if h.held == BIKE && !me.owned { h.held = SHOULDER }
+    // (The bike handed back, or left on the other side of town: the tree is with whoever carries it.)
+    if h.held == BIKE && (!me.owned || quests.away(me, me.ride.x, me.ride.z) > 150.0) { h.held = SHOULDER }
     if me.on_bike { return }
     let bike = me.owned && std.f64.abs(me.ride.y - me.y) < 1.5 && quests.away(me, me.ride.x, me.ride.z) < 2.2
     match h.held {

@@ -241,7 +241,7 @@ fn Home.street_there(mut h: Home, mut s: quests.Stage, me: player.Player, world:
     if was < 0.7 && h.story.stuck >= 0.7 { s.say("", "The lock sticks. It always has. Give it a moment.") }
     false
 }
-/// Out for the first time this visit: on the stoop, the bike beside it.
+/// Out for the first time this visit: on the stoop.
 fn Home.step_out(mut h: Home, mut s: quests.Stage, mut me: player.Player, world: engine.World) needs { engine.Host } {
     if h.story.stuck > 0.7 { s.hush() }
     h.waits = false
@@ -255,25 +255,12 @@ fn Home.step_out(mut h: Home, mut s: quests.Stage, mut me: player.Player, world:
     // Up the street, where the light is, rather than at the houses across it.
     me.yaw = HOUSE.yaw + 2.2
     me.body_yaw = me.yaw
-    let p = HOUSE.world(v3(BIKE_X, 0.0, BIKE_Z))
-    if world.floor_under(p.x.to_f64(), HOUSE.y + 0.3, p.z.to_f64(), 4.0) is .Some(f) {
-        me.ride = bike.Ride.at(p.x.to_f64(), f.y.to_f64(), p.z.to_f64(), HOUSE.yaw + BIKE_YAW)
-        me.ride.settle_now(world)
-        me.ride.lean = 0.09
-        me.ride_before = me.ride
-        me.shown_ride = me.ride
-        me.owned = true
-    }
     let t = HOUSE.world(TREE_LIES)
     if !first && h.step == CARRYING && h.held == DOWN && std.f64.abs(h.lies.0 - t.x.to_f64()) < 0.1 && std.f64.abs(h.lies.2 - t.z.to_f64()) < 0.1 {
         if world.floor_under(t.x.to_f64(), HOUSE.y + 0.3, t.z.to_f64(), 4.0) is .Some(f) { h.lies.1 = f.y }
     }
     if first { h.say_story(3) }
 }
-/// Where the bike is chained: by the foot of the stoop.
-const BIKE_X: f32 = 1.55
-const BIKE_Z: f32 = 4.0
-const BIKE_YAW: f32 = 1.5707963
 
 // ---- The street, that first time ----
 

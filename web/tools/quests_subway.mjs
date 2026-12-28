@@ -136,7 +136,9 @@ export async function subway(me, name, check) {
       await sleep(1500); await page.waitForFunction(() => winter.settled() && !winter.page().travelling, { timeout: 60000 }); await sleep(800)
     }
     const away = a => { const [x, z] = place(STAIRS.wall, a); return [x + 5000, z] }
-    const under = async ride => { await go(STAIRS.wall); if (ride) { await walk(...away(8)); await page.keyboard.press('KeyE'); await sleep(2500); await walk(...away(3.8), .3) } const b = await bike(); await down(); await board(1, 39); await fast(3); await sleep(5000); await fast(1); return b }
+    /** From some docks uptown, and with it to the stairs. */
+    const fetch = async () => { await page.evaluate(() => { winter.input(8, 3, 591.9, -2756.3); winter.input(8, 4, -119, 0) }); await sleep(1500); await page.waitForFunction(() => winter.settled(), { timeout: 60000 }); await me.offered('Unlock a bike'); await page.keyboard.press('KeyE'); await me.until('on a bike', async () => (await me.mode()) === 'bike') }
+    const under = async ride => { if (ride) await fetch(); await go(STAIRS.wall); if (ride) { await page.keyboard.press('KeyE'); await sleep(1500); await walk(...away(3.8), .3) } const b = await bike(); await down(); await board(1, 39); await fast(3); await sleep(5000); await fast(1); return b }
     const indoors = async (what, far = 8) => { const p = await me.at(); check(Math.hypot(p.x - 655, p.z + 2679) < far && p.y > 15, `${name}: ${what}: at home (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)})`) }
     await me.load(); await page.evaluate(() => localStorage.setItem('winter.quests', 'story:1,1;subway:1,2,0,5,8,0,0,0'))
     check(/come in/.test(await come()), `${name}: a plain visit begins at home`); await indoors('at first')
@@ -155,7 +157,9 @@ export async function subway(me, name, check) {
     await under(); await me.sheet(); await page.click('#again'); await page.waitForFunction(() => winter.page().story === 'bed' || winter.page().story === 'up', { timeout: 30000 }); await sleep(5200); await me.picture('03_morning')
     await indoors('the first morning again, in the bedroom', 17); q = await me.quest(); check(!/stop|Subway/.test(q.say), `${name}: nothing of the subway in it`)
     await page.keyboard.press('KeyX'); await page.waitForFunction(() => ['out', ''].includes(winter.page().story), { timeout: 30000 }); await sleep(2500); await indoors('out on the stoop'); p = await me.at(); await key(true); await sleep(1500); await key(false)
-    const e = await me.at(); check(Math.hypot(e.x - p.x, e.z - p.z) > .5, `${name}: and off one goes`); await page.keyboard.press('KeyE'); await sleep(2000); if ((await me.mode()) !== 'bike') await page.keyboard.press('KeyE'); await me.until('a bike at home', async () => (await me.mode()) === 'bike'); return end()
+    const e = await me.at(); check(Math.hypot(e.x - p.x, e.z - p.z) > .5, `${name}: and off one goes`)
+    // (Up the street, where E isn't the neighbor's.)
+    await page.evaluate(() => winter.input(8, 3, 687, -2654.7)); await sleep(1500); await page.keyboard.press('KeyE'); q = await me.until('where there are bikes', q => q.aside); check(/^The nearest bikes/.test(q.aside), `${name}: "${q.aside}"`); return end()
   }
   if (how === 'late') {
     // (For a look at one stop: STOP=8.30 is thirty seconds after leaving stop 8 uptown.)
@@ -181,7 +185,7 @@ export async function subway(me, name, check) {
   let q = await me.quest(); check(!mine(q)?.met && !q.goal, `${name}: nothing of it before one has gone down`)
   await down(); await ask(1); await walk(1.4, 46); await board(1, 44)
   if (how === 'leave') {
-    q = await me.until('she comes along', q => /Tell Dolores/.test(q.goal), 20000)
+    q = await me.until('she comes along', q => /Tell Winnie/.test(q.goal), 20000)
     await fast(4); await sleep(4500); await fast(1); await me.picture('04_between')
     const kept = await saved(); check(kept?.[1] === 2 && kept[2] === 0, `${name}: under way kept as "subway:${kept}"`)
     await me.page.reload(); await me.page.waitForSelector('#walk:not([hidden])', { timeout: 60000 }); await (me.touch ? me.page.tap('#walk') : me.page.click('#walk')); await sleep(2500)
@@ -190,15 +194,15 @@ export async function subway(me, name, check) {
     await load(STAIRS.times); await down(); await ask(1)
     await me.leave(); q = await me.until('it lets go', q => !mine(q).active && !q.goal); check(true, `${name}: left, "${mine(q).progress}"`)
     await sleep(600); await walk(1.2, 45.2); await face(1.5, 42.4); await me.offered("I'll tell you", 9000); await me.act(); await me.until('again', q => mine(q).active)
-    await walk(1.4, 46); await board(1, 44); await me.until('she comes along', q => /Tell Dolores/.test(q.goal), 20000)
+    await walk(1.4, 46); await board(1, 44); await me.until('she comes along', q => /Tell Winnie/.test(q.goal), 20000)
     await asked(); await me.act(); await alight(1)
     await fast(3); q = await me.until('she rides on', q => !mine(q).active && !q.goal, 12000); await fast(1); check(true, `${name}: she rides on: "${q.say.split('|')[1] ?? ''}"`)
     check((await saved())[1] === 0, `${name}: and is by the stairs another time`)
     return end()
   }
-  q = await me.until('she comes along', q => /Tell Dolores/.test(q.goal), 20000); check(true, `${name}: "${q.goal}"`)
+  q = await me.until('she comes along', q => /Tell Winnie/.test(q.goal), 20000); check(true, `${name}: "${q.goal}"`)
   const seat = await sit(1); check(seat, `${name}: a seat`); await sleep(700); await me.picture('04_seat')
-  await fast(3); q = await me.until('a story', q => /^Dolores\|/.test(q.say), 20000); await fast(1); await me.picture('05_story')
+  await fast(3); q = await me.until('a story', q => /^Winnie\|/.test(q.say), 20000); await fast(1); await me.picture('05_story')
   for (const stop of ['59 St', '72 St']) { q = await asked(); check(q.prompt === 'Not yet', `${name}: at ${stop} "${q.say.split('|')[1] ?? ''}"`); await me.act(); await sleep(400) }
   q = await asked(); check(q.prompt.startsWith('This is your stop'), `${name}: at 96 St`); await me.act(); await sleep(2600); await me.picture('06_cake')
   q = await me.until('it got there', q => !mine(q).active && mine(q).progress === 'Bernice got her cake', 9000); const kept = await saved(); check(kept[2] === 1 && kept[5] === 1, `${name}: kept as "subway:${kept}"`)

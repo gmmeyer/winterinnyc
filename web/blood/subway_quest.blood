@@ -1,4 +1,4 @@
-/// The lady with the cake (a small quest, and the way into the subway): Dolores is seventy-four, her glasses fog up the moment she comes
+/// The lady with the cake (a small quest, and the way into the subway): Winnie is seventy-four, her glasses fog up the moment she comes
 /// down the stairs, and her sister Bernice is eighty today, three stops from here. She waits by the stairs of whichever station one goes
 /// down to first; one rides along and tells her when they're there.
 ///
@@ -9,7 +9,7 @@ const WAITING: u32 = 0
 const ASKED: u32 = 1
 const RIDING: u32 = 2
 const TOLD: u32 = 3
-const DOLORES: str = "Dolores"
+const WINNIE: str = "Winnie"
 
 struct Lady {
     step: u32 = 0
@@ -53,7 +53,7 @@ pub fn Subway.card() -> quests.Card {
     quests.Card { id: "subway", name: "The lady with the cake", place: "Down any stairs of the subway", about: "Her glasses are fogged, her sister is eighty today, and it's three stops", x, z, yaw: (st.out() + 3.1415927) * 57.29578 }
 }
 pub fn Subway.progress(w: Subway) -> str {
-    match w.lady.step { ASKED => "Dolores is coming along", RIDING => "On the train, with a cake", _ => if w.lady.times > 0 { "Bernice got her cake" } else if w.lady.met { "She's still by the stairs, with the cake" } else { "" } }
+    match w.lady.step { ASKED => "Winnie is coming along", RIDING => "On the train, with a cake", _ => if w.lady.times > 0 { "Bernice got her cake" } else if w.lady.met { "She's still by the stairs, with the cake" } else { "" } }
 }
 fn Subway.keep(w: Subway, mut s: quests.Stage) needs { engine.Host } {
     s.keep("subway", [1, w.lady.step, w.lady.times, w.lady.from.to_u32(), w.lady.to.to_u32(), w.rides, w.ends, w.nights])
@@ -157,27 +157,27 @@ fn Subway.with_her(mut w: Subway, mut l: Lady, mut s: quests.Stage, mut me: play
             }
             if near < 6.5 && l.told & 1 == 0 && s.quiet() {
                 l.told = l.told | 1
-                s.say(DOLORES_UNKNOWN, "Excuse me. Over here, with the cake.")
+                s.say(WINNIE_UNKNOWN, "Excuse me. Over here, with the cake.")
             }
             if near < 3.3 && quests.at(me, hx, hz, 3.3) {
                 if l.told & 2 == 0 {
                     if s.prompt("Talk to the woman with the cake") {
                         l.told = l.told | 2
                         s.hush()
-                        s.say(DOLORES_UNKNOWN, "These glasses fog up the minute I come down the stairs. I can't read a thing.")
-                        s.say(DOLORES_UNKNOWN, "My sister Bernice is eighty today. She's at ${NAMES[l.to]}, three stops ${if up { "uptown" } else { "downtown" }}, and I have her cake.")
-                        s.say(DOLORES_UNKNOWN, "If you're going that way, would you tell me when we're there?")
+                        s.say(WINNIE_UNKNOWN, "These glasses fog up the minute I come down the stairs. I can't read a thing.")
+                        s.say(WINNIE_UNKNOWN, "My sister Bernice is eighty today. She's at ${NAMES[l.to]}, three stops ${if up { "uptown" } else { "downtown" }}, and I have her cake.")
+                        s.say(WINNIE_UNKNOWN, "If you're going that way, would you tell me when we're there?")
                     }
                 } else if (s.quiet() || l.told & 8 != 0) && s.prompt("I'll tell you when we're there") {
                     l.step = ASKED
                     s.begin(quests.SUBWAY)
                     w.write_her(l, mut s)
-                    s.say(DOLORES, "You're a peach. I'm Dolores. You get in first, and I'll be right behind the cake.")
+                    s.say(WINNIE, "You're a peach. I'm Winnie. You get in first, and I'll be right behind the cake.")
                 }
             }
         }
         ASKED => {
-            s.goal("Take the ${if up { "uptown" } else { "downtown" }} train with Dolores, to ${NAMES[l.to]}")
+            s.goal("Take the ${if up { "uptown" } else { "downtown" }} train with Winnie, to ${NAMES[l.to]}")
             let c = w.clock[b.track]
             if l.from != w.stop {
                 l.left()
@@ -187,7 +187,7 @@ fn Subway.with_her(mut w: Subway, mut l: Lady, mut s: quests.Stage, mut me: play
             }
             if mine != NO_TRAIN && mine != b.track && l.told & 4 == 0 {
                 l.told = l.told | 4
-                s.say(DOLORES, "Not that one, dear! That one's going ${if up { "downtown" } else { "uptown" }}!")
+                s.say(WINNIE, "Not that one, dear! That one's going ${if up { "downtown" } else { "uptown" }}!")
             }
             if mine == b.track && b.does == WAITS && c > OPEN && c < SHUT {
                 w.seat_her(mut b)
@@ -224,7 +224,7 @@ fn Subway.with_her(mut w: Subway, mut l: Lady, mut s: quests.Stage, mut me: play
     }
     l.body = .Some(b)
 }
-const DOLORES_UNKNOWN: str = "The lady with the cake"
+const WINNIE_UNKNOWN: str = "The lady with the cake"
 fn Subway.write_her(mut w: Subway, l: Lady, mut s: quests.Stage) needs { engine.Host } {
     s.keep("subway", [1, l.step, l.times, l.from.to_u32(), l.to.to_u32(), w.rides, w.ends, w.nights])
 }
@@ -261,12 +261,12 @@ fn Subway.seat_her(w: Subway, mut b: Soul) {
     b.way = [(t + x * 0.62, car_z(car) + z), (t + x * 0.2, car_z(car) + z), (t - side_of(i) * 0.2, door), (side_of(i) * 3.1, door), (side_of(i) * 2.85, 43.2)]
 }
 fn Subway.ride_along(mut w: Subway, mut l: Lady, mut b: Soul, mut s: quests.Stage, mine: u64) needs { engine.Host } {
-    s.goal("Tell Dolores when it's ${NAMES[l.to]}")
+    s.goal("Tell Winnie when it's ${NAMES[l.to]}")
     if w.aboard == NO_TRAIN {
         if w.clock[b.track] > SHUT + 0.8 && b.does == RIDES {
             // One has got off, and she hasn't.
             s.hush()
-            s.say(DOLORES, "Off you go, then! I'll ask the gentleman with the tuba.")
+            s.say(WINNIE, "Off you go, then! I'll ask the gentleman with the tuba.")
             l.left()
             l.told = 2
             if s.active == quests.SUBWAY { s.end() }
@@ -281,7 +281,7 @@ fn Subway.ride_along(mut w: Subway, mut l: Lady, mut b: Soul, mut s: quests.Stag
     let c = w.clock[w.aboard]
     if c > DWELL + 7.0 && c < DWELL + 11.0 && l.leg != w.ridden && s.quiet() {
         l.leg = w.ridden
-        for line in STORIES[(l.stories % 6).to_u64()] { s.say(DOLORES, line) }
+        for line in STORIES[(l.stories % 6).to_u64()] { s.say(WINNIE, line) }
         l.stories += 1
     }
     let here = w.stop == l.to
@@ -289,26 +289,26 @@ fn Subway.ride_along(mut w: Subway, mut l: Lady, mut b: Soul, mut s: quests.Stag
         l.asked = w.ridden
         l.asking = true
         s.hush()
-        s.say(DOLORES, if l.missed { "Now is it this one?" } else { ["Is this it?", "Is this us?", "What does it say? Is it ours?"][(w.ridden % 3).to_u64()] })
+        s.say(WINNIE, if l.missed { "Now is it this one?" } else { ["Is this it?", "Is this us?", "What does it say? Is it ours?"][(w.ridden % 3).to_u64()] })
     }
     if !l.asking { return }
     if c > SHUT {
         l.asking = false
         if here {
             l.missed = true
-            s.say(DOLORES, "That was it, wasn't it? I saw you looking at the ceiling. Never mind. It goes to the end, and it comes back.")
+            s.say(WINNIE, "That was it, wasn't it? I saw you looking at the ceiling. Never mind. It goes to the end, and it comes back.")
         }
         return
     }
     if here {
-        if s.prompt("This is your stop, Dolores") {
+        if s.prompt("This is your stop, Winnie") {
             l.asking = false
             l.step = TOLD
             l.t = 0.0
             l.told = 0
             s.hush()
-            s.say(DOLORES, "Already? And I'd only got to the trombone. Hold out your hand.")
-            s.say(DOLORES, "A corner piece. She'll never notice. Well, she will, and she'll blame the subway.")
+            s.say(WINNIE, "Already? And I'd only got to the trombone. Hold out your hand.")
+            s.say(WINNIE, "A corner piece. She'll never notice. Well, she will, and she'll blame the subway.")
             let door = door_near(b.z)
             let t = side_of(b.track) * TRACK
             b.does = LEAVES
@@ -319,14 +319,14 @@ fn Subway.ride_along(mut w: Subway, mut l: Lady, mut b: Soul, mut s: quests.Stag
         } else if s.can_use("Not yet") {
             l.asking = false
             l.missed = true
-            s.say(DOLORES, "All right. You're the one with the eyes.")
+            s.say(WINNIE, "All right. You're the one with the eyes.")
         }
     } else if s.prompt("Not yet") {
         l.asking = false
-        s.say(DOLORES, NOT_YET[(w.ridden % 4).to_u64()])
+        s.say(WINNIE, NOT_YET[(w.ridden % 4).to_u64()])
     } else if s.can_use("This is your stop") {
         l.asking = false
-        s.say(DOLORES, "I may be fogged, dear, but that's not three. Nice try.")
+        s.say(WINNIE, "I may be fogged, dear, but that's not three. Nice try.")
     }
     let _ = mine
 }

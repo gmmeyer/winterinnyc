@@ -137,3 +137,25 @@ legend{padding:0;margin-bottom:8px}
 #hints i{font-style:normal}
 [data-mode=skate] .off-ice{display:none}
 [data-mode=seat] :is(#hints,#hints-touch,#stick,#buttons){display:none}
+
+/* ---- The map's button, the way one chose on it, and the map before it's there (map.ts; the sheet itself: map/sheet.css) ---- */
+#b-map{position:absolute;top:calc(var(--top) + 52px);right:var(--right);width:44px;height:44px;display:grid;place-items:center;border:0;border-radius:50%;background:rgb(18 26 37 / .38)}
+#b-map:hover{background:var(--slate)}
+[data-story=up] #b-map,[data-story=bed] #b-map{display:none}
+#hud #way{position:absolute;top:calc(var(--top) + 104px);right:var(--right);display:flex;flex-direction:row-reverse;align-items:center;gap:8px;max-width:210px;min-height:44px;padding:0 10px 0 0;border:0;background:none;color:inherit;
+  text-shadow:inherit;text-align:right;font-size:14px;line-height:1.25}
+#way svg{flex:none;fill:#d9483f;stroke:#fff;stroke-width:1.6;stroke-linejoin:round;transition:rotate .25s linear;filter:drop-shadow(0 1px 2px rgb(0 0 0 / .5))}
+#open-map{width:100%;margin-top:6px;min-height:46px;border:0;border-radius:6px;background:var(--sign);color:var(--sign-ink);font:600 18px/1.2 var(--signface)}
+#open-map:hover{background:#0f7554}
+#map{position:fixed;inset:0;margin:auto;width:min(1360px,95vw);height:92vh;height:92dvh;max-width:none;max-height:none;box-sizing:border-box;padding:0;border:0;overflow:visible;background:none;color:var(--ink)}
+#map::backdrop{background:rgb(10 16 24 / .6)}
+#map[open]{animation:unfold .34s cubic-bezier(.2,.7,.2,1)}
+@keyframes unfold{from{opacity:.2;clip-path:inset(4% 38%)}}
+#map-body{position:absolute;inset:0;background:#c3d2da;border-radius:3px;overflow:hidden;box-shadow:0 22px 60px rgb(0 0 0 / .5)}
+#map-status{position:absolute;inset:0;display:grid;place-items:center;margin:0;padding:20px;text-align:center;font:600 20px/1.3 var(--signface)}
+#map-close{position:absolute;top:12px;right:12px;z-index:3;width:44px;height:44px;border:0;border-radius:50%;background:var(--ink);color:var(--snow);font-size:24px;line-height:1}
+#hud:has(~ #map[open]) > *{visibility:hidden}
+@media (max-width:900px),(max-height:480px){#map{width:100vw;height:100dvh}#map-body{border-radius:0}#map-close{top:max(6px,env(safe-area-inset-top));right:max(6px,env(safe-area-inset-right))}}
+@media (orientation:portrait){.touch #hud #goal{max-width:calc(100% - 90px)}
+  .touch #hud #way{max-width:140px}
+  .touch #hud:has(#way:not([hidden])) #goal{max-width:calc(100% - 180px)}}

@@ -7,8 +7,11 @@ struct Docks { id: u32, slots: Vec<Slot> }
 /// A dock whose bike came or went since the start: its tile may leave and come back.
 @derive(Copy)
 struct Moved { x: f32, z: f32, there: bool }
-/// How far (m) from a dock one can be to take its bike or leave one in it.
-const DOCK_REACH: f32 = 4.5
+/// This share of the bikes are gray (by their seed).
+const GRAY: f32 = 0.18
+/// How far (m) from a bike's middle one can be to unlock it, and one's own from an empty dock to be put back into it.
+const UNLOCK_REACH: f32 = 2.8
+const DOCK_REACH: f32 = 3.0
 
 /// A section of docks, or a rack, standing on sloping ground: upright from it. The slopes are to its right and to its front (m per m).
 fn on_slope(pos: math.Vec3, yaw: f32, right: f32, front: f32) -> engine.Inst {
@@ -53,23 +56,54 @@ fn bikes_in(slots: [Slot]) -> Vec<f32> {
     for s in slots { if s.there { s.bike.push_to(mut out) } }
     out
 }
-/// Takes the bike nearest to (x, z) out of its dock (`leave`: puts one into the nearest empty dock). Whether there was one.
-pub fn Props.dock(mut g: Props, mut r: engine.Renderer, x: f64, z: f64, leave: bool) -> bool {
-    let best = DOCK_REACH * DOCK_REACH
-    let (tile, slot) = (engine.NONE.to_u64(), 0u64)
+/// The dock nearest to (x, z) with a bike in it (`full`) or without: its tile, which of that tile's, and how far its bike's middle is.
+fn Props.nearest_dock(g: Props, x: f64, z: f64, full: bool) -> Option<(u64, u64, f32)> {
+    let best = std.f32.INFINITY
+    let at = (0u64, 0u64)
     for i in 0..g.docks.len() {
         for k in 0..g.docks[i].slots.len() {
-            if g.docks[i].slots[k].there == leave { continue }
-            let dx = g.docks[i].slots[k].bike.pos.x - x.to_f32()
-            let dz = g.docks[i].slots[k].bike.pos.z - z.to_f32()
+            let s = g.docks[i].slots[k]
+            if s.there != full { continue }
+            let (mx, mz) = s.middle()
+            let dx = (mx - x).to_f32()
+            let dz = (mz - z).to_f32()
             if dx * dx + dz * dz < best {
                 best = dx * dx + dz * dz
-                tile = i
-                slot = k
+                at = (i, k)
             }
         }
     }
-    if tile >= g.docks.len() { return false }
+    if best == std.f32.INFINITY { .None } else { .Some((at.0, at.1, std.f32.sqrt(best))) }
+}
+fn Slot.middle(s: Slot) -> (f64, f64) {
+    let (sin, cos) = std.f32.sin_cos(s.yaw)
+    ((s.bike.pos.x + sin * MIDDLE).to_f64(), (s.bike.pos.z + cos * MIDDLE).to_f64())
+}
+const MIDDLE: f32 = WHEEL_AT + WHEELS * 0.5
+/// Where the nearest bike there is stands, near tiles only.
+pub fn Props.nearest_bike(g: Props, x: f64, z: f64) -> Option<(f64, f64)> {
+    if g.nearest_dock(x, z, true) is .Some((i, k, _)) { .Some(g.docks[i].slots[k].middle()) } else { .None }
+}
+/// What the player can do at the docks where they are: a bike to unlock, and an empty dock by their own.
+pub fn Props.by_docks(g: Props, mut me: player.Player) {
+    me.docked = .None
+    me.dock_free = false
+    if g.nearest_dock(me.x, me.z, true) is .Some((i, k, far)) {
+        let s = g.docks[i].slots[k]
+        let p = s.bike.pos
+        if far < UNLOCK_REACH && std.f64.abs(p.y.to_f64() - me.y) < 1.5 {
+            let (x, z) = s.middle()
+            let (sin, cos) = std.f32.sin_cos(s.yaw)
+            let light = math.Vec3.new(p.x + cos * 0.071 + sin * 0.345, p.y + 0.76, p.z - sin * 0.071 + cos * 0.345)
+            me.docked = .Some(player.Docked { x, y: p.y.to_f64(), z, yaw: s.yaw, light, gray: s.bike.seed < GRAY })
+        }
+    }
+    if me.bike_near() { if g.nearest_dock(me.ride.x, me.ride.z, false) is .Some((_, _, far)) { me.dock_free = far < DOCK_REACH } }
+}
+/// Takes the bike nearest to (x, z) out of its dock (`leave`: puts one into the nearest empty dock). Whether there was one.
+pub fn Props.dock(mut g: Props, mut r: engine.Renderer, x: f64, z: f64, leave: bool) -> bool {
+    let .Some((tile, slot, far)) = g.nearest_dock(x, z, !leave) else { return false }
+    if far > DOCK_REACH { return false }
     g.docks[tile].slots[slot].there = leave
     let at = g.docks[tile].slots[slot].bike.pos
     g.moved.retain { m => std.f32.abs(m.x - at.x) > 0.1 || std.f32.abs(m.z - at.z) > 0.1 }

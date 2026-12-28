@@ -37,7 +37,7 @@ Rules
   in the parlor. The red door is straight ahead from the bed on. The opening is meant to take no longer for it, so the look round from the bed is short.
 - Nothing in the rooms is required: the windows on the street and on the yard, the kettle, the box marked Kitchen, a line each. A coat, and out.
   About a minute and a half with everything, twenty seconds in a hurry, skippable at any point.
-- Out on the stoop: the light up the street, the quiet (traffic comes back over a minute), a neighbor shoveling, the bike, the title.
+- Out on the stoop: the light up the street, the quiet (traffic comes back over a minute), a neighbor shoveling, the title. (No bike: the nearest docks are round the corner on Amsterdam at W 79th, about 100 m.)
 - The neighbor has done one's steps, and his own beside them are still under the snow. Doing them (asked for by the user) is offered after
   "Good morning", never pushed; he's out there on every visit until they're done, and then says who he is.
 - Everybody sees it once. Whoever has progress keeps it, and wakes in rooms that are lived in; the letter was written before either of them.
@@ -73,7 +73,7 @@ Small quests take up to three minutes, are met by chance while walking or riding
 | 15 | Eighty-six, everybody out | Empire State Building, W 34th St | Augie ran car six for 31 years and looked out twice: three things to find for him through the coin viewers on the terrace, the last a yellow duster in a window | `decks_empire.blood` |
 | 16 | Three blinks | One World Trade Center | From the observatory, blink Marisol's flashlight at the last boat home, and count what comes back | `decks_trade.blood` |
 | 17 | The beam with her name | Hudson Yards, W 33rd St | Go out on the sky deck's glass floor with June, slowly: her father chalked her name on a beam under it | `decks_edge.blood` |
-| 18 | The lady with the cake | Down any stairs of the subway | Dolores's glasses are fogged: ride three stops with her and tell her which is hers | `subway_quest.blood` |
+| 18 | The lady with the cake | Down any stairs of the subway | Winnie's glasses are fogged: ride three stops with her and tell her which is hers | `subway_quest.blood` |
 | 19 | Your neighbor's steps | W 78th St, the stoop beside yours | Sam shoveled yours on the first morning; do his. Under a minute | `errands_favor.blood` |
 
 **The album** (achievements, `album.blood`; done): a scrapbook of 52 postage stamps, on the page (J, or "Open the album" in the

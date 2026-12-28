@@ -106,7 +106,7 @@ pub fn file_ready(handle: u64, id: u32, data: [u8]) needs { engine.Host } {
         1 => { g.people.file(mut g.renderer, id, data) }
         3 => { g.trees.file(mut g.renderer, data) }
         6 => { g.broad.file(mut g.renderer, id, data) }
-        7 => { g.quests.kept(data) }
+        7 => { g.quests.kept(data); g.quests.bike_kept(mut g.me) }
         8 => { g.quests.file(id, data) }
         9 => { g.bethesda.file(id, data) }
         _ => {}
@@ -139,10 +139,22 @@ fn Game.hear(mut g: Game, cam: engine.Camera, dt: f32) needs { engine.Host } {
         speed: if g.me.fly { 0.0 } else { g.me.facts.speed }
         grounded: g.me.facts.grounded && !g.me.fly
         on_bike: g.me.on_bike, pedalling: g.me.facts.pedalling > 0.0, braking: g.me.facts.braking > 0.1, bell: g.me.facts.bell
-        foot_fall: g.me.facts.foot_fall, surface: g.me.facts.surface, landed: g.me.facts.landed, jolt: g.me.facts.jolt, skidding: g.me.facts.skidding
+        foot_fall: g.me.facts.foot_fall, surface: g.me.facts.surface, landed: g.me.facts.landed, jolt: g.me.facts.jolt, skidding: g.me.facts.skidding, unlock: g.me.facts.unlock
         hour: g.hour, falling: g.weather.falling, snow_cover: g.weather.snow_cover, wet: g.weather.wet
         hush: std.f32.max(std.f32.max(g.quests.stage.eve * 0.85, g.quests.stage.calm * 0.6), if g.quests.stage.indoors { 0.75 } else { 0.0 }), indoors: if g.quests.stage.indoors { 1.0 } else { 0.0 }
     }, dt)
+}
+
+/// The nearest bike to be had, for the page to put into words: 1 one's own, 2 docked (0: none about), how far, how far round to the
+/// left from where one looks (degrees), and where.
+fn Game.say_where(g: Game) needs { engine.Host } {
+    let (kind, x, z) = (0u32, g.me.x, g.me.z)
+    let far = std.f32.INFINITY
+    if g.me.owned { kind = 1; x = g.me.ride.x; z = g.me.ride.z; far = quests.away(g.me, x, z) }
+    if g.props.nearest_bike(g.me.x, g.me.z) is .Some((bx, bz)) { if quests.away(g.me, bx, bz) < far { kind = 2; x = bx; z = bz; far = quests.away(g.me, x, z) } }
+    let round = player.turn_to(g.me.yaw, std.f32.atan2((g.me.x - x).to_f32(), (g.me.z - z).to_f32())) * 57.29578
+    if far > 100000.0 { far = 0.0 }
+    engine.Host.page("bikes=$kind,$far,$round,$x,$z")
 }
 
 /// What the album watches for, that only we know.
@@ -191,18 +203,21 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
     }
     g.quests.snowballs.about(g.traffic, mut g.people, g.me)
     g.quests.push.about(mut g.traffic)
+    g.props.by_docks(mut g.me)
     g.quests.update(mut g.input, mut g.me, g.world, g.places, g.hour, dt)
     g.quests.sky(mut g.hour, mut g.weather, dt)
     g.quests.build(mut g.world)
     g.me.update(g.world, g.input, g.weather, things.view_of(), g.fov, dt)
     let docked = g.me.docking == 2
-    if g.me.docking == 1 { let _ = g.props.dock(mut g.renderer, g.me.x, g.me.z, false) }
+    if g.me.docking == 1 { let _ = g.props.dock(mut g.renderer, g.me.unlocking.from.x, g.me.unlocking.from.z, false) }
     else if g.me.docking == 2 && g.props.dock(mut g.renderer, g.me.ride.x, g.me.ride.z, true) {
         g.me.owned = false
+        g.me.facts.unlock = player.LET_GO
         // (It may have gone into the dock one got off in.)
         g.me.clear_of_things(g.world)
     }
     g.me.docking = 0
+    if std.mem.replace(mut g.me.asks, false) { g.say_where() }
     g.quests.film(mut g.me, dt)
     if !g.alone { g.notice(docked) }
     if std.mem.take(mut g.quests.stage.hour) is .Some(h) { g.hour = h }
@@ -249,8 +264,10 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
         g.report_in = 0.25
         let mode = if g.me.fly { "fly" } else if g.me.on_bike { "bike" } else if g.me.led.on && g.me.led.by.skates { "skate" } else if inside && !g.quests.on_foot() { "seat" } else { "walk" }
         let (x, z) = g.quests.stage.above ?? (g.me.x, g.me.z)
-        let line = "state=${g.hour},$x,$z,${g.me.yaw * 57.29578},${mode},${g.weather_kind},${g.world.awaiting(city_x, city_z)},${if g.quests.subway.below() { 1u32 } else { 0 }}"
+        let line = "state=${g.hour},$x,$z,${g.me.yaw * 57.29578},${mode},${g.weather_kind},${g.world.awaiting(city_x, city_z)},${if g.quests.subway.below() { 1u32 } else { 0 }},${if g.me.bike_near() { 1u32 } else if g.me.docked is .Some(_) { 2 } else { 0 }}"
         engine.Host.page(line)
+        // (For the map: one's own bike, where it was left.)
+        engine.Host.page(if g.me.owned && !g.me.on_bike { "bike=${g.me.ride.x},${g.me.ride.z}" } else { "bike=" })
     }
     g.input.next()
 }
@@ -267,6 +284,18 @@ pub fn game_facts(handle: u64, mut out: [f32]) {
         f.surface.to_f32(), f.foot_fall.to_f32(), m.ride.lean, m.ride.skid, m.ride.grade, m.cam.x.to_f32(), m.cam.y.to_f32(), m.cam.z.to_f32()
         1.0 - f.breath, f.bank, f.jolt, f.landed, m.ride.x.to_f32(), m.ride.y.to_f32(), m.ride.z.to_f32(), if f.bell { 1.0 } else { 0.0 }, m.ride.yaw]
     for k in 0..std.num.min(out.len(), 25) { out[k] = all[k] }
+}
+
+/// One's own bike, for a map: its x, z, the way it faces (radians, 0 north, positive to the left) and whether it's being ridden.
+/// Returns 1, or 0 when there's none.
+@export("game_bike")
+pub fn game_bike(handle: u64, mut out: [f32]) -> u32 {
+    let .Some(g) = std.hot.try_box_take<Game>(handle) else { return 0 }
+    defer { std.hot.box_put<Game>(handle, move g) }
+    if !g.me.owned { return 0 }
+    let all: [f32; 4] = [g.me.ride.x.to_f32(), g.me.ride.z.to_f32(), g.me.ride.yaw, if g.me.on_bike { 1.0 } else { 0.0 }]
+    for k in 0..std.num.min(out.len(), 4) { out[k] = all[k] }
+    1
 }
 
 /// The snowball fight, for tools/quests.mjs (Snowballs.facts). Returns how many numbers.

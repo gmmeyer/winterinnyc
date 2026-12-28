@@ -91,13 +91,20 @@ keep wreaths, garlands and towers. The stoop's door is called from `facade()`, n
   drag and buttons; `where.ts` corners, temperature and the Go to list; `prefs.ts` saved settings and the device's tier.
 - Input kinds (`blood/input.blood`): 1/2 key down/up, 3 look, 4 stick, 5 wheel, 6 button, 7 pointer lock, 8 set
   (code 1 hour, 2 weather, 3 go to x z, 4 yaw in degrees, 5 look sensitivity, 6 leave quest x). Keys the player answers:
-  Shift run, Space hop or bell, E bike, V first or third person; and see Quests for E, Q, X and L.
+  Shift run, Space hop or bell, E bike, V first or third person, M the map; and see Quests for E, Q, X and L.
 - `blood/player.blood` is one's own person: on foot, on the bike (`bike.blood` rides, `bike_model.blood` draws any number of
   bikes with `Bikes.add`), the camera, tracks and slush (`marks.blood`). `Player.facts` says what one does each frame. What
   moves and should stop a player goes into `things` in `game_frame` (`player.Obstacle`: cars and people do); `player.body` draws
-  the body, in the crowd's clothes, and is the one place to swap it. E gets on a bike at a dock or one's own (which comes when there's neither), B brings it, S brakes.
+  the body, in the crowd's clothes, and is the one place to swap it. S brakes.
+- A bike is had only by unlocking one at the docks (`player_unlock.blood`: E, B or the Bike button within `UNLOCK_REACH` of a docked one;
+  a tap, the green light, the clunk, it rolls back and round, 1.3 s). From then on it's one's own (`Player.owned`, `ride`): it stands
+  wherever it's left, also across town, underground, through a reload (kept as `bike:`) and a change of quality, until another is unlocked;
+  going somewhere from the list while riding, one arrives on it. By an empty dock it may be put back (Q), never must. With none at hand the key has
+  the page say where the nearest is (`bikes=` from `root.blood`, put into words by `whereBikes` in `ui.ts`; docks count within the near
+  tiles). `game_bike` gives a map its x, z, yaw and whether it's ridden.
 - Ask the ground through `solid.blood`: `floor_under`, `footing` (over hairline gaps), `push_out`, `ray`, `bank_over` (plowed snow).
-- The engine tells the page `state=hour,x,z,yaw,mode,weather,tiles awaited` four times a second (`root.blood`).
+- The engine tells the page `state=hour,x,z,yaw,mode,weather,tiles awaited` four times a second (`root.blood`), and last two
+  flags: below ground, and what the bike key does on foot (0 says where there's one, 1 one's own is at hand, 2 one to unlock).
   `mode` is `walk`, `seat` (in a quest's room: no walking buttons), `bike` (the Hop button reads Bell) or `fly`.
 - Sound is `blood/audio.blood`: each frame it takes `audio.Facts` (where, how fast, grounded, on the bike, pedalling,
   braking, bell, hour, weather). `root.blood` fills it from `Player.facts`, which also
@@ -106,6 +113,26 @@ keep wreaths, garlands and towers. The stoop's door is called from `facade()`, n
   `node tools/page.mjs OUTDIR` drives the page on a desktop and a phone and checks it.
 - Made offline: `tools/winter/make_corners.py` (`public/corners.json`, again when the tiles' street signs change) and
   `tools/winter/web_sounds.py` (`public/audio`).
+
+## The map
+
+M, the button under the settings', or the settings unfold it (not on the first morning, over the album or a letter, or while one is on the
+way somewhere). `host/map.ts` is the small part that's always there: opening and closing, and the red arrow of the way one chose. The sheet
+(`host/map/sheet.ts` and `.css`, its pictures in `pictures.ts`, and `map.bin`, 163 KB and gzip already) is fetched the first time it opens;
+all of it has hashed names of the page's own, nothing to do with the city pack. Folded up it draws nothing.
+
+It is turned 29 degrees, so uptown is up: in `sheet.ts` u runs across the island and v downtown, in meters. Two canvases: `ink` is the
+printed sheet, drawn again when the view changes, `marks` what's pinned on it and oneself. What's in `marks` gives way by rank: names move
+aside, then go. Stations are dots, and far off only the three nearest. Quests come from `quests.known()`, the rule of the settings' list, so a
+small one isn't there before it's met; the running one's ring is at the place its goal line names (`sentTo`), or else where it began. "Take me there" is
+the settings' own `go`. A place in `where.ts` is where one stands to look at a thing: `ITSELF` in `sheet.ts` has where the thing is, so a new place
+needs a line there and a picture. The engine sends `bike=x,z` with every `state=`, or `bike=` when there's none standing anywhere. In the
+subway the map shows the street above.
+
+`tools/winter/make_map.py` draws `map.bin` from the built tiles (land, water, blocks, parks, bridges), `corners.json` (names), `subway*.blood` (stops)
+and `docks.json` (stations); names of parks, rivers and neighborhoods are written in it. Run it again when any of those change; `--check` only says
+whether the stops and stations still agree. `node tools/map.mjs OUTDIR [keys] [touch] [places]` checks all this and takes pictures;
+`winter.map()` in the console tells the state.
 
 ## Quests
 
@@ -146,7 +173,7 @@ What a quest calls, all of it on the `Stage` it's given (`s`) or the player (`me
 | People of its own | `crowd.act(r, cam, at, yaw, outfit, pose)` in the same order every frame, a pose only when `crowd.due(...)` (`people_cast.blood`; at most `cast_room`) |
 
 E means the prompt while one is up, and the bike otherwise; riding, prompts only say to get off. The touch Bike button is always the
-bike. The body being led, the player still looks round (`look` limits how far), and E, B and Space do nothing: read the
+bike, and says what it would do (Find a bike, Unlock, Get on, Get off). The body being led, the player still looks round (`look` limits how far), and E, B and Space do nothing: read the
 keys you want from `s` or add a field to `Stage` where `Quests.update` reads the input. Quests' people share `people.CAST` (56; phone 20)
 places a frame: draw yours only when near. New sounds: `tools/winter/quest_sounds.py`; the tree's: `lighting_sounds.py`; recorded carols: `carol_sounds.py` (licenses: CREDITS.md).
 
@@ -273,21 +300,21 @@ yellow's from `Q`; in the shader from 64). At Times Square one changes through a
 sideways into the other station, whose end of the passage is the same mesh, so nobody sees it happen. One goes down any of the stairs in
 the tiles (props type 9) that `STAIRS` in `subway.blood` lists; the first of each stop is where one comes up. `BURIED` are stairs the data has
 in a wall or the road: `Subway.on_the_street` drops them from a tile's props, with whatever stands in the others' way, and adds the one at
-72nd Street the data lacks. `DUG` in `shaders/bank.wgsl` keeps snowbanks out of those that need it. The bike waits at the top.
+72nd Street the data lacks. `DUG` in `shaders/bank.wgsl` keeps snowbanks out of those that need it. The bike waits at the top, where it was left.
 
 Below, everything is at (-5000, 40, 0), uptown to the north (-z): one platform of 128 m between two tracks, the same kit for every
 station with its own colors, names and columns. The station moves, not the train: whoever rides stands still, and `Subway.slide` says
 where the platform is, so nothing shakes them off their feet at any frame rate. Halfway through a ride (32 or 39 s) the player's
 place above is moved to the next stop, whose tiles then have the rest of the ride to load. `subway_ride.blood` has the timetable and
 the motion (numbers only, with tests), `_mesh` the shapes, `_solid` what one bumps
-into, `_stage` drawing, `_folk` the people, `_quest` Dolores, `_busker`
+into, `_stage` drawing, `_folk` the people, `_quest` Winnie, `_busker`
 the drummer (Times Square, 14th Street on both lines and 125th, 7:30 to 23:12), `_noise` the sounds. Materials: `shaders/subway.wgsl` and
 `subway_glass.wgsl`. Everything it needs (0.9 MB in `public/subway/`) is loaded when one goes down. Signs and posters:
 `tools/winter/subway_signs.py`; sounds: `tools/winter/subway_sounds.py`.
 
 The doors wait for whoever stands in them, and the edge holds unless a train's doors are open there. Saved: `subway:1,step,times,from,to,rides,ends,nights`
 (rides, whole lines and rides after midnight count for the album). A reload begins at home, as every
-visit does, with the errand off and the bike by the stoop; a change of quality down there puts one by the stairs of the stop above. Passers-by
+visit does, with the errand off; a change of quality down there puts one by the stairs of the stop above. Passers-by
 go round every stair in the tiles (`people_stairs.blood`), whether one can go down it or not.
 To look: `winter.input(8, 21, x, y)`, x the stop (the Q's from 19) plus hundredths for the moment (0.05: 5 s), y 0 the platform, 1 riding, 2 a train
 coming in, 3 the mezzanine. `quests.mjs` parts (`quests_subway.mjs`, which runs the page's clock faster while it waits): `subway-keys`,
@@ -368,7 +395,7 @@ The fountain, the terrace, the arcade and the stairs to the Mall, at 1236.75, -1
   building material in `render.blood`): lights, garland, wreaths, snowflakes, painted snow, a menorah, and displays by what the
   shop sells. Which shop and what it gets follow from its number, so it stays put. `SELLS` 10 (flowers) and 11 (books) exist
   for it alone.
-- `props_docks.blood` keeps which dock slots have a bike; `Player.docking` says when one is taken or brought back. What one bumps
+- `props_docks.blood` keeps which dock slots have a bike, on phones too (drawn to 70 m); `Player.docking` says when one is taken or brought back. What one bumps
   into is the posts' line (`posts` in `player.blood`) and the bikes that are really there (`Props.near`).
 - `Rink.plan` keeps furniture and trees off the ice (`off_the_ice` in `places_rinks.blood`, before anything sees the tile's points).
 - `NO_DECKS` in `unpack.blood` lists bridge decks the city builder got wrong; `unpack_new` therefore takes the tile's i and j.

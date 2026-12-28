@@ -67,7 +67,7 @@ priv fn reach_of(kind: u64) -> [f32; 4] {
 }
 /// What a phone leaves out.
 priv fn light_enough(kind: u64) -> bool {
-    match kind { HOOP | RACK | BIKE | TABLE | UMBRELLA | PLANTER_BOX | PLANTER_TUB | ICICLES | GOOSENECK | METER | WIRES => false, _ => true }
+    match kind { HOOP | RACK | TABLE | UMBRELLA | PLANTER_BOX | PLANTER_TUB | ICICLES | GOOSENECK | METER | WIRES => false, _ => true }
 }
 priv fn model(kind: u64, l: u64) -> Kit {
     match kind {
@@ -128,6 +128,8 @@ pub fn Props.new(mut r: engine.Renderer) -> Props needs { engine.Host } {
     for kind in 0..KINDS {
         if phone && !light_enough(kind) { continue }
         let far = reach_of(kind)
+        // (The bikes one can unlock are on phones too, near by.)
+        if phone && kind == BIKE { far[1] = 14.0; far[2] = 70.0 }
         let levels: Vec<engine.Level> = []
         let center = v3(0.0, 0.5, 0.0)
         let radius: f32 = 0.0
@@ -286,7 +288,7 @@ pub fn Props.tile(mut g: Props, mut r: engine.Renderer, world: engine.World, id:
                     stand(mut out[DOCKS], section)
                     for k in 0..4u32 {
                         let own = salted(seed, 20.0 + k.to_f32())
-                        let paint: [f32; 3] = if own < 0.18 { [0.55, 0.57, 0.60] } else { [0.03, 0.16, 0.48] }
+                        let paint: [f32; 3] = if own < GRAY { [0.55, 0.57, 0.60] } else { [0.03, 0.16, 0.48] }
                         let bike = tinted(engine.Inst { seed: own, ..docked(section, (k.to_f32() - 1.5) * 0.8) }, paint, 0.0)
                         slots.push(Slot { bike, yaw, there: g.bike_there(bike, salted(seed, 3.0 + k.to_f32()) <= 0.45 + 0.5 * salted(seed, 9.0)) })
                     }

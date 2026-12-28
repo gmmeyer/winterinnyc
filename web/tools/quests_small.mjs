@@ -87,9 +87,8 @@ async function parcels({ me, name, check, mine, face, says }) {
   await me.offered('Take the pies', 14000); await me.act()
   let q = await me.until('it begins', q => mine(q).active && q.noteUp && q.goal.startsWith('Still to go')); await sleep(900); await me.picture('02_list')
   // The bag comes along on the bike.
-  await me.walk(525.2, -2666.2, 0.6)
-  await (touch ? page.tap('#b-bike') : page.keyboard.press('KeyB'));  await sleep(4500)
-  if ((await me.mode()) !== 'bike') await (touch ? page.tap('#b-bike') : page.keyboard.press('KeyE'))
+  await me.load('&walk&at=591.9,0,-2756.3,-119,-8')
+  await me.offered('Unlock a bike'); await me.act()
   await me.until('on the bike', async () => (await me.mode()) === 'bike')
   check((await me.mode()) !== 'walk', `${name}: on the bike (${await me.mode()})`); await sleep(700); await me.picture('03_bike')
   // A wrong door first.

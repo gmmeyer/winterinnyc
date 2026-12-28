@@ -302,10 +302,12 @@ pub struct Quests {
     subway: subway.Subway
     favor: errands.Favor
     album: album.Album
+    /// Seconds until one's bike, being ridden, is next remembered.
+    bike_in: f32
 }
 pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Market.new(), skating: skating.Skating.new(), show: show.Show.new(), snowballs: snowballs.Snowballs.new(), home: home.Home.new(), lighting: lighting.Lighting.new(), carols: carols.Carols.new()
     mitten: errands.Mitten.new(), parcels: errands.Parcels.new(), push: errands.Push.new(), stoop: errands.Stoop.new()
-    snowman: snowplay.Snowman.new(), sled: snowplay.Sled.new(), windows: windows.Windows.new(), photo: photo.Photo.new(), decks: decks.Decks.new(), subway: subway.Subway.new(), favor: errands.Favor.new(), album: album.Album.new() } }
+    snowman: snowplay.Snowman.new(), sled: snowplay.Sled.new(), windows: windows.Windows.new(), photo: photo.Photo.new(), decks: decks.Decks.new(), subway: subway.Subway.new(), favor: errands.Favor.new(), album: album.Album.new(), bike_in: 0.0 } }
 
 /// From one place in the apartment to another: "go" would otherwise put one out in the yard. False when it isn't that.
 pub fn Quests.go_indoors(q: Quests, mut me: player.Player, x: f64, z: f64) -> bool { q.home.move_to(mut me, x, z) }
@@ -482,6 +484,8 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
     q.subway.update(mut q.stage, mut me, world)
     // (Nor on the platform.)
     if q.subway.below() { for k in [69u8, 66, engine.BIKE] { input.take(k) } }
+    if !q.home.inside && !q.decks.away() && !q.subway.below() { q.at_the_docks(mut me) }
+    q.keep_bike(me)
     if active != q.stage.active && active != NONE && q.stage.active != NONE {
         let now = q.stage.active
         q.leave(active, mut me)
@@ -495,6 +499,42 @@ pub fn Quests.update(mut q: Quests, mut input: engine.Input, mut me: player.Play
             engine.Host.page("quest=$k|${c.name}|${c.place}|${c.about}|${c.x}|${c.z}|${c.yaw}|${if q.stage.active == k { 1u32 } else { 0u32 }}|${q.progress(k)}|${if q.met(k) { 1u32 } else { 0u32 }}")
         }
     }
+}
+/// The bike share's docks, after everybody else has had their say: a bike to unlock, or one's own to put back.
+fn Quests.at_the_docks(mut q: Quests, mut me: player.Player) {
+    if me.on_bike || me.led.on || me.fly || me.unlocking.t >= 0.0 || q.home.story.on { return }
+    if me.bike_near() {
+        if me.dock_free && q.stage.can_use("Put it back") { me.docking = 2 }
+        return
+    }
+    let .Some(d) = me.docked else { return }
+    if q.stage.quiet() && at(me, d.x, d.z, 3.0) && q.stage.prompt("Unlock a bike") { me.wants_bike = true }
+}
+/// Where one's own bike stands is remembered like the quests, so that it's there after a reload too: when it's left, and now and then on the way.
+fn Quests.keep_bike(mut q: Quests, me: player.Player) needs { engine.Host } {
+    q.bike_in -= q.stage.dt
+    if me.unlocking.t >= 0.0 || q.bike_in > 0.0 && me.on_bike { return }
+    let now: Vec<u32> = [1, if !me.owned { 0 } else if me.gray { 2 } else { 1 }]
+    if me.owned { for v in [me.ride.x + 20000.0, me.ride.y + 100.0, me.ride.z + 20000.0, std.f32.rem_euclid(me.ride.yaw, 6.2831853).to_f64()] { now.push((v * 100.0).to_u32()) } }
+    let was = q.stage.kept("bike")
+    if was == now || was.len() == 0 && !me.owned { return }
+    q.bike_in = 4.0
+    // (Nothing for the list of quests or the album in it.)
+    let (listed, keeps) = (q.stage.listed, q.stage.keeps)
+    q.stage.keep("bike", now.view_of())
+    q.stage.listed = listed
+    q.stage.keeps = keeps
+}
+/// What was remembered, before the first frame.
+pub fn Quests.bike_kept(q: Quests, mut me: player.Player) {
+    let n = q.stage.kept("bike")
+    if n.len() < 6 || n[0] != 1 || n[1] == 0 { return }
+    me.ride = bike.Ride.at(n[2].to_f64() / 100.0 - 20000.0, n[3].to_f64() / 100.0 - 100.0, n[4].to_f64() / 100.0 - 20000.0, n[5].to_f32() / 100.0)
+    me.ride.lean = 0.09
+    me.ride_before = me.ride
+    me.shown_ride = me.ride
+    me.owned = true
+    me.gray = n[1] == 2
 }
 /// After the player has moved: is it worth a stamp? (album.blood)
 pub fn Quests.notice(mut q: Quests, mut me: player.Player, world: engine.World, mut crowd: people.People, cars: traffic.Traffic, move f: album.Seen) needs { engine.Host } {

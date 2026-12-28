@@ -188,7 +188,9 @@ async function open(query, among = false) {
     /// Set down afresh, facing yaw (degrees), rested: from here on the same keys do the same every time.
     to: async (x, z, yaw, fps) => { const o = { fps, seconds: 3 / fps, settle: true }; await page.evaluate(o => window.run(o), o); await page.evaluate(([x, z, yaw]) => { winter.input(8, 3, x, z); winter.input(8, 4, yaw, 0) }, [x, z, yaw]); await page.evaluate(o => window.run(o), o) },
     tell: (...a) => page.evaluate(a => winter.input(...a), a),
-    run: o => page.evaluate(o => window.run(o), o), shot: path => page.screenshot({ path }),
+    run: o => page.evaluate(o => window.run(o), o),
+    /// Whether there's a bike of one's own, wherever it stands.
+    owns: () => page.evaluate(() => !!winter.engine.game_bike(winter.game, 0, 0)), shot: path => page.screenshot({ path }),
     /// The cars and people within 3 m of (x, z), in words.
     near: (x, z) => page.evaluate((x, z) => [0, 1].flatMap(what => window.near(what, 6).map(c => ({ what, d: Math.hypot(c.x - x, c.z - z), ...c }))).filter(c => c.d < (c.what ? 2 : 5)).map(c => `${['car', 'person'][c.what]} ${(c.x - x).toFixed(1)}, ${(c.z - z).toFixed(1)} at ${c.speed.toFixed(1)} m/s`).join('; ') || 'nothing that moves', x, z), close: async () => { await page.close(); const next = line.shift(); if (next) next(); else free++ } }
 }
@@ -324,8 +326,8 @@ const parts = {
       }
       ok(say('always a way out from among them'), least > 1.5 && jump < 0.3, `at least ${n(least)} m (from ${where}), moved ${n(jump, 3)} m at once`)
       await p.to(px, pz, deg(yaw), fps)
-      const on = await p.run({ fps, seconds: 1.5, steps: [[0.2, 'E']], settle: true })
-      ok(say('takes a bike'), !!on.to.bike, `on it at ${n(on.to.x, 1)}, ${n(on.to.z, 1)}`)
+      const on = await p.run({ fps, seconds: 2.4, steps: [[0.2, 'E']], settle: true })
+      ok(say('unlocks a bike'), !!on.to.bike, `on it at ${n(on.to.x, 1)}, ${n(on.to.z, 1)}`)
       // Backs out, as one does, and rolls in again.
       let ride = await p.run({ fps, seconds: 4, keys: ['S'] })
       // (On a sidewalk the houses are close behind: along the row, then.)
@@ -334,8 +336,8 @@ const parts = {
       const gone = Math.hypot(ride.to.x - on.to.x, ride.to.z - on.to.z)
       ok(say('rides out on it'), gone > 2, `${n(gone, 1)} m`)
       const back = tight ? ride : await p.run({ fps, seconds: 10, path: [at(0.4, 2.6)], near: 2.6 })   // (any of the row's docks will do)
-      const off = await p.run({ fps, seconds: 1.5, steps: [[0.6, 'E']] })
-      ok(say('brings it back'), back.done && !off.to.bike && Math.hypot(off.to.x - x, off.to.z - z) < 8, `${back.done ? '' : 'NOT BACK, '}at ${n(off.to.x, 1)}, ${n(off.to.z, 1)}`)
+      const off = await p.run({ fps, seconds: 2.5, steps: [[0.6, 'E'], [1.8, 'Q']] }), owns = await p.owns()
+      ok(say('brings it back'), back.done && !off.to.bike && !owns && Math.hypot(off.to.x - x, off.to.z - z) < 8, `${back.done ? '' : 'NOT BACK, '}${owns ? 'NOT DOCKED, ' : ''}at ${n(off.to.x, 1)}, ${n(off.to.z, 1)}`)
       let free = 0
       for (let turn = 0; turn < 4 && free < 1.5; turn++) { const r = await p.run({ fps, seconds: 2, keys: ['W'], look: deg(yaw) + 180 + turn * 90 }); free = Math.max(free, Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z)) }
       ok(say('and walks off'), free > 1.5, `${n(free, 1)} m`)
@@ -476,10 +478,10 @@ const parts = {
   },
   async bike(ok) {
     await each([20, ...rates], async fps => {
-      const p = await open(`at=-133.2,14,1445.5,${north},0&walk`), say = t => `${fps} fps: ${t}`
-      let r = await p.run({ fps, seconds: 1.5, steps: [[0.1, 'B']] })
+      const p = await open(`at=-133.2,14,1445.5,${north},0&walk&bike`), say = t => `${fps} fps: ${t}`
+      let r = await p.run({ fps, seconds: 1.5, steps: [[0.1, 'E']] })
       const near = Math.hypot(r.to.bx - r.to.x, r.to.bz - r.to.z)
-      ok(say('B brings the bike beside one'), near > 0.4 && near < 2.5 && !r.to.bike, `${n(near)} m away`)
+      ok(say('E gets off, the bike beside one'), near > 0.4 && near < 2.5 && !r.to.bike, `${n(near)} m away`)
       r = await p.run({ fps, seconds: 1.5, steps: [[0.1, 'E']] })
       ok(say('E gets on'), r.to.bike && r.camJump < 0.35, `camera ${n(r.camJump, 3)} m a frame`)
       r = await p.run({ fps, seconds: 12, keys: ['W'] })
@@ -508,13 +510,13 @@ const parts = {
   },
   async dock(ok) {
     const own = await open(`at=-133.2,14,1445.5,${north},0&walk`)
-    const came = await own.run({ fps: 30, seconds: 1, steps: [[0.1, 'E']] }), rides = await own.run({ fps: 30, seconds: 1, steps: [[0.1, 'E']] })
-    ok('E away from a dock brings one\'s own bike, E again gets on', !came.to.bike && rides.to.bike, `${n(Math.hypot(came.to.bx - came.to.x, came.to.bz - came.to.z))} m away`)
+    const came = await own.run({ fps: 30, seconds: 3, steps: [[0.1, 'E'], [1.5, 'B']] })
+    ok('away from the docks neither E nor B gets one a bike', !came.to.bike && !await own.owns(), 'none')
     await own.close()
-    await each([[-53.77, 13.06, 1317.88], [277.5, 16.96, -30.8], [250.9, 21.44, -635.2]], async ([x, y, z]) => {
-      const p = await open(`at=${x + 1.2},${y + 1.5},${z + 1.2},0,0&walk`)
+    await each([[-52.36, 13.08, 1315.16, -2.0726], [276.87, 16.8, -27.99, -0.5028], [246.88, 21.37, -626.17, -1.972]], async ([x, y, z, yaw]) => {
+      const p = await open(`at=${x + 2.6 * Math.sin(yaw)},${y + 1.5},${z + 2.6 * Math.cos(yaw)},0,0&walk`)
       const r = await p.run({ fps: 30, seconds: 2, steps: [[0.3, 'E']] })
-      ok('takes a bike from a dock', r.to.bike, `at ${n(r.to.x, 1)}, ${n(r.to.z, 1)}`)
+      ok('unlocks a bike', r.to.bike, `at ${n(r.to.x, 1)}, ${n(r.to.z, 1)}`)
       let q = await p.run({ fps: 30, seconds: 4, keys: ['W'] })
       if (q.far <= 3) q = await p.run({ fps: 30, seconds: 4, keys: ['S'] })   // (nose to the row: out backwards, as one does)
       ok('and rides off', q.far > 3, `${n(q.far, 1)} m`)
@@ -619,9 +621,9 @@ async function pocket(ok, [px, pz], seed, fps) {
       const off = await p.run({ fps, seconds: 1, steps: [[0.1, 'E']] })
       let far = 0
       for (let turn = 0; turn < 8 && far < 0.5; turn++) { const w = await p.run({ fps, seconds: 1.2, keys: ['W'], look: turn * 45, walls: true }); walls += w.walls; far = Math.max(far, Math.hypot(w.to.x - off.to.x, w.to.z - off.to.z)) }
-      // (From further off E brings the bike, and E again gets on.)
-      let on = await p.run({ fps, seconds: 1.2, steps: [[0.1, 'E']] })
-      if (!on.to.bike) on = await p.run({ fps, seconds: 1.2, steps: [[0.1, 'E']] })
+      // (It stays where it's left: back to it first.)
+      await p.run({ fps, seconds: 4, path: [[off.to.bx, off.to.bz]], near: 1.7 })
+      const on = await p.run({ fps, seconds: 1.2, steps: [[0.1, 'E']] })
       if (off.to.bike || far < 0.5 || !on.to.bike) { afoot++; if (afoot === 1) where += ` (afoot: off ${!off.to.bike}, ${n(far)} m, on ${!!on.to.bike})` }
       await p.run({ fps, seconds: 2.5, settle: true, keys: ['S', random() < 0.5 ? 'A' : 'D'] })
     }

@@ -21,7 +21,7 @@ export function autoTier() {
 }
 
 // Where we were, kept across the reload a change of quality needs.
-export type Place = { x: number; z: number; yaw: number; hour: number; weather: number }
+export type Place = { x: number; z: number; yaw: number; hour: number; weather: number; riding?: boolean }
 export function keepPlace(place: Place) { try { sessionStorage.setItem('winter.place', JSON.stringify(place)) } catch { /* private browsing */ } }
 export function takePlace(): Place | undefined {
   try {
