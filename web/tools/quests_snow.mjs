@@ -163,6 +163,7 @@ export async function throws(launch, url, check, out) {
     })
     await page.goto(`${url}?weather=clear&time=13&quality=low&hud&walk&${query}`)
     await page.waitForFunction(() => window.winter?.errors.length || window.winter?.settled(), { timeout: 60000, polling: 100 })
+      .catch(async e => { throw new Error(`${e.message}; still loading: ${JSON.stringify(await page.evaluate(() => window.winter?.loading()))}`) })
     await sleep(800)
     return page
   }

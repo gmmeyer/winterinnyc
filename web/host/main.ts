@@ -152,7 +152,7 @@ async function start() {
   const report = () => ({ fps: stats.fps, cpu: stats.cpu, draws: gpu.draws, triangles: Math.round(gpu.triangles), gpuMB: gpu.bytes >> 20,
     wasmMB: memory().byteLength >> 20, passes: Object.fromEntries([...gpu.times].map(([k, v]) => [k, +v.toFixed(2)])) })
   Object.assign(window, { winter: { errors, report, gpu, engine: e, game,
-    settled, sound, page: () => ui.state(), quests: () => ui.quests(), album: () => ui.album(), map: () => ui.map(),
+    settled, loading: () => ({ frames, queue: queue.length, arrived: arrived.length, workers: workers.map(w => w.busy), shaders: gpu.waiting, images: gpu.loading }), sound, page: () => ui.state(), quests: () => ui.quests(), album: () => ui.album(), map: () => ui.map(),
     input: (kind: number, code: number, x = 0, y = 0) => e.game_input(game, kind, code, x, y) } })
 
   const frame = (now: number) => {
