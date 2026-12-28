@@ -51,7 +51,9 @@ default `data/tiles/docks` and `data/tiles/banks`, `OUT` the pack; `pack_web.py`
     uv run --with numpy --with zstandard python tools/winter/pack_web.py
     REPORT=/tmp/found.json uv run --with numpy --with shapely python tools/winter/check_docks.py $OUT    # exits 1 if any stands wrong
     cd web && node tools/docks.mjs OUTDIR $DOCKS/docks.json /tmp/found.json                  # every station and 240 racks on sheets
-    uv run --with numpy --with scipy --with shapely python tools/winter/mend_tunnels.py --city $OUT --out NEW    # 40 s; use NEW
+    uv run --with numpy --with scipy --with shapely python tools/winter/mend_tunnels.py --city $OUT --out NEW    # 40 s
+    uv run --with numpy --with scipy --with shapely python tools/winter/mend_walls.py --city NEW --out NEWER     # 30 s
+    uv run --with numpy --with scipy --with shapely python tools/winter/seat_lanes.py --city NEWER --out LAST    # 30 s; use LAST
 
 - `make_docks.py` finds the stations in the tiles and lays each on one straight stretch of real curb near where it was: in the
   parking lane, tails to the street, or on a wide sidewalk with 2.2 m left to walk; on two stretches, or shorter, only where
@@ -73,6 +75,19 @@ writes another (never the same folder): it finds every such box, sinks its road 
 rivers' level), brings lid and walls below the ground, and closes the mouth with a front and wing walls. Where there's no room
 for a tunnel it leaves the road alone. `PITS` are holes in a street over a tunnel, filled by hand. **A pack without this step has the bumps back**: the game
 no longer hides them itself. Only the near tiles hold the walls one meets; the far ones are changed to match.
+
+### Walls of sunken roads, and cars in the asphalt
+
+Two more steps, in this order, each from a finished pack to a new one; `test_lanes_walls.py` tests both.
+
+- `mend_walls.py`: the walls along open cuts end a parapet (1 m) over the ground beside them, by the river over the road, and never
+  under the ground's edge. `LEVELS` lists the places where the elevation data heaps a slope over an open highway (the FDR by E 38th St).
+- `seat_lanes.py`: the lanes' heights are the road network's, the ground's the elevation model's, so cars drove waist-deep in the FDR
+  and West Street. A lane just under the ground goes up onto it; one in a tunnel goes down, out of sight, until a bus fits.
+  `--check` counts what's too low and exits 1 over 1000 m (12 km before, 0.7 km after: the last meters into tunnels).
+- A lane's points but its first have in their last number how far the ground is over them, as a negative number. `traffic.blood`
+  keeps what's too tall off such a lane where there's another way (`fits`), and a car whose roof would stick out of the
+  street is `hidden`: not drawn, no lamps, nothing to bump into. A pack without these numbers works as before.
 
 Handy views: Fifth Ave/29th `-127,14.2,1445,3.8,4`; Times Square `13,16.1,-67,159.5,10`; Flatiron
 `-291,13.8,1711,167.1,8`; Broadway/72nd `350,27,-2333,118,0`; Central Park from the air `600,120,-1200,-30,-15`.
@@ -364,7 +379,7 @@ is a point beside it.
 The city's records know a kiosk, a park's toilets or a fountain only as an outline, and the tiles fill each with plain brick (10 m tall
 where the record has no height). `places_small.blood` has one table, `SMALLS`, of those that were wrong, found by going through every
 small building on the island: where it is, what it really is, how high. `mend` in `unpack.blood` takes the brick away in every tile, or
-scales it down to its height (`LOWER`); `off_the_ice` drops the trees and air conditioners that stood in it.
+scales it down to its height (`LOWER`); `off_the_ice` drops the trees and air conditioners that stood in it, and before an octagon's doors.
 
 - A kind is one model, built at a usual size and stretched to each outline: `places_small_models.blood` (kiosk, granite and brick
   comfort stations, glass pavilion, gazebo, canopy, and Bryant Park's fountain and carousel), `places_monuments.blood` (Bennett

@@ -193,6 +193,12 @@ pub fn Small.holds(s: Small, x: f64, z: f64, more: f32) -> bool {
     let (sn, cs) = std.f32.sin_cos(s.yaw)
     std.f32.abs(dx * cs - dz * sn) < s.half_x + more && std.f32.abs(dx * sn + dz * cs) < s.half_z + more
 }
+/// Whether (x, z) is on the ground before either of an octagon's doors, front and back (a street tree stood in one's way).
+fn Small.at_a_door(s: Small, x: f64, z: f64) -> bool {
+    let (dx, dz) = ((x - s.x).to_f32(), (z - s.z).to_f32())
+    let (sn, cs) = std.f32.sin_cos(s.yaw)
+    std.f32.abs(dx * cs - dz * sn) < 1.7 && std.f32.abs(dx * sn + dz * cs) < s.half_z + 4.0
+}
 /// The buildings of the table that stand on a tile, or hang over its edge.
 pub fn smalls_on(x: f64, z: f64, size: f64) -> Vec<Small> {
     let out: Vec<Small> = []
@@ -200,7 +206,7 @@ pub fn smalls_on(x: f64, z: f64, size: f64) -> Vec<Small> {
     out
 }
 pub fn any_holds(small: [Small], x: f64, z: f64) -> bool {
-    for s in small { if s.holds(x, z, 0.35) { return true } }
+    for s in small { if s.holds(x, z, 0.35) || s.kind == OCTAGON && s.at_a_door(x, z) { return true } }
     false
 }
 
