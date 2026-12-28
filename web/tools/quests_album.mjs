@@ -1,8 +1,17 @@
 // The album for quests.mjs. album-keys: a save from before there was one gives its stamps in one quiet line; the tree, a dozen steps in the
 // snow and a look back at them earn more; J opens the book. album-touch: the same book by thumbs, from the settings. album-old: a save
-// nobody could read, and one from a later version with more stamps than there are now.
+// nobody could read, and one from a later version with more stamps than there are now. album-long: the ones that take many walks (Broadway,
+// Fifth along the park, the rinks, the weathers, both rivers), each piece of them walked or ridden on the ground there is; album-hours: the ones
+// for an hour, a place or a sky. Both begin with nothing, and their clock runs faster than ours.
+const SET = { hour: 1, weather: 2 }
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const TREE = 19, PRINTS = 27
+import { clock } from './quests_subway.mjs'
+const RIVERS = 16, FIFTH = 17, BROADWAY = 18, TREE = 19, MALL = 21, RINKS = 22, BRIDGE = 23, DAWN = 24, MIDNIGHT = 25, WEATHERS = 26, PRINTS = 27, FLAKE = 38, SMALL_HOURS = 41
+/// album.blood's marks on Broadway, and its rinks.
+const MARKS = [[-2345, 5887], [-1899, 5109], [-1440, 4371], [-956, 3607], [-495, 2827], [-329, 1931], [-227, 1078], [-88, 247], [256, -671], [286, -1572], [336, -2475], [759, -3367], [1199, -4146], [1512, -4990], [1978, -5835], [2368, -6552], [2800, -7318], [3267, -8160], [3695, -8933], [3966, -9793], [4319, -10583], [4622, -11392], [5100, -12033], [5946, -12486], [6635, -13186], [7071, -13938]]
+const RINK_SPOTS = [[598, -71], [165, 471], [931, -1086]]
+/// From the Hudson to the East River on foot, round the island's foot.
+const SHORE = [[-2656, 6126], [-2589, 6213], [-2556, 6264], [-2526, 6250], [-2470, 6225], [-2410, 6225], [-2274, 6285], [-2240, 6278], [-2143, 6256]]
 
 export async function album(me, name, check) {
   const { page } = me
@@ -13,7 +22,60 @@ export async function album(me, name, check) {
   const until = async (what, test, ms = 8000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(80)) if (await test()) { check(true, `${name}: ${what}`); return true } check(false, `${name}: ${what}`); await me.picture('failed'); return false }
   const put = async (x, z, yaw) => { await page.evaluate((x, z, y) => { winter.input(8, 3, x, z); winter.input(8, 4, y, 0) }, x, z, yaw); await sleep(500); await page.waitForFunction(() => winter.settled(), { timeout: 60000, polling: 200 }); await sleep(300) }
   const tip = to => page.evaluate(to => { const { engine: e, game } = winter, p = e.blood_alloc(256, 16) >>> 0; e.game_facts(game, p, 64); const now = new Float32Array(e.memory.buffer, p, 5)[4]; e.blood_free(p, 256); winter.input(3, 0, 0, -(to - now) / .0022) }, to)
+  const fast = n => page.evaluate(n => { window.__speed = n }, n)
+  const set = (what, v) => page.evaluate((c, v) => winter.input(8, c, v, 0), what, v)
+  /** Ahead for so many meters, wherever that leads; how far it went. */
+  const ahead = async (m, ms = 15000) => {
+    const p = await me.at(); await page.evaluate(() => { winter.input(1, 87); winter.input(1, 16) }); let gone = 0
+    for (const end = Date.now() + ms; Date.now() < end && gone < m; await sleep(40)) { const q = await me.at(); gone = Math.hypot(q.x - p.x, q.z - p.z) }
+    await page.evaluate(() => { winter.input(2, 87); winter.input(2, 16) }); return gone
+  }
+  async function long() {
+    if (process.env.RIVERS) { await me.load('&walk'); return rivers() }
+    await me.load('&walk&bike&at=-2345,0,5887,-30,0')
+    // Broadway: at every mark there's a street to ride.
+    const short = []
+    for (const [k, [x, z]] of MARKS.entries()) {
+      const [u, v] = MARKS[k + 1] ?? [2 * x - MARKS[k - 1][0], 2 * z - MARKS[k - 1][1]], yaw = Math.atan2(x - u, z - v)
+      let m = 0
+      // (In the roadway, wherever that is: some marks are on the islands in the middle.)
+      for (const aside of [0, 9, -9, 5, -5]) { await put(x + Math.cos(yaw) * aside, z - Math.sin(yaw) * aside, yaw * 180 / Math.PI); await fast(3); m = await ahead(24, 4000); await fast(1); if (m >= 23) break }
+      if (m < 23) short.push(`${k}: ${m.toFixed(0)} m`)
+      if (process.env.WHERE) await me.picture(`mark_${k}`)
+    }
+    check(!short.length, `${name}: 26 stretches of Broadway ridden ${short.join(', ')}`)
+    await until('Broadway, all of it', () => has(BROADWAY))
+    // Fifth along the park, a stretch at a time.
+    for (let k = 0; k < 14; k++) { const up = (k + .3) * 4180 / 14; await put(1051 + .4848 * up, -714 - .8746 * up, -29); await fast(3); await ahead(36, 6000); await fast(1) }
+    await until('Fifth, the whole length of the park', () => has(FIFTH))
+    // The rinks, on foot.
+    await me.load('&walk')
+    for (const [x, z] of RINK_SPOTS) { await put(x + 34, z + 8, 90); await ahead(7, 5000); await sleep(300) }
+    await until('three rinks', () => has(RINKS))
+    // Every weather, a short walk in each.
+    for (const w of [0, 1, 2, 3]) { await set(SET.weather, w); await put(1036, -1322, -29); await fast(2); await ahead(30); await fast(1) }
+    await until('four weathers', () => has(WEATHERS))
+    await rivers()
+  }
+  /** From one river to the other without being taken anywhere. */
+  async function rivers() {
+    await put(...SHORE[0], 180); await fast(3); for (const [x, z] of SHORE.slice(1)) { if (await has(RIVERS)) break; await me.walk(x, z, 3); if (process.env.WHERE) await me.picture(`shore_${x}`) } await fast(1)
+    if (process.env.WHERE) await me.picture('river'); await until('from river to river', () => has(RIVERS)); await me.picture('01_all')
+  }
+  async function hours() {
+    await me.load('&walk&time=6.6')
+    await set(SET.hour, 6.6); await put(1036, -1322, -29); await fast(2); await ahead(64); await fast(1)
+    await until('a walk at dawn', () => has(DAWN)); await until('along the Mall', () => has(MALL))
+    await set(SET.hour, 23.7); await set(SET.weather, 3); await put(1036, -1322, -29); await sleep(1500); await fast(2); await ahead(48); await fast(1)
+    await until('a storm at midnight', () => has(MIDNIGHT))
+    await tip(1.2); await until('a flake on the tongue', () => has(FLAKE))
+    await set(SET.weather, 1); await set(SET.hour, 3.5); await put(13, -67, 160); await ahead(15); await until('Times Square with nobody in it', () => has(SMALL_HOURS)); await me.picture('01_times')
+    await set(SET.hour, 14)
+    // On a bridge's walk, over the river.
+    await put(-936, 5806, -137); await ahead(20); await until('out on the bridge', () => has(BRIDGE)); await me.picture('02_bridge')
+  }
   const J = () => page.evaluate(() => (document.querySelector('#album[open]') ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyJ', bubbles: true })))
+  if (/long|hours/.test(name)) { await page.evaluateOnNewDocument(clock, 60); await (name.endsWith('long') ? long : hours)(); check(!me.bad.length, `${name}: no errors ${me.bad.slice(0, 4).join(' | ')}`); return me.context.close() }
   await me.load()
 
   if (name.endsWith('old')) {

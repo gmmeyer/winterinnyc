@@ -11,7 +11,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 const STAIRS = { wall: [-2013.09, 5732.07, -0.62], times: [-157.24, 305.61, -2.07], 96: [1077.63, -3895.42, -2.06] }
 const place = ([x, z, yaw], a) => [x + Math.cos(yaw) * a, z - Math.sin(yaw) * a]
 /** In the page: frames 1/fps long, `speed` seconds of them a second. */
-function clock(fps) {
+export function clock(fps) {
   const real = window.requestAnimationFrame.bind(window)
   let waiting = [], now = 0, owed = 0, last = 0, draw
   window.__speed = 1
