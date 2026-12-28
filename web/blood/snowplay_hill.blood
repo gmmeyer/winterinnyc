@@ -44,7 +44,7 @@ fn sprawled(g: figure.Rig, t: f32, k: f32, roll: f32) -> figure.Pose {
     p
 }
 
-fn mari_look() -> people.Outfit { people.Outfit { coat: 0x8a2f5c, skin: 0xb27a55, cut: 0, hat: 1, scarf: true, seed: 0.58, scale: 0.77, width: 1.0 } }
+fn mari_look() -> people.Outfit { people.Outfit { who: people.LITTLE_MARISOL, coat: 0x8a2f5c, skin: 0xb27a55, cut: 0, hat: 1, scarf: true, seed: 0.58, scale: 0.77, width: 1.0 } }
 fn kid_look(k: u64) -> people.Outfit {
     match k { 0 => people.Outfit { coat: 0x2a6fa8, skin: 0xe2b18f, cut: 0, hat: 3, seed: 0.13, scale: 0.70, width: 1.05 }
         1 => people.Outfit { coat: 0xb63a2a, skin: 0x7a4e35, cut: 2, hat: 2, seed: 0.66, scale: 0.78 }

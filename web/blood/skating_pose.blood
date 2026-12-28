@@ -196,9 +196,9 @@ fn lacing(r: figure.Rig, t: f32, k: f32) -> figure.Pose {
 
 // ---- The people by the gate ----
 
-fn keeper_look() -> people.Outfit { people.Outfit { coat: 0x31505a, skin: 0xb97754, cut: 1, hat: 2, scarf: true, beard: true, seed: 0.41, scale: 0.97, width: 1.12 } }
-fn posy_look() -> people.Outfit { people.Outfit { coat: 0xd0392f, skin: 0xe0ae8c, cut: 0, hat: 3, scarf: true, seed: 0.22, scale: 0.665, width: 1.0, skates: true } }
-fn grandpa_look() -> people.Outfit { people.Outfit { coat: 0x5b4a39, skin: 0xe2b596, cut: 1, hat: 2, scarf: true, beard: true, seed: 0.97, scale: 0.93, width: 1.05 } }
+fn keeper_look() -> people.Outfit { people.Outfit { who: people.SKATE_MAN, coat: 0x31505a, skin: 0xb97754, cut: 1, hat: 2, scarf: true, beard: true, seed: 0.41, scale: 0.97, width: 1.12 } }
+fn posy_look() -> people.Outfit { people.Outfit { who: people.POSY, coat: 0xd0392f, skin: 0xe0ae8c, cut: 0, hat: 3, scarf: true, seed: 0.22, scale: 0.665, width: 1.0, skates: true } }
+fn grandpa_look() -> people.Outfit { people.Outfit { who: people.POSYS_GRANDPA, coat: 0x5b4a39, skin: 0xe2b596, cut: 1, hat: 2, scarf: true, beard: true, seed: 0.97, scale: 0.93, width: 1.05 } }
 
 /// Behind the counter, or with a pair of skates in both hands (reach: how much, where from, in his space).
 fn keeper(r: figure.Rig, t: f32, look: f32, talking: f32, busy: f32, to: math.Vec3) -> figure.Pose {

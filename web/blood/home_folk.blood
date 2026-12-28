@@ -24,7 +24,7 @@ struct Seller {
     /// How far the tree in his hands has been turned.
     spin: f32 = 0.0
 }
-fn luc_look() -> people.Outfit { people.Outfit { coat: 0x8b2f2a, skin: 0xe2b596, cut: 1, hat: 2, scarf: false, beard: true, seed: 0.66, scale: 1.0, width: 1.14 } }
+fn luc_look() -> people.Outfit { people.Outfit { who: people.LUC, coat: 0x8b2f2a, skin: 0xe2b596, cut: 1, hat: 2, scarf: false, beard: true, seed: 0.66, scale: 1.0, width: 1.14 } }
 
 fn Seller.go(mut a: Seller, job: u32, tree: u64) {
     a.job = job
@@ -155,12 +155,12 @@ fn guest(k: u64) -> Guest {
     match k {
         // Nora, to the armchair; Posy from the ice; June, who threw the big switch.
         0 => Guest { look: market.nora_look(), x: CHAIR_X, z: CHAIR_Z, at: 10.6, sits: true }
-        1 => Guest { look: people.Outfit { coat: 0xd0392f, skin: 0xe0ae8c, cut: 0, hat: 3, scarf: true, seed: 0.22, scale: 0.665, width: 1.0 }, x: 1.98, z: -2.50, at: 12.6, kid: true }
-        2 => Guest { look: people.Outfit { coat: 0xd7a02c, skin: 0x935e43, cut: 0, hat: 3, scarf: true, seed: 0.24, scale: 0.70, width: 1.02 }, x: 2.72, z: -3.02, at: 14.0, kid: true }
-        3 => Guest { look: people.Outfit { coat: 0x2f4438, skin: 0x935e43, cut: 1, hat: 2, scarf: true, beard: true, seed: 0.55, scale: 0.97, width: 1.02 }, x: 0.62, z: -3.30, at: 15.4 }
+        1 => Guest { look: people.Outfit { who: people.POSY, coat: 0xd0392f, skin: 0xe0ae8c, cut: 0, hat: 3, scarf: true, seed: 0.22, scale: 0.665, width: 1.0 }, x: 1.98, z: -2.50, at: 12.6, kid: true }
+        2 => Guest { look: people.Outfit { who: people.LITTLE_JUNE, coat: 0xd7a02c, skin: 0x935e43, cut: 0, hat: 3, scarf: true, seed: 0.24, scale: 0.70, width: 1.02 }, x: 2.72, z: -3.02, at: 14.0, kid: true }
+        3 => Guest { look: people.Outfit { who: people.JUNES_GRANDFATHER, coat: 0x2f4438, skin: 0x935e43, cut: 1, hat: 2, scarf: true, beard: true, seed: 0.55, scale: 0.97, width: 1.02 }, x: 0.62, z: -3.30, at: 15.4 }
         // A dancer, Josie with snow still on her, a caroler, and Luc.
-        4 => Guest { look: people.Outfit { coat: 0x57192f, skin: 0xdba381, cut: 1, hat: 1, scarf: true, seed: 0.24, scale: 0.94, width: 0.88 }, x: 1.10, z: -2.62, at: 17.0 }
-        5 => Guest { look: people.Outfit { coat: 0x2f7fb4, skin: 0xcb8d69, cut: 0, hat: 3, scarf: true, seed: 0.40, scale: 0.735, width: 1.02 }, x: 1.42, z: -1.98, at: 18.4, kid: true }
+        4 => Guest { look: people.Outfit { who: people.USHER, coat: 0x57192f, skin: 0xdba381, cut: 1, hat: 1, scarf: true, seed: 0.24, scale: 0.94, width: 0.88 }, x: 1.10, z: -2.62, at: 17.0 }
+        5 => Guest { look: people.Outfit { who: people.JOSIE, coat: 0x2f7fb4, skin: 0xcb8d69, cut: 0, hat: 3, scarf: true, seed: 0.40, scale: 0.735, width: 1.02 }, x: 1.42, z: -1.98, at: 18.4, kid: true }
         6 => Guest { look: people.Outfit { coat: 0x243a57, skin: 0x6f422e, cut: 1, hat: 0, scarf: true, seed: 0.81, scale: 0.95, width: 1.0 }, x: 0.28, z: -2.50, at: 20.0 }
         _ => Guest { look: luc_look(), x: 0.72, z: -1.80, at: 21.6 }
     }

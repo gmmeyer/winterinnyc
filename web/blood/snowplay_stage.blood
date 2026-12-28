@@ -38,8 +38,8 @@ fn Snowman.my_pose(p: Snowman, g: figure.Rig, me: player.Player, t: f32) -> figu
     pose
 }
 
-fn wren_look() -> people.Outfit { people.Outfit { coat: 0xd08a1c, skin: 0x8a5a3c, cut: 0, hat: 3, scarf: true, seed: 0.47, scale: 0.665, width: 1.05 } }
-fn pop_look(own: bool) -> people.Outfit { people.Outfit { coat: 0x3c4a3a, skin: 0x7a4e35, cut: 2, hat: 2, scarf: own, beard: true, seed: 0.12, scale: 0.97, width: 1.06 } }
+fn wren_look() -> people.Outfit { people.Outfit { who: people.LITTLE_WREN, coat: 0xd08a1c, skin: 0x8a5a3c, cut: 0, hat: 3, scarf: true, seed: 0.47, scale: 0.665, width: 1.05 } }
+fn pop_look(own: bool) -> people.Outfit { people.Outfit { who: people.POP, coat: 0x3c4a3a, skin: 0x7a4e35, cut: 2, hat: 2, scarf: own, beard: true, seed: 0.12, scale: 0.97, width: 1.06 } }
 
 pub fn Snowman.draw(mut p: Snowman, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player) needs { engine.Host } {
     if (p.held || p.shot >= 0.0) && crowd.rig.ready() {

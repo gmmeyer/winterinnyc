@@ -1,4 +1,4 @@
-"""Cut the crowd's clothes and sculpt heads in figure.bin bind space (meters).
+"""Cut the crowd's clothes and sculpt heads (heads.py) in figure.bin bind space (meters).
 Run python3 tools/tailor.py in web with numpy. No source art or city data needed.
 Each LOD is a set of rings. Profiles specify height, radii and fore/aft offset.
 The shader tailors the cut, picks accessories and shades in these rest coordinates.
@@ -7,11 +7,12 @@ from math import sin, cos, pi, exp
 from pathlib import Path
 import struct
 import numpy as np
+import heads
 
 # Material / garment numbers shared with person.wgsl.
 (FACE, EAR, HAIR, BOB, HAT, POM, HOOD, FUR, SCARF, COAT, ARM, CUFF,
  JEAN, SHOE, SOLE, MITT, ZIP, PACK, STRAP, TOTE, HANDLE, PHONE, CUP,
- LID, LAPEL, BUTTON, COLLAR, POCKET, LACE, BRIM, BEARD, NECK, TAIL) = range(33)
+ LID, LAPEL, BUTTON, COLLAR, POCKET, LACE, BRIM, GLASSES, NECK, TAIL) = range(33)
 
 
 def unit(p):
@@ -20,7 +21,7 @@ def unit(p):
 
 def skin(x, y, z, tag):
     """A chain of overlapping blend zones. Coat tails follow the nearest thigh."""
-    if tag in (FACE, EAR, HAIR, BOB, HAT, POM, HOOD, FUR, BRIM, BEARD):
+    if tag in (FACE, EAR, HAIR, BOB, HAT, POM, HOOD, FUR, BRIM, GLASSES):
         return 6
     if tag == NECK:
         return (5, 6, (y-1.54)/.07)
@@ -113,53 +114,17 @@ class Mesh:
 
     def head(self):
         l = self.lod
-        n = (44, 18, 8, 5)[l]
-        # Jaw, chin, muzzle, orbital rims, temples and cranium. The nose grows
-        # out of the same surface to keep the shading continuous in profile.
-        profile = [
-            (1.569,.019,.016,.073), (1.575,.037,.040,.050),
-            (1.584,.051,.063,.029), (1.600,.062,.077,.018),
-            (1.609,.064,.082,.015), (1.621,.068,.087,.009),
-            (1.633,.071,.092,.004), (1.642,.073,.095,.002),
-            (1.649,.075,.095,.001), (1.656,.076,.096,.000),
-            (1.668,.078,.098,-.002), (1.683,.079,.099,-.004),
-            (1.692,.080,.100,-.005), (1.704,.081,.103,-.004),
-            (1.715,.082,.104,-.005), (1.744,.082,.102,-.006),
-            (1.768,.077,.096,-.007), (1.797,.059,.076,-.006),
-            (1.812,.035,.041,-.006), (1.819,.002,.003,-.005)]
-        ids = (range(20), [0,2,4,6,8,9,11,13,15,17,19], [0,3,10,15,19], [0,9,18])[l]
-
-        def sculpt(x, y, z, t):
-            def hill(a, b, rx, ry):
-                return exp(-((abs(x)-a)/rx)**2-((y-b)/ry)**2)
-            if z > .02:
-                z += (.015*hill(0,1.660,.012,.028)+.010*hill(0,1.650,.014,.010)
-                      +.008*hill(.012,1.645,.006,.006)-.006*hill(.032,1.685,.020,.013)
-                      +.006*hill(.041,1.659,.021,.018)+.004*hill(.03,1.705,.026,.008)
-                      +.005*hill(0,1.610,.022,.009)+.005*hill(0,1.582,.021,.011))
-            return x, y, z
-        self.loft(FACE, [profile[i] for i in ids], n, warp=sculpt)
+        heads.face(self, FACE, l)
         if l < 2:
-            for s in [-1, 1]:
-                self.oval(EAR,.079*s,1.659,.001,.015,.031,.018,12-l*6,7-l*4,
-                          lambda x,y,z,t:(x-s*.006*exp(-((y-1.66)/.019)**2-(z/.011)**2),y,z))
-            self.oval(BEARD,0,1.592,.059,.058,.042,.042,16-l*8,6-l*3,
-                      lambda x,y,z,t: (x,y+.021*(x/.058)**2,z-.55*abs(x)))
+            heads.ears(self, EAR, l)
+            heads.glasses(self, GLASSES, l)
         if l<3:
-            self.loft(NECK,[(1.46,.065,.064,0),(1.613,.059,.060,.001)],(14,9,6)[l])
-        def hairline(x,y,z,t):
-            front = max(0, min(1, (cos(t)+.1)*1.28))
-            f = min(1, max(0, (1.827-y)/.22))
-            return x,y+f*(.133*front+.008*sin(t*4)+.006*sin(t*7)),z+.018*front*f
-        self.loft(HAIR,[(1.59,.064,.072,-.026),(1.624,.084,.101,-.016),
-                  (1.693,.094,.113,-.012),(1.753,.095,.115,-.011),
-                  (1.797,.082,.098,-.008),(1.826,.056,.07,-.004),(1.841,.002,.003,0)][::1 if l<2 else 2],
-                  (24,14,8,5)[l], warp=hairline)
+            self.loft(NECK,[(1.46,.065,.064,0),(1.613,.056,.060,.001)],(14,9,6)[l])
+        heads.hair(self, HAIR, l)
         if l==3:
             return
-        k = (20,9,6)[l]
-        self.oval(BOB,0,1.658,-.047,.107,.174,.094,k,(9,5,3)[l],
-                  lambda x,y,z,t: (x*(1+.09*sin(t*8+y*6)),y,z-.008*cos(t*7)))
+        heads.long_hair(self, BOB, l)
+        k = (32,10,6)[l]
         # Knit cap, doubled ribbed band and optional pom.
         self.loft(HAT,[(1.73,.093,.112,-.005),(1.774,.095,.114,-.008),
             (1.818,.083,.10,-.018),(1.85,.053,.066,-.029),(1.864,.005,.006,-.035)][::2 if l==2 else 1],
@@ -202,7 +167,7 @@ class Mesh:
             return
         self.loft(SCARF,[(1.437,.118,.113,.02),(1.475,.151,.149,.008),
              (1.511,.149,.145,.012),(1.528,.137,.137,.011),(1.551,.15,.14,.012),
-             (1.581,.141,.134,.01),(1.593,.084,.089,.011)][::2 if l else 1],n,
+             (1.581,.141,.134,.01),(1.593,.084,.089,.011)][::2 if l else 1]+[(1.572,.050,.052,.004)]*(l<2),n,
              warp=lambda x,y,z,t:(x,y+x*.13-.29*z+.007*sin(3*t+y*21),z))
         if l==2:
             return

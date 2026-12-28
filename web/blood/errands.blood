@@ -326,8 +326,8 @@ fn Mitten.give(mut m: Mitten, mut s: quests.Stage, mut me: player.Player) needs 
     if quests.away(me, STEPS.x, STEPS.z) > 16.0 { m.done(mut s) }
 }
 
-fn pilar_look() -> people.Outfit { people.Outfit { coat: 0x2f7f86, skin: 0xcb8d69, cut: 0, hat: 3, scarf: true, seed: 0.22, scale: 0.67, width: 1.04 } }
-fn father_look() -> people.Outfit { people.Outfit { coat: 0x33415c, skin: 0xb97754, cut: 1, hat: 2, scarf: true, beard: true, bag: 2, seed: 0.61, scale: 0.98, width: 1.04 } }
+fn pilar_look() -> people.Outfit { people.Outfit { who: people.PILAR, coat: 0x2f7f86, skin: 0xcb8d69, cut: 0, hat: 3, scarf: true, seed: 0.22, scale: 0.67, width: 1.04 } }
+fn father_look() -> people.Outfit { people.Outfit { who: people.PILARS_FATHER, coat: 0x33415c, skin: 0xb97754, cut: 1, hat: 2, scarf: true, beard: true, bag: 2, seed: 0.61, scale: 0.98, width: 1.04 } }
 
 pub fn Mitten.draw(mut m: Mitten, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player) needs { engine.Host } {
     if !m.near || m.prints.len() == 0 { return }

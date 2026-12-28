@@ -191,7 +191,7 @@ fn Trade.signal(mut t: Trade, mut s: quests.Stage, me: player.Player, up: bool, 
     if t.blinks >= 3 && t.answer < 0.0 && t.flash <= 0.0 { t.answer = 0.0 }
 }
 
-fn marisol_look() -> people.Outfit { people.Outfit { coat: 0x1f3a5c, skin: 0xb97754, cut: 2, hat: 3, scarf: true, seed: 0.22, scale: 0.93, width: 0.98 } }
+fn marisol_look() -> people.Outfit { people.Outfit { who: people.MARISOL, coat: 0x1f3a5c, skin: 0xb97754, cut: 2, hat: 3, scarf: true, seed: 0.22, scale: 0.93, width: 0.98 } }
 fn Decks.trade_draw(mut d: Decks, mut a: Models, s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32) {
     let t = d.trade
     if d.near[TRADE] < 110.0 && d.ground[TRADE] != 0.0 && d.place == STREET && me.cam.y < 160.0 { d.stands(TRADE, marisol_look(), s, r, mut crowd, me, if t.step == HOME_SAFE { 1.0 } else { 0.0 }) }

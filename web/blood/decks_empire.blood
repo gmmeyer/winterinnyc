@@ -145,7 +145,7 @@ fn Decks.asks(mut d: Decks, mut e: Empire, mut s: quests.Stage, me: player.Playe
     e.keep(mut s)
 }
 
-fn augie_look() -> people.Outfit { people.Outfit { coat: 0x3a2226, skin: 0xe0b08e, cut: 1, hat: 0, scarf: true, beard: false, seed: 0.71, scale: 0.94, width: 1.06 } }
+fn augie_look() -> people.Outfit { people.Outfit { who: people.AUGIE, coat: 0x3a2226, skin: 0xe0b08e, cut: 1, hat: 0, scarf: true, beard: false, seed: 0.71, scale: 0.94, width: 1.06 } }
 fn Decks.empire_draw(mut d: Decks, mut a: Models, s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player, night: f32) {
     let e = d.empire
     if d.near[EMPIRE] < 110.0 && d.ground[EMPIRE] != 0.0 && d.place == STREET && me.cam.y < 160.0 {

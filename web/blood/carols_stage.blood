@@ -68,26 +68,26 @@ fn Carols.make(mut c: Carols, mut r: engine.Renderer) needs { engine.Host } {
 fn singer(k: u64, j: u32) -> people.Outfit {
     let o = people.Outfit { scarf: true, hat: 2 }
     match k * 4 + j.to_u64() {
-        0 => people.Outfit { coat: 0x7a2240, skin: 0x6f452f, cut: 1, hat: 1, seed: 0.13, scale: 0.90, width: 1.10, ..o }
+        0 => people.Outfit { who: people.OPAL, coat: 0x7a2240, skin: 0x6f452f, cut: 1, hat: 1, seed: 0.13, scale: 0.90, width: 1.10, ..o }
         1 => people.Outfit { coat: 0x24324f, skin: 0x5c3826, cut: 1, hat: 2, seed: 0.63, scale: 1.06, width: 1.02, beard: true, ..o }
         2 => people.Outfit { coat: 0xc98a1e, skin: 0x7a4c34, cut: 0, hat: 3, seed: 0.37, scale: 0.94, ..o }
-        4 => people.Outfit { coat: 0x3d5a45, skin: 0xe0ac8a, cut: 2, hat: 2, seed: 0.51, scale: 1.02, width: 1.06, beard: true, ..o }
+        4 => people.Outfit { who: people.THEO, coat: 0x3d5a45, skin: 0xe0ac8a, cut: 2, hat: 2, seed: 0.51, scale: 1.02, width: 1.06, beard: true, ..o }
         5 => people.Outfit { coat: 0xc23b2e, skin: 0xe0ac8a, cut: 0, hat: 3, seed: 0.09, scale: 0.72, ..o }
         6 => people.Outfit { coat: 0x2f7f9e, skin: 0xe0ac8a, cut: 0, hat: 4, seed: 0.84, scale: 0.62, ..o }
-        8 => people.Outfit { coat: 0xe0d6c4, skin: 0xc98f68, cut: 1, hat: 1, seed: 0.29, scale: 0.95, ..o }
+        8 => people.Outfit { who: people.MARGUERITE, coat: 0xe0d6c4, skin: 0xc98f68, cut: 1, hat: 1, seed: 0.29, scale: 0.95, ..o }
         9 => people.Outfit { coat: 0x33363c, skin: 0xd9a27c, cut: 1, hat: 0, seed: 0.77, scale: 1.01, ..o }
-        12 => people.Outfit { coat: 0x8a3f1d, skin: 0xd8a486, cut: 1, hat: 2, seed: 0.44, scale: 1.03, width: 0.95, ..o }
+        12 => people.Outfit { who: people.FELIX, coat: 0x8a3f1d, skin: 0xd8a486, cut: 1, hat: 2, seed: 0.44, scale: 1.03, width: 0.95, ..o }
         13 => people.Outfit { coat: 0x5a3b78, skin: 0xa8704c, cut: 0, hat: 1, seed: 0.18, scale: 0.93, ..o }
         14 => people.Outfit { coat: 0x1f5f54, skin: 0xe4b797, cut: 2, hat: 2, seed: 0.92, scale: 0.98, ..o }
-        16 => people.Outfit { coat: 0x4a4038, skin: 0xe0b090, cut: 1, hat: 2, seed: 0.58, scale: 0.93, width: 1.05, beard: true, ..o }
+        16 => people.Outfit { who: people.ADLER, coat: 0x4a4038, skin: 0xe0b090, cut: 1, hat: 2, seed: 0.58, scale: 0.93, width: 1.05, beard: true, ..o }
         17 => people.Outfit { coat: 0xd2a13a, skin: 0xe0b090, cut: 0, hat: 3, seed: 0.33, scale: 0.68, ..o }
-        20 => people.Outfit { coat: 0x586b8c, skin: 0xb97f5a, cut: 1, hat: 1, seed: 0.24, scale: 0.92, ..o }
+        20 => people.Outfit { who: people.RUTH, coat: 0x586b8c, skin: 0xb97f5a, cut: 1, hat: 1, seed: 0.24, scale: 0.92, ..o }
         21 => people.Outfit { coat: 0x9b2f35, skin: 0x8a583c, cut: 2, hat: 2, seed: 0.69, scale: 0.97, ..o }
         _ => people.Outfit { coat: 0x2c3a30, skin: 0xe2b493, cut: 1, hat: 2, seed: 0.05, scale: 1.04, beard: true, ..o }
     }
 }
 const BOOKS: [[f32; 4]; 4] = [[0.55, 0.06, 0.09, 1.0], [0.07, 0.24, 0.17, 1.0], [0.08, 0.13, 0.32, 1.0], [0.42, 0.23, 0.08, 1.0]]
-fn bea_look() -> people.Outfit { people.Outfit { coat: 0x8f1f2b, skin: 0xa86f4d, cut: 1, hat: 3, scarf: true, seed: 0.81, scale: 0.91, width: 1.08 } }
+fn bea_look() -> people.Outfit { people.Outfit { who: people.BEA, coat: 0x8f1f2b, skin: 0xa86f4d, cut: 1, hat: 3, scarf: true, seed: 0.81, scale: 0.91, width: 1.08 } }
 
 /// What a singer is at. sing: 0 waiting, 1 singing; full: how much they give; look, near: toward the player, and how far they attend.
 @derive(Copy)

@@ -341,7 +341,7 @@ fn Push.out(mut p: Push, mut s: quests.Stage, mut me: player.Player, on: bool) n
     }
 }
 
-fn amadou_look() -> people.Outfit { people.Outfit { coat: 0x7a4b22, skin: 0x5a3626, cut: 1, hat: 2, scarf: true, seed: 0.37, scale: 1.0, width: 1.05 } }
+fn amadou_look() -> people.Outfit { people.Outfit { who: people.AMADOU, coat: 0x7a4b22, skin: 0x5a3626, cut: 1, hat: 2, scarf: true, seed: 0.37, scale: 1.0, width: 1.05 } }
 /// Leaning on something at the hands' height, one leg back; k: with all one's weight.
 fn shoving(g: figure.Rig, t: f32, k: f32) -> figure.Pose {
     let p = people.standing(g, t)

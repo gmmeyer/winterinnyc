@@ -267,7 +267,7 @@ fn Home.step_out(mut h: Home, mut s: quests.Stage, mut me: player.Player, world:
 /// Where the neighbor is digging, in the house's space.
 const DIGS: math.Vec3 = math.Vec3 { x: -4.4, y: 0.0, z: 4.9 }
 const HEAVE: f32 = 1.9
-fn neighbor_look() -> people.Outfit { people.Outfit { coat: 0x7a5a2b, skin: 0xc58c66, cut: 2, hat: 3, scarf: true, seed: 0.31, scale: 0.96, width: 1.06 } }
+fn neighbor_look() -> people.Outfit { people.Outfit { who: people.SAM, coat: 0x7a5a2b, skin: 0xc58c66, cut: 2, hat: 3, scarf: true, seed: 0.31, scale: 0.96, width: 1.06 } }
 
 fn Home.neighbor(mut h: Home, mut s: quests.Stage, me: player.Player) needs { engine.Host } {
     let q = h.story

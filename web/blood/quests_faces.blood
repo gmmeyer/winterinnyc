@@ -44,6 +44,7 @@ fn known(k: u64) -> Option<people.Outfit> {
 pub fn Row.draw(w: Row, r: engine.Renderer, mut crowd: people.People, cam: engine.Camera) {
     if w.page < 0.0 || !crowd.rig.ready() { return }
     let page = w.page.to_u64()
+    if w.talk > 0.0 { crowd.talk.voice = people.ALL; crowd.talk.open = people.mouth("Is it the apple? It is the apple. She has put a star on it, and a moon over the oven door.", (r.time % 5.0).to_f32()) }
     let (s, c) = std.f32.sin_cos(cam.yaw)
     for j in 0..ACROSS {
         let look = people.Outfit.of(((page - page % 100) * 37 + page % 100 * ACROSS + j).to_u32())

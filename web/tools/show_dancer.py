@@ -11,6 +11,7 @@ from pathlib import Path
 import struct
 import numpy as np
 import tailor
+import heads
 
 # Parts, shared with show_dancer.wgsl.
 (FACE, EAR, HAIR, BUN, SNOW_CROWN, HAT, STAR_CROWN, CHEST, BODICE, ARM, HAND, LEG, SHOE, SKIRT, STRAP, FRILL, BELT) = range(17)
@@ -60,26 +61,10 @@ class Dancer(tailor.Mesh):
 
     def head(self):
         l = self.lod
-        n = (36, 16, 8)[l]
-        # As the crowd's (tailor.py), with a finer jaw and chin.
-        profile = [(1.571, .013, .012, .071), (1.576, .027, .032, .052), (1.585, .041, .055, .033), (1.600, .053, .073, .020),
-                   (1.612, .059, .081, .014), (1.625, .064, .087, .009), (1.638, .068, .092, .004), (1.649, .071, .095, .001),
-                   (1.660, .074, .097, -.001), (1.672, .076, .098, -.003), (1.685, .078, .099, -.004), (1.704, .079, .102, -.004),
-                   (1.735, .080, .102, -.006), (1.768, .075, .095, -.007), (1.797, .058, .075, -.006), (1.815, .030, .036, -.006),
-                   (1.819, .002, .003, -.005)]
-
-        def sculpt(x, y, z, t):
-            def hill(a, b, rx, ry):
-                return exp(-((abs(x) - a) / rx) ** 2 - ((y - b) / ry) ** 2)
-            if z > .02:
-                z += (.013 * hill(0, 1.660, .010, .026) + .009 * hill(0, 1.651, .011, .008) + .006 * hill(.010, 1.647, .005, .005)
-                      - .006 * hill(.031, 1.686, .019, .012) + .006 * hill(.040, 1.662, .020, .017) + .003 * hill(.03, 1.705, .026, .008)
-                      + .006 * hill(0, 1.613, .020, .009) + .004 * hill(0, 1.583, .018, .010))
-            return x, y, z
-        self.loft(FACE, self.pick(profile, [0, 2, 4, 6, 7, 8, 10, 12, 13, 14, 16], [0, 3, 7, 10, 13, 16]), n, warp=sculpt)
+        # The crowd's face, a little finer.
+        heads.face(self, FACE, l, .6)
         if l == 0:
-            for s in (-1, 1):
-                self.oval(EAR, .077 * s, 1.660, .0, .011, .027, .015, 10, 6)
+            heads.ears(self, EAR, l)
 
         # Hair combed back into a knot.
         def hairline(x, y, z, t):

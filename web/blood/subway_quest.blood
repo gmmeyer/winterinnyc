@@ -34,7 +34,7 @@ struct Lady {
     holding: bool = false
     crunch: u32 = 0
 }
-fn dolores() -> people.Outfit { people.Outfit { cut: 2, hat: 3, scarf: true, bag: 0, hold: 0, coat: 0x7a2f45, skin: 0xe2b594, seed: 0.93, scale: 0.90, width: 1.12 } }
+fn dolores() -> people.Outfit { people.Outfit { who: people.WINNIE, cut: 2, hat: 3, scarf: true, bag: 0, hold: 0, coat: 0x7a2f45, skin: 0xe2b594, seed: 0.93, scale: 0.90, width: 1.12 } }
 fn Lady.talking(l: Lady) -> bool { l.asking || l.step == TOLD && l.t < 5.0 }
 fn Lady.left(mut l: Lady) {
     // She'll manage; and she'll be at the foot of the stairs another time.
@@ -432,5 +432,5 @@ fn Subway.draw_her(w: Subway, mut r: engine.Renderer, mut crowd: people.People, 
     r.set_all(kit.folk.pieces, pieces)
     r.set_all(kit.folk.glasses, glasses)
 }
-/// Where glasses sit, from the head's joint (m).
-const EYES: math.Vec3 = math.Vec3 { x: 0.0, y: 0.075, z: 0.118 }
+/// Where her glasses sit, low on the nose so she can look over them, from the head's joint (m).
+const EYES: math.Vec3 = math.Vec3 { x: 0.0, y: 0.090, z: 0.114 }

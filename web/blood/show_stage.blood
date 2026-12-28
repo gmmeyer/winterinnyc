@@ -50,7 +50,7 @@ fn House.new(mut r: engine.Renderer, dancers: [u8]) -> House needs { engine.Host
     let level = r.tier.level
     let hall = r.material("show_hall", engine.MaterialOptions { two_sided: true })
     let skins = figure.Skins.new(MOST + SITTING)
-    let dress = r.material("show_dancer", engine.MaterialOptions { two_sided: true, skinned: true, layout: skins.layout, bind: skins.bind })
+    let dress = r.material_sharing("show_dancer", "'face',", engine.MaterialOptions { two_sided: true, skinned: true, layout: skins.layout, bind: skins.bind })
     let levels: Vec<engine.Level> = []
     let at: u64 = 0
     for far in [8.5f32, 24.0, 200.0] {
@@ -124,7 +124,7 @@ fn House.seat(mut h: House, mut r: engine.Renderer, folk: people.People, home: f
     if h.crowd is .None {
         let bodies = folk.bodies(r)
         if bodies.len() == 0 { return }
-        let material = r.material("person", engine.MaterialOptions { skinned: true, layout: h.skins.layout, bind: h.skins.bind })
+        let material = r.material_sharing("person", "'face',", engine.MaterialOptions { skinned: true, layout: h.skins.layout, bind: h.skins.bind })
         let levels: Vec<engine.Level> = []
         let fars: [f32; 4] = [4.5, 9.0, 19.0, 120.0]
         for k in 0..bodies.len() { levels.push(engine.Level { far: fars[k], parts: [engine.Part { mesh: bodies[k], material }] }) }
@@ -150,7 +150,7 @@ fn House.seat(mut h: House, mut r: engine.Renderer, folk: people.People, home: f
         // Lower at the back than on a park bench: the hips on the cushion.
         let i = engine.Inst.standing(h.at(v3(c[0], c[1] + SAT * look.scale, c[2] - 0.13)), 3.1415927 - c[3])
         let flags = look.cut | (look.hat << 2) | (if look.scarf { 512u32 } else { 0 }) | (if look.beard { 1024u32 } else { 0 })
-        i.data = [(MOST + (k * 5 % 12).to_u64()).to_f32(), flags.to_f32(), look.coat.to_f32(), look.skin.to_f32()]
+        i.data = [look.head(MOST + (k * 5 % 12).to_u64()), flags.to_f32(), look.coat.to_f32(), look.skin.to_f32()]
         i.seed = look.seed
         i.scale = look.scale
         i.size = v3(look.width * 0.95, 1.0, 0.5 + 0.5 * look.width)

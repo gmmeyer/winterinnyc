@@ -128,7 +128,7 @@ fn vendor(r: figure.Rig, t: f32, k: u32, look: Option<f32>, to: math.Vec3, busy:
     pose
 }
 
-fn nora_look() -> people.Outfit { people.Outfit { coat: 0x7a2438, skin: 0xe8b797, cut: 1, hat: 2, scarf: true, seed: 0.93, scale: 0.90, width: 1.08 } }
+fn nora_look() -> people.Outfit { people.Outfit { who: people.NORA, coat: 0x7a2438, skin: 0xe8b797, cut: 1, hat: 2, scarf: true, seed: 0.93, scale: 0.90, width: 1.08 } }
 /// Sitting with her hands in her lap, looking up at whoever comes; waves a hello once.
 fn nora(r: figure.Rig, t: f32, look: f32, near: f32, talking: f32, wave: f32) -> figure.Pose {
     let pose = r.pose(figure.SIT, t)

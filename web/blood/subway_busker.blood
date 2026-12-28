@@ -20,7 +20,7 @@ const BUCKET: f32 = 0.37
 struct Busker { sound: u32 = 0, voice: u32 = 0, t: f32 = 30.0, thanks: f32 = 9.0, given: u32 = 0, coins: u32 = 0 }
 
 fn Subway.drums(w: Subway) -> bool { (w.stop == 5 || w.stop == 2 || w.stop == 10 || w.stop == 20) && w.hour > 7.5 && w.hour < 23.2 }
-fn busker_look() -> people.Outfit { people.Outfit { cut: 1, hat: 2, scarf: false, beard: true, bag: 0, hold: 0, coat: 0x4a5a3a, skin: 0x8a5a3c, seed: 0.41, scale: 1.02, width: 1.05 } }
+fn busker_look() -> people.Outfit { people.Outfit { who: people.DRUMMER, cut: 1, hat: 2, scarf: false, beard: true, bag: 0, hold: 0, coat: 0x4a5a3a, skin: 0x8a5a3c, seed: 0.41, scale: 1.02, width: 1.05 } }
 /// The drumming itself, heard along the platform and through a train's open doors.
 fn Subway.play(mut w: Subway, mut s: quests.Stage, me: player.Player) needs { engine.Host } {
     let b = w.busker

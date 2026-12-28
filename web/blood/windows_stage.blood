@@ -176,7 +176,7 @@ fn Windows.folk(w: Windows, mut a: Models, mut r: engine.Renderer, mut crowd: pe
         r.lamps.push(engine.Lamp { x: l.x.to_f64(), y: l.y.to_f64(), z: l.z.to_f64(), reach: 4.6, color: v3(1.7, 1.0, 0.48).scale(night * 0.45) })
     }
     let at = w.place(SHE.0, 0.0, SHE.1)
-    let look = people.Outfit { coat: 0x3d4f3a, skin: 0xc68e63, cut: 1, hat: 3, scarf: true, seed: 0.71, scale: 0.90, width: 1.08 }
+    let look = people.Outfit { who: people.ROSALBA, coat: 0x3d4f3a, skin: 0xc68e63, cut: 1, hat: 3, scarf: true, seed: 0.71, scale: 0.90, width: 1.08 }
     let give = if w.sale >= 0.0 { ease(SCOOPED, OFFERED, w.sale) * (1.0 - ease(TAKEN, OVER, w.sale)) } else { 0.0 }
     let scoop = if w.sale >= 0.0 { ease(0.0, 0.4, w.sale) * (1.0 - ease(SCOOPED - 0.2, SCOOPED + 0.3, w.sale)) } else { 0.0 }
     let pose: Option<figure.Pose> = .None

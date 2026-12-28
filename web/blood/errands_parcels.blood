@@ -363,7 +363,7 @@ fn Parcels.visit(mut p: Parcels, mut s: quests.Stage, mut me: player.Player) nee
     p.keep(mut s)
 }
 
-fn dolores_look() -> people.Outfit { people.Outfit { coat: 0xb4434a, skin: 0xcb8d69, cut: 1, hat: 1, scarf: true, seed: 0.44, scale: 0.93, width: 1.12 } }
+fn dolores_look() -> people.Outfit { people.Outfit { who: people.DOLORES, coat: 0xb4434a, skin: 0xcb8d69, cut: 1, hat: 1, scarf: true, seed: 0.44, scale: 0.93, width: 1.12 } }
 
 pub fn Parcels.draw(mut p: Parcels, mut s: quests.Stage, mut r: engine.Renderer, mut crowd: people.People, me: player.Player) needs { engine.Host } {
     if p.near > 330.0 { return }
@@ -425,7 +425,7 @@ pub fn Parcels.draw(mut p: Parcels, mut s: quests.Stage, mut r: engine.Renderer,
         if o <= 0.0 { continue }
         let out = ease(0.45, 1.0, o)
         let at = d.at(-0.05, 0.0, std.f32.lerp(0.06, 0.34, out))
-        let look = if k == FAMILY { people.Outfit { coat: 0x4a5a78, skin: 0x6f422e, cut: 1, hat: 0, scarf: false, seed: 0.81, scale: 0.98, width: 1.03 } } else { people.Outfit { coat: 0x5a4632, skin: 0xf0c1a4, cut: 1, hat: 0, scarf: true, beard: true, seed: 0.93, scale: 0.96, width: 0.98 } }
+        let look = if k == FAMILY { people.Outfit { who: people.OKAFOR, coat: 0x4a5a78, skin: 0x6f422e, cut: 1, hat: 0, scarf: false, seed: 0.81, scale: 0.98, width: 1.03 } } else { people.Outfit { who: people.LINDQVIST, coat: 0x5a4632, skin: 0xf0c1a4, cut: 1, hat: 0, scarf: true, beard: true, seed: 0.93, scale: 0.96, width: 0.98 } }
         let pose: Option<figure.Pose> = .None
         if crowd.rig.ready() {
             let g = crowd.rig
@@ -489,7 +489,7 @@ pub fn Parcels.draw(mut p: Parcels, mut s: quests.Stage, mut r: engine.Renderer,
             market.head(g, mut q, way, std.f32.max(tilt, 0.0) + 0.1)
             pose = .Some(q)
         }
-        crowd.act(r, cam, at, bell.yaw, people.Outfit { coat: 0x6c5a94, skin: 0x935e43, cut: 1, hat: 1, scarf: true, seed: 0.93, scale: 0.90, width: 1.06 }, move pose)
+        crowd.act(r, cam, at, bell.yaw, people.Outfit { who: people.BELL, coat: 0x6c5a94, skin: 0x935e43, cut: 1, hat: 1, scarf: true, seed: 0.93, scale: 0.90, width: 1.06 }, move pose)
     }
     // Dolores outside her window, arms folded against the cold.
     if p.ground is .Some(y) && quests.away(me, DINER.x, DINER.z) < 140.0 {

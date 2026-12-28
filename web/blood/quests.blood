@@ -75,6 +75,8 @@ pub struct Stage {
     pub indoors: bool
     /// A hush over the streets, 0..1 (few cars, no horns), without Christmas Eve's weather; ask every frame. And the page says all of the
     /// city that was asked for has come, once.
+    /// Who is speaking (people.called), for their mouth.
+    voice: u32 = 0
     pub calm: f32 = 0.0
     pub city: bool = false
     /// Which way (ahead and to the right, -1..1, keys or stick) and whether in a hurry (Shift, Run).
@@ -178,6 +180,9 @@ pub fn Stage.hush(mut s: Stage) {
 }
 /// Nobody is speaking.
 pub fn Stage.quiet(s: Stage) -> bool { s.lines.len() == 0 }
+/// How open the mouth is that says it.
+fn Stage.mouth(s: Stage) -> f32 { if s.quiet() || !s.told { 0.0 } else { people.mouth(s.lines[0].text, lasts(s.lines[0]) - s.left - 0.15) } }
+fn lasts(l: Line) -> f32 { 1.7 + 0.052 * l.text.len().to_f32() }
 /// How long the present line has left (s).
 pub fn Stage.speaking(s: Stage) -> f32 { if s.quiet() { 0.0 } else { std.f32.max(s.left, 0.01) } }
 
@@ -578,6 +583,7 @@ pub fn Quests.film(mut q: Quests, mut me: player.Player, dt: f32) {
 /// Everyone and everything of theirs, after Player.draw and before People.update.
 pub fn Quests.draw(mut q: Quests, mut r: engine.Renderer, world: engine.World, mut crowd: people.People, me: player.Player, mut places: places.Places, night: f32, dt: f32) needs { engine.Host } {
     crowd.begin_cast()
+    crowd.hear(q.stage.voice, q.stage.mouth(), r.time)
     // A line per quest.
     q.market.draw(mut q.stage, mut r, world, mut crowd, me, places, night)
     q.skating.draw(mut q.stage, mut r, mut crowd, me, night)
@@ -665,6 +671,7 @@ fn Stage.tell(mut s: Stage) needs { engine.Host } {
         s.listed = false
     }
     s.hide_goal = false
+    s.voice = if s.lines.len() == 0 { 0 } else { people.called(s.lines[0].who) }
     if s.lines.len() == 0 {
         if s.told { engine.Host.page("say=") }
         s.told = false
@@ -683,6 +690,6 @@ fn Stage.tell(mut s: Stage) needs { engine.Host } {
     s.told = true
     s.fresh = false
     let l = s.lines[0]
-    s.left = 1.7 + 0.052 * l.text.len().to_f32()
+    s.left = lasts(l)
     engine.Host.page("say=${l.who}|${l.text}")
 }
