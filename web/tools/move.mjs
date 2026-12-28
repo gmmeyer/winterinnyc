@@ -129,7 +129,8 @@ function inPage(names) {
       if (o.walls && step > 1e-4) for (const h of [0.95, 1.4]) {
         if (winter.engine.game_ray(winter.game, last.x, last.y + h, last.z, (s.x - last.x) / step, (s.z - last.z) / step, step) < step - 1e-3) { r.walls = (r.walls ?? 0) + 1; r.wall = `${last.x},${last.y},${last.z} to ${s.x},${s.z}` }
       }
-      r.maxJump = Math.max(r.maxJump, step - Math.max(s.speed, last.speed) * dt)
+      const over = step - Math.max(s.speed, last.speed) * dt
+      if (over > r.maxJump) { r.maxJump = over; r.jumped = `at ${s.x.toFixed(1)},${s.y.toFixed(1)},${s.z.toFixed(1)} after ${r.time.toFixed(1)} s, a car ${Math.min(99, ...near(0, 9).map(c => gap(c, s.x, s.z))).toFixed(1)} m and a person ${Math.min(99, ...near(1, 5).map(c => Math.hypot(c.x - s.x, c.z - s.z))).toFixed(1)} m off` }
       r.maxUp = Math.max(r.maxUp, s.y - last.y); r.maxDown = Math.max(r.maxDown, last.y - s.y)
       if (!s.grounded) { r.air += dt; aloft += dt; r.aloft = Math.max(r.aloft, aloft) } else aloft = 0
       r.minY = Math.min(r.minY, s.y)
@@ -199,9 +200,11 @@ async function open(query, among = false) {
 /// Rows of bike docks (docks.json): x, y, z, yaw. In the street and on sidewalks, the first two by the quests' own rides.
 const DOCKS = [[594.46, 23.62, -2754.92, -2.0779], [1335.18, 34.49, -2999.43, -2.076], [-1745.93, 5.98, 2384.48, 0.1812], [969.11, 27.68, -3797.45, -0.5062]]
 const FIFTH = (far, from = 0) => Array.from({ length: Math.ceil((far - from) / 20) }, (_, k) => [-133.2 + 0.4872 * (from + k * 20 + 20), 1445.5 - 0.8733 * (from + k * 20 + 20)])
-// (Around a slab the city's data leaves on the drive over the transverse road.)
 const PARK = [[473,-852],[484,-874],[496,-895],[506,-916],[518,-937],[529,-958],[538,-980],[548,-1001],[562,-1021],[575,-1041],[580,-1064],[569,-1084],[551,-1100],[533,-1116],[516,-1132],[500,-1150],[487,-1170],[476,-1192],[468,-1214],[468,-1238],[475,-1261],[484,-1283],[496,-1304],[510,-1324],[524,-1343],[539,-1362],[554,-1380],[572,-1396],[586,-1415],[603,-1432],[621,-1448],[639,-1464],[658,-1479],[670,-1499],[688,-1517],[704,-1533],[718,-1553],[728,-1574],[738,-1596],[741,-1620],[751,-1642],[758,-1664],[767,-1687]]
 const north = -29.15
+/// The houses of places_small.blood: the middle, half the sides, the yaw (radians).
+const HOUSES = [['72nd Street, south', 300.65, -2278.89, 5.67, 7.68, -0.1112], ['72nd Street, north', 307.98, -2332.96, 6.8, 13.86, -0.1465], ['Bowling Green', -2452.4, 5985.71, 3.8, 6.76, 2.8274],
+  ['Stuyvesant Square, west', 80.32, 2751.51, 4.03, 4.6, 1.0803], ['Stuyvesant Square, east', 111.42, 2768.68, 4.03, 4.6, 1.0803], ['the fireboat house', 790.73, 5018.86, 4.49, 8.67, -0.3363]]
 /// The rinks: the middle, the gate and the way out of it, the outline.
 const PLACES = JSON.parse(readFileSync(join(import.meta.dirname, '../../docs/winter_places.json'))).places
 const RINKS = [
@@ -341,6 +344,33 @@ const parts = {
       let free = 0
       for (let turn = 0; turn < 4 && free < 1.5; turn++) { const r = await p.run({ fps, seconds: 2, keys: ['W'], look: deg(yaw) + 180 + turn * 90 }); free = Math.max(free, Math.hypot(r.to.x - r.from.x, r.to.z - r.from.z)) }
       ok(say('and walks off'), free > 1.5, `${n(free, 1)} m`)
+      await p.close()
+    })
+  },
+  /// Round the small buildings that have a face of their own (places_houses.blood), up against each side, and off again; and over
+  /// the tunnels whose ends stood out of the ground (tools/winter/mend_tunnels.py).
+  async houses(ok) {
+    await each(HOUSES, async ([name, x, z, half, deep, yaw], k) => {
+      const fps = rates[k % rates.length], [s, c] = [Math.sin(yaw), Math.cos(yaw)], at = (u, v) => [x + c * u + s * v, z - s * u + c * v]
+      const [a, b] = [half + 1.7, deep + 1.7], [px, pz] = at(0, b), p = await open(`at=${px},30,${pz},${yaw * 180 / Math.PI},0&walk`, true)   // (alone, one would walk through things)
+      const r = await p.run({ fps, seconds: 120, near: 0.8, among: true, path: [[a, b], [a, 0], [a, -b], [0, -b], [-a, -b], [-a, 0], [-a, b], [0, b]].map(q => at(...q)), settle: true })
+      ok(`${name}, ${fps} fps: all the way round`, r.done && r.stuck < 1 && r.maxJump < 0.3, `${n(r.far, 1)} m in ${n(r.time, 1)} s, slow for ${n(r.stuck)} s, ${r.target} of 8, moved ${n(r.maxJump, 3)} m at once${r.maxJump < 0.3 ? '' : ' ' + r.jumped}`)
+      const inside = [], held = []
+      for (const [turn, u, v] of [[0, 0, b], [90, a, 0], [180, 0, -b], [270, -a, 0]]) {
+        await p.to(...at(u, v), (yaw * 180 / Math.PI) + turn, fps)
+        const w = await p.run({ fps, seconds: 3, keys: ['W'], settle: true }), [dx, dz] = [w.to.x - x, w.to.z - z]
+        if (Math.abs(c * dx - s * dz) < half * 0.8 && Math.abs(s * dx + c * dz) < deep * 0.8) inside.push(turn)
+        const off = await p.run({ fps, seconds: 2, keys: ['S'] })
+        if (off.far < 1) held.push(turn)
+      }
+      ok(`${name}: no way in, and off again from every side`, !inside.length && !held.length, `in from ${inside.join() || 'nowhere'}, held at ${held.join() || 'none'}`)
+      await p.close()
+    })
+    await each([['West Drive over the 65th Street Transverse', [[655, -1477], [664, -1485], [671.5, -1491.5], [678.6, -1498.4], [688.5, -1509.3], [698, -1522]]],
+      ['East Drive over the 86th', [[1898, -2616], [1903, -2624], [1908, -2633]]]], async ([name, path]) => {
+      const p = await open(`at=${path[0][0]},40,${path[0][1]},0,0&walk`), r = await p.run({ fps: 30, seconds: 80, near: 1.5, path, keep: 1, settle: true })
+      const step = Math.max(...r.log.map((q, k) => k ? Math.abs(q.y - r.log[k - 1].y) : 0))
+      ok(`${name}: level`, r.done && step < 0.12, `${n(r.far, 1)} m, ${n(step, 3)} m up or down at once at most, from ${n(Math.min(...r.log.map(q => q.y)), 1)} to ${n(Math.max(...r.log.map(q => q.y)), 1)}`)
       await p.close()
     })
   },

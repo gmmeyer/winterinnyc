@@ -2,7 +2,7 @@
 /// tiles fill with plain brick, often 10 m tall because the records hold no height. One table says what each really is:
 /// unpack.blood takes the brick away (or lowers it) in every tile, and here the right thing is drawn in its place.
 ///
-/// Each kind is one model (places_small_models.blood, places_monuments.blood) stretched to the outlines it stands on.
+/// Each kind is one model (places_small_models.blood, places_houses.blood, places_monuments.blood) stretched to the outlines it stands on.
 namespace places
 
 // What becomes of a building. The kinds up to ELEVATOR draw nothing; the rest are sets, in this order from FIRST_SMALL on.
@@ -24,7 +24,12 @@ const BENNETT: u32 = 14
 const SAILORS: u32 = 15
 const LIGHTHOUSE: u32 = 16
 const BANDSHELL: u32 = 17
-const SMALL_KINDS: u32 = 18
+const CONTROL_HOUSE: u32 = 18
+const GLASS_HOUSE: u32 = 19
+const BATTERY_HOUSE: u32 = 20
+const OCTAGON: u32 = 21
+const FIREBOAT: u32 = 22
+const SMALL_KINDS: u32 = 23
 const FIRST_SMALL: u64 = 30
 
 /// A building: its middle, the ground there, half its sides along x and z once turned by yaw, and how high it should be.
@@ -47,7 +52,7 @@ const IVORY: [f32; 3] = [0.88, 0.83, 0.68]
 const BRICK_RED: [f32; 3] = [0.43, 0.25, 0.20]
 const BRICK_BUFF: [f32; 3] = [0.58, 0.49, 0.38]
 
-pub const SMALLS: [Small; 114] = [
+pub const SMALLS: [Small; 120] = [
     // 42nd Street at Bryant Park, and Fifth Avenue by the library.
     // (The first is in the data, but nothing stands there.)
     Small { kind: GONE, x: 148.85, z: 379.15, y: 19.60, half_x: 1.07, half_z: 2.17, yaw: -2.0250, high: 1.0 }
@@ -98,6 +103,14 @@ pub const SMALLS: [Small; 114] = [
     Small { kind: SAILORS, x: 555.13, z: -3786.45, y: 23.62, half_x: 6.53, half_z: 6.48, yaw: 1.1490, high: 31.4 }
     Small { kind: LIGHTHOUSE, x: 3825.76, z: -1648.59, y: 2.00, half_x: 2.00, half_z: 1.98, yaw: -1.4076, high: 18.4 }
     Small { kind: BANDSHELL, x: 1222.46, z: -1630.32, y: 27.03, half_x: 7.07, half_z: 4.09, yaw: -1.8767, high: 12.9 }
+    // The subway's control houses: two at 72nd Street, one at Bowling Green.
+    Small { kind: CONTROL_HOUSE, x: 300.65, z: -2278.89, y: 23.08, half_x: 5.67, half_z: 7.68, yaw: -0.1112, high: 7.0 }
+    Small { kind: GLASS_HOUSE, x: 307.98, z: -2332.96, y: 22.93, half_x: 6.80, half_z: 13.86, yaw: -0.1465, high: 8.4 }
+    Small { kind: BATTERY_HOUSE, x: -2452.40, z: 5985.71, y: 4.44, half_x: 3.80, half_z: 6.76, yaw: 2.8274, high: 6.3 }
+    // Stuyvesant Square's pair, either side of Second Avenue, and the fireboats' house in East River Park.
+    Small { kind: OCTAGON, x: 80.32, z: 2751.51, y: 8.56, half_x: 4.03, half_z: 4.03, yaw: 1.0803, high: 5.3 }
+    Small { kind: OCTAGON, x: 111.42, z: 2768.68, y: 8.32, half_x: 4.03, half_z: 4.03, yaw: 1.0803, high: 5.3 }
+    Small { kind: FIREBOAT, x: 790.73, z: 5018.86, y: 2.00, half_x: 4.49, half_z: 8.67, yaw: -0.3363, high: 16.0 }
     // Parks' and playgrounds' comfort stations.
     Small { kind: COMFORT, x: 5351.11, z: -11084.29, y: 4.65, half_x: 4.38, half_z: 2.66, yaw: -3.0606, high: 6.5, tint: BRICK_BUFF }
     Small { kind: COMFORT, x: 4009.66, z: -10575.16, y: 78.00, half_x: 3.75, half_z: 2.18, yaw: 2.9170, high: 3.3, tint: BRICK_BUFF }
@@ -208,6 +221,11 @@ fn small_model(kind: u32, detail: u32) -> engine.Mesh {
         BENNETT => bennett(detail)
         SAILORS => sailors(detail)
         LIGHTHOUSE => lighthouse(detail)
+        CONTROL_HOUSE => control_house(detail)
+        GLASS_HOUSE => glass_house(detail)
+        BATTERY_HOUSE => battery_house(detail)
+        OCTAGON => octagon(detail)
+        FIREBOAT => fireboat_house(detail)
         _ => bandshell(detail)
     }
 }
@@ -228,6 +246,11 @@ fn small_size(kind: u32) -> math.Vec3 {
         BENNETT => v3(5.7, 15.6, 3.4)
         SAILORS => v3(13.0, 31.4, 13.0)
         LIGHTHOUSE => v3(4.0, 18.4, 4.0)
+        CONTROL_HOUSE => v3(11.34, 7.0, 15.36)
+        GLASS_HOUSE => v3(13.6, 8.4, 27.72)
+        BATTERY_HOUSE => v3(7.6, 6.3, 13.52)
+        OCTAGON => v3(8.06, 5.3, 8.06)
+        FIREBOAT => v3(8.98, 16.0, 17.34)
         _ => v3(14.1, 12.9, 8.2)
     }
 }
@@ -238,6 +261,7 @@ fn small_dimensions(kind: u32) -> (f32, f32, f32, f32) {
         SAILORS => (120.0f32, 1800.0f32)
         LIGHTHOUSE | FIRE_TOWER => (80.0f32, 1400.0f32)
         BENNETT | BANDSHELL | COLONNADE => (80.0f32, 1000.0f32)
+        CONTROL_HOUSE | GLASS_HOUSE | BATTERY_HOUSE | FIREBOAT => (60.0f32, 900.0f32)
         CANOPY => (0.0f32, 700.0f32)
         ELEVATOR => (30.0f32, 300.0f32)
         CAROUSEL | BASIN => (45.0f32, 420.0f32)
@@ -297,6 +321,29 @@ fn Small.stage(s: Small, mut b: Batch) {
                 LIGHTHOUSE => { b.lamp(s.at(0.0, 15.6, 0.0), 26.0, v3(9.0, 7.6, 4.8)) }
                 _ => {}
             }
+        }
+        CONTROL_HOUSE | GLASS_HOUSE => {
+            b.solid.push(s.wall(0.0, 0.0, hx * 0.965, hz * 0.975, h))
+            for z in [-1.0f32, 1.0] { for x in [-1.9f32, 1.9] { b.lamp(s.at(x, 3.2, z * (hz + 0.9)), 9.0, v3(3.6, 2.5, 1.3)) } }
+            // (What falls out of the windows on the snow.)
+            for x in [-1.0f32, 1.0] { b.lamp(s.at(x * (hx + 1.2), 2.6, 0.0), 9.0, v3(1.7, 1.2, 0.6)) }
+        }
+        BATTERY_HOUSE => {
+            b.solid.push(s.wall(0.0, 1.02, 3.66, 4.48, h))
+            b.solid.push(s.wall(0.0, -5.05, 3.05, 1.65, 3.6))
+            b.solid.push(s.wall(0.0, 5.95, 1.62, 0.55, 3.7))
+            b.lamp(s.at(0.0, 3.2, hz + 0.7), 9.0, v3(3.8, 2.6, 1.3))
+            b.lamp(s.at(0.0, 2.9, -hz - 0.8), 7.0, v3(2.6, 1.8, 0.9))
+        }
+        OCTAGON => {
+            for k in 0..4u32 { b.solid.push(player.Obstacle { yaw: s.yaw + k.to_f32() * TAU / 8.0, ..s.wall(0.0, 0.0, hx, hx * 0.414, h) }) }
+            for z in [-1.0f32, 1.0] { b.lamp(s.at(0.0, 3.1, z * (hz + 0.7)), 7.0, v3(3.0, 2.0, 1.0)) }
+        }
+        FIREBOAT => {
+            b.solid.push(s.wall(0.0, -0.45, 4.44, 8.20, 7.9))
+            b.solid.push(s.wall(0.0, 7.9, 2.2, 0.62, 4.6))
+            b.solid.push(s.wall(0.0, -7.3, 1.38, 1.33, h))
+            for z in [-1.8f32, 0.9] { b.lamp(s.at(hx + 0.6, 2.6, z), 7.0, v3(2.8, 1.9, 1.0)) }
         }
         BANDSHELL => {
             b.solid.push(s.wall(0.0, 0.0, hx, hz, 1.3))

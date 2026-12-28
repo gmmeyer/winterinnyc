@@ -282,6 +282,13 @@ Each file's Commons page is in `tools/reference/views.json` (`photo.page`).
   (Carol M. Highsmith Archive, Library of Congress, public domain); "Gracie-mansion-2007" (CC BY-SA 3.0); "Gracie Mansion"
   3570483518, 3570483716 and 4906895387 (CC BY-SA 2.0) and 4572240397 (CC BY 2.0), first on Flickr.
 
+## The winter web game's subway houses, park houses and fireboat house
+
+- Modeled for this game by code (`web/blood/places_houses.blood`). Nothing downloaded is in the game; no operator's logo is used.
+- Where they stand and their outlines: the city data and OpenStreetMap above.
+- What they look like: the Landmarks Preservation Commission's reports on the control houses at Bowling Green and 72nd Street
+  (LP-0829, LP-1021), and NYC Parks' presentation to it on Stuyvesant Square's comfort stations.
+
 ## The winter web game's subway
 
 - Station names, line numbers and their colors are plain facts. The line maps, signs, mosaics and posters

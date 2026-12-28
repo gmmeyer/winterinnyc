@@ -19,7 +19,7 @@ fn surface(v: V) -> Surface {
   let world = v.world;
   var n = normalize(v.normal);
   let tag = u32(v.data.x + 0.5);
-  let pixel = max(length(dpdx(p)), length(dpdy(p)));
+  let across = dpdx(p); let down = dpdy(p); let pixel = max(length(across), length(down));
   let fp = max(length(dpdx(world.xz)), length(dpdy(world.xz)));
 
   let field = noise(p.xz * 1.5 + vec2f(p.y * 0.77, p.y * 0.39));
@@ -71,6 +71,14 @@ fn surface(v: V) -> Surface {
         let cord = (1.0 - smoothstep(0.012, 0.065, net)) * visible(0.026, pixel);
         c = mix(c, vec3f(0.48, 0.50, 0.40), cord * 0.78);
       }
+    }
+    case 10u: {
+      // Brick, 215 by 68 mm in a running bond; a plain wall from afar.
+      let face = abs(cross(across, down)); let flat = 1.0 - abs(n.y); let g = vec2f(select(p.x, p.z, face.x > face.z) / 0.225, p.y / 0.076); let row = floor(g.y);
+      let q = vec2f(g.x + 0.5 * (row - 2.0 * floor(row * 0.5)), g.y); let near = visible(0.05, pixel) * flat;
+      let joint = max(smoothstep(0.44, 0.47, abs(fract(q.x) - 0.5)), smoothstep(0.38, 0.44, abs(fract(q.y) - 0.5)));
+      c *= mix(0.86, 1.10, field) * mix(1.0, 0.80 + 0.42 * hash(floor(q)), near);
+      c = mix(c, vec3f(0.36, 0.33, 0.29), joint * 0.55 * near);
     }
     case 11u: { c *= 0.26; kind = K_LEAF; open = 0.35; dust_mask = 0.0; }
     case 6u: {

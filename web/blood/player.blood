@@ -598,7 +598,10 @@ const RIDE_PITCH: f32 = -0.36
 /// This frame's things to bump into.
 priv fn Player.gather(mut p: Player, things: [Obstacle]) {
     p.near.clear()
-    for o in things { if std.f64.abs(o.x - p.x) < 14.0 && std.f64.abs(o.z - p.z) < 14.0 { p.near.push(o) } }
+    for o in things {
+        let far = 14.0 + (o.half_x + o.half_z).to_f64()
+        if std.f64.abs(o.x - p.x) < far && std.f64.abs(o.z - p.z) < far { p.near.push(o) }
+    }
     for t in p.tiles {
         if t.x > p.x + 10.0 || t.x + 500.0 < p.x - 10.0 || t.z > p.z + 10.0 || t.z + 500.0 < p.z - 10.0 { continue }
         for o in t.things { if std.f64.abs(o.x - p.x) < 5.0 && std.f64.abs(o.z - p.z) < 5.0 { p.near.push(o) } }

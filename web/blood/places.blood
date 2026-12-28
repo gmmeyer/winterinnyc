@@ -31,8 +31,8 @@ const ORNAMENT_DISPLAY: u64 = 26
 const KNIT_DISPLAY: u64 = 27
 const TOY_DISPLAY: u64 = 28
 const COCOA_DISPLAY: u64 = 29
-/// (30 to 45: the small buildings, places_small.blood.)
-const SET_COUNT: u64 = 46
+/// (30 to 50: the small buildings, places_small.blood.)
+const SET_COUNT: u64 = 51
 const NO_SET: u64 = 999
 
 @derive(Copy)

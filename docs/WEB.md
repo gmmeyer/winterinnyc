@@ -51,6 +51,7 @@ default `data/tiles/docks` and `data/tiles/banks`, `OUT` the pack; `pack_web.py`
     uv run --with numpy --with zstandard python tools/winter/pack_web.py
     REPORT=/tmp/found.json uv run --with numpy --with shapely python tools/winter/check_docks.py $OUT    # exits 1 if any stands wrong
     cd web && node tools/docks.mjs OUTDIR $DOCKS/docks.json /tmp/found.json                  # every station and 240 racks on sheets
+    uv run --with numpy --with scipy --with shapely python tools/winter/mend_tunnels.py --city $OUT --out NEW    # 40 s; use NEW
 
 - `make_docks.py` finds the stations in the tiles and lays each on one straight stretch of real curb near where it was: in the
   parking lane, tails to the street, or on a wide sidewalk with 2.2 m left to walk; on two stretches, or shorter, only where
@@ -63,6 +64,15 @@ default `data/tiles/docks` and `data/tiles/banks`, `OUT` the pack; `pack_web.py`
   (`python -m unittest discover -s tools/winter -p 'test_*.py'`).
 - A dock section's (type 20) and a rack's (type 12) numbers: `normal.x` is how the ground slopes to its right, `uv.y` to its
   front (m per m), and the point is on the ground at the posts' line. A section's front is where the bikes' tails point.
+
+### Tunnels that stood out of the ground
+
+The tiles' road tunnels are boxes with a ceiling 2 m over the road, and where the ground over one is lower than that, the box came
+up through it: a bump in West Drive, a slab beside East Drive, walls across lawns. `mend_tunnels.py` goes over a finished pack and
+writes another (never the same folder): it finds every such box, sinks its road (no steeper than one in ten, and never under the
+rivers' level), brings lid and walls below the ground, and closes the mouth with a front and wing walls. Where there's no room
+for a tunnel it leaves the road alone. `PITS` are holes in a street over a tunnel, filled by hand. **A pack without this step has the bumps back**: the game
+no longer hides them itself. Only the near tiles hold the walls one meets; the far ones are changed to match.
 
 Handy views: Fifth Ave/29th `-127,14.2,1445,3.8,4`; Times Square `13,16.1,-67,159.5,10`; Flatiron
 `-291,13.8,1711,167.1,8`; Broadway/72nd `350,27,-2333,118,0`; Central Park from the air `600,120,-1200,-30,-15`.
@@ -336,7 +346,10 @@ scales it down to its height (`LOWER`); `off_the_ice` drops the trees and air co
 - A kind is one model, built at a usual size and stretched to each outline: `places_small_models.blood` (kiosk, granite and brick
   comfort stations, glass pavilion, gazebo, canopy, and Bryant Park's fountain and carousel), `places_monuments.blood` (Bennett
   Monument, Soldiers' and Sailors' Monument, Harlem's fire watchtower, Blackwell Island Light, the Naumburg Bandshell, the street
-  elevator). `small_size` says the size it's built at, `small_dimensions` how far it's seen, `Small.stage` what one bumps into and its lamps.
+  elevator), `places_houses.blood` (72nd Street's two subway houses, Bowling Green's, Stuyvesant Square's octagons, the Fireboat House).
+  `small_size` says the size it's built at, `small_dimensions` how far it's seen, `Small.stage` what one bumps into and its lamps.
+- The houses' brick is finish 10 of `places_material.wgsl`: running bond, laid along whichever way a wall faces. Signs' letters have no
+  digits: `seventy_two` draws its own. `node tools/move.mjs houses` walks round each and up against every side (and over two mended tunnels).
 - Another kiosk is one more line in the table. A new kind needs a number (its set is `FIRST_SMALL` on), a model and its size.
 - `y` is the ground there; feet go 1 to 5 m below it, so slopes need no care. `yaw` is the front's (+z), as everywhere.
 - A model's mesh is made when one of its places first comes into reach, two in a turn. Lamps and walls are laid out only near the camera.
@@ -398,7 +411,6 @@ The fountain, the terrace, the arcade and the stairs to the Mall, at 1236.75, -1
 - `props_docks.blood` keeps which dock slots have a bike, on phones too (drawn to 70 m); `Player.docking` says when one is taken or brought back. What one bumps
   into is the posts' line (`posts` in `player.blood`) and the bikes that are really there (`Props.near`).
 - `Rink.plan` keeps furniture and trees off the ice (`off_the_ice` in `places_rinks.blood`, before anything sees the tile's points).
-- `NO_DECKS` in `unpack.blood` lists bridge decks the city builder got wrong; `unpack_new` therefore takes the tile's i and j.
 - Decorated firs have a third level for standing beside them (`fir_core`, `fir_boughs` in `places_trees.blood`, needles cut out by
   `places_fir.wgsl`), not on phones.
 
