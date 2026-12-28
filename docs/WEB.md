@@ -348,6 +348,7 @@ scales it down to its height (`LOWER`); `off_the_ice` drops the trees and air co
   Monument, Soldiers' and Sailors' Monument, Harlem's fire watchtower, Blackwell Island Light, the Naumburg Bandshell, the street
   elevator), `places_houses.blood` (72nd Street's two subway houses, Bowling Green's, Stuyvesant Square's octagons, the Fireboat House).
   `small_size` says the size it's built at, `small_dimensions` how far it's seen, `Small.stage` what one bumps into and its lamps.
+- The kinds of `places_houses.blood` are drawn from outside only (`closed` in `places.blood`), so every face must be wound outward.
 - The houses' brick is finish 10 of `places_material.wgsl`: running bond, laid along whichever way a wall faces. Signs' letters have no
   digits: `seventy_two` draws its own. `node tools/move.mjs houses` walks round each and up against every side (and over two mended tunnels).
 - Another kiosk is one more line in the table. A new kind needs a number (its set is `FIRST_SMALL` on), a model and its size.

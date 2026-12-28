@@ -354,7 +354,8 @@ const parts = {
       const fps = rates[k % rates.length], [s, c] = [Math.sin(yaw), Math.cos(yaw)], at = (u, v) => [x + c * u + s * v, z - s * u + c * v]
       const [a, b] = [half + 1.7, deep + 1.7], [px, pz] = at(0, b), p = await open(`at=${px},30,${pz},${yaw * 180 / Math.PI},0&walk`, true)   // (alone, one would walk through things)
       const r = await p.run({ fps, seconds: 120, near: 0.8, among: true, path: [[a, b], [a, 0], [a, -b], [0, -b], [-a, -b], [-a, 0], [-a, b], [0, b]].map(q => at(...q)), settle: true })
-      ok(`${name}, ${fps} fps: all the way round`, r.done && r.stuck < 1 && r.maxJump < 0.3, `${n(r.far, 1)} m in ${n(r.time, 1)} s, slow for ${n(r.stuck)} s, ${r.target} of 8, moved ${n(r.maxJump, 3)} m at once${r.maxJump < 0.3 ? '' : ' ' + r.jumped}`)
+      // (Leaning on a wall to let a car by, it only steps back after a second.)
+      ok(`${name}, ${fps} fps: all the way round`, r.done && r.stuck < 2 && r.maxJump < 0.3, `${n(r.far, 1)} m in ${n(r.time, 1)} s, slow for ${n(r.stuck)} s, ${r.target} of 8, moved ${n(r.maxJump, 3)} m at once${r.maxJump < 0.3 ? '' : ' ' + r.jumped}`)
       const inside = [], held = []
       for (const [turn, u, v] of [[0, 0, b], [90, a, 0], [180, 0, -b], [270, -a, 0]]) {
         await p.to(...at(u, v), (yaw * 180 / Math.PI) + turn, fps)

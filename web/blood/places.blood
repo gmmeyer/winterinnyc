@@ -76,6 +76,7 @@ pub struct Places {
     batches: Vec<Batch>
     material: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
     fir: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
+    outside: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
     vapor: Layer = Layer {}
     glass: Layer = Layer {}
     arch: u64 = NO_SET
@@ -176,7 +177,10 @@ fn Places.ensure(mut p: Places, mut r: engine.Renderer, set: u64) needs { engine
     if p.material.surface == 0 { p.material = r.material("places_material", .{ two_sided: true }) }
     let (y, radius, near, far) = dimensions(set)
     let no_shadow = set == STAR || set == CRYSTAL || set == MANHOLE || set == WREATH || set == STRING || (set >= ORNAMENT_DISPLAY && set <= COCOA_DISPLAY)
-    let mat = if no_shadow { engine.Material { shadow: 0, ..p.material } } else { p.material }
+    // (The houses are closed: only their outsides need drawing.)
+    let closed = set >= FIRST_SMALL + (CONTROL_HOUSE - ELEVATOR).to_u64()
+    if closed && p.outside.surface == 0 { p.outside = r.material("places_material", .{}) }
+    let mat = if no_shadow { engine.Material { shadow: 0, ..p.material } } else if closed { p.outside } else { p.material }
     let levels: Vec<engine.Level> = []
     let fir = (set == SPRUCE || set == SMALL_SPRUCE) && r.tier.level > 0
     if fir {
