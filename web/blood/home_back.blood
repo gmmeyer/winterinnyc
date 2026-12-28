@@ -1,0 +1,796 @@
+/// The rest of the apartment, behind the parlor and inside the same brownstone (6.15 m wide, 16.6 m deep): a short hall straight back
+/// from the front door, the kitchen and the bathroom off it, and across the back the bedroom, with two windows on the yards.
+///
+///     x  -1.02      0.30 0.42            3.20 3.32       4.86
+///     z -6.90  +--    --+------- shelves ----------------+     the parlor
+///              |  hall    kitchen: counter along the back |
+///      -10.00  |        +---------------------------------+
+///              |        | bathroom           |   shaft    |
+///      -12.42  +--    --+--------------------+--closet----+
+///              |  bedroom                                 |
+///      -16.40  +--------------[ window ]-----[ window ]---+     the yards
+///
+/// The walls are cased and papered as the parlor's are (home_room.wgsl); what stands in the rooms is places_material.wgsl's. One look
+/// for the first weeks and one for somebody who has settled in, as there. A few things can be used: the kettle, the taps, the windows.
+namespace home
+
+/// The way out of the parlor and into the bedroom, one straight behind the other.
+const WAY0: f32 = -0.86
+const WAY1: f32 = 0.14
+const LINTEL: f32 = 2.42
+const CASING: f32 = 0.11
+/// The hall's right side, and where the rooms begin.
+const HALL: f32 = 0.30
+const ROOMS: f32 = 0.42
+const COOK0: f32 = -7.02
+const COOK1: f32 = -10.0
+const BATH0: f32 = -10.12
+const BATH1: f32 = -12.42
+const BATH_X: f32 = 3.20
+const SLEEP: f32 = -12.54
+/// The back wall of the house.
+const ZB: f32 = -16.40
+/// The ways into the kitchen and the bathroom (z).
+const COOK_WAY: (f32, f32) = (-9.15, -7.65)
+const BATH_WAY: (f32, f32) = (-11.80, -10.80)
+const CLOSET: (f32, f32) = (3.50, 4.70)
+const CLOSET_TOP: f32 = 2.20
+const CLOSET_Z: f32 = -11.80
+/// The windows on the yards: left and right edge, from west to east.
+const YARD: [(f32, f32); 2] = [(1.27, 2.23), (3.40, 4.36)]
+/// What's made for the front fits the back when it's turned round: x to TURNED - x, z to BEHIND - z.
+const TURNED: f32 = 5.63
+const BEHIND: f32 = ZB + Z1
+
+const STOVE: math.Vec3 = math.Vec3 { x: 2.86, y: 0.92, z: -9.69 }
+/// The kettle, on the front burner; the taps in the kitchen and the bathroom, where the water leaves them.
+const KETTLE: math.Vec3 = math.Vec3 { x: 2.69, y: 0.945, z: -9.53 }
+const TAPS: [math.Vec3; 2] = [math.Vec3 { x: 3.80, y: 1.14, z: -9.67 }, math.Vec3 { x: 1.55, y: 0.925, z: -10.33 }]
+const BASINS: [f32; 2] = [0.935, 0.745]
+const TABLE: math.Vec3 = math.Vec3 { x: 4.42, y: 0.75, z: -7.62 }
+const NIGHT: math.Vec3 = math.Vec3 { x: 2.78, y: 0.56, z: -12.80 }
+const TUB: math.Vec3 = math.Vec3 { x: 2.78, y: 0.0, z: -11.25 }
+const DRESSER: (f32, f32) = (-15.35, -14.25)
+
+const CHECKER: [f32; 4] = [12.0, 0.0, 0.0, 0.0]
+const HEX: [f32; 4] = [12.0, 1.0, 0.0, 0.0]
+const SUBWAY: [f32; 4] = [12.0, 2.0, 0.0, 0.0]
+const FROSTED: [f32; 4] = [13.0, 0.0, 0.0, 0.0]
+const ENAMEL: [f32; 4] = [0.92, 0.92, 0.90, 1.0]
+const BUTTER: [f32; 4] = [0.88, 0.81, 0.64, 1.0]
+const MINT: [f32; 4] = [0.74, 0.82, 0.78, 1.0]
+const DUSK: [f32; 4] = [0.27, 0.32, 0.38, 1.0]
+const CUPBOARD: [f32; 4] = [0.44, 0.55, 0.50, 1.0]
+const BLOCK: [f32; 4] = [0.58, 0.39, 0.23, 1.0]
+const KETTLE_BLUE: [f32; 4] = [0.16, 0.34, 0.44, 1.0]
+/// Glass that gives back the room: not a picture of it, just its light.
+const SILVERED: [f32; 4] = [0.0, 0.06, 1.0, 0.0]
+
+// ---- What's solid (lo x, z, hi x, z, height) ----
+
+const INNER: [[f32; 4]; 13] = [
+    [X0, COOK0, WAY0, Z0], [WAY1, COOK0, X1, Z0], [HALL, COOK_WAY.1, ROOMS, COOK0], [HALL, BATH_WAY.1, ROOMS, COOK_WAY.0], [HALL, SLEEP, ROOMS, BATH_WAY.0]
+    [ROOMS, BATH0, X1, COOK1], [BATH_X, CLOSET_Z, X1, BATH0], [BATH_X, SLEEP, BATH_X + 0.12, CLOSET_Z], [BATH_X + 0.12, SLEEP, CLOSET.0, BATH1], [CLOSET.1, SLEEP, X1, BATH1]
+    [ROOMS, SLEEP, BATH_X, BATH1], [WAY1, SLEEP, HALL, BATH1], [X0, SLEEP, WAY0, BATH1]
+]
+/// Over the ways through, from the last number up.
+const OVER: [[f32; 5]; 5] = [
+    [WAY0, COOK0, WAY1, Z0, LINTEL], [HALL, COOK_WAY.0, ROOMS, COOK_WAY.1, LINTEL], [HALL, BATH_WAY.0, ROOMS, BATH_WAY.1, LINTEL]
+    [WAY0, SLEEP, WAY1, BATH1, LINTEL], [CLOSET.0, SLEEP, CLOSET.1, BATH1, CLOSET_TOP]
+]
+const BACK_FIXED: [[f32; 5]; 12] = [
+    // Icebox, counter with stove and sink; the table and its chairs.
+    [0.50, COOK1, 1.20, -9.30, 1.72], [1.25, COOK1, X1, -9.36, 0.96], [TABLE.x - 0.40, TABLE.z - 0.40, TABLE.x + 0.40, TABLE.z + 0.40, 0.76], [3.50, -7.84, 3.94, -7.40, 0.88], [4.20, -8.52, 4.64, -8.08, 0.88]
+    // Tub, basin, toilet, the open door.
+    [2.40, -12.08, BATH_X, -10.42, 0.62], [1.28, -10.55, 1.82, BATH0, 0.86], [1.08, BATH1, 1.52, -11.72, 0.80], [ROOMS, -10.80, 1.38, -10.75, 2.05]
+    // The bedroom's door, against its wall; dresser and radiator.
+    [X0, -13.52, WAY0 + 0.01, SLEEP, 2.05], [X0, DRESSER.0, -0.53, DRESSER.1, 0.86], [2.36, ZB, 3.30, ZB + 0.21, 0.72]
+]
+const BACK_SETTLED: [[f32; 5]; 4] = [
+    [1.00, -14.66, 2.50, SLEEP, 0.62], [NIGHT.x - 0.20, NIGHT.z - 0.19, NIGHT.x + 0.20, SLEEP, 0.95], [1.35, -7.31, 2.45, COOK0, 1.05], [4.28, -16.12, 4.68, -15.72, 0.70]
+]
+
+// ---- Making walls ----
+
+/// A box along x or along z: p to q that way, c0 to c1 across.
+fn bar(mut m: engine.Mesh, along_x: bool, p: f32, q: f32, y0: f32, y1: f32, c0: f32, c1: f32, color: [f32; 4], data: [f32; 4]) {
+    if along_x { m.box(v3(p, y0, c0), v3(q, y1, c1), color, data) } else { m.box(v3(c0, y0, p), v3(c1, y1, q), color, data) }
+}
+/// A way through a wall that's c0 to c1 thick: its lining, and the casing on both sides.
+fn way(mut m: engine.Mesh, along_x: bool, p: f32, q: f32, top: f32, c0: f32, c1: f32) {
+    bar(mut m, along_x, p - 0.001, p + 0.016, 0.0, top, c0, c1, TRIM, PLASTER)
+    bar(mut m, along_x, q - 0.016, q + 0.001, 0.0, top, c0, c1, TRIM, PLASTER)
+    bar(mut m, along_x, p, q, top - 0.016, top + 0.001, c0, c1, TRIM, PLASTER)
+    for (a, b, cap) in [(c0 - 0.024, c0 + 0.001, c0 - 0.050), (c1 - 0.001, c1 + 0.024, c1 + 0.050)] {
+        for x in [p - CASING, q] { bar(mut m, along_x, x, x + CASING, 0.0, top, a, b, TRIM, PLASTER) }
+        bar(mut m, along_x, p - CASING - 0.02, q + CASING + 0.02, top, top + 0.14, a, b, TRIM, PLASTER)
+        bar(mut m, along_x, p - CASING - 0.05, q + CASING + 0.05, top + 0.14, top + 0.17, std.f32.min(a, cap), std.f32.max(b, cap), TRIM, PLASTER)
+    }
+}
+/// A room's wall from the inside, left to right, with its moldings: skirting, a rail where there's paper, a cornice.
+fn inner_wall(mut m: engine.Mesh, a: math.Vec3, b: math.Vec3, ways: Vec<(f32, f32, f32)>, color: [f32; 4], data: [f32; 4]) {
+    let long = a.distance(b)
+    let d = b.sub(a).normalize_or_zero()
+    let into = d.cross(v3(0.0, 1.0, 0.0))
+    let papered = data[0] < 0.5
+    let tiled = color == MINT
+    for (y, h, deep) in [(0.0f32, 0.16f32, 0.020f32), (1.00, 0.045, 0.030), (HIGH - 0.10, 0.10, 0.07)] {
+        if (y > 0.5 && y < 2.0 && !papered) || (y < 0.5 && tiled) { continue }
+        let from: f32 = 0.0
+        let runs: Vec<(f32, f32)> = []
+        if y < 2.0 { for (p, q, _) in ways {
+            runs.push((from, p - CASING))
+            from = q + CASING
+        } }
+        runs.push((from, long))
+        for (p, q) in runs {
+            if q - p < 0.02 { continue }
+            let (k, l) = (a.add(d.scale(p)), a.add(d.scale(q)).add(into.scale(deep)))
+            m.box(v3(std.f32.min(k.x, l.x), y, std.f32.min(k.z, l.z)), v3(std.f32.max(k.x, l.x), y + h, std.f32.max(k.z, l.z)), TRIM, PLASTER)
+        }
+    }
+    if tiled {
+        face(mut m, a, b, ways, 0.0, 1.38, ENAMEL, SUBWAY)
+        face(mut m, a, b, ways, 1.38, HIGH, color, data)
+    } else { face(mut m, a, b, ways, 0.0, HIGH, color, data) }
+}
+/// What's made for a window of the front, put to one at the back.
+fn at_back(mut m: engine.Mesh, piece: engine.Mesh) { join(mut m, piece, v3(TURNED, 0.0, BEHIND), math.Quat.from_rotation_y(3.1415927)) }
+
+fn back_shell_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let boards: [f32; 4] = [0.60, 0.40, 0.24, 1.0]
+    // Floors: oak in the hall and the bedroom, linoleum in the kitchen, tiles in the bathroom.
+    let mid = (HALL + ROOMS) * 0.5
+    m.quad(v3(X0, 0.0, Z0), v3(mid, 0.0, Z0), v3(mid, 0.0, SLEEP), v3(X0, 0.0, SLEEP), boards, OAK)
+    m.quad(v3(X0, 0.0, SLEEP + 0.06), v3(X1, 0.0, SLEEP + 0.06), v3(X1, 0.0, ZB), v3(X0, 0.0, ZB), boards, OAK)
+    m.quad(v3(CLOSET.0 - 0.18, 0.0, CLOSET_Z), v3(X1, 0.0, CLOSET_Z), v3(X1, 0.0, SLEEP), v3(CLOSET.0 - 0.18, 0.0, SLEEP), boards, OAK)
+    m.quad(v3(mid, 0.0, COOK0), v3(X1, 0.0, COOK0), v3(X1, 0.0, COOK1), v3(mid, 0.0, COOK1), WHITE, CHECKER)
+    m.quad(v3(mid, 0.0, BATH0), v3(BATH_X, 0.0, BATH0), v3(BATH_X, 0.0, BATH1), v3(mid, 0.0, BATH1), WHITE, HEX)
+    for w in [COOK_WAY, BATH_WAY] { m.box(v3(HALL - 0.01, 0.0, w.0), v3(ROOMS + 0.01, 0.012, w.1), NUT, PLASTER) }
+    m.quad(v3(X0, HIGH, ZB), v3(X1, HIGH, ZB), v3(X1, HIGH, Z0), v3(X0, HIGH, Z0), [0.90, 0.88, 0.83, 1.0], PLASTER)
+    // The hall.
+    inner_wall(mut m, v3(X0, 0.0, COOK0), v3(X0, 0.0, BATH1), [], PAPER, WALL)
+    inner_wall(mut m, v3(HALL, 0.0, BATH1), v3(HALL, 0.0, COOK0), [(BATH_WAY.0 - BATH1, BATH_WAY.1 - BATH1, LINTEL), (COOK_WAY.0 - BATH1, COOK_WAY.1 - BATH1, LINTEL)], PAPER, WALL)
+    inner_wall(mut m, v3(HALL, 0.0, COOK0), v3(X0, 0.0, COOK0), [(HALL - WAY1, HALL - WAY0, LINTEL)], PAPER, WALL)
+    inner_wall(mut m, v3(X0, 0.0, BATH1), v3(HALL, 0.0, BATH1), [(WAY0 - X0, WAY1 - X0, LINTEL)], PAPER, WALL)
+    // The kitchen, and tiles behind its counter.
+    inner_wall(mut m, v3(X1, 0.0, COOK0), v3(ROOMS, 0.0, COOK0), [], BUTTER, PLASTER)
+    inner_wall(mut m, v3(ROOMS, 0.0, COOK0), v3(ROOMS, 0.0, COOK1), [(COOK0 - COOK_WAY.1, COOK0 - COOK_WAY.0, LINTEL)], BUTTER, PLASTER)
+    inner_wall(mut m, v3(ROOMS, 0.0, COOK1), v3(X1, 0.0, COOK1), [], BUTTER, PLASTER)
+    inner_wall(mut m, v3(X1, 0.0, COOK1), v3(X1, 0.0, COOK0), [], BUTTER, PLASTER)
+    face(mut m, v3(1.22, 0.0, COOK1 + 0.006), v3(X1, 0.0, COOK1 + 0.006), [], 0.90, 1.52, ENAMEL, SUBWAY)
+    face(mut m, v3(X1 - 0.006, 0.0, COOK1), v3(X1 - 0.006, 0.0, -9.36), [], 0.90, 1.52, ENAMEL, SUBWAY)
+    // The bathroom, a dark line on top of its tiles, and frosted glass on the shaft.
+    inner_wall(mut m, v3(BATH_X, 0.0, BATH0), v3(ROOMS, 0.0, BATH0), [], MINT, PLASTER)
+    inner_wall(mut m, v3(ROOMS, 0.0, BATH0), v3(ROOMS, 0.0, BATH1), [(BATH0 - BATH_WAY.1, BATH0 - BATH_WAY.0, LINTEL)], MINT, PLASTER)
+    inner_wall(mut m, v3(ROOMS, 0.0, BATH1), v3(BATH_X, 0.0, BATH1), [], MINT, PLASTER)
+    inner_wall(mut m, v3(BATH_X, 0.0, BATH1), v3(BATH_X, 0.0, BATH0), [], MINT, PLASTER)
+    let dark: [f32; 4] = [0.13, 0.17, 0.17, 1.0]
+    for (x0, z0, x1, z1) in [(ROOMS, BATH0 - 0.014, BATH_X, BATH0), (ROOMS, BATH1, BATH_X, BATH1 + 0.014), (BATH_X - 0.014, BATH1, BATH_X, BATH0), (ROOMS, BATH1, ROOMS + 0.014, BATH_WAY.0 - CASING), (ROOMS, BATH_WAY.1 + CASING, ROOMS + 0.014, BATH0)] { m.box(v3(x0, 1.36, z0), v3(x1, 1.41, z1), dark, PLASTER) }
+    let (f0, f1, low, top) = (TUB.z - 0.36, TUB.z + 0.36, 1.62f32, 2.62f32)
+    m.quad(v3(BATH_X - 0.008, low, f0), v3(BATH_X - 0.008, low, f1), v3(BATH_X - 0.008, top, f1), v3(BATH_X - 0.008, top, f0), WHITE, FROSTED)
+    for z in [f0 - 0.08, f1] { m.box(v3(BATH_X - 0.03, low - 0.08, z), v3(BATH_X + 0.001, top + 0.09, z + 0.08), TRIM, PLASTER) }
+    for y in [low - 0.08, top] { m.box(v3(BATH_X - 0.034, y, f0 - 0.10), v3(BATH_X + 0.001, y + 0.08, f1 + 0.10), TRIM, PLASTER) }
+    m.box(v3(BATH_X - 0.024, (low + top) * 0.5 - 0.02, f0), v3(BATH_X, (low + top) * 0.5 + 0.02, f1), TRIM, PLASTER)
+    m.box(v3(BATH_X - 0.018, low, TUB.z - 0.012), v3(BATH_X, top, TUB.z + 0.012), TRIM, PLASTER)
+    // The bedroom and its closet.
+    inner_wall(mut m, v3(X1, 0.0, SLEEP), v3(X0, 0.0, SLEEP), [(X1 - CLOSET.1, X1 - CLOSET.0, CLOSET_TOP), (X1 - WAY1, X1 - WAY0, LINTEL)], DUSK, WALL)
+    inner_wall(mut m, v3(X0, 0.0, SLEEP), v3(X0, 0.0, ZB), [], DUSK, WALL)
+    inner_wall(mut m, v3(X1, 0.0, ZB), v3(X1, 0.0, SLEEP), [], DUSK, WALL)
+    let back = v3(X0, 0.0, ZB)
+    face(mut m, back, v3(X1, 0.0, ZB), [(YARD[0].0 - X0, YARD[0].1 - X0, TOP), (YARD[1].0 - X0, YARD[1].1 - X0, TOP)], 0.0, HIGH, DUSK, WALL)
+    m.box(v3(X0, HIGH - 0.10, ZB), v3(X1, HIGH, ZB + 0.07), TRIM, PLASTER)
+    m.box(v3(X0, 0.0, ZB), v3(X1, 0.16, ZB + 0.020), TRIM, PLASTER)
+    let from = X0
+    for w in YARD {
+        face(mut m, v3(w.0, 0.0, ZB), v3(w.1, 0.0, ZB), [], 0.0, SILL, DUSK, WALL)
+        m.box(v3(from, 1.0, ZB), v3(w.0 - CASING, 1.045, ZB + 0.030), TRIM, PLASTER)
+        from = w.1 + CASING
+        let piece = engine.Mesh.new()
+        cased(mut piece, TURNED - w.1, TURNED - w.0, SILL, TOP)
+        sashes(mut piece, TURNED - w.1, TURNED - w.0)
+        at_back(mut m, piece)
+    }
+    m.box(v3(from, 1.0, ZB), v3(X1, 1.045, ZB + 0.030), TRIM, PLASTER)
+    let c0 = BATH_X + 0.12
+    let plain: [f32; 4] = [0.78, 0.76, 0.70, 1.0]
+    face(mut m, v3(X1, 0.0, CLOSET_Z), v3(c0, 0.0, CLOSET_Z), [], 0.0, HIGH, plain, PLASTER)
+    face(mut m, v3(c0, 0.0, CLOSET_Z), v3(c0, 0.0, BATH1), [], 0.0, HIGH, plain, PLASTER)
+    face(mut m, v3(X1, 0.0, BATH1), v3(X1, 0.0, CLOSET_Z), [], 0.0, HIGH, plain, PLASTER)
+    // The ways through.
+    way(mut m, true, WAY0, WAY1, LINTEL, COOK0, Z0)
+    way(mut m, false, COOK_WAY.0, COOK_WAY.1, LINTEL, HALL, ROOMS)
+    way(mut m, false, BATH_WAY.0, BATH_WAY.1, LINTEL, HALL, ROOMS)
+    way(mut m, true, WAY0, WAY1, LINTEL, SLEEP, BATH1)
+    way(mut m, true, CLOSET.0, CLOSET.1, CLOSET_TOP, SLEEP, BATH1)
+    // Lamps that are part of the place, always on: a globe in the hall, one over the kitchen table, one over the bathroom mirror.
+    let shade: [f32; 4] = [1.0, 0.84, 0.62, 1.0]
+    places.orb(mut m, HALL_LAMP, v3(0.115, 0.115, 0.115), 20, 10, shade, [6.0, 0.95, 0.0, 0.0])
+    m.tube(HALL_LAMP.add(v3(0.0, 0.10, 0.0)), v3(HALL_LAMP.x, HIGH, HALL_LAMP.z), 0.045, 0.060, 14, NUT, PLASTER)
+    let t = TABLE_LAMP
+    m.tube(t.sub(v3(0.0, 0.07, 0.0)), t.add(v3(0.0, 0.09, 0.0)), 0.21, 0.06, 24, [0.24, 0.42, 0.37, 1.0], PLASTER)
+    m.tube(t.add(v3(0.0, 0.088, 0.0)), t.sub(v3(0.0, 0.068, 0.0)), 0.058, 0.207, 24, shade, [6.0, 0.85, 0.0, 0.0])
+    places.orb(mut m, t.sub(v3(0.0, 0.02, 0.0)), v3(0.040, 0.046, 0.040), 12, 8, shade, [6.0, 2.2, 0.0, 0.0])
+    m.tube(t.add(v3(0.0, 0.09, 0.0)), v3(t.x, HIGH, t.z), 0.006, 0.006, 6, INK, PLASTER)
+    let w = MIRROR_LAMP
+    m.tube(w.sub(v3(0.16, 0.0, 0.0)), w.add(v3(0.16, 0.0, 0.0)), 0.038, 0.038, 14, [1.0, 0.92, 0.80, 1.0], [6.0, 1.5, 0.0, 0.0])
+    for s in [-1.0f32, 1.0] { places.orb(mut m, w.add(v3(0.16 * s, 0.0, 0.0)), v3(0.022, 0.044, 0.044), 12, 6, NUT, PLASTER) }
+    m
+}
+const HALL_LAMP: math.Vec3 = math.Vec3 { x: -0.36, y: 2.92, z: -9.60 }
+const TABLE_LAMP: math.Vec3 = math.Vec3 { x: 4.42, y: 1.88, z: -7.62 }
+const MIRROR_LAMP: math.Vec3 = math.Vec3 { x: 1.55, y: 2.02, z: -10.20 }
+
+// ---- Making furniture ----
+
+/// Rings one over the other, joined and smooth: (how high, its half width along x and z). For tubs, basins, bowls and pots.
+fn turned(mut m: engine.Mesh, c: math.Vec3, rings: Vec<(f32, f32, f32)>, sides: u32, color: [f32; 4], data: [f32; 4]) {
+    let first = m.count()
+    let many = rings.len()
+    for j in 0..many {
+        let r = rings[j]
+        let (p, q) = (rings[if j == 0 { 0 } else { j - 1 }], rings[std.num.min(j + 1, many - 1)])
+        let (dr, dy) = (((q.1 - p.1) + (q.2 - p.2)) * 0.5, q.0 - p.0)
+        for k in 0..=sides {
+            let (sn, cs) = std.f32.sin_cos(k.to_f32() / sides.to_f32() * TAU)
+            let out = v3(cs * r.2 + cs * 0.001, 0.0, sn * r.1 + sn * 0.001).normalize_or_zero()
+            let n = v3(out.x * dy, -dr, out.z * dy).normalize_or_zero()
+            let _ = m.add(engine.Vertex { p: c.add(v3(cs * r.1, r.0, sn * r.2)), n, u: k.to_f32() / sides.to_f32(), v: j.to_f32(), color, data })
+        }
+    }
+    for j in 0..(many - 1).to_u32() { for k in 0..sides {
+        let i = first + j * (sides + 1) + k
+        let b = i + sides + 1
+        m.tri(i, b, b + 1)
+        m.tri(i, b + 1, i + 1)
+    } }
+}
+/// A cupboard whose doors look out to +z, `doors` of them side by side.
+fn cupboard(mut m: engine.Mesh, lo: math.Vec3, hi: math.Vec3, doors: u32, knob_high: bool) {
+    m.box(lo, hi, CUPBOARD, PAINTED)
+    let wide = (hi.x - lo.x) / doors.to_f32()
+    let pale: [f32; 4] = [0.50, 0.61, 0.56, 1.0]
+    for k in 0..doors {
+        let (a, b) = (lo.x + wide * k.to_f32() + 0.012, lo.x + wide * (k + 1).to_f32() - 0.012)
+        m.box(v3(a, lo.y + 0.015, hi.z), v3(b, hi.y - 0.015, hi.z + 0.016), pale, PAINTED)
+        m.box(v3(a + 0.055, lo.y + 0.07, hi.z + 0.016), v3(b - 0.055, hi.y - 0.07, hi.z + 0.019), CUPBOARD, PAINTED)
+        let x = if k % 2 == 0 { b - 0.030 } else { a + 0.030 }
+        places.orb(mut m, v3(x, if knob_high { hi.y - 0.10 } else { lo.y + 0.10 }, hi.z + 0.032), v3(0.014, 0.014, 0.016), 10, 6, BRASS, METAL)
+    }
+}
+/// A wooden chair looking to +z.
+fn chair_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.box(v3(-0.20, 0.43, -0.19), v3(0.20, 0.455, 0.21), BLOCK, TIMBER)
+    for s in [-1.0f32, 1.0] {
+        m.tube(v3(s * 0.18, 0.0, 0.19), v3(s * 0.165, 0.43, 0.17), 0.013, 0.018, 8, BLOCK, TIMBER)
+        m.tube(v3(s * 0.18, 0.0, -0.21), v3(s * 0.165, 0.43, -0.17), 0.013, 0.018, 8, BLOCK, TIMBER)
+        m.tube(v3(s * 0.165, 0.43, -0.17), v3(s * 0.175, 0.88, -0.24), 0.017, 0.013, 8, BLOCK, TIMBER)
+        m.tube(v3(s * 0.172, 0.20, 0.18), v3(s * 0.172, 0.20, -0.19), 0.009, 0.009, 7, BLOCK, TIMBER)
+    }
+    for (y, h, z) in [(0.58f32, 0.05f32, -0.195f32), (0.80, 0.09, -0.230)] { m.box(v3(-0.17, y, z - 0.008), v3(0.17, y + h, z + 0.010), BLOCK, TIMBER) }
+    m
+}
+/// A paneled door's leaf, hinged at the origin and hanging to +x.
+fn leaf_mesh(wide: f32) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.box(v3(0.0, 0.01, -0.02), v3(wide, LINTEL - 0.02, 0.02), TRIM, PAINTED)
+    for (y, h) in [(0.20f32, 0.66f32), (1.12, 1.10)] { for x in [0.12f32, wide * 0.5 + 0.04] { for s in [-1.0f32, 1.0] {
+        m.box(v3(x, y, s * 0.021 - 0.003), v3(x + wide * 0.5 - 0.16, y + h, s * 0.021 + 0.003), [0.80, 0.77, 0.70, 1.0], PAINTED)
+    } } }
+    for s in [-1.0f32, 1.0] { places.orb(mut m, v3(wide - 0.07, 1.0, s * 0.055), v3(0.028, 0.028, 0.022), 12, 7, BRASS, METAL) }
+    m.tube(v3(wide - 0.07, 1.0, -0.05), v3(wide - 0.07, 1.0, 0.05), 0.010, 0.010, 8, BRASS, METAL)
+    m
+}
+fn kettle(mut m: engine.Mesh, k: math.Vec3) {
+    m.tube(k, k.add(v3(0.0, 0.047, 0.0)), 0.092, 0.100, 22, KETTLE_BLUE, GLOSS)
+    places.orb(mut m, k.add(v3(0.0, 0.047, 0.0)), v3(0.100, 0.085, 0.100), 22, 10, KETTLE_BLUE, GLOSS)
+    places.orb(mut m, k.add(v3(0.0, 0.139, 0.0)), v3(0.014, 0.014, 0.014), 10, 6, INK, GLOSS)
+    m.tube(k.add(v3(-0.080, 0.052, 0.02)), k.add(v3(-0.155, 0.117, 0.04)), 0.022, 0.012, 9, KETTLE_BLUE, GLOSS)
+    let was = v3(0.0, 0.102, -0.075)
+    for j in 1..=8u32 {
+        let (sn, cs) = std.f32.sin_cos(j.to_f32() / 8.0 * 3.14159)
+        let now = v3(0.0, 0.102 + 0.115 * sn, -0.075 * cs)
+        m.tube(k.add(was), k.add(now), 0.0075, 0.0075, 7, INK, GLOSS)
+        was = now
+    }
+}
+/// A spout bent over from a wall or a deck behind it, a cross handle on each side. tip: where the water leaves it.
+fn tap(mut m: engine.Mesh, tip: math.Vec3, back: f32, foot: f32) {
+    let (up, side) = (tip.y + 0.045, tip.z)
+    let base = v3(tip.x, foot, tip.z + back)
+    m.tube(base, v3(tip.x, up, base.z), 0.013, 0.011, 9, STEEL, METAL)
+    m.tube(v3(tip.x, up, base.z), v3(tip.x, up + 0.012, tip.z), 0.011, 0.010, 9, STEEL, METAL)
+    m.tube(v3(tip.x, up + 0.014, side), tip, 0.011, 0.011, 9, STEEL, METAL)
+    for s in [-1.0f32, 1.0] {
+        let h = v3(tip.x + 0.10 * s, foot, base.z)
+        m.tube(h, h.add(v3(0.0, 0.045, 0.0)), 0.012, 0.010, 9, STEEL, METAL)
+        m.tube(h.add(v3(-0.030, 0.048, 0.0)), h.add(v3(0.030, 0.048, 0.0)), 0.007, 0.007, 7, STEEL, METAL)
+        m.tube(h.add(v3(0.0, 0.048, -0.030)), h.add(v3(0.0, 0.048, 0.030)), 0.007, 0.007, 7, STEEL, METAL)
+    }
+}
+
+/// What came with the apartment and stays: the kitchen, the bathroom, the doors, a dresser, the steam.
+fn back_fixed_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let (z0, z1) = (COOK1 + 0.008, -9.40f32)
+    // The icebox: old, round at the edges, a little door over a big one.
+    m.box(v3(0.52, 0.05, z0), v3(1.18, 1.70, -9.36), ENAMEL, GLOSS)
+    for (y, h) in [(0.10f32, 1.10f32), (1.225, 0.455)] {
+        m.box(v3(0.525, y, -9.36), v3(1.175, y + h, -9.315), ENAMEL, GLOSS)
+        m.box(v3(0.60, y + h * 0.5 - 0.11, -9.315), v3(0.625, y + h * 0.5 + 0.11, -9.285), STEEL, METAL)
+    }
+    // Cupboards under and over, a counter of butcher block, open shelves over the sink.
+    m.box(v3(1.25, 0.0, z0), v3(X1 - 0.01, 0.09, z1 - 0.05), INK, PAINTED)
+    cupboard(mut m, v3(1.25, 0.09, z0), v3(2.46, 0.88, z1), 3, true)
+    cupboard(mut m, v3(3.26, 0.09, z0), v3(3.53, 0.88, z1), 1, true)
+    cupboard(mut m, v3(3.53, 0.09, z0), v3(4.07, 0.69, z1), 2, true)
+    cupboard(mut m, v3(4.07, 0.09, z0), v3(X1 - 0.01, 0.88, z1), 2, true)
+    m.box(v3(1.24, 0.88, z0), v3(2.47, 0.92, z1 + 0.03), BLOCK, PAINTED)
+    for (a, b) in [(3.25f32, 3.53f32), (4.07, X1 - 0.01)] { m.box(v3(a, 0.88, z0), v3(b, 0.92, z1 + 0.03), BLOCK, PAINTED) }
+    cupboard(mut m, v3(1.25, 1.54, z0), v3(2.46, 2.36, -9.68), 3, false)
+    for y in [1.56f32, 1.90] {
+        m.box(v3(3.30, y, z0), v3(X1 - 0.02, y + 0.024, -9.74), BLOCK, TIMBER)
+        for x in [3.42f32, 4.68] { m.box(v3(x, y - 0.13, z0), v3(x + 0.018, y, z0 + 0.012), INK, PAINTED)
+            m.box(v3(x, y - 0.012, z0), v3(x + 0.018, y, -9.80), INK, PAINTED)
+            m.tube(v3(x + 0.009, y - 0.12, z0 + 0.008), v3(x + 0.009, y - 0.008, -9.83), 0.006, 0.006, 6, INK, PAINTED) }
+    }
+    // The stove: four burners, an oven with a window, knobs and a clock.
+    let (a, b) = (2.485f32, 3.235f32)
+    m.box(v3(a, 0.04, z0), v3(b, 0.915, z1 + 0.015), ENAMEL, GLOSS)
+    m.box(v3(a, 0.915, z0), v3(b, 1.10, z0 + 0.06), ENAMEL, GLOSS)
+    m.tube(v3(STOVE.x, 1.02, z0 + 0.060), v3(STOVE.x, 1.02, z0 + 0.066), 0.048, 0.048, 18, INK, GLOSS)
+    m.box(v3(a + 0.03, 0.20, z1 + 0.015), v3(b - 0.03, 0.74, z1 + 0.035), ENAMEL, GLOSS)
+    m.box(v3(a + 0.16, 0.36, z1 + 0.035), v3(b - 0.16, 0.60, z1 + 0.038), INK, GLOSS)
+    m.tube(v3(a + 0.10, 0.69, z1 + 0.065), v3(b - 0.10, 0.69, z1 + 0.065), 0.011, 0.011, 9, STEEL, METAL)
+    for x in [a + 0.10, b - 0.10] { m.tube(v3(x, 0.69, z1 + 0.03), v3(x, 0.69, z1 + 0.065), 0.009, 0.009, 7, STEEL, METAL) }
+    for k in 0..5u32 { m.tube(v3(a + 0.11 + 0.1325 * k.to_f32(), 0.83, z1 + 0.014), v3(a + 0.11 + 0.1325 * k.to_f32(), 0.83, z1 + 0.042), 0.022, 0.019, 12, INK, PAINTED) }
+    for x in [KETTLE.x, STOVE.x + 0.17] { for z in [KETTLE.z, z0 + 0.20] {
+        m.tube(v3(x, 0.916, z), v3(x, 0.922, z), 0.105, 0.100, 20, INK, PAINTED)
+        places.disk(mut m, v3(x, 0.922, z), 0.10, 20, [0.17, 0.17, 0.18, 1.0], PAINTED)
+        for e in [-0.055f32, 0.055] {
+            m.box(v3(x - 0.115, 0.930, z + e - 0.005), v3(x + 0.115, 0.944, z + e + 0.005), INK, PAINTED)
+            m.box(v3(x + e - 0.005, 0.930, z - 0.115), v3(x + e + 0.005, 0.944, z + 0.115), INK, PAINTED)
+        }
+    } }
+    kettle(mut m, KETTLE)
+    // The sink, an apron of white enamel to the front.
+    let (s0, s1) = (3.53f32, 4.07f32)
+    m.box(v3(s0, 0.68, z1 - 0.03), v3(s1, 0.945, z1 + 0.055), ENAMEL, GLOSS)
+    m.box(v3(s0, 0.72, z0), v3(s1, 0.945, z0 + 0.10), ENAMEL, GLOSS)
+    for x in [s0, s1 - 0.035] { m.box(v3(x, 0.74, z0 + 0.10), v3(x + 0.035, 0.945, z1), ENAMEL, GLOSS) }
+    m.box(v3(s0, 0.72, z0), v3(s1, 0.745, z1), [0.80, 0.81, 0.80, 1.0], GLOSS)
+    m.tube(v3(TAPS[0].x, 0.746, TAPS[0].z), v3(TAPS[0].x, 0.748, TAPS[0].z), 0.030, 0.026, 14, STEEL, METAL)
+    tap(mut m, TAPS[0], -0.265, 0.945)
+    // Table and chairs.
+    let t = TABLE
+    m.box(v3(t.x - 0.40, 0.71, t.z - 0.40), v3(t.x + 0.40, 0.75, t.z + 0.40), BLOCK, PAINTED)
+    m.box(v3(t.x - 0.35, 0.63, t.z - 0.35), v3(t.x + 0.35, 0.71, t.z + 0.35), ENAMEL, PAINTED)
+    for x in [-0.34f32, 0.34] { for z in [-0.34f32, 0.34] { m.tube(t.add(v3(x, -0.75, z)), t.add(v3(x, -0.05, z)), 0.018, 0.030, 9, ENAMEL, PAINTED) } }
+    let chair = chair_mesh()
+    join(mut m, chair, v3(3.73, 0.0, -7.62), math.Quat.from_rotation_y(1.45))
+    join(mut m, chair, v3(4.42, 0.0, -8.29), math.Quat.from_rotation_y(0.10))
+    // The tub on its four feet, the shower over it with its ring.
+    turned(mut m, TUB, [(0.150, 0.0, 0.0), (0.152, 0.17, 0.50), (0.19, 0.245, 0.61), (0.30, 0.310, 0.72), (0.46, 0.340, 0.765), (0.575, 0.352, 0.785), (0.590, 0.385, 0.815), (0.606, 0.392, 0.822), (0.618, 0.378, 0.808), (0.612, 0.350, 0.780), (0.580, 0.330, 0.755), (0.42, 0.310, 0.72), (0.27, 0.265, 0.65), (0.215, 0.18, 0.50), (0.205, 0.0, 0.0)], 40, ENAMEL, GLOSS)
+    for x in [-0.22f32, 0.22] { for z in [-0.52f32, 0.52] {
+        m.tube(TUB.add(v3(x, 0.20, z)), TUB.add(v3(x * 1.18, 0.05, z * 1.06)), 0.045, 0.022, 9, BRASS, METAL)
+        places.orb(mut m, TUB.add(v3(x * 1.18, 0.030, z * 1.06)), v3(0.034, 0.030, 0.034), 10, 6, BRASS, METAL)
+    } }
+    let end = BATH0 - 0.06
+    for x in [TUB.x - 0.09, TUB.x + 0.09] {
+        m.tube(v3(x, 0.0, end - 0.03), v3(x, 0.78, end - 0.03), 0.011, 0.011, 9, STEEL, METAL)
+        m.tube(v3(x, 0.78, end - 0.03), v3(x, 0.78, end - 0.10), 0.014, 0.014, 9, STEEL, METAL)
+    }
+    m.tube(v3(TUB.x - 0.10, 0.78, end - 0.06), v3(TUB.x + 0.10, 0.78, end - 0.06), 0.020, 0.020, 10, STEEL, METAL)
+    m.tube(v3(TUB.x, 0.78, end - 0.07), v3(TUB.x, 0.74, end - 0.19), 0.015, 0.013, 10, STEEL, METAL)
+    m.tube(v3(TUB.x, 0.78, end - 0.03), v3(TUB.x, 2.12, end - 0.03), 0.010, 0.010, 9, STEEL, METAL)
+    m.tube(v3(TUB.x, 2.12, end - 0.03), v3(TUB.x, 2.14, end - 0.26), 0.010, 0.010, 9, STEEL, METAL)
+    m.tube(v3(TUB.x, 2.14, end - 0.26), v3(TUB.x, 2.08, end - 0.27), 0.016, 0.085, 16, STEEL, METAL)
+    places.disk(mut m, v3(TUB.x, 2.081, end - 0.27), 0.084, 16, STEEL, METAL)
+    for k in 0..28u32 {
+        let (a, b) = (k.to_f32() / 28.0 * TAU, (k + 1).to_f32() / 28.0 * TAU)
+        m.tube(ring_at(a), ring_at(b), 0.009, 0.009, 6, STEEL, METAL)
+    }
+    for s in [-1.0f32, 1.0] { m.tube(v3(TUB.x, 1.98, TUB.z + s * 0.72), v3(TUB.x, HIGH, TUB.z + s * 0.72), 0.005, 0.005, 6, STEEL, METAL) }
+    // The basin on its foot, and the cabinet over it.
+    let b = v3(TAPS[1].x, 0.0, BATH0 - 0.225)
+    turned(mut m, b, [(0.0, 0.13, 0.11), (0.05, 0.12, 0.10), (0.10, 0.085, 0.075), (0.62, 0.075, 0.065), (0.68, 0.14, 0.11), (0.78, 0.255, 0.195), (0.835, 0.268, 0.208), (0.848, 0.262, 0.202), (0.842, 0.225, 0.165), (0.80, 0.19, 0.135), (0.745, 0.10, 0.07), (0.742, 0.0, 0.0)], 32, ENAMEL, GLOSS)
+    m.box(v3(b.x - 0.25, 0.80, BATH0 - 0.09), v3(b.x + 0.25, 0.880, BATH0 - 0.002), ENAMEL, GLOSS)
+    tap(mut m, TAPS[1], 0.145, 0.880)
+    m.box(v3(b.x - 0.26, 1.24, BATH0 - 0.11), v3(b.x + 0.26, 1.90, BATH0), ENAMEL, PAINTED)
+    m.quad(v3(b.x + 0.225, 1.275, BATH0 - 0.112), v3(b.x - 0.225, 1.275, BATH0 - 0.112), v3(b.x - 0.225, 1.865, BATH0 - 0.112), v3(b.x + 0.225, 1.865, BATH0 - 0.112), [0.80, 0.84, 0.86, 1.0], SILVERED)
+    // The toilet.
+    let c = v3(1.30, 0.0, BATH1)
+    m.box(c.add(v3(-0.21, 0.42, 0.012)), c.add(v3(0.21, 0.78, 0.19)), ENAMEL, GLOSS)
+    m.box(c.add(v3(-0.225, 0.78, 0.008)), c.add(v3(0.225, 0.81, 0.205)), ENAMEL, GLOSS)
+    m.tube(c.add(v3(-0.15, 0.71, 0.19)), c.add(v3(-0.09, 0.70, 0.215)), 0.008, 0.008, 7, STEEL, METAL)
+    turned(mut m, c.add(v3(0.0, 0.0, 0.42)), [(0.0, 0.11, 0.19), (0.12, 0.09, 0.16), (0.26, 0.14, 0.20), (0.38, 0.185, 0.235), (0.40, 0.185, 0.235), (0.401, 0.0, 0.0)], 26, ENAMEL, GLOSS)
+    turned(mut m, c.add(v3(0.0, 0.0, 0.42)), [(0.402, 0.192, 0.242), (0.428, 0.192, 0.242), (0.434, 0.180, 0.230), (0.436, 0.0, 0.0)], 26, NUT, TIMBER)
+    // The steam goes up through the corner, too hot to touch.
+    m.tube(v3(0.53, 0.0, BATH1 + 0.13), v3(0.53, HIGH, BATH1 + 0.13), 0.036, 0.036, 12, SILVER, METAL)
+    for y in [0.02f32, HIGH - 0.03] { m.tube(v3(0.53, y, BATH1 + 0.13), v3(0.53, y + 0.014, BATH1 + 0.13), 0.075, 0.070, 16, SILVER, METAL) }
+    m.tube(v3(1.86, 1.20, BATH1 + 0.075), v3(2.30, 1.20, BATH1 + 0.075), 0.009, 0.009, 8, STEEL, METAL)
+    for x in [1.86f32, 2.30] { m.tube(v3(x, 1.20, BATH1), v3(x, 1.20, BATH1 + 0.075), 0.012, 0.012, 8, STEEL, METAL) }
+    // The two doors, standing open.
+    join(mut m, leaf_mesh(0.95), v3(ROOMS + 0.02, 0.0, -10.775), math.Quat.IDENTITY)
+    join(mut m, leaf_mesh(0.95), v3(WAY0 - 0.03, 0.0, SLEEP - 0.03), math.Quat.from_rotation_y(1.5707963))
+    // The bedroom: Lorraine's dresser, a round glass over it, the radiator between the windows, a rail in the closet.
+    let (d0, d1) = DRESSER
+    let (x0, x1) = (X0 + 0.025, -0.55f32)
+    m.box(v3(x0, 0.09, d0), v3(x1, 0.83, d1), NUT, TIMBER)
+    m.box(v3(x0, 0.83, d0 - 0.02), v3(x1 + 0.02, 0.86, d1 + 0.02), NUT, TIMBER)
+    for z in [d0 + 0.04, d1 - 0.04] { for x in [x0 + 0.04, x1 - 0.04] { m.tube(v3(x, 0.0, z), v3(x, 0.10, z), 0.018, 0.026, 8, NUT, TIMBER) } }
+    for j in 0..3u32 {
+        let (y, h) = (0.12 + 0.24 * j.to_f32(), 0.215f32)
+        m.box(v3(x1, y, d0 + 0.03), v3(x1 + 0.014, y + h, d1 - 0.03), [0.42, 0.26, 0.16, 1.0], TIMBER)
+        for s in [-1.0f32, 1.0] { places.orb(mut m, v3(x1 + 0.030, y + h * 0.5, (d0 + d1) * 0.5 + 0.30 * s), v3(0.016, 0.016, 0.016), 10, 6, BRASS, METAL) }
+    }
+    let eye = v3(X0 + 0.030, 1.46, (d0 + d1) * 0.5)
+    m.tube(eye.sub(v3(0.03, 0.0, 0.0)), eye.add(v3(0.012, 0.0, 0.0)), 0.335, 0.320, 34, [0.55, 0.38, 0.17, 1.0], TIMBER)
+    for k in 0..34u32 {
+        let (sa, ca) = std.f32.sin_cos(k.to_f32() / 34.0 * TAU)
+        let (sb, cb) = std.f32.sin_cos((k + 1).to_f32() / 34.0 * TAU)
+        places.triangle(mut m, eye, eye.add(v3(0.0, sa * 0.305, ca * 0.305)), eye.add(v3(0.0, sb * 0.305, cb * 0.305)), [0.80, 0.84, 0.86, 1.0], SILVERED)
+        m.quad(eye.add(v3(0.0, sa * 0.305, ca * 0.305)), eye.add(v3(0.012, sa * 0.320, ca * 0.320)), eye.add(v3(0.012, sb * 0.320, cb * 0.320)), eye.add(v3(0.0, sb * 0.305, cb * 0.305)), [0.55, 0.38, 0.17, 1.0], TIMBER)
+    }
+    join(mut m, radiator_mesh(), v3(2.82, 0.0, ZB), math.Quat.from_rotation_y(1.5707963))
+    m.tube(v3(BATH_X + 0.12, 1.78, -12.12), v3(X1, 1.78, -12.12), 0.014, 0.014, 9, STEEL, METAL)
+    m.box(v3(BATH_X + 0.12, 1.92, CLOSET_Z - 0.44), v3(X1, 1.945, CLOSET_Z), BLOCK, TIMBER)
+    for x in [3.70f32, 3.79, 3.95] { hanger(mut m, x) }
+    m
+}
+/// The shower's ring, a being the way round.
+fn ring_at(a: f32) -> math.Vec3 {
+    let (s, c) = std.f32.sin_cos(a)
+    v3(TUB.x + 0.33 * c, 1.98, TUB.z + 0.72 * s)
+}
+fn hanger(mut m: engine.Mesh, x: f32) {
+    let top = v3(x, 1.76, -12.12)
+    m.tube(top.add(v3(0.0, 0.035, 0.0)), top.sub(v3(0.0, 0.06, 0.0)), 0.003, 0.003, 5, STEEL, METAL)
+    for s in [-1.0f32, 1.0] { m.tube(top.sub(v3(0.0, 0.06, 0.0)), top.add(v3(0.0, -0.15, 0.20 * s)), 0.004, 0.004, 5, STEEL, METAL) }
+    m.tube(top.add(v3(0.0, -0.15, -0.20)), top.add(v3(0.0, -0.15, 0.20)), 0.004, 0.004, 5, STEEL, METAL)
+}
+
+const QUILT: [[f32; 4]; 5] = [[0.62, 0.17, 0.17, 1.0], [0.86, 0.82, 0.72, 1.0], [0.20, 0.30, 0.42, 1.0], [0.74, 0.56, 0.30, 1.0], [0.32, 0.45, 0.38, 1.0]]
+const STORES: [[f32; 4]; 4] = [[0.76, 0.60, 0.40, 1.0], [0.88, 0.84, 0.74, 1.0], [0.42, 0.24, 0.14, 1.0], [0.68, 0.34, 0.20, 1.0]]
+/// What comes with living there.
+fn back_settled_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let velvet: [f32; 4] = [0.45, 0.10, 0.12, 1.0]
+    let oat: [f32; 4] = [0.72, 0.64, 0.52, 1.0]
+    // The bed: a wooden one, white sheets, a patchwork quilt.
+    let (b0, b1, foot, x) = (1.02f32, 2.48f32, -14.62f32, 1.75f32)
+    m.box(v3(b0 - 0.02, 0.0, SLEEP - 0.055), v3(b1 + 0.02, 1.06, SLEEP - 0.012), NUT, TIMBER)
+    m.box(v3(b0 - 0.04, 1.06, SLEEP - 0.075), v3(b1 + 0.04, 1.10, SLEEP - 0.005), NUT, TIMBER)
+    m.box(v3(b0 - 0.02, 0.0, foot - 0.04), v3(b1 + 0.02, 0.56, foot), NUT, TIMBER)
+    for e in [b0 - 0.015, b1 - 0.015] { m.box(v3(e, 0.18, foot), v3(e + 0.03, 0.34, SLEEP - 0.04), NUT, TIMBER) }
+    let mid = (SLEEP + foot) * 0.5 - 0.03
+    cushion(mut m, v3(x, 0.42, mid), v3(0.715, 0.13, 1.00), LINEN)
+    cushion(mut m, v3(x, 0.49, mid - 0.24), v3(0.745, 0.095, 0.76), QUILT[1])
+    for j in 0..7u32 { for k in 0..7u32 {
+        let (px, pz) = (x - 0.665 + 0.19 * k.to_f32(), mid - 0.90 + 0.19 * j.to_f32())
+        let color = QUILT[((k * 2 + j * 3 + (j * k) % 2) % 5).to_u64()]
+        let lift = 0.5865 + 0.001 * ((j + k) % 2).to_f32()
+        m.quad(v3(px, lift, pz + 0.186), v3(px + 0.186, lift, pz + 0.186), v3(px + 0.186, lift, pz), v3(px, lift, pz), color, WOOL)
+    } }
+    cushion(mut m, v3(x, 0.56, SLEEP - 0.62), v3(0.725, 0.040, 0.10), WHITE)
+    for s in [-1.0f32, 1.0] { cushion(mut m, v3(x + 0.36 * s, 0.61, SLEEP - 0.29), v3(0.32, 0.085, 0.20), WHITE) }
+    cushion(mut m, v3(x + 0.10, 0.68, SLEEP - 0.47), v3(0.20, 0.12, 0.075), velvet)
+    // The night table: lamp, book, glasses' case.
+    let n = NIGHT
+    m.box(v3(n.x - 0.19, 0.53, n.z - 0.18), v3(n.x + 0.19, 0.56, n.z + 0.18), NUT, TIMBER)
+    m.box(v3(n.x - 0.17, 0.36, n.z - 0.16), v3(n.x + 0.17, 0.53, n.z + 0.16), NUT, TIMBER)
+    places.orb(mut m, v3(n.x, 0.445, n.z - 0.175), v3(0.014, 0.014, 0.014), 9, 6, BRASS, METAL)
+    for dx in [-0.16f32, 0.16] { for dz in [-0.15f32, 0.15] { m.tube(v3(n.x + dx, 0.0, n.z + dz), v3(n.x + dx, 0.37, n.z + dz), 0.012, 0.018, 7, NUT, TIMBER) } }
+    m.tube(v3(n.x + 0.05, 0.56, n.z + 0.03), v3(n.x + 0.05, 0.585, n.z + 0.03), 0.065, 0.055, 16, BRASS, METAL)
+    places.orb(mut m, v3(n.x + 0.05, 0.66, n.z + 0.03), v3(0.055, 0.080, 0.055), 16, 9, [0.30, 0.46, 0.50, 1.0], GLOSS)
+    m.box(v3(n.x - 0.17, 0.56, n.z - 0.15), v3(n.x - 0.04, 0.588, n.z + 0.03), RED, PAINTED)
+    m.box(v3(n.x - 0.16, 0.588, n.z - 0.14), v3(n.x - 0.05, 0.606, n.z + 0.02), [0.68, 0.55, 0.32, 1.0], PAINTED)
+    // On the dresser: a jug of fir, a dish, a scarf over the corner.
+    let d = v3(X0 + 0.22, 0.86, DRESSER.1 - 0.20)
+    turned(mut m, d, [(0.0, 0.05, 0.05), (0.06, 0.075, 0.075), (0.14, 0.060, 0.060), (0.20, 0.050, 0.050), (0.21, 0.054, 0.054)], 18, CREAM, GLOSS)
+    for k in 0..16u32 { sprig(mut m, d.add(v3(0.0, 0.17, 0.0)), d.add(places.polar(0.06 + 0.10 * places.rand(k + 900), k.to_f32() * 2.4, 0.30 + 0.14 * places.rand(k + 930))), places.NEEDLES[(k % 5).to_u64()]) }
+    for k in 0..6u32 { places.orb(mut m, d.add(places.polar(0.07, k.to_f32() * 1.05, 0.27 + 0.03 * (k % 3).to_f32())), v3(0.011, 0.011, 0.011), 8, 5, RED, GLOSS) }
+    turned(mut m, v3(X0 + 0.26, 0.86, DRESSER.0 + 0.32), [(0.0, 0.05, 0.05), (0.022, 0.10, 0.10), (0.024, 0.092, 0.092), (0.008, 0.0, 0.0)], 18, [0.30, 0.46, 0.50, 1.0], GLOSS)
+    // Curtains on the yards, a plant in the light.
+    for w in YARD {
+        let piece = engine.Mesh.new()
+        let (a, b) = (TURNED - w.1, TURNED - w.0)
+        piece.tube(v3(a - 0.24, 2.96, -0.40), v3(b + 0.24, 2.96, -0.40), 0.013, 0.013, 8, BRASS, METAL)
+        curtain(mut piece, a - 0.10, 0.26, oat)
+        curtain(mut piece, b + 0.10, 0.26, oat)
+        at_back(mut m, piece)
+    }
+    let p = v3(4.48, 0.0, -15.92)
+    m.tube(p.add(v3(0.0, 0.42, 0.0)), p.add(v3(0.0, 0.45, 0.0)), 0.17, 0.17, 20, NUT, TIMBER)
+    places.disk(mut m, p.add(v3(0.0, 0.45, 0.0)), 0.17, 20, NUT, TIMBER)
+    for k in 0..3u32 { m.tube(p.add(places.polar(0.15, k.to_f32() * 2.09, 0.0)), p.add(places.polar(0.10, k.to_f32() * 2.09, 0.42)), 0.012, 0.014, 7, NUT, TIMBER) }
+    turned(mut m, p.add(v3(0.0, 0.45, 0.0)), [(0.0, 0.085, 0.085), (0.16, 0.120, 0.120), (0.17, 0.128, 0.128), (0.18, 0.120, 0.120), (0.15, 0.108, 0.108), (0.149, 0.0, 0.0)], 18, [0.62, 0.32, 0.22, 1.0], PAINTED)
+    for k in 0..22u32 {
+        let (a, high) = (k.to_f32() * 2.399, 0.24 + 0.34 * places.rand(k + 960))
+        let (from, to) = (p.add(v3(0.0, 0.60, 0.0)), p.add(places.polar(0.10 + 0.16 * places.rand(k + 990), a, 0.60 + high)))
+        let side = places.polar(0.045, a + 1.57, 0.0)
+        let mid = from.lerp(to, 0.62).add(v3(0.0, 0.03, 0.0))
+        for (u, v, w) in [(from, mid.add(side), to), (to, mid.sub(side), from)] { places.triangle(mut m, u, v, w, [0.20, 0.38 + 0.10 * places.rand(k + 20), 0.18, 1.0], [5.0, 0.6, 0.0, 0.0]) }
+    }
+    // Clothes in the closet, a suitcase on the shelf, a curtain drawn aside.
+    let row: [[f32; 4]; 7] = [[0.18, 0.22, 0.30, 1.0], velvet, oat, [0.26, 0.36, 0.32, 1.0], CREAM, [0.40, 0.30, 0.22, 1.0], [0.30, 0.42, 0.55, 1.0]]
+    for k in 0..7u64 {
+        let px = 4.02 + 0.082 * k.to_f32()
+        hanger(mut m, px)
+        cushion(mut m, v3(px, 1.17 + 0.06 * places.rand(k.to_u32() + 40), -12.12), v3(0.034, 0.47, 0.22), row[k])
+    }
+    m.box(v3(3.50, 1.945, -12.18), v3(4.05, 2.14, -11.84), [0.42, 0.26, 0.16, 1.0], PAINTED)
+    m.box(v3(3.74, 2.14, -12.02), v3(3.84, 2.165, -11.99), BRASS, METAL)
+    // The kitchen: dishes on the shelves, a loaf and a tin on the counter, a towel on the oven's rail.
+    for k in 0..6u32 { m.tube(v3(3.55, 1.584 + 0.012 * k.to_f32(), -9.87), v3(3.55, 1.594 + 0.012 * k.to_f32(), -9.87), 0.085, 0.105, 18, if k % 2 == 0 { ENAMEL } else { [0.56, 0.68, 0.72, 1.0] }, GLOSS) }
+    for k in 0..4u32 {
+        let c = v3(3.78 + 0.13 * k.to_f32(), 1.584, -9.86)
+        let color: [f32; 4] = match k { 0 => RED, 1 => CREAM, 2 => KETTLE_BLUE, _ => [0.80, 0.62, 0.28, 1.0] }
+        turned(mut m, c, [(0.0, 0.034, 0.034), (0.085, 0.040, 0.040), (0.084, 0.034, 0.034), (0.01, 0.028, 0.028), (0.01, 0.0, 0.0)], 16, color, GLOSS)
+        m.tube(c.add(v3(0.0, 0.020, 0.040)), c.add(v3(0.0, 0.042, 0.066)), 0.006, 0.006, 6, color, GLOSS)
+        m.tube(c.add(v3(0.0, 0.042, 0.066)), c.add(v3(0.0, 0.068, 0.040)), 0.006, 0.006, 6, color, GLOSS)
+    }
+    for k in 0..4u32 {
+        let c = v3(3.50 + 0.19 * k.to_f32(), 1.924, -9.87)
+        let h = 0.13 + 0.05 * (k % 2).to_f32()
+        m.tube(c, c.add(v3(0.0, h, 0.0)), 0.055, 0.055, 14, STORES[k.to_u64()], GLOSS)
+        m.tube(c.add(v3(0.0, h, 0.0)), c.add(v3(0.0, h + 0.025, 0.0)), 0.050, 0.048, 14, BLOCK, TIMBER)
+        places.disk(mut m, c.add(v3(0.0, h + 0.025, 0.0)), 0.048, 14, BLOCK, TIMBER)
+    }
+    m.box(v3(1.62, 0.92, -9.74), v3(2.04, 0.942, -9.50), NUT, TIMBER)
+    cushion(mut m, v3(1.78, 0.992, -9.62), v3(0.13, 0.055, 0.065), [0.66, 0.42, 0.20, 1.0])
+    let tin = v3(1.42, 0.92, -9.76)
+    m.tube(tin, tin.add(v3(0.0, 0.11, 0.0)), 0.10, 0.10, 22, RED, GLOSS)
+    m.tube(tin.add(v3(0.0, 0.11, 0.0)), tin.add(v3(0.0, 0.135, 0.0)), 0.104, 0.102, 22, CREAM, GLOSS)
+    places.disk(mut m, tin.add(v3(0.0, 0.135, 0.0)), 0.102, 22, CREAM, GLOSS)
+    m.box(v3(2.70, 0.40, -9.318), v3(2.92, 0.705, -9.310), CREAM, WOOL)
+    for y in [0.44f32, 0.47] { m.box(v3(2.70, y, -9.3098), v3(2.92, y + 0.014, -9.3088), RED, WOOL) }
+    // Cookbooks and pans, on a low shelf by the way in and on hooks over it.
+    let (s0, s1) = (1.37f32, 2.43f32)
+    for y in [0.10f32, 0.52, 0.98] { m.box(v3(s0, y, COOK0 - 0.27), v3(s1, y + 0.025, COOK0 - 0.004), BLOCK, TIMBER) }
+    for e in [s0 - 0.02, s1] { m.box(v3(e, 0.0, COOK0 - 0.28), v3(e + 0.02, 1.005, COOK0 - 0.004), BLOCK, TIMBER) }
+    for k in 0..13u32 {
+        let px = s0 + 0.05 + 0.047 * k.to_f32()
+        m.box(v3(px, 0.545, COOK0 - 0.20), v3(px + 0.040, 0.545 + 0.24 + 0.07 * places.rand(k + 80), COOK0 - 0.03), [RED, [0.22, 0.33, 0.30, 1.0], CREAM, [0.68, 0.55, 0.32, 1.0], [0.15, 0.22, 0.34, 1.0]][((k * 3) % 5).to_u64()], PAINTED)
+    }
+    for (px, r) in [(1.60f32, 0.13f32), (2.06, 0.15)] { turned(mut m, v3(px, 0.125, COOK0 - 0.15), [(0.0, r * 0.75, r * 0.70), (0.02, r * 0.82, r * 0.76), (0.15, r * 0.84, r * 0.78), (0.17, r * 0.80, r * 0.74), (0.20, 0.03, 0.03), (0.23, 0.02, 0.02), (0.232, 0.0, 0.0)], 20, [0.70, 0.36, 0.20, 1.0], METAL) }
+    m.box(v3(s0 + 0.05, 1.70, COOK0 - 0.028), v3(s1 - 0.05, 1.74, COOK0 - 0.004), BLOCK, TIMBER)
+    for (px, r) in [(1.60f32, 0.11f32), (1.92, 0.13), (2.23, 0.09)] {
+        let c = v3(px, 1.44 - r, COOK0 - 0.035)
+        m.tube(v3(px, 1.705, COOK0 - 0.036), c.add(v3(0.0, r, 0.0)), 0.007, 0.009, 7, INK, PAINTED)
+        m.tube(c.add(v3(0.0, 0.0, 0.03)), c.sub(v3(0.0, 0.0, 0.03)), r * 0.85, r, 20, INK, PAINTED)
+        m.tube(c.sub(v3(0.0, 0.0, 0.031)), c.add(v3(0.0, 0.0, 0.026)), 0.001, r * 0.84, 20, [0.17, 0.17, 0.18, 1.0], PAINTED)
+    }
+    // The table laid for whoever comes by: a bowl of oranges, two cups, a jar of fir.
+    let t = TABLE
+    turned(mut m, t.add(v3(0.05, 0.0, 0.02)), [(0.0, 0.06, 0.06), (0.05, 0.12, 0.12), (0.085, 0.145, 0.145), (0.086, 0.137, 0.137), (0.03, 0.06, 0.06), (0.028, 0.0, 0.0)], 24, KETTLE_BLUE, GLOSS)
+    for k in 0..5u32 { places.orb(mut m, t.add(v3(0.05, if k == 4 { 0.135f32 } else { 0.085 }, 0.02)).add(if k == 4 { places.ZERO } else { places.polar(0.062, k.to_f32() * 1.571 + 0.4, 0.0) }), v3(0.040, 0.038, 0.040), 12, 8, [0.86, 0.42, 0.10, 1.0], PAINTED) }
+    for (px, pz) in [(-0.24f32, 0.05f32), (0.04, -0.27)] { turned(mut m, t.add(v3(px, 0.0, pz)), [(0.0, 0.055, 0.055), (0.012, 0.066, 0.066), (0.013, 0.036, 0.036), (0.085, 0.040, 0.040), (0.084, 0.034, 0.034), (0.02, 0.028, 0.028), (0.02, 0.0, 0.0)], 18, CREAM, GLOSS) }
+    // The bathroom: towels, a mat, the shower's curtain drawn back, a cup with a brush.
+    m.box(v3(1.92, 0.72, BATH1 + 0.064), v3(2.22, 1.212, BATH1 + 0.090), velvet, WOOL)
+    m.box(v3(1.46, 0.006, -11.70), v3(2.28, 0.024, -11.16), [0.62, 0.70, 0.70, 1.0], WOOL)
+    turned(mut m, v3(1.37, 0.880, BATH0 - 0.045), [(0.0, 0.026, 0.026), (0.08, 0.030, 0.030), (0.079, 0.026, 0.026), (0.02, 0.0, 0.0)], 14, KETTLE_BLUE, GLOSS)
+    m.tube(v3(1.37, 0.90, BATH0 - 0.045), v3(1.385, 1.045, BATH0 - 0.055), 0.004, 0.005, 6, RED, GLOSS)
+    let was = 1.30f32
+    for k in 0..34u32 {
+        let now = 1.30 + 0.030 * (k + 1).to_f32()
+        let (p, q) = (fold(was), fold(now))
+        m.quad(v3(p.x, 0.34, p.z), v3(q.x, 0.34, q.z), v3(q.x, 1.965, q.z), v3(p.x, 1.965, p.z), if k / 2 % 3 == 0 { [0.60, 0.72, 0.76, 1.0] } else { ENAMEL }, WOOL)
+        was = now
+    }
+    // A bit of the season: fir over the way into the kitchen, and round the bedroom's glass.
+    for k in 0..40u32 {
+        let u = k.to_f32() / 39.0
+        let at = v3(HALL - 0.045, LINTEL + 0.10 - 0.10 * std.f32.sin(u * 9.4248) * std.f32.sin(u * 9.4248), std.f32.lerp(COOK_WAY.0 - 0.06, COOK_WAY.1 + 0.06, u))
+        sprig(mut m, at, at.add(v3(-0.03 - 0.04 * places.rand(k + 700), -0.06 + 0.12 * places.rand(k + 720), 0.12 * (places.rand(k + 740) - 0.35))), places.NEEDLES[(k % 5).to_u64()])
+        sprig(mut m, at, at.add(v3(-0.02, -0.12 * places.rand(k + 760), -0.10 * places.rand(k + 780))), places.NEEDLES[((k + 2) % 5).to_u64()])
+        if k % 5 == 2 { places.orb(mut m, at.sub(v3(0.035, 0.0, 0.0)), v3(0.017, 0.017, 0.017), 9, 6, if k % 2 == 0 { RED } else { BRASS }, GLOSS) }
+        let a = u * TAU
+        let r = eye_at(a, 0.345)
+        sprig(mut m, r, eye_at(a + 0.30, 0.36 + 0.05 * places.rand(k + 800)).add(v3(0.03 * places.rand(k + 820), 0.0, 0.0)), places.NEEDLES[(k % 5).to_u64()])
+        if k % 8 == 1 { places.orb(mut m, r.add(v3(0.02, 0.0, 0.0)), v3(0.013, 0.013, 0.013), 8, 5, RED, GLOSS) }
+    }
+    m
+}
+/// Round the glass over the dresser.
+fn eye_at(a: f32, r: f32) -> math.Vec3 {
+    let (s, c) = std.f32.sin_cos(a)
+    v3(X0 + 0.045, 1.46 + r * s, (DRESSER.0 + DRESSER.1) * 0.5 + r * c)
+}
+/// The shower's curtain, gathered on its ring.
+fn fold(a: f32) -> math.Vec3 {
+    let p = ring_at(a)
+    let out = v3(p.x - TUB.x, 0.0, (p.z - TUB.z) * 0.6).normalize_or_zero()
+    p.add(out.scale(0.028 * std.f32.cos(a * 87.0)))
+}
+/// Of what makes it a home, what's on the parlor's surfaces: rugs, pictures, a lamp by the bed, small lights at a window.
+fn back_dressing_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    let rug: [f32; 4] = [2.0, 0.0, 0.0, 0.0]
+    sheet(mut m, v3(-0.78, 0.011, -7.65), v3(0.06, 0.011, -7.65), v3(0.06, 0.011, -11.75), v3(-0.78, 0.011, -11.75), WHITE, rug)
+    sheet(mut m, v3(0.25, 0.011, -14.10), v3(3.25, 0.011, -14.10), v3(3.25, 0.011, -15.95), v3(0.25, 0.011, -15.95), WHITE, rug)
+    // Pictures: on the hall's long wall, and over the bed.
+    for (z, w, h, k) in [(-8.35f32, 0.50f32, 0.64f32, 4.0f32), (-10.75, 0.50, 0.64, 5.0)] {
+        let x = X0 + 0.02
+        sheet(mut m, v3(x, 1.42, z + w * 0.5), v3(x, 1.42, z - w * 0.5), v3(x, 1.42 + h, z - w * 0.5), v3(x, 1.42 + h, z + w * 0.5), WHITE, [10.0, k, 0.0, 0.0])
+        framed(mut m, false, z - w * 0.5, z + w * 0.5, 1.42, 1.42 + h, x)
+    }
+    let z = SLEEP - 0.02
+    sheet(mut m, v3(2.20, 1.52, z), v3(1.30, 1.52, z), v3(1.30, 2.14, z), v3(2.20, 2.14, z), WHITE, [10.0, 7.0, 0.0, 0.0])
+    framed(mut m, true, 1.30, 2.20, 1.52, 2.14, z)
+    let l = BEDSIDE
+    m.tube(l.sub(v3(0.0, 0.09, 0.0)), l.add(v3(0.0, 0.09, 0.0)), 0.145, 0.085, 20, [1.0, 0.80, 0.54, 1.0], [6.0, 0.62, 0.0, 0.0])
+    m.tube(l.add(v3(0.0, 0.09, 0.0)), l.sub(v3(0.0, 0.09, 0.0)), 0.083, 0.143, 20, [1.0, 0.86, 0.62, 1.0], [6.0, 1.3, 0.0, 0.0])
+    // The lights round the left-hand window.
+    let (a, b) = (YARD[0].0 - 0.13, YARD[0].1 + 0.13)
+    let many: u32 = 44
+    let was = lights_at(0.0, a, b)
+    for k in 0..=many {
+        let u = k.to_f32() / many.to_f32()
+        let p = lights_at(u, a, b)
+        if k > 0 { m.tube(was, p, 0.0022, 0.0022, 4, INK, [3.0, 0.0, 0.0, 0.0]) }
+        places.orb(mut m, p.sub(v3(0.0, 0.014, 0.0)), v3(0.0085, 0.013, 0.0085), 7, 5, if k % 5 == 2 { [0.95, 0.24, 0.16, 1.0] } else if k % 5 == 4 { [0.35, 0.72, 0.42, 1.0] } else { [1.0, 0.72, 0.36, 1.0] }, [3.0, u, 1.0, 0.0])
+        was = p
+    }
+    m
+}
+const BEDSIDE: math.Vec3 = math.Vec3 { x: 2.83, y: 0.86, z: -12.77 }
+fn framed(mut m: engine.Mesh, along_x: bool, p: f32, q: f32, y0: f32, y1: f32, c: f32) {
+    let gilt: [f32; 4] = [0.55, 0.38, 0.17, 1.0]
+    for x in [p - 0.045, q] { bar(mut m, along_x, x, x + 0.045, y0 - 0.045, y1 + 0.045, c - 0.022, c + 0.022, gilt, PLASTER) }
+    for y in [y0 - 0.045, y1] { bar(mut m, along_x, p, q, y, y + 0.045, c - 0.022, c + 0.022, gilt, PLASTER) }
+}
+/// Up one side of the window, over the top in a sag, and down the other.
+fn lights_at(u: f32, a: f32, b: f32) -> math.Vec3 {
+    let (low, top) = (SILL + 0.10, TOP + 0.08)
+    let z = ZB + 0.060
+    let t = u * 3.0
+    let wave = 0.018 * std.f32.sin(u * 60.0)
+    if t < 1.0 { v3(a + wave, std.f32.lerp(low, top, t), z) } else if t < 2.0 { v3(std.f32.lerp(a, b, t - 1.0), top - 0.10 * std.f32.sin((t - 1.0) * 3.14159), z) } else { v3(b + wave, std.f32.lerp(top, low, t - 2.0), z) }
+}
+/// Gas under the kettle; and water from a tap at the origin, down to -1.
+fn burner_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    for k in 0..18u32 {
+        let foot = places.polar(0.083, k.to_f32() / 18.0 * TAU, 0.0)
+        places.orb(mut m, foot.add(v3(foot.x * 0.25, 0.008, foot.z * 0.25)), v3(0.007, 0.017, 0.007), 6, 5, [0.22, 0.45, 1.0, 1.0], [6.0, 1.6, 0.0, 0.0])
+    }
+    m
+}
+fn water_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.tube(v3(0.0, 0.0, 0.0), v3(0.0, -1.0, 0.0), 0.0075, 0.0055, 9, [0.80, 0.90, 0.95, 1.0], [0.0, 0.05, 0.0, 0.0])
+    m
+}
+
+// ---- Seeing it ----
+
+struct Back { shell: quests.Thing, fixed: quests.Thing, settled: quests.Thing, dressing: quests.Thing, burner: quests.Thing, water: quests.Thing }
+/// Whether what's on the other side of the parlor's back wall can be seen from here: only through the way in it.
+fn sees_through(cam: engine.Camera, wide: f32) -> bool {
+    let (x, z) = HOUSE.local(cam.x, cam.z)
+    let deep = std.f32.abs(z - (Z0 + COOK0) * 0.5)
+    if deep < 1.3 || std.f32.abs(cam.pitch) > 0.6 { return true }
+    let half = std.f32.atan(std.f32.tan(cam.fov * 0.5) * wide) + 0.12
+    let yaw = cam.yaw - HOUSE.yaw
+    let (p, q) = (market.round_to(yaw, facing(v3(x, 0.0, z), v3(WAY0, 0.0, Z0))), market.round_to(yaw, facing(v3(x, 0.0, z), v3(WAY1, 0.0, Z0))))
+    !(p > half && q > half || p < -half && q < -half) && !(std.f32.abs(p) > 1.9 && std.f32.abs(q) > 1.9)
+}
+fn Home.draw_back(h: Home, mut a: Models, mut r: engine.Renderer, night: f32) needs { engine.Host } {
+    if a.back.len() == 0 {
+        a.back.push(Back { shell: quests.Thing.new(mut r, a.room, back_shell_mesh(), 18.0, 40.0), fixed: quests.Thing.new(mut r, a.stuff, back_fixed_mesh(), 18.0, 40.0), settled: quests.Thing.new(mut r, a.stuff, back_settled_mesh(), 18.0, 40.0)
+            dressing: quests.Thing.new(mut r, a.room, back_dressing_mesh(), 18.0, 40.0), burner: quests.Thing.new(mut r, a.room, burner_mesh(), 0.2, 12.0), water: quests.Thing.new(mut r, a.stuff, water_mesh(), 0.5, 12.0) })
+    }
+    let here = HOUSE.world(places.ZERO)
+    let turn = HOUSE.turn(0.0)
+    for b in mut a.back {
+        b.shell.put(here, turn, 1.0, places.WHITE)
+        b.fixed.put(here, turn, 1.0, places.WHITE)
+        if h.lived_in {
+            b.settled.put(here, turn, 1.0, places.WHITE)
+            b.dressing.put(here, turn, 1.0, [1.0, 1.0, 0.0, 1.0])
+        }
+        if h.kettle > 0.0 { b.burner.put(HOUSE.world(v3(KETTLE.x, 0.926, KETTLE.z)), HOUSE.turn(h.time * 0.9), 0.96 + 0.05 * std.f32.sin(h.time * 21.0), places.WHITE) }
+        for k in 0..2u64 { if h.taps[k] > 0.0 { b.water.put(HOUSE.world(TAPS[k]), HOUSE.turn(0.12 * std.f32.sin(h.time * 13.0)), TAPS[k].y - BASINS[k] + 0.01, places.WHITE) } }
+    }
+    // Each room's lamp reaches about as far as its walls.
+    let k = by_day(night)
+    let warm = if h.lived_in { 1.0f32 } else { 0.0 }
+    for (p, reach, color) in [(HALL_LAMP.sub(v3(0.0, 0.25, 0.0)), 3.5f32, v3(1.05, 0.70, 0.40)), (TABLE_LAMP.sub(v3(0.0, 0.12, 0.0)), 3.2, v3(1.35, 0.90, 0.50)), (v3(2.20, 2.70, -8.55), 3.3, v3(0.95, 0.70, 0.46))
+        (MIRROR_LAMP.sub(v3(0.0, 0.05, 0.28)), 2.6, v3(1.15, 0.92, 0.68)), (BEDSIDE.sub(v3(0.0, -0.02, 0.10)), 3.4, v3(1.45, 0.90, 0.48).scale(warm)), (LAMP_FLOOR.add(v3(-0.05, 0.12, -0.05)), 3.6, v3(1.0, 0.62, 0.32).scale(1.0 - warm))
+        (v3(1.9, 2.70, -14.6), 4.2, v3(0.46, 0.32, 0.21).scale(0.4 + 0.6 * night))] {
+        let at = HOUSE.world(p)
+        r.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach, color: color.scale(k) })
+    }
+    if night < 0.97 {
+        for w in YARD {
+            let at = HOUSE.world(v3((w.0 + w.1) * 0.5, 1.75, ZB + 0.12))
+            let dir = turn.mul_vec3(v3(0.0, -0.30, 1.0)).normalize_or_zero()
+            r.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach: 5.2, color: v3(4.6, 4.9, 5.5).scale(1.0 - night), dir, cone: 0.1, soft: 0.9 })
+        }
+        let at = HOUSE.world(v3(BATH_X - 0.10, 2.10, TUB.z))
+        let dir = turn.mul_vec3(v3(-1.0, -0.35, 0.0)).normalize_or_zero()
+        r.lamps.push(engine.Lamp { x: at.x.to_f64(), y: at.y.to_f64(), z: at.z.to_f64(), reach: 3.0, color: v3(1.8, 2.0, 2.2).scale(1.0 - night), dir, cone: 0.1, soft: 0.9 })
+    }
+}
+fn Back.send(mut b: Back, mut r: engine.Renderer) {
+    b.shell.send(mut r)
+    b.fixed.send(mut r)
+    b.settled.send(mut r)
+    b.dressing.send(mut r)
+    b.burner.send(mut r)
+    b.water.send(mut r)
+}
+
+// ---- Using it ----
+
+const BOILS: f32 = 26.0
+const RUNS: f32 = 4.2
+/// The kettle and the taps, whoever turned them on.
+fn Home.simmer(mut h: Home, dt: f32) {
+    h.kettle = std.f32.max(h.kettle - dt, 0.0)
+    for k in 0..2u64 { h.taps[k] = std.f32.max(h.taps[k] - dt, 0.0) }
+}
+/// What the rooms behind the parlor offer. True when something is.
+fn Home.back_rooms(mut h: Home, mut s: quests.Stage, me: player.Player, here: math.Vec3) -> bool needs { engine.Host } {
+    if here.z > Z0 { return false }
+    if h.back_sounds.0 == 0 { h.back_sounds = (s.sound("story_kettle"), s.sound("story_tap")) }
+    if here.x > ROOMS && here.z > COOK1 {
+        if h.kettle <= 0.0 && looks_at(me, here, KETTLE, 1.45) {
+            if s.prompt("Put the kettle on") {
+                h.kettle = BOILS
+                let _ = s.play_here(h.back_sounds.0, 0.6, 1.0)
+                if !h.lived_in && h.story.did & TEA == 0 { h.note(mut s, TEA, "The kettle was the first thing out of its box. Priorities.") }
+            }
+            return true
+        }
+        if !h.lived_in && h.story.did & LABEL == 0 && looks_at(me, here, KITCHEN, 1.45) {
+            if s.prompt("Open the box marked Kitchen") {
+                let _ = s.play_here(h.sounds.rustle, 0.35, 0.8)
+                h.note(mut s, LABEL, "Books. So the pans are in the one marked Books.")
+            }
+            return true
+        }
+    }
+    for k in 0..2u64 {
+        if h.taps[k] <= 0.0 && (here.z > COOK1) == (k == 0) && here.z > BATH1 && here.x > ROOMS && looks_at(me, here, TAPS[k], 1.15) {
+            if s.prompt("Run the water") {
+                h.taps[k] = RUNS
+                let _ = s.play_here(h.back_sounds.1, 0.5, if k == 0 { 1.0 } else { 1.06 })
+            }
+            return true
+        }
+    }
+    if here.z < SLEEP && h.story.did & YARDS == 0 { for w in YARD {
+        if looks_at(me, here, v3((w.0 + w.1) * 0.5, 0.0, ZB), 1.6) {
+            if s.prompt("Look out at the yard") { h.note(mut s, YARDS, "All the back yards on the block, under one snow. Nobody has walked there yet.") }
+            return true
+        }
+    } }
+    false
+}
+
+test "one can walk from the bed to the front door, and into every room, clear of whatever stands there" {
+    let clear: f32 = 0.27
+    for lived_in in [false, true] {
+        let boxes: Vec<[f32; 5]> = FIXED.to_vec()
+        for b in BACK_FIXED { boxes.push(b) }
+        for b in INNER { boxes.push([b[0], b[1], b[2], b[3], HIGH]) }
+        if lived_in { for b in SETTLED { boxes.push(b) } } else { for b in MOVED { boxes.push(b) } }
+        if lived_in { for b in BACK_SETTLED { boxes.push(b) } }
+        let walks: [Vec<(f32, f32)>; 4] = [
+            [(WOKE.x, WOKE.z), (-0.36, -12.0), (-0.36, -6.4), (1.30, -5.7), (1.30, -2.2), (0.35, -1.4), (0.0, -0.9)], [(-0.36, -8.4), (1.2, -8.4), (3.0, -8.75), (3.0, -7.6)]
+            [(-0.36, -11.3), (1.0, -11.3), (1.95, -11.3), (1.95, -10.9)], [(WOKE.x, WOKE.z), (0.40, -13.4), (0.40, -15.6), (1.75, -15.5), (3.2, -15.5), (3.4, -13.6)]
+        ]
+        for w in walks { for k in 1..w.len() {
+            let (a, b) = (w[k - 1], w[k])
+            for j in 0..=40u32 {
+                let t = j.to_f32() / 40.0
+                let (x, z) = (std.f32.lerp(a.0, b.0, t), std.f32.lerp(a.1, b.1, t))
+                for q in boxes { assert x < q[0] - clear || x > q[2] + clear || z < q[1] - clear || z > q[3] + clear }
+            }
+        } }
+    }
+}

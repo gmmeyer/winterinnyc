@@ -1,5 +1,5 @@
-/// The first morning: how the game begins. One wakes in the parlor among moving boxes; there's a letter on the table from Lorraine, who
-/// had the place for fifty years. Read it or don't, put a coat on, and go out onto the stoop into the first big snow. Seen once
+/// The first morning: how the game begins. One wakes in the bedroom on a mattress, and walks through to the parlor; there's a letter on the
+/// table from Lorraine, who had the place for fifty years. Read it or don't, put a coat on, and go out onto the stoop into the first big snow. Seen once
 /// (`story:1,1`), and again when asked for (the settings' "Start from the beginning"; `?story`). Nothing of anybody's progress is touched:
 /// whoever has something on the tree, or earned for it, wakes in a room that's lived in.
 ///
@@ -13,19 +13,20 @@
 /// Lorraine's card at the end are in host/letter.ts.
 namespace home
 
-const WAKE: f32 = 8.4
+const WAKE: f32 = 2.4
 const GLOW: f32 = 0.35
-/// The bed: a mattress on the floor, its pillow by the hearth. And what one moved in with.
-const BED: math.Vec3 = math.Vec3 { x: 2.95, y: 0.0, z: -4.52 }
-const LAMP_FLOOR: math.Vec3 = math.Vec3 { x: 3.62, y: 0.30, z: -3.78 }
-const KETTLE: math.Vec3 = math.Vec3 { x: 4.50, y: 0.0, z: -3.10 }
-const KITCHEN: math.Vec3 = math.Vec3 { x: 1.62, y: 0.0, z: -6.05 }
-const BOOKS: math.Vec3 = math.Vec3 { x: -0.70, y: 0.0, z: -2.62 }
+/// The bed: a mattress on the floor, its pillow to the wall and its foot to the window. And what one moved in with.
+const BED: math.Vec3 = math.Vec3 { x: 1.75, y: 0.0, z: -13.60 }
+const LAMP_FLOOR: math.Vec3 = math.Vec3 { x: 2.80, y: 0.30, z: -12.98 }
+const KITCHEN: math.Vec3 = math.Vec3 { x: 1.95, y: 0.0, z: -7.38 }
+const BOOKS: math.Vec3 = math.Vec3 { x: 0.80, y: 0.0, z: -7.29 }
+/// Where one stands, up from the bed: straight ahead, through the hall, the parlor and its red door.
+const WOKE: math.Vec3 = math.Vec3 { x: -0.30, y: 0.0, z: -12.98 }
 /// The hook with one's own things on it.
 const HOOK: math.Vec3 = math.Vec3 { x: -0.94, y: 1.70, z: -1.20 }
-const MOVED: [[f32; 5]; 4] = [
-    [BED.x - 0.96, BED.z - 0.48, BED.x + 0.96, BED.z + 0.48, 0.20], [KETTLE.x - 0.27, KETTLE.z - 0.24, KETTLE.x + 0.27, KETTLE.z + 0.24, 0.62]
-    [KITCHEN.x - 0.29, KITCHEN.z - 0.22, KITCHEN.x + 0.29, KITCHEN.z + 0.22, 0.42], [BOOKS.x - 0.26, BOOKS.z - 0.34, BOOKS.x + 0.26, BOOKS.z + 0.34, 1.0]
+const MOVED: [[f32; 5]; 3] = [
+    [BED.x - 0.72, BED.z - 0.98, BED.x + 0.72, BED.z + 0.98, 0.20], [KITCHEN.x - 0.29, KITCHEN.z - 0.22, KITCHEN.x + 0.29, KITCHEN.z + 0.22, 0.42]
+    [BOOKS.x - 0.34, BOOKS.z - 0.26, BOOKS.x + 0.34, BOOKS.z + 0.26, 1.0]
 ]
 
 // Small things looked at, a bit each.
@@ -33,9 +34,10 @@ const STREET: u32 = 1
 const BARE_ONE: u32 = 2
 const TEA: u32 = 4
 const LABEL: u32 = 8
+const YARDS: u32 = 16
 
 @derive(Copy)
-struct StorySounds { on: bool = false, radiator: u32 = 0, kettle: u32 = 0, letter: u32 = 0, coat: u32 = 0, shovel: u32 = 0 }
+struct StorySounds { on: bool = false, radiator: u32 = 0, letter: u32 = 0, coat: u32 = 0, shovel: u32 = 0 }
 @derive(Copy)
 struct Story {
     /// In the room, on that morning. awake: the visitor is there. t: seconds since.
@@ -92,10 +94,8 @@ fn Home.begin_story(mut h: Home, mut s: quests.Stage, mut me: player.Player) nee
     let seen = h.story.seen
     let sounds = h.story.sounds
     h.story = Story { on: true, film: true, coat: false, seen, sounds, there: true }
-    let at = if h.lived_in { v3(1.25, 0.0, -5.35) } else { v3(1.58, 0.0, -3.98) }
-    let letter = beside_book(0.36, -0.06)
-    set(mut me, at, facing(at, v3(letter.x, 0.0, letter.z)))
-    me.pitch = if h.lived_in { -0.62 } else { -0.48 }
+    set(mut me, WOKE, facing(WOKE, v3(0.0, 0.0, -0.3)))
+    me.pitch = -0.05
     s.hush()
     s.hour = .Some(9.2)
     s.dark = 1.0
@@ -127,8 +127,8 @@ fn Home.wake(mut h: Home) { if h.story.on { h.story.awake = true } }
 
 /// Lying down: the ceiling first, then the window with the snow going by.
 fn Home.lie(h: Home, mut s: quests.Stage, t: f32) {
-    let k = std.f32.smoothstep(2.9, 6.0, t)
-    let (from, up, to) = if h.lived_in { (v3(-0.42, 0.92, -4.95), v3(1.5, HIGH, -3.6), v3(2.55, 1.35, -0.6)) } else { (v3(3.42, 0.46, -4.55), v3(2.35, HIGH, -3.05), v3(2.42, 1.62, -0.3)) }
+    let k = std.f32.smoothstep(0.7, 2.1, t)
+    let (from, up, to) = (v3(1.66, if h.lived_in { 0.95 } else { 0.50 }, -13.02), v3(1.72, HIGH, -14.55), v3(1.75, 1.55, ZB))
     s.film(shot(from.add(v3(0.0, 0.10 * k, 0.0)), up.lerp(to, k), 0.98))
 }
 
@@ -147,7 +147,7 @@ fn room_ready(world: engine.World) -> bool {
 /// Each frame of the story, before what the parlor offers. True while it keeps one from everything else.
 fn Home.morning(mut h: Home, mut s: quests.Stage, me: player.Player, world: engine.World, here: math.Vec3) -> bool needs { engine.Host } {
     if !h.story.sounds.on {
-        h.story.sounds = StorySounds { on: true, radiator: engine.Host.sound_load("audio/story_radiator.m4a"), kettle: s.sound("story_kettle"), letter: s.sound("story_letter"), coat: s.sound("story_coat"), shovel: s.sound("errand_shovel") }
+        h.story.sounds = StorySounds { on: true, radiator: engine.Host.sound_load("audio/story_radiator.m4a"), letter: s.sound("story_letter"), coat: s.sound("story_coat"), shovel: s.sound("errand_shovel") }
     }
     // (Harder while one lies looking at it.)
     s.snow(std.f32.lerp(1.0, 0.5, std.f32.smoothstep(6.0, 16.0, h.story.t)))
@@ -156,7 +156,7 @@ fn Home.morning(mut h: Home, mut s: quests.Stage, me: player.Player, world: engi
     if !h.story.awake {
         s.dark = 1.0
         h.lie(mut s, 0.0)
-        if room_ready(world) && h.models is .Some(a) && a.inside.len() > 0 { h.say_story(1) }
+        if room_ready(world) && h.models is .Some(a) && a.back.len() > 0 { h.say_story(1) }
         return true
     }
     let was = h.story.t
@@ -165,16 +165,17 @@ fn Home.morning(mut h: Home, mut s: quests.Stage, me: player.Player, world: engi
     if h.story.film && h.story.rise > 90.0 && (t > WAKE || s.moving && t > 0.9) { h.story.rise = 0.0 }
     let rise = h.story.rise
     if rise < 90.0 { h.story.rise = std.f32.min(rise + s.dt, 80.0) }
-    let shut = if h.going != 0 { std.f32.smoothstep(0.0, 1.0, h.dark) } else { std.f32.max(1.0 - std.f32.smoothstep(0.5, 2.8, t), if rise < 0.35 { std.f32.smoothstep(0.0, 0.3, rise) } else { 1.0 - std.f32.smoothstep(0.4, 1.0, rise) }) }
+    let shut = if h.going != 0 { std.f32.smoothstep(0.0, 1.0, h.dark) } else { std.f32.max(1.0 - std.f32.smoothstep(0.1, 0.9, t), if rise < 0.35 { std.f32.smoothstep(0.0, 0.3, rise) } else { 1.0 - std.f32.smoothstep(0.4, 1.0, rise) }) }
     // Snow light: the eyes make more of it in here than out in the street.
     s.dark = std.f32.lerp(-GLOW, 1.0, shut)
     if h.story.film && rise < 90.0 && rise >= 0.35 {
         h.story.film = false
         s.shot_k = 0.0
         s.shot_for = 0.0
+        if !h.story.leaving { s.say("", "There's a letter on the table in the front room.") }
     }
     if h.story.film { h.lie(mut s, t) } else { h.say_story(2) }
-    if was < 2.0 && t >= 2.0 && !h.story.leaving { s.say("", if h.lived_in { "December, and home. It snowed all night: listen to how quiet it is." } else { "December. The first morning here. It snowed all night: listen to how quiet it is." }) }
+    if was < 0.8 && t >= 0.8 && !h.story.leaving { s.say("", if h.lived_in { "December, and home. It snowed all night: listen to how quiet it is." } else { "December. The first morning here. It snowed all night: listen to how quiet it is." }) }
     if h.story.film || h.going != 0 { return true }
     // The coat, from the hook, or on the way to the door.
     if !h.story.coat {
@@ -197,28 +198,13 @@ fn Home.morning(mut h: Home, mut s: quests.Stage, me: player.Player, world: engi
         if s.prompt("Look at the empty window") { h.note(mut s, BARE_ONE, "High ceiling, good light, nothing in it. It seems to be waiting for something.") }
         return true
     }
-    if h.lived_in { return false }
-    if did & TEA == 0 && looks_at(me, here, KETTLE, 1.45) {
-        if s.prompt("Put the kettle on") {
-            let _ = s.play_here(h.story.sounds.kettle, 0.6, 1.0)
-            h.note(mut s, TEA, "The kettle was the first thing out of its box. Priorities.")
-        }
-        return true
-    }
-    if did & LABEL == 0 && looks_at(me, here, KITCHEN, 1.45) {
-        if s.prompt("Open the box marked Kitchen") {
-            let _ = s.play_here(h.sounds.rustle, 0.35, 0.8)
-            h.note(mut s, LABEL, "Books. So the pans are in the one marked Books.")
-        }
-        return true
-    }
-    false
+    h.back_rooms(mut s, me, here)
 }
 fn looks_at(me: player.Player, here: math.Vec3, p: math.Vec3, reach: f32) -> bool {
     let foot = v3(p.x, 0.0, p.z)
     here.distance(foot) < reach && faces(me, here, foot) > 0.72
 }
-fn x_by_door(here: math.Vec3) -> bool { here.x < 1.0 && here.x > -0.9 && here.z > -1.35 }
+fn x_by_door(here: math.Vec3) -> bool { here.x < 1.0 && here.x > -0.9 && here.z > -1.75 }
 fn Home.note(mut h: Home, mut s: quests.Stage, bit: u32, line: str) {
     h.story.did |= bit
     s.hush()
@@ -423,10 +409,10 @@ fn open_carton(mut m: engine.Mesh, b: math.Vec3, w: f32, d: f32, y1: f32) {
 fn moving_mesh() -> engine.Mesh {
     let m = engine.Mesh.new()
     // The mattress, a sheet, the blanket thrown back, the pillow.
-    cushion(mut m, BED.add(v3(0.0, 0.10, 0.0)), v3(0.95, 0.10, 0.47), LINEN)
-    cushion(mut m, BED.add(v3(-0.40, 0.205, 0.0)), v3(0.56, 0.035, 0.50), [0.20, 0.27, 0.36, 1.0])
-    cushion(mut m, BED.add(v3(0.12, 0.225, 0.05)), v3(0.15, 0.055, 0.44), [0.25, 0.32, 0.41, 1.0])
-    cushion(mut m, BED.add(v3(0.70, 0.235, 0.0)), v3(0.19, 0.065, 0.31), WHITE)
+    cushion(mut m, BED.add(v3(0.0, 0.10, 0.0)), v3(0.71, 0.10, 0.97), LINEN)
+    cushion(mut m, BED.add(v3(0.0, 0.205, -0.40)), v3(0.74, 0.035, 0.57), [0.20, 0.27, 0.36, 1.0])
+    cushion(mut m, BED.add(v3(-0.05, 0.225, 0.13)), v3(0.66, 0.055, 0.15), [0.25, 0.32, 0.41, 1.0])
+    cushion(mut m, BED.add(v3(-0.10, 0.235, 0.72)), v3(0.31, 0.065, 0.19), WHITE)
     // The lamp beside it, on two books, and last night's tea.
     let l = LAMP_FLOOR
     m.box(v3(l.x - 0.13, 0.0, l.z - 0.09), v3(l.x + 0.10, 0.035, l.z + 0.08), RED, PAINTED)
@@ -434,23 +420,6 @@ fn moving_mesh() -> engine.Mesh {
     m.tube(v3(l.x, 0.065, l.z), v3(l.x, 0.09, l.z), 0.065, 0.055, 14, BRASS, METAL)
     m.tube(v3(l.x, 0.09, l.z), v3(l.x, l.y, l.z), 0.012, 0.010, 8, BRASS, METAL)
     m.tube(v3(l.x - 0.30, 0.0, l.z + 0.06), v3(l.x - 0.30, 0.085, l.z + 0.06), 0.034, 0.039, 14, [0.20, 0.33, 0.50, 1.0], GLOSS)
-    // A hot plate and the kettle, on a box.
-    let k = KETTLE
-    carton(mut m, k, v3(0.26, 0.21, 0.22))
-    m.box(k.add(v3(-0.13, 0.42, -0.12)), k.add(v3(0.13, 0.465, 0.12)), STEEL, METAL)
-    m.tube(k.add(v3(0.0, 0.465, 0.0)), k.add(v3(0.0, 0.473, 0.0)), 0.095, 0.095, 20, INK, PAINTED)
-    let blue: [f32; 4] = [0.16, 0.34, 0.44, 1.0]
-    m.tube(k.add(v3(0.0, 0.473, 0.0)), k.add(v3(0.0, 0.52, 0.0)), 0.092, 0.100, 22, blue, GLOSS)
-    places.orb(mut m, k.add(v3(0.0, 0.52, 0.0)), v3(0.100, 0.085, 0.100), 22, 10, blue, GLOSS)
-    places.orb(mut m, k.add(v3(0.0, 0.612, 0.0)), v3(0.014, 0.014, 0.014), 10, 6, INK, GLOSS)
-    m.tube(k.add(v3(-0.080, 0.525, 0.02)), k.add(v3(-0.155, 0.590, 0.04)), 0.022, 0.012, 9, blue, GLOSS)
-    let was = v3(0.0, 0.575, -0.075)
-    for j in 1..=8u32 {
-        let (sn, cs) = std.f32.sin_cos(j.to_f32() / 8.0 * 3.14159)
-        let now = v3(0.0, 0.575 + 0.115 * sn, -0.075 * cs)
-        m.tube(k.add(was), k.add(now), 0.0075, 0.0075, 7, INK, GLOSS)
-        was = now
-    }
     // Kitchen: open, and full of books.
     let b = KITCHEN
     open_carton(mut m, b, 0.27, 0.20, 0.36)
@@ -461,12 +430,18 @@ fn moving_mesh() -> engine.Mesh {
         m.box(b.add(v3(x, 0.02, -0.16)), b.add(v3(x + 0.046, y, 0.10 + 0.05 * places.rand(j + 640))), c, PAINTED)
         m.box(b.add(v3(x + 0.006, y, -0.155)), b.add(v3(x + 0.040, y + 0.001, 0.09)), LINEN, PAINTED)
     }
-    marker(mut m, b.add(v3(-0.215, 0.045, 0.2045)), v3(1.0, 0.0, 0.0), 0.086, "KITCHEN")
+    marker(mut m, b.add(v3(0.215, 0.045, -0.2045)), v3(-1.0, 0.0, 0.0), 0.086, "KITCHEN")
     // Two more, one on the other, that nobody has got to.
     let c = BOOKS
-    carton(mut m, c, v3(0.24, 0.24, 0.32))
-    carton(mut m, c.add(v3(0.01, 0.48, 0.02)), v3(0.21, 0.20, 0.27))
-    marker(mut m, c.add(v3(0.2215, 0.60, 0.17)), v3(0.0, 0.0, -1.0), 0.085, "BOOKS")
+    carton(mut m, c, v3(0.32, 0.24, 0.24))
+    carton(mut m, c.add(v3(0.02, 0.48, 0.01)), v3(0.27, 0.20, 0.21))
+    marker(mut m, c.add(v3(0.21, 0.62, -0.2015)), v3(-1.0, 0.0, 0.0), 0.085, "BOOKS")
+    // A suitcase, not unpacked yet.
+    let u = v3(4.30, 0.0, -13.05)
+    m.box(u.add(v3(-0.34, 0.02, -0.11)), u.add(v3(0.34, 0.48, 0.11)), [0.42, 0.26, 0.16, 1.0], PAINTED)
+    for x in [-0.22f32, 0.20] { m.box(u.add(v3(x, 0.018, -0.114)), u.add(v3(x + 0.035, 0.484, 0.114)), NUT, TIMBER) }
+    m.box(u.add(v3(-0.09, 0.50, -0.014)), u.add(v3(0.09, 0.522, 0.014)), NUT, TIMBER)
+    for x in [-0.09f32, 0.07] { m.box(u.add(v3(x, 0.48, -0.012)), u.add(v3(x + 0.02, 0.505, 0.012)), BRASS, METAL) }
     m
 }
 /// The bare bulb's little shade, with the light on.
@@ -525,7 +500,7 @@ fn postcard_mesh() -> engine.Mesh {
     }
     m
 }
-/// Flakes outside the front windows, facing them, the same again every DROP upward.
+/// Flakes outside the front windows (and, turned round, the back ones), facing them, the same again every DROP upward.
 const DROP: f32 = 5.0
 fn flakes_mesh(layer: u32) -> engine.Mesh {
     let m = engine.Mesh.new()
@@ -547,9 +522,10 @@ fn flakes_mesh(layer: u32) -> engine.Mesh {
 fn beside_book(x: f32, z: f32) -> math.Vec3 { v3(TABLE_X + 0.03, TABLE_TOP + 0.001, TABLE_Z).add(math.Quat.from_rotation_y(1.5707963).mul_vec3(v3(x, 0.0, z))) }
 
 struct Morning { furniture: quests.Thing, bulb: quests.Thing, coat: quests.Thing, letter: quests.Thing, card: quests.Thing, flakes: Vec<quests.Thing> }
-fn Home.draw_morning(h: Home, mut a: Models, mut r: engine.Renderer) needs { engine.Host } {
+/// back: one is in the rooms behind the parlor.
+fn Home.draw_morning(h: Home, mut a: Models, mut r: engine.Renderer, back: bool) needs { engine.Host } {
     if a.morning.len() == 0 {
-        a.morning.push(Morning { furniture: quests.Thing.new(mut r, a.stuff, moving_mesh(), 9.0, 40.0), bulb: quests.Thing.new(mut r, a.room, bulb_mesh(), 6.0, 40.0), coat: quests.Thing.new(mut r, a.stuff, coat_mesh(), 3.0, 40.0)
+        a.morning.push(Morning { furniture: quests.Thing.new(mut r, a.stuff, moving_mesh(), 17.0, 40.0), bulb: quests.Thing.new(mut r, a.room, bulb_mesh(), 17.0, 40.0), coat: quests.Thing.new(mut r, a.stuff, coat_mesh(), 3.0, 40.0)
             letter: quests.Thing.new(mut r, a.stuff, letter_mesh(), 0.2, 14.0), card: quests.Thing.new(mut r, a.stuff, postcard_mesh(), 0.2, 14.0), flakes: [] })
     }
     let here = HOUSE.world(places.ZERO)
@@ -560,7 +536,8 @@ fn Home.draw_morning(h: Home, mut a: Models, mut r: engine.Renderer) needs { eng
             let j: f32 = 0.0
             for f in mut k.flakes {
                 let fall = std.f32.rem_euclid(h.time * (0.62 + 0.17 * j), DROP)
-                f.put(HOUSE.world(v3(0.22 * std.f32.sin(h.time * 0.45 + j * 2.1), -fall, 0.12 * std.f32.cos(h.time * 0.38 + j))), HOUSE.turn(0.0), 1.0, places.WHITE)
+                let drift = v3(0.22 * std.f32.sin(h.time * 0.45 + j * 2.1), -fall, 0.12 * std.f32.cos(h.time * 0.38 + j))
+                if back { f.put(HOUSE.world(v3(6.0, 0.0, BEHIND).add(drift)), HOUSE.turn(3.1415927), 1.0, places.WHITE) } else { f.put(HOUSE.world(drift), HOUSE.turn(0.0), 1.0, places.WHITE) }
                 j += 1.0
             }
         }

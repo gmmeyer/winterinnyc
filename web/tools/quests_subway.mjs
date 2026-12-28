@@ -137,7 +137,7 @@ export async function subway(me, name, check) {
     }
     const away = a => { const [x, z] = place(STAIRS.wall, a); return [x + 5000, z] }
     const under = async ride => { await go(STAIRS.wall); if (ride) { await walk(...away(8)); await page.keyboard.press('KeyE'); await sleep(2500); await walk(...away(3.8), .3) } const b = await bike(); await down(); await board(1, 39); await fast(3); await sleep(5000); await fast(1); return b }
-    const indoors = async what => { const p = await me.at(); check(Math.hypot(p.x - 655, p.z + 2679) < 8 && p.y > 15, `${name}: ${what}: at home (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)})`) }
+    const indoors = async (what, far = 8) => { const p = await me.at(); check(Math.hypot(p.x - 655, p.z + 2679) < far && p.y > 15, `${name}: ${what}: at home (${p.x.toFixed(1)}, ${p.y.toFixed(1)}, ${p.z.toFixed(1)})`) }
     await me.load(); await page.evaluate(() => localStorage.setItem('winter.quests', 'story:1,1;subway:1,2,0,5,8,0,0,0'))
     check(/come in/.test(await come()), `${name}: a plain visit begins at home`); await indoors('at first')
     let q = await me.quest(); check(!mine(q).active && !q.goal && !q.prompt, `${name}: the errand that was on isn't there`)
@@ -153,7 +153,7 @@ export async function subway(me, name, check) {
     check(near < 3 && p.y > 0 && p.y < 20, `${name}: by the stairs of a stop (${near.toFixed(1)} m off)`); await me.picture('02_street')
     // And the first morning again, from down there.
     await under(); await me.sheet(); await page.click('#again'); await page.waitForFunction(() => winter.page().story === 'bed' || winter.page().story === 'up', { timeout: 30000 }); await sleep(5200); await me.picture('03_morning')
-    await indoors('the first morning again'); q = await me.quest(); check(!/stop|Subway/.test(q.say), `${name}: nothing of the subway in it`)
+    await indoors('the first morning again, in the bedroom', 17); q = await me.quest(); check(!/stop|Subway/.test(q.say), `${name}: nothing of the subway in it`)
     await page.keyboard.press('KeyX'); await page.waitForFunction(() => ['out', ''].includes(winter.page().story), { timeout: 30000 }); await sleep(2500); await indoors('out on the stoop'); p = await me.at(); await key(true); await sleep(1500); await key(false)
     const e = await me.at(); check(Math.hypot(e.x - p.x, e.z - p.z) > .5, `${name}: and off one goes`); await page.keyboard.press('KeyE'); await sleep(2000); if ((await me.mode()) !== 'bike') await page.keyboard.press('KeyE'); await me.until('a bike at home', async () => (await me.mode()) === 'bike'); return end()
   }

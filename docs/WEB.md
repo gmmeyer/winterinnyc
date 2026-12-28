@@ -160,7 +160,7 @@ round and never into; `People.skates` is how near the camera they get skates. So
 `blood test` holds the ice's unit tests, `node tools/move.mjs skating` plays all three rinks at 30 and 144 frames a second.
 
 Bringing home a tree (`home.blood` the rules, the parlor's and what's saved; `home_folk.blood` Luc at the stand, the guests and Christmas
-Eve; `home_stage.blood` drawing; `home_things.blood` firs and ornaments; `home_room.blood` the parlor and its solid;
+Eve; `home_stage.blood` drawing; `home_things.blood` firs and ornaments; `home_room.blood` the parlor and the apartment's solid; `home_back.blood` the rooms behind it;
 `shaders/home_fir.wgsl` needles by procedure, `home_room.wgsl`) starts at the stand on Broadway at W 78th Street and ends behind a red door
 on W 78th. The parlor is built the first time one goes in, drawn only with the camera in it, and is solid through a `Solid` of its
 own (`room_solid`). It has these, for any quest:
@@ -175,12 +175,20 @@ own (`room_solid`). It has these, for any quest:
 | A room in a house of the city, its windows on the street (a hall out of the city's sight is `s.room`) | `s.indoors`; `Renderer.wall` (the outer wall's plane) and `Renderer.room` (its light), set every frame in it: past that plane no sun, sky, street lamps or snow, and `in_room(rel)` in WGSL says so |
 | Floors, walls | `Quests.build` (a `Solid` pushed to `world.solids`); `Quests.near` for things that stand about |
 
+**The rooms behind the parlor** (`home_back.blood`, plan at its top): a hall in line with the red door, off it the kitchen and the bathroom (its
+frosted window on a light shaft), and the bedroom across the back with two windows on the yard, all within the real house's footprint. Whether the
+parlor, the back or both are drawn is decided by where one stands and what the one way between them shows (`sees_through`). They have the parlor's two
+looks. `INNER` and `OVER` are the walls, `BACK_FIXED` and `BACK_SETTLED` what stands in them; a `blood test` walks a body through every room, and
+`node tools/move.mjs rooms` does it by the keys at 30 and 144 frames, in both views. In there `me.near_by` keeps the third-person camera close.
+`Renderer.wall` is a slab: what's within it is indoors, so the yard is outdoors too. Setting 3 (`go`) given a place in the apartment while one is in it
+moves one there. A thing's `Thing.new` radius is measured from where it's put, for these the red door: the bed is 14 m from it.
+
 **Ornaments**: `keepsake` and `earned` in `home.blood` are the one table: a quest's saved id, its ornament, and which of its saved numbers
 means it's been finished once. A quest that isn't there earns nothing. **When a quest changes what it saves, change `earned`.** `&eve` in
 the address gives a trimmed tree with everything on it, for the chair by the tree (nothing is saved). Sounds: `tools/winter/home_sounds.py`.
 
-**How the game begins** (`home_story.blood`; the page's `host/letter.ts`, `letter.css`): somebody new wakes in the parlor on the first morning,
-finds Lorraine's letter by the album, puts a coat on and goes out onto the stoop. The parlor has two states, `Home.lived_in` (a tree,
+**How the game begins** (`home_story.blood`; the page's `host/letter.ts`, `letter.css`): somebody new wakes in the bedroom on the first morning,
+finds Lorraine's letter by the album in the parlor, puts a coat on and goes out onto the stoop. The parlor has two states, `Home.lived_in` (a tree,
 an ornament earned or a paper snowflake: `at_home`), decided as one comes in: `settled_mesh` and `dressing_mesh` with `SETTLED`, or
 `moving_mesh` (cartons, a mattress) with `MOVED`; what's in both is `furniture_mesh` and `FIXED`. The engine tells the page `story=room` (there's
 something to wake up to: the button comes then, the rest of the city streams in behind the room), `up`, `out` (the title) and nothing; the page sets
@@ -188,8 +196,8 @@ something to wake up to: the button comes then, the rest of the city streams in 
 10 (all of the city has come). The door sticks until then (`street_there`). X and the touch Skip put one on the stoop at any point (Esc
 frees the mouse and opens the settings, as everywhere). It saves `story:1,1` on going out or skipping, not before: a reload in the middle begins again.
 It's shown once to everybody, unless the address has `at`, `eve`, `go`, `time`, `weather`, `bike`, `still`, `fly`, `walk` or `fov`, or a tool looks (no
-`?cover`); `?story` shows it, and so does "Start from the beginning" in the settings, which loses nothing. **Every other plain visit starts in the same
-room**, up, dressed and facing the door (`begin_home`, setting 8 with 1; the page's button says "Click to come in"), with everything free at once; a tree
+`?cover`); `?story` shows it, and so does "Start from the beginning" in the settings, which loses nothing. **Every other plain visit starts in the
+parlor**, up, dressed and facing the door (`begin_home`, setting 8 with 1; the page's button says "Click to come in"), with everything free at once; a tree
 on its way home waits by the stoop. So does a change of quality made in there (`atHome` in `where.ts`). With any of those words in the address, and for
 tools, it's Fifth Avenue. The letter and the card that comes after Christmas Eve lie on the table for good (Q). Sounds: `tools/winter/story_sounds.py`.
 `quests.mjs` parts: `story-keys`, `story-touch`, `story-home`, `story-leave` (`quests_story.mjs`).

@@ -8,7 +8,7 @@ const LETTER: Page = {
   title: 'A letter',
   lines: [
     'Dear whoever has the key now,',
-    'I had this room for fifty winters, and now I have gone to live where it is warm. My knees voted.',
+    'I had these rooms for fifty winters, and now I have gone to live where it is warm. My knees voted.',
     'People will tell you the city is cold. It is only a stranger, and it stays one until you do it a favor, or let it do you one. So I said yes to people. Carry this, hold that, have you seen a mitten. It filled an album every winter.',
     'I left you a new one, and the box by the window. There was an ornament in it from each of them. Those came with me. Now there is only plain glass, and plenty of room.',
     'Come home with something for the tree.',

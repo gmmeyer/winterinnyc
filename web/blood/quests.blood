@@ -307,6 +307,9 @@ pub fn Quests.new() -> Quests { Quests { stage: Stage.new(), market: market.Mark
     mitten: errands.Mitten.new(), parcels: errands.Parcels.new(), push: errands.Push.new(), stoop: errands.Stoop.new()
     snowman: snowplay.Snowman.new(), sled: snowplay.Sled.new(), windows: windows.Windows.new(), photo: photo.Photo.new(), decks: decks.Decks.new(), subway: subway.Subway.new(), favor: errands.Favor.new(), album: album.Album.new() } }
 
+/// From one place in the apartment to another: "go" would otherwise put one out in the yard. False when it isn't that.
+pub fn Quests.go_indoors(q: Quests, mut me: player.Player, x: f64, z: f64) -> bool { q.home.move_to(mut me, x, z) }
+
 fn Quests.card(k: u64) -> Card {
     // A line per quest.
     match k { SKATING => skating.Skating.card(), SHOW => show.Show.card(), HOME => home.Home.card(), SNOWBALLS => snowballs.Snowballs.card(), LIGHTING => lighting.Lighting.card(), CAROLS => carols.Carols.card()

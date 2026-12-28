@@ -324,6 +324,9 @@ pub struct Player {
     seat_from: Spot
     idle_look: f32
     zoom: f32
+    /// No farther behind than this, in small rooms (home.blood); and how that stands now, on its way there.
+    pub near_by: f32
+    nearer: f32
     back: f32
     bob: f32
     effort: f32
@@ -362,7 +365,7 @@ pub fn Player.new(mut r: engine.Renderer, x: f64, y: f64, z: f64, yaw: f32, pitc
     Player { x, y, z, yaw, pitch, facts: Facts {}, cam: engine.Camera { x, y, z, yaw, pitch }, on_bike: false, ride: bike.Ride {}, owned: false, docking: 0, third: false
         may_fly: may_fly || fly, fly, free: engine.Camera { x, y, z, yaw, pitch }, placed: false, start_riding: riding, vx: 0.0, vz: 0.0, vy: 0.0, grounded: false, rest: 0.0, before: here, ride_before: bike.Ride {}
         energy: 1.0, air: 0.0, lost: 0.0, safe: here, safer: here, safe_clock: 0.0, want_hop: 0.0, under: Tread {}, climb: 0.0, deep: 0.0, rise: 0.0, dip: 0.0
-        dip_speed: 0.0, phase: 0.0, gait: 0.0, body_yaw: yaw, twist: 0.0, lean_ahead: 0.0, lean_side: 0.0, seat: 0.0, seat_from: here, idle_look: 0.0, zoom: 2.6, back: 2.6
+        dip_speed: 0.0, phase: 0.0, gait: 0.0, body_yaw: yaw, twist: 0.0, lean_ahead: 0.0, lean_side: 0.0, seat: 0.0, seat_from: here, idle_look: 0.0, zoom: 2.6, near_by: 7.0, nearer: 7.0, back: 2.6
         bob: 0.0, effort: 0.0, shown: here, shown_ride: bike.Ride {}, time: 0.0, last_track: here, near: [], tiles: [], rate: 0.9
         bikes: bike_model.Bikes.new(mut r), marks: marks.Marks.new(r), led: Led {}, hands: Hands {}, stoop: 0.0, lumps: 0, filmed: false }
 }
@@ -1004,7 +1007,8 @@ fn Player.look(mut p: Player, world: engine.World, v: f32, fov: f32, dt: f32) {
     // Over the right shoulder, nearer when something is in the way.
     let base = if p.on_bike { Spot { x: p.shown_ride.x, y: p.shown_ride.y + 0.1, z: p.shown_ride.z } } else { p.shown }
     let hy = (base.y + (1.50 - 0.55 * p.stoop + p.rise + p.dip * 0.4).to_f64()).to_f32()
-    let far = p.zoom * (if p.on_bike { 1.35 } else { 1.0 }) + (if p.led.on { p.led.by.far } else { 0.0 })
+    p.nearer += (p.near_by - p.nearer) * (1.0 - std.f32.exp(-dt * 3.0))
+    let far = std.f32.min(p.zoom, p.nearer) * (if p.on_bike { 1.35 } else { 1.0 }) + (if p.led.on { p.led.by.far } else { 0.0 })
     let out = 0.42 * std.f32.smoothstep(6.0, 1.5, p.zoom)
     let side = world.ray(base.x, hy, base.z, r, out + 0.25) - 0.25
     let shoulder = r.scale(std.f32.max(side, 0.0))

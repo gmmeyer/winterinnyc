@@ -1,5 +1,5 @@
 /// The parlor: our two windows on W 78th Street, up the stoop with the red door. Its shell (home_room.wgsl), its furniture
-/// (places_material.wgsl), and the floor and walls one walks on and bumps into.
+/// (places_material.wgsl), and the floor and walls one walks on and bumps into. The rooms behind it are in home_back.blood.
 ///
 /// The house's space: x along the front to the right as seen from the street (east), y up from the landing, z out to the street;
 /// 0 is the middle of the front door. The room lies behind the front, so its z is negative.
@@ -54,7 +54,7 @@ fn shell_mesh() -> engine.Mesh {
     let boards: [f32; 4] = [0.60, 0.40, 0.24, 1.0]
     m.quad(v3(X0, 0.0, Z1 + 0.25), v3(X1, 0.0, Z1 + 0.25), v3(X1, 0.0, Z0), v3(X0, 0.0, Z0), boards, OAK)
     m.quad(v3(X0, HIGH, Z0), v3(X1, HIGH, Z0), v3(X1, HIGH, Z1), v3(X0, HIGH, Z1), [0.90, 0.88, 0.83, 1.0], PLASTER)
-    m.quad(v3(X0, 0.0, Z0), v3(X1, 0.0, Z0), v3(X1, HIGH, Z0), v3(X0, HIGH, Z0), PAPER, WALL)
+    face(mut m, v3(X0, 0.0, Z0), v3(X1, 0.0, Z0), [(WAY0 - X0, WAY1 - X0, LINTEL)], 0.0, HIGH, PAPER, WALL)
     m.quad(v3(X0, 0.0, Z1), v3(X0, 0.0, Z0), v3(X0, HIGH, Z0), v3(X0, HIGH, Z1), PAPER, WALL)
     m.quad(v3(X1, 0.0, Z0), v3(X1, 0.0, Z1), v3(X1, HIGH, Z1), v3(X1, HIGH, Z0), PAPER, WALL)
     // The front wall, round its door and windows.
@@ -65,35 +65,11 @@ fn shell_mesh() -> engine.Mesh {
         m.quad(v3(a, 0.0, Z1), v3(left, 0.0, Z1), v3(left, HIGH, Z1), v3(a, HIGH, Z1), PAPER, WALL)
         if low > 0.0 { m.quad(v3(b, 0.0, Z1), v3(a, 0.0, Z1), v3(a, low, Z1), v3(b, low, Z1), PAPER, WALL) }
         m.quad(v3(b, top, Z1), v3(a, top, Z1), v3(a, HIGH, Z1), v3(b, HIGH, Z1), PAPER, WALL)
-        // How thick the wall is, and the casing.
-        let out: f32 = -0.05
-        m.quad(v3(a, low, out), v3(a, low, Z1), v3(a, top, Z1), v3(a, top, out), TRIM, PLASTER)
-        m.quad(v3(b, low, Z1), v3(b, low, out), v3(b, top, out), v3(b, top, Z1), TRIM, PLASTER)
-        m.quad(v3(a, top, out), v3(a, top, Z1), v3(b, top, Z1), v3(b, top, out), TRIM, PLASTER)
-        for x in [a - 0.11, b] { m.box(v3(x, std.f32.max(low - 0.10, 0.0), Z1 - 0.035), v3(x + 0.11, top + 0.12, Z1 + 0.001), TRIM, PLASTER) }
-        m.box(v3(a - 0.16, top, Z1 - 0.045), v3(b + 0.16, top + 0.15, Z1 + 0.001), TRIM, PLASTER)
-        m.box(v3(a - 0.19, top + 0.15, Z1 - 0.075), v3(b + 0.19, top + 0.185, Z1 + 0.001), TRIM, PLASTER)
+        cased(mut m, a, b, low, top)
         left = b
     }
     m.quad(v3(X1, 0.0, Z1), v3(left, 0.0, Z1), v3(left, HIGH, Z1), v3(X1, HIGH, Z1), PAPER, WALL)
-    for w in WINDOWS {
-        let (a, b) = w
-        m.box(v3(a - 0.15, SILL - 0.04, Z1 - 0.05), v3(b + 0.15, SILL, -0.06), TRIM, PLASTER)
-        // Two sashes, one over the other, with a bar down the middle of each.
-        let mid = (SILL + TOP) * 0.5
-        for (low, top, z) in [(SILL, mid + 0.02, -0.165f32), (mid - 0.02, TOP, -0.125f32)] {
-            for x in [a, b - 0.045] { m.box(v3(x, low, z), v3(x + 0.045, top, z + 0.035), TRIM, PLASTER) }
-            for y in [low, top - 0.045] { m.box(v3(a, y, z), v3(b, y + 0.045, z + 0.035), TRIM, PLASTER) }
-            m.box(v3((a + b) * 0.5 - 0.012, low, z), v3((a + b) * 0.5 + 0.012, top, z + 0.03), TRIM, PLASTER)
-            // Snow blown into the panes' corners.
-            for x in [a + 0.045, (a + b) * 0.5 + 0.012] {
-                let r = (b - a) * 0.5 - 0.057
-                let q = low + 0.045
-                sheet(mut m, v3(x + r, q, z + 0.036), v3(x, q, z + 0.036), v3(x, q + 0.20, z + 0.036), v3(x + r, q + 0.20, z + 0.036), WHITE, [7.0, 0.0, 0.0, 0.0])
-            }
-        }
-        m.box(v3(a, SILL - 0.02, -0.085), v3(b, SILL + 0.05, 0.06), WHITE, [7.0, 0.0, 0.0, 0.0])
-    }
+    for w in WINDOWS { sashes(mut m, w.0, w.1) }
     // Skirting, picture rail and cornice.
     let runs: [(f32, f32, f32, f32); 6] = [(X0, Z0, X0 + 1.0, Z1), (X1 - 1.0, Z0, X1, Z1), (X0, Z0, X1, Z0 + 1.0), (X0, Z1 - 1.0, -0.73, Z1), (0.73, Z1 - 1.0, X1, Z1), (X0, Z1 - 1.0, X1, Z1)]
     for k in 0..6u64 {
@@ -104,6 +80,11 @@ fn shell_mesh() -> engine.Mesh {
             let low = y < 2.0
             if k >= 3 && (k == 5) == low { continue }
             if k == 4 && y > 0.5 { continue }
+            // (Round the way to the rooms behind.)
+            if k == 2 && low {
+                for (p, q) in [(ax, WAY0 - CASING), (WAY1 + CASING, bx)] { m.box(v3(p, y, az), v3(q, y + h, az + d), TRIM, PLASTER) }
+                continue
+            }
             if along { m.box(v3(ax, y, if near { az } else { bz - d }), v3(bx, y + h, if near { az + d } else { bz }), TRIM, PLASTER) }
             else { m.box(v3(if near { ax } else { bx - d }, y, az), v3(if near { ax + d } else { bx }, y + h, bz), TRIM, PLASTER) }
         }
@@ -147,6 +128,52 @@ fn shell_mesh() -> engine.Mesh {
     for x in [b0 - 0.03, b1, (b0 + b1) * 0.5 - 0.015] { m.box(v3(x, 0.0, back), v3(x + 0.03, 2.13, back + 0.31), NUT, PLASTER) }
     m
 }
+/// A wall as one sees it from in front, from a (left) to b, y0 to y1, with ways through: (from, to, how high), as far along as they are.
+fn face(mut m: engine.Mesh, a: math.Vec3, b: math.Vec3, ways: Vec<(f32, f32, f32)>, y0: f32, y1: f32, color: [f32; 4], data: [f32; 4]) {
+    let d = b.sub(a).normalize_or_zero()
+    let up = v3(0.0, 1.0, 0.0)
+    let from: f32 = 0.0
+    for (p, q, top) in ways {
+        if p - from > 0.001 {
+            let (k, l) = (a.add(d.scale(from)), a.add(d.scale(p)))
+            m.quad(k.add(up.scale(y0)), l.add(up.scale(y0)), l.add(up.scale(y1)), k.add(up.scale(y1)), color, data)
+        }
+        if top < y1 {
+            let (k, l, low) = (a.add(d.scale(p)), a.add(d.scale(q)), std.f32.max(top, y0))
+            m.quad(k.add(up.scale(low)), l.add(up.scale(low)), l.add(up.scale(y1)), k.add(up.scale(y1)), color, data)
+        }
+        from = q
+    }
+    let k = a.add(d.scale(from))
+    m.quad(k.add(up.scale(y0)), b.add(up.scale(y0)), b.add(up.scale(y1)), k.add(up.scale(y1)), color, data)
+}
+/// A door or a window in the front: how thick the wall is, and the casing round it.
+fn cased(mut m: engine.Mesh, a: f32, b: f32, low: f32, top: f32) {
+    let out: f32 = -0.05
+    m.quad(v3(a, low, out), v3(a, low, Z1), v3(a, top, Z1), v3(a, top, out), TRIM, PLASTER)
+    m.quad(v3(b, low, Z1), v3(b, low, out), v3(b, top, out), v3(b, top, Z1), TRIM, PLASTER)
+    m.quad(v3(a, top, out), v3(a, top, Z1), v3(b, top, Z1), v3(b, top, out), TRIM, PLASTER)
+    for x in [a - 0.11, b] { m.box(v3(x, std.f32.max(low - 0.10, 0.0), Z1 - 0.035), v3(x + 0.11, top + 0.12, Z1 + 0.001), TRIM, PLASTER) }
+    m.box(v3(a - 0.16, top, Z1 - 0.045), v3(b + 0.16, top + 0.15, Z1 + 0.001), TRIM, PLASTER)
+    m.box(v3(a - 0.19, top + 0.15, Z1 - 0.075), v3(b + 0.19, top + 0.185, Z1 + 0.001), TRIM, PLASTER)
+}
+/// A window's sill and its two sashes, one over the other, with a bar down the middle of each; and the snow on them.
+fn sashes(mut m: engine.Mesh, a: f32, b: f32) {
+    m.box(v3(a - 0.15, SILL - 0.04, Z1 - 0.05), v3(b + 0.15, SILL, -0.06), TRIM, PLASTER)
+    let mid = (SILL + TOP) * 0.5
+    for (low, top, z) in [(SILL, mid + 0.02, -0.165f32), (mid - 0.02, TOP, -0.125f32)] {
+        for x in [a, b - 0.045] { m.box(v3(x, low, z), v3(x + 0.045, top, z + 0.035), TRIM, PLASTER) }
+        for y in [low, top - 0.045] { m.box(v3(a, y, z), v3(b, y + 0.045, z + 0.035), TRIM, PLASTER) }
+        m.box(v3((a + b) * 0.5 - 0.012, low, z), v3((a + b) * 0.5 + 0.012, top, z + 0.03), TRIM, PLASTER)
+        // Snow blown into the panes' corners.
+        for x in [a + 0.045, (a + b) * 0.5 + 0.012] {
+            let r = (b - a) * 0.5 - 0.057
+            let q = low + 0.045
+            sheet(mut m, v3(x + r, q, z + 0.036), v3(x, q, z + 0.036), v3(x, q + 0.20, z + 0.036), v3(x + r, q + 0.20, z + 0.036), WHITE, [7.0, 0.0, 0.0, 0.0])
+        }
+    }
+    m.box(v3(a, SILL - 0.02, -0.085), v3(b, SILL + 0.05, 0.06), WHITE, [7.0, 0.0, 0.0, 0.0])
+}
 /// What makes it a home, on the same surfaces: the rug, a fire, books, pictures, lamps. Once somebody has settled in (`Home.lived_in`).
 fn dressing_mesh() -> engine.Mesh {
     let m = engine.Mesh.new()
@@ -183,7 +210,7 @@ fn dressing_mesh() -> engine.Mesh {
     }
     m
 }
-const LAMPS: [math.Vec3; 2] = [math.Vec3 { x: -0.62, y: 1.50, z: -5.95 }, math.Vec3 { x: 4.42, y: 1.36, z: -2.72 }]
+const LAMPS: [math.Vec3; 2] = [math.Vec3 { x: -0.62, y: 1.50, z: -2.80 }, math.Vec3 { x: 4.42, y: 1.36, z: -2.72 }]
 
 /// A cushion: a box gone round at the edges.
 fn cushion(mut m: engine.Mesh, at: math.Vec3, half: math.Vec3, color: [f32; 4]) {
@@ -277,19 +304,24 @@ fn furniture_mesh() -> engine.Mesh {
         m.tube(v3(x, y, -0.80 + bend), v3(x + bend, y, -0.35 + bend), 0.031, 0.029, 9, [0.16, 0.10, 0.065, 1.0], WOOL)
         m.tube(v3(x, y, -0.803 + bend), v3(x, y, -0.799 + bend), 0.027, 0.027, 9, [0.55, 0.38, 0.22, 1.0], TIMBER)
     }
-    // The radiator: ten columns of iron under many coats of silver paint, its pipe and valve.
-    let silver: [f32; 4] = [0.66, 0.66, 0.63, 1.0]
-    for k in 0..10u32 {
-        let z = RADIATOR_Z - 0.315 + 0.07 * k.to_f32()
-        for x in [X1 - 0.075, X1 - 0.165] { m.tube(v3(x, 0.10, z), v3(x, 0.68, z), 0.027, 0.027, 9, silver, METAL) }
-        for y in [0.12f32, 0.66] { places.orb(mut m, v3(X1 - 0.12, y, z), v3(0.075, 0.048, 0.031), 10, 6, silver, METAL) }
-    }
-    for z in [RADIATOR_Z - 0.29, RADIATOR_Z + 0.29] { m.tube(v3(X1 - 0.12, 0.0, z), v3(X1 - 0.12, 0.10, z), 0.030, 0.024, 8, silver, METAL) }
-    m.tube(v3(X1 - 0.12, 0.0, RADIATOR_Z + 0.42), v3(X1 - 0.12, 0.17, RADIATOR_Z + 0.42), 0.017, 0.017, 8, silver, METAL)
-    m.tube(v3(X1 - 0.12, 0.15, RADIATOR_Z + 0.42), v3(X1 - 0.12, 0.15, RADIATOR_Z + 0.33), 0.017, 0.017, 8, silver, METAL)
-    m.tube(v3(X1 - 0.12, 0.17, RADIATOR_Z + 0.42), v3(X1 - 0.12, 0.21, RADIATOR_Z + 0.42), 0.026, 0.026, 10, INK, PAINTED)
+    join(mut m, radiator_mesh(), v3(X1, 0.0, RADIATOR_Z), math.Quat.IDENTITY)
     m
 }
+/// A steam radiator against a wall at x = 0, on its left: ten columns of iron under many coats of silver paint, its pipe and valve.
+fn radiator_mesh() -> engine.Mesh {
+    let m = engine.Mesh.new()
+    for k in 0..10u32 {
+        let z = -0.315 + 0.07 * k.to_f32()
+        for x in [-0.075f32, -0.165] { m.tube(v3(x, 0.10, z), v3(x, 0.68, z), 0.027, 0.027, 9, SILVER, METAL) }
+        for y in [0.12f32, 0.66] { places.orb(mut m, v3(-0.12, y, z), v3(0.075, 0.048, 0.031), 10, 6, SILVER, METAL) }
+    }
+    for z in [-0.29f32, 0.29] { m.tube(v3(-0.12, 0.0, z), v3(-0.12, 0.10, z), 0.030, 0.024, 8, SILVER, METAL) }
+    m.tube(v3(-0.12, 0.0, 0.42), v3(-0.12, 0.17, 0.42), 0.017, 0.017, 8, SILVER, METAL)
+    m.tube(v3(-0.12, 0.15, 0.42), v3(-0.12, 0.15, 0.33), 0.017, 0.017, 8, SILVER, METAL)
+    m.tube(v3(-0.12, 0.17, 0.42), v3(-0.12, 0.21, 0.42), 0.026, 0.026, 10, INK, PAINTED)
+    m
+}
+const SILVER: [f32; 4] = [0.66, 0.66, 0.63, 1.0]
 /// Where the radiator is along the right wall.
 const RADIATOR_Z: f32 = -2.02
 /// What comes with living there: curtains, cushions, the armchair, lamps, the mantel, a coat on its hook.
@@ -464,15 +496,23 @@ fn room_solid(lived_in: bool) -> engine.Solid {
     let (ox, oz) = (HOUSE.x - 250.0, HOUSE.z - 250.0)
     let wood = engine.KIND_STRUCTURES | (15 << 8)
     let put = Tris { all: [] }
-    put.quad(v3(X0 - 0.2, 0.0, Z1 + 0.3), v3(X1 + 0.2, 0.0, Z1 + 0.3), v3(X1 + 0.2, 0.0, Z0 - 0.2), v3(X0 - 0.2, 0.0, Z0 - 0.2), wood)
-    let walls: [(f32, f32, f32, f32); 4] = [(X0, Z1, X0, Z0), (X0, Z0, X1, Z0), (X1, Z0, X1, Z1), (X1, Z1, X0, Z1)]
+    put.quad(v3(X0 - 0.2, 0.0, Z1 + 0.3), v3(X1 + 0.2, 0.0, Z1 + 0.3), v3(X1 + 0.2, 0.0, ZB - 0.2), v3(X0 - 0.2, 0.0, ZB - 0.2), wood)
+    let walls: [(f32, f32, f32, f32); 4] = [(X0, Z1, X0, ZB), (X0, ZB, X1, ZB), (X1, ZB, X1, Z1), (X1, Z1, X0, Z1)]
     for (ax, az, bx, bz) in walls { put.quad(v3(ax, -0.4, az), v3(bx, -0.4, bz), v3(bx, HIGH, bz), v3(ax, HIGH, az), wood) }
-    put.quad(v3(X0, HIGH, Z1), v3(X1, HIGH, Z1), v3(X1, HIGH, Z0), v3(X0, HIGH, Z0), wood)
+    put.quad(v3(X0, HIGH, Z1), v3(X1, HIGH, Z1), v3(X1, HIGH, ZB), v3(X0, HIGH, ZB), wood)
     let boxes: Vec<[f32; 5]> = FIXED.to_vec()
     if lived_in { for b in SETTLED { boxes.push(b) } } else { for b in MOVED { boxes.push(b) } }
-    for b in boxes {
+    for b in BACK_FIXED { boxes.push(b) }
+    if lived_in { for b in BACK_SETTLED { boxes.push(b) } }
+    for w in INNER { boxes.push([w[0], w[1], w[2], w[3], HIGH]) }
+    // Over the ways through.
+    for w in OVER { put.quad(v3(w[0], w[4], w[1]), v3(w[2], w[4], w[1]), v3(w[2], w[4], w[3]), v3(w[0], w[4], w[3]), wood) }
+    let above: Vec<([f32; 5], f32)> = []
+    for b in boxes { above.push((b, -0.1)) }
+    for w in OVER { above.push(([w[0], w[1], w[2], w[3], HIGH], w[4])) }
+    for (b, low) in above {
         let around: [(f32, f32, f32, f32); 4] = [(b[0], b[1], b[2], b[1]), (b[2], b[1], b[2], b[3]), (b[2], b[3], b[0], b[3]), (b[0], b[3], b[0], b[1])]
-        for (ax, az, bx, bz) in around { put.quad(v3(ax, -0.1, az), v3(bx, -0.1, bz), v3(bx, b[4], bz), v3(ax, b[4], az), wood) }
+        for (ax, az, bx, bz) in around { put.quad(v3(ax, low, az), v3(bx, low, bz), v3(bx, b[4], bz), v3(ax, b[4], az), wood) }
     }
     let all: Vec<([math.Vec3; 3], u32)> = []
     for t in put.all { all.push(([HOUSE.world(t.0[0]), HOUSE.world(t.0[1]), HOUSE.world(t.0[2])], t.1)) }

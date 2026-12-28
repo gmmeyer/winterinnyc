@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The sounds of the first morning at home, made from nothing with numpy: a steam radiator, a kettle put on, a letter unfolded and a coat.
+"""The sounds of the first morning at home, made from nothing with numpy: a steam radiator, a kettle put on, a letter unfolded, a coat,
+and a tap.
 
     python3 tools/winter/story_sounds.py [OUTDIR]      (default web/public/audio; needs ffmpeg for the AAC)
 """
@@ -68,9 +69,26 @@ def coat():
     return out
 
 
+def tap():
+    """A squeak of the handle, water into an enamel basin, and shut again: the last drops."""
+    out = np.zeros(int(5.4 * RATE))
+    p = seconds(0.14)
+    add(out, 0.02, np.sin(2 * np.pi * (880 + 900 * p) * p) * np.hanning(len(p)) * 0.10)
+    t = seconds(4.3)
+    flow = np.clip(t / 0.25, 0, 1) * np.clip((4.3 - t) / 0.35, 0, 1) * (0.88 + 0.12 * np.sin(2 * np.pi * 3.1 * t) * np.sin(2 * np.pi * 1.3 * t))
+    add(out, 0.12, (band(noise(t), 700, 5200) * 0.24 + band(noise(t), 220, 700) * 0.16) * flow)
+    for _ in range(260):
+        p = seconds(0.025)
+        add(out, rng.uniform(0.35, 4.2), np.sin(2 * np.pi * rng.uniform(500, 1700) * p * (1 + 5 * p)) * np.exp(-p * 170) * rng.uniform(0.02, 0.09))
+    for at in (4.72, 5.05):
+        p = seconds(0.06)
+        add(out, at, np.sin(2 * np.pi * rng.uniform(900, 1200) * p * (1 + 6 * p)) * np.exp(-p * 80) * 0.14)
+    return out
+
+
 def main():
     to = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).resolve().parents[2] / 'web/public/audio'
-    for make, rate in ((radiator, 40), (kettle, 48), (letter, 48), (coat, 48)):
+    for make, rate in ((radiator, 40), (kettle, 48), (letter, 48), (coat, 48), (tap, 48)):
         x = make()
         x = x / np.abs(x).max() * 0.8
         with tempfile.TemporaryDirectory() as tmp:

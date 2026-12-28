@@ -28,7 +28,7 @@ struct Frame {
 }
 @group(0) @binding(0) var<uniform> F: Frame;
 // Whether a place is in the room one is in (never, out of doors).
-fn in_room(rel: vec3f) -> bool { return dot(F.wall.xyz, rel) + F.wall.w > 0.0; }
+fn in_room(rel: vec3f) -> bool { let d = dot(F.wall.xyz, rel) + F.wall.w; return d > 0.0 && d < 1.0; }
 @group(0) @binding(1) var smooth_repeat: sampler;
 @group(0) @binding(2) var smooth_clamp: sampler;
 @group(0) @binding(3) var scan_detail: texture_2d_array<f32>;

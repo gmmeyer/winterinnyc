@@ -187,6 +187,7 @@ async function open(query, among = false) {
   return {
     /// Set down afresh, facing yaw (degrees), rested: from here on the same keys do the same every time.
     to: async (x, z, yaw, fps) => { const o = { fps, seconds: 3 / fps, settle: true }; await page.evaluate(o => window.run(o), o); await page.evaluate(([x, z, yaw]) => { winter.input(8, 3, x, z); winter.input(8, 4, yaw, 0) }, [x, z, yaw]); await page.evaluate(o => window.run(o), o) },
+    tell: (...a) => page.evaluate(a => winter.input(...a), a),
     run: o => page.evaluate(o => window.run(o), o), shot: path => page.screenshot({ path }),
     /// The cars and people within 3 m of (x, z), in words.
     near: (x, z) => page.evaluate((x, z) => [0, 1].flatMap(what => window.near(what, 6).map(c => ({ what, d: Math.hypot(c.x - x, c.z - z), ...c }))).filter(c => c.d < (c.what ? 2 : 5)).map(c => `${['car', 'person'][c.what]} ${(c.x - x).toFixed(1)}, ${(c.z - z).toFixed(1)} at ${c.speed.toFixed(1)} m/s`).join('; ') || 'nothing that moves', x, z), close: async () => { await page.close(); const next = line.shift(); if (next) next(); else free++ } }
@@ -230,6 +231,29 @@ const KEY = { shift: 16, space: 32 }
 
 /// A part: opens its own page, plays, and says what it saw through `ok(what, held, numbers)`.
 const parts = {
+  /// Through every room of the apartment and back, from the front door: nothing in the way, and over the shoulder the camera stays on this side
+  /// of the walls. (The plan is home_back.blood's; the house's space is home_room.blood's.)
+  async rooms(ok) {
+    const c = Math.cos(-0.5088), s = Math.sin(-0.5088), at = ([x, z]) => [654.99 + c * x + s * z, -2679.405 + c * z - s * x], back = (X, Z) => [c * (X - 654.99) - s * (Z + 2679.405), s * (X - 654.99) + c * (Z + 2679.405)]
+    const way = [[1.3, -2.2], [1.3, -5.7], [-0.36, -6.4], [-0.36, -8.4], [1.4, -8.5], [3.0, -8.75], [3.0, -7.7], [2.9, -8.75], [1.2, -8.4], [-0.36, -8.6], [-0.36, -11.3], [1.0, -11.3], [1.95, -11.3], [1.95, -10.95], [1.9, -11.35], [1.0, -11.3], [-0.36, -11.35],
+      [-0.36, -13.0], [0.4, -13.4], [0.4, -15.5], [1.75, -15.6], [3.4, -15.5], [3.6, -13.2], [3.4, -15.3], [0.4, -15.3], [0.3, -13.3], [-0.36, -12.4], [-0.36, -6.4], [1.3, -5.7], [1.3, -2.2], [0.35, -1.4], [0, -0.95]]
+    const walls = [[-1.02, -7.02, -0.86, -6.9], [0.14, -7.02, 4.86, -6.9], [0.3, -7.65, 0.42, -7.02], [0.3, -10.8, 0.42, -9.15], [0.3, -12.54, 0.42, -11.8], [0.42, -10.12, 4.86, -10], [3.2, -11.8, 4.86, -10.12], [3.2, -12.54, 3.5, -12.42], [4.7, -12.54, 4.86, -12.42], [0.14, -12.54, 3.2, -12.42], [-1.02, -12.54, -0.86, -12.42]]
+    const across = (a, b, w) => { let t0 = 0, t1 = 1; for (const k of [0, 1]) { const d = b[k] - a[k], lo = w[k], hi = w[k + 2]; if (Math.abs(d) < 1e-6) { if (a[k] < lo || a[k] > hi) return false } else { const [p, q] = [(lo - a[k]) / d, (hi - a[k]) / d].sort((x, y) => x - y); t0 = Math.max(t0, p); t1 = Math.min(t1, q) } } return t0 < t1 }
+    await each(rates.flatMap(f => [[f, false], [f, true]]), async ([fps, third]) => {
+      const [x, z] = at([0, 0.95]), p = await open(`at=${x},27,${z},${-0.5088 * 180 / Math.PI},0&walk`), name = `${fps} fps${third ? ', over the shoulder' : ''}`
+      await p.run({ fps, seconds: 1, settle: true }); await p.tell(8, 8, 1, 0)   // (as every visit begins)
+      const from = await p.run({ fps, seconds: 0.5, steps: third ? [[0.1, 86]] : [] })
+      const r = await p.run({ fps, seconds: 90, near: 0.28, path: way.map(at), keep: 2 })
+      ok(`${name}: through every room and back to the door`, r.done && Math.abs(from.to.y - 26.87) < 0.1, `${n(r.far, 1)} m in ${n(r.time, 1)} s, ${r.target} of ${way.length} places`)
+      ok(`${name}: held up nowhere`, r.stuck < 0.5 && r.maxJump < 0.02 && r.maxUp < 0.02 && r.maxDown < 0.02, `slow for ${n(r.stuck)} s at most`)
+      const out = r.log.filter(q => { const [cx, cz] = back(q.cx, q.cz), me = back(q.x, q.z); return cx < -0.97 || cx > 4.81 || cz < -16.35 || cz > -0.33 || q.cy > 30.17 || walls.some(w => across(me, [cx, cz], w)) })
+      ok(`${name}: the camera in the room with one`, !out.length, `${out.length} of ${r.log.length} looks${out[0] ? `, first from ${back(out[0].x, out[0].z).map(v => n(v))} by ${back(out[0].cx, out[0].cz).map(v => n(v))}` : ''}`)
+      // How much nearer it comes at once when a door's frame gets between.
+      const off = q => Math.hypot(q.cx - q.x, q.cz - q.z), snap = Math.max(...r.log.map((q, k) => k && back(q.x, q.z)[1] < -6.9 ? Math.abs(off(q) - off(r.log[k - 1])) : 0))
+      ok(`${name}: the eye keeps its distance`, snap < (third ? 1.25 : 0.05), `${n(snap)} m nearer at once at most`)
+      await p.close()
+    })
+  },
   async block(ok) {
     await each([20, ...rates], async fps => {
       const p = await open(`at=-133.2,14,1445.5,${north},0&walk`)

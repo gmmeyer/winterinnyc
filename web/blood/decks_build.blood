@@ -907,7 +907,7 @@ fn Decks.draw_top(mut d: Decks, mut a: Models, mut s: quests.Stage, mut r: engin
     if k == TRADE && d.place == TOP {
         // Indoors, high over everything else: what's above its floor is in the room.
         s.indoors = true
-        r.wall = math.Vec4.new(0.0, 1.0, 0.0, (cam.y - p.y).to_f32() + 0.3)
+        r.wall = math.Vec4.new(0.0, 0.001, 0.0, ((cam.y - p.y).to_f32() + 0.3) * 0.001)
         r.room = v3(0.030, 0.027, 0.025).lerp(v3(0.34, 0.37, 0.42), 1.0 - night)
         for (x, z) in [(-14.0f32, -14.0f32), (14.0, -14.0), (14.0, 14.0), (-14.0, 14.0)] {
             let at = p.at(x, 4.2, z)

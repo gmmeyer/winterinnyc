@@ -30,16 +30,18 @@ Rules
 
 ## The first morning (asked for by the user; done, `home_story.blood`)
 
-- The game begins at home, not on the street: one has just moved into the parlor on W 78th, it snowed all night, and there's a letter from
-  Lorraine, who had the room for fifty winters and filled an album in each by saying yes to people. The album and the ornament box are the
+- The game begins at home, not on the street: one has just moved into the parlor floor of a house on W 78th, it snowed all night, and there's a letter from
+  Lorraine, who had the rooms for fifty winters and filled an album in each by saying yes to people. The album and the ornament box are the
   player's now, and there's no tree: see Luc, on Broadway. That is the only pointer, and ignoring it is fine.
-- Nothing in the room is required: the window, the empty window, the kettle, the box marked Kitchen, a line each. A coat, and out.
+- It's a one-bedroom (asked for by the user): one wakes in the bedroom, and walks through the hall, past the bathroom and the kitchen, to the letter
+  in the parlor. The red door is straight ahead from the bed on. The opening is meant to take no longer for it, so the look round from the bed is short.
+- Nothing in the rooms is required: the windows on the street and on the yard, the kettle, the box marked Kitchen, a line each. A coat, and out.
   About a minute and a half with everything, twenty seconds in a hurry, skippable at any point.
 - Out on the stoop: the light up the street, the quiet (traffic comes back over a minute), a neighbor shoveling, the bike, the title.
 - The neighbor has done one's steps, and his own beside them are still under the snow. Doing them (asked for by the user) is offered after
   "Good morning", never pushed; he's out there on every visit until they're done, and then says who he is.
-- Everybody sees it once. Whoever has progress keeps it, and wakes in a room that's lived in; the letter was written before either of them.
-- Every visit after that starts in the same room, up and dressed, a few steps from the door.
+- Everybody sees it once. Whoever has progress keeps it, and wakes in rooms that are lived in; the letter was written before either of them.
+- Every visit after that starts in the parlor, up and dressed, a few steps from the door.
 - When Christmas Eve is over Lorraine's card lies by the album, and answers the letter. Both can be read again any time.
 
 ## Ornaments and Christmas Eve (agreed; done)

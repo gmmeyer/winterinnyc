@@ -27,11 +27,11 @@ export const PLACES: Spot[] = [
   { name: 'Wall Street', x: -2114.8, z: 5657.1, yaw: 117.4, pitch: 16 },
 ]
 
-// Whether that's in the parlor on W 78th St (home.blood's HOUSE, home_room.blood's walls): nobody can be there but indoors.
+// Whether that's in the apartment on W 78th St (home.blood's HOUSE, home_room.blood's walls): nobody can be there but indoors.
 export function atHome(x: number, z: number) {
   const dx = x - 654.99, dz = z + 2679.405, c = Math.cos(-0.5088), s = Math.sin(-0.5088)
   const across = c * dx - s * dz, deep = s * dx + c * dz
-  return across > -1.02 && across < 4.86 && deep > -6.9 && deep < -0.3
+  return across > -1.02 && across < 4.86 && deep > -16.4 && deep < -0.3
 }
 
 type CornerFile = { names: string[]; at: number[] }

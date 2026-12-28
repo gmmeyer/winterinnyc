@@ -69,7 +69,7 @@ fn earned(k: u64, n: [u32]) -> bool {
     }
 }
 
-struct Models { firs: Vec<Vec<quests.Thing>>, strings: Vec<Vec<quests.Thing>>, fir: engine.Material, room: engine.Material, stuff: engine.Material
+struct Models { firs: Vec<Vec<quests.Thing>>, strings: Vec<Vec<quests.Thing>>, back: Vec<Back>, fir: engine.Material, room: engine.Material, stuff: engine.Material
     stand: quests.Thing, cross: quests.Thing, needle: quests.Thing, dot: quests.Thing, ornaments: Vec<quests.Thing>, window: quests.Thing, inside: Vec<Inside>, keeps: Vec<Keeps>, morning: Vec<Morning>, shovel: quests.Thing, phone: bool }
 struct Inside { shell: quests.Thing, furniture: quests.Thing, door: quests.Thing, dressing: quests.Thing, settled: quests.Thing, foot: quests.Thing }
 @derive(Copy)
@@ -110,6 +110,10 @@ pub struct Home {
     lived_in: bool
     built_so: bool
     steam: quests.Heard
+    /// Seconds the kettle is still on, and each tap runs; and their sounds.
+    kettle: f32
+    taps: [f32; 2]
+    back_sounds: (u32, u32)
     /// The game began in here: the door waits for the street, once.
     waits: bool
     story: Story
@@ -143,7 +147,7 @@ pub struct Home {
 pub fn Home.new() -> Home {
     let none = Held { at: math.Vec3.ZERO, turn: math.Quat.IDENTITY }
     Home { step: LOOKING, tree: 0, held: SHOULDER, lies: (0.0, 0.0, 0.0, 0.0), hung: [0; 15], earned: [false; 6], told: 0, eves: 0, seller: Seller {}, showing: NOTHING, rising: -1.0, stringing: -1.0
-        item: NOTHING, hanging: 9.0, spot: (0.5, 0.0), seen: NOTHING, inside: false, going: 0, dark: 0.0, lived_in: true, built_so: true, steam: quests.Heard {}, waits: false, story: Story {}, owed: false, knows: false, eve: -1.0, guests: false, film: false, hush: 0.0, carrying: false, models: .None, sounds: Sounds {}, flakes: [false; 13], fire_voice: 0
+        item: NOTHING, hanging: 9.0, spot: (0.5, 0.0), seen: NOTHING, inside: false, going: 0, dark: 0.0, lived_in: true, built_so: true, steam: quests.Heard {}, kettle: 0.0, taps: [0.0; 2], back_sounds: (0, 0), waits: false, story: Story {}, owed: false, knows: false, eve: -1.0, guests: false, film: false, hush: 0.0, carrying: false, models: .None, sounds: Sounds {}, flakes: [false; 13], fire_voice: 0
         ground: [], needles: [], next: 0, was: none, last: none, kind: 99, blend: 1.0, look: 0, time: 0.0, clock: 0.0 }
 }
 pub fn Home.card() -> quests.Card {
@@ -258,7 +262,9 @@ pub fn Home.update(mut h: Home, mut s: quests.Stage, mut me: player.Player, worl
     let stand = quests.away(me, STAND.x, STAND.z)
     let house = quests.away(me, HOUSE.x, HOUSE.z)
     // Taken somewhere else by the page.
-    if h.inside && house > 14.0 {
+    let (lx, lz) = HOUSE.local(me.x, me.z)
+    me.near_by = if h.inside && lz < Z0 + 0.6 { 1.35 } else { 7.0 }
+    if h.inside && (lx < X0 - 1.0 || lx > X1 + 1.0 || lz > 2.0 || lz < ZB - 1.0) {
         h.out(mut s)
         h.waits = false
         s.dark = 0.0
@@ -347,6 +353,12 @@ fn set(mut me: player.Player, at: math.Vec3, yaw: f32) {
     me.before = player.Spot { x: me.x, y: me.y, z: me.z }
     me.safe = me.before
     me.safer = me.before
+}
+pub fn Home.move_to(h: Home, mut me: player.Player, x: f64, z: f64) -> bool {
+    let (lx, lz) = HOUSE.local(x, z)
+    if !h.inside || lx < X0 || lx > X1 || lz < ZB || lz > Z1 { return false }
+    set(mut me, v3(lx, 0.0, lz), me.yaw - HOUSE.yaw)
+    true
 }
 /// The way (as Player.yaw) from one place of the house's to another, on top of the house's own.
 fn facing(from: math.Vec3, to: math.Vec3) -> f32 { std.f32.atan2(from.x - to.x, from.z - to.z) }
@@ -543,12 +555,14 @@ fn Home.in_parlor(mut h: Home, mut s: quests.Stage, mut me: player.Player, on: b
         engine.Host.sound_set(h.fire_voice, (0.34 / (1.0 + d * d * 0.18)) * (1.0 - s.dark), 1.0, 0.0)
     }
     if h.story.sounds.radiator == 0 { h.story.sounds.radiator = engine.Host.sound_load("audio/story_radiator.m4a") }
-    let pipe = HOUSE.world(v3(X1, 0.0, RADIATOR_Z))
+    let pipe = HOUSE.world(if z < (COOK0 + SLEEP) * 0.5 { v3(2.82, 0.0, ZB) } else { v3(X1, 0.0, RADIATOR_Z) })
+    h.simmer(s.dt)
     h.steam.keep(s, h.story.sounds.radiator, if h.eve >= 0.0 { 0.04 } else { 0.20 }, pipe.x.to_f64(), pipe.z.to_f64(), 4.0, true)
     if h.story.on && h.morning(mut s, me, world, here) { return }
     if h.waits && h.story.told != 1 && !h.story.on && room_ready(world) && h.models is .Some(a) && a.inside.len() > 0 { h.say_story(1) }
     h.string_up(mut s, mut me)
     if h.eve >= 0.0 || h.stringing >= 0.0 || h.going != 0 || h.rising >= 0.0 && h.rising < 2.6 { return }
+    if h.back_rooms(mut s, me, here) { return }
     // Out again.
     if x_by_door(here) && faces(me, here, v3(0.0, 0.0, 0.2)) > 0.55 {
         if s.prompt("Go out") {

@@ -143,6 +143,24 @@ fn surface(v: V) -> Surface {
       let id = vec2f(floor(b.x + 0.5 * modulo(row, 2.0)), row); let joint = max(smoothstep(0.47, 0.49, f.x), smoothstep(0.42, 0.46, f.y));
       s.color = mix(s.color * (0.6 + 0.6 * hash(id)), vec3f(0.16, 0.14, 0.12), joint * visible(0.008, pixel)); s.rough = 0.92;
     }
+    case 12u: { // tiles: linoleum in squares, small hexagons, white bricks of glaze
+      var t = vec3f(0); let k = v.data.y;   // the way to the joint, and which one it is
+      if (k < 0.5) { let g = p.xz / 0.305; t = vec3f(0.5 - max(abs(fract(g.x) - 0.5), abs(fract(g.y) - 0.5)), modulo(floor(g.x) + floor(g.y), 2.0), hash(floor(g))); }
+      else if (k < 1.5) {
+        let g = p.xz / 0.052; let r = vec2f(1.0, 1.7320508); let a = (fract(g / r) - 0.5) * r; let b = (fract(g / r + 0.5) - 0.5) * r;
+        let c = select(b, a, dot(a, a) < dot(b, b)); let q2 = abs(c); let id = floor(g - c + 0.5);
+        t = vec3f(0.5 - max(q2.x, dot(q2, vec2f(0.5, 0.8660254))), step(0.93, hash(id)), hash(id + 3.0));
+      } else { let g = q / vec2f(0.152, 0.076); let row = floor(g.y); let x = g.x + 0.5 * modulo(row, 2.0); t = vec3f(min((0.5 - abs(fract(x) - 0.5)) * 2.0, 0.5 - abs(fract(g.y) - 0.5)), 0.0, hash(vec2f(floor(x), row))); }
+      let dark = select(vec3f(0.12, 0.20, 0.20), vec3f(0.10, 0.12, 0.13), k > 0.5);
+      s.color = srgb(mix(vec3f(0.86, 0.85, 0.80), dark, t.y)) * (0.93 + 0.10 * t.z);
+      let wide = select(0.045, 0.006, k < 0.5);
+      s.color *= 1.0 - select(0.42, 0.55, k < 0.5) * (1.0 - smoothstep(wide * 0.5, wide * 1.3, t.x)) * visible(0.006, pixel);
+      s.rough = select(0.16, 0.34, k < 1.5) + 0.05 * t.z;
+    }
+    case 13u: {   // frosted glass on the light shaft: day, or a neighbor's lamp
+      let ice = 0.80 + 0.30 * noise(p.zy * 26.0) * noise(p.zy * 7.0 + 3.0);
+      s.color = vec3f(0.30, 0.33, 0.35); s.rough = 0.4; s.glow = mix(vec3f(1.5, 1.7, 1.9), vec3f(0.035, 0.024, 0.014), F.sun_color.w) * ice;
+    }
     default: {}
   }
   return s;

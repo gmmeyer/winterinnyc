@@ -162,7 +162,7 @@ pub fn game_frame(handle: u64, dt: f32, w: u32, h: u32) needs { engine.Host } {
         match s.code {
             1 => { g.hour = std.f32.rem_euclid(s.x, 24.0) }
             2 => { g.weather_kind = std.num.min(s.x.to_u32(), 3u32) }
-            3 => { g.me.go(s.x.to_f64(), s.y.to_f64()) }
+            3 => { if !g.quests.go_indoors(mut g.me, s.x.to_f64(), s.y.to_f64()) { g.me.go(s.x.to_f64(), s.y.to_f64()) } }
             4 => { g.me.yaw = s.x * rad; g.me.pitch = s.y * rad }
             _ => {}
         }

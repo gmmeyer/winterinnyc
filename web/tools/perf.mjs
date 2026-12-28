@@ -16,7 +16,7 @@ const VIEWS = {
   fifth: 'at=-127,14.2,1445,3.8,4&time=13.5&weather=clear',
   times: 'at=13,16.1,-67,159.5,10&time=19&weather=clear',
 }
-// VIEWS='tree=at=...&time=16.8 other=...' for views of your own; '&input=8,21,1.1,1' gives the page such an input once it's there (the subway).
+// VIEWS='tree=at=...&time=16.8 other=...' for views of your own; '&input=8,21,1.1,1' gives the page such inputs once it's there (the subway; 8,8,1,0: at home).
 if (process.env.VIEWS) { for (const k in VIEWS) delete VIEWS[k]; for (const s of process.env.VIEWS.split(' ')) VIEWS[s.slice(0, s.indexOf('='))] = s.slice(s.indexOf('=') + 1) }
 let builds = process.argv.slice(2).map(s => [s.slice(0, s.indexOf('=')), s.slice(s.indexOf('=') + 1)]), server
 if (!builds.length) {
@@ -60,8 +60,7 @@ for (const [view, query] of views) {
     // (cue=a,b in a view's address: one of the rehearsal's places, as an observation deck; decks.blood.)
     const cue = /cue=(\d+),(\d+)/.exec(query)
     if (cue) { await page.evaluate((a, b) => winter.input(8, 20, a, b), +cue[1], +cue[2]); await new Promise(r => setTimeout(r, 4000)) }
-    const input = query.match(/&input=([-\d.,]+)/)?.[1].split(',').map(Number)
-    if (input) { await page.evaluate(a => winter.input(...a), input); await new Promise(r => setTimeout(r, 4000)) }
+    for (const [, input] of query.matchAll(/&input=([-\d.,]+)/g)) { await page.evaluate(a => winter.input(...a), input.split(',').map(Number)); await new Promise(r => setTimeout(r, 2500)) }
     if (without) await page.evaluate(w => { for (const p of winter.gpu.pipelines) if (p.render && new RegExp(w).test(p.render.label)) p.render = undefined }, without)
     await page.evaluate(async () => { for (let k = 0; k < 60; k++) await new Promise(requestAnimationFrame); stand(true) })
     const errors = await page.evaluate(() => winter.errors)
