@@ -1,0 +1,127 @@
+/// The decorated firs on phones: all of it opaque and in one draw, since holes and layers are what costs there. Boughs are cut out
+/// by their corners, not by the shader; lights and balls are disks turned to the eye (shaders/places_fir_phone.wgsl).
+/// They keep to the outline and the places the bigger machines' models have (places_trees.blood).
+///
+/// data is what a vertex hangs on, xyz, and what it is, w: a bough's rank 0..1 (from afar the higher ones fold away and the
+/// others grow, so no level of detail pops), or one of the numbers below. A bough in a seller's net has NETTED added.
+namespace places
+
+const A_LIGHT: f32 = -1.0
+const A_BALL: f32 = -2.0
+const A_CORE: f32 = -3.0
+const A_TRUNK: f32 = -4.0
+const NETTED: f32 = 2.0
+/// Twigs on each side of a bough.
+const TWIGS: u32 = 7
+/// How far (m, on a phone) the first two levels go, and up to which rank they need boughs there: `thinned` in the shader.
+fn phone_levels(tall: bool) -> [f32; 3] { if tall { [28.0, 80.0, 202.0] } else { [17.0, 50.0, 202.0] } }
+const RANKS: [f32; 3] = [1.0, 0.64, 0.17]
+
+/// A flat spray with a sawtooth edge, a triangle to a twig. It lies `droop` bent toward its tip and folded along its stem.
+@derive(Copy)
+struct Bough { foot: math.Vec3, way: math.Vec3, length: f32, droop: f32, light: math.Vec3, color: [f32; 4], rank: f32, seed: u32 }
+fn Bough.stem(b: Bough, t: f32) -> math.Vec3 { b.foot.add(b.way.scale(b.length * t)).sub(v3(0.0, b.droop * b.length * t * t, 0.0)) }
+/// A corner at x across and t along, in shares of its length (which are its uv too).
+fn Bough.corner(b: Bough, mut m: engine.Mesh, x: f32, t: f32) {
+    let fold: f32 = 0.36
+    let side = b.way.cross(UP).normalize_or_zero()
+    let up = side.cross(b.way).normalize_or_zero()
+    let p = b.stem(t).add(side.scale(x * b.length)).sub(up.scale(std.f32.abs(x) * b.length * fold))
+    let n = up.add(side.scale(std.f32.clamp(x * 5.0, -1.0, 1.0) * fold)).add(b.light.scale(0.5)).normalize_or_zero()
+    // It grows and folds away about a place well out, so that the tree's outline stays.
+    let hub = b.stem(0.6)
+    let _ = m.add(engine.Vertex { p, n, u: x, v: t, color: b.color, data: [hub.x, hub.y, hub.z, b.rank] })
+}
+fn Bough.cut(b: Bough, mut m: engine.Mesh) {
+    let first = m.count()
+    for j in 0..=TWIGS { b.corner(mut m, 0.0, if j == TWIGS { 1.0 } else { 0.128 * j.to_f32() }) }
+    for j in 0..TWIGS { for s in 0..2u32 {
+        let t = 0.128 * j.to_f32() + 0.02
+        let reach = 0.60 * std.f32.smoothstep(-0.14, 0.20, t) * std.f32.pow(1.0 - t, 1.05) * (0.78 + 0.40 * rand(b.seed * 31 + j * 2 + s))
+        b.corner(mut m, (if s == 0 { -0.766 } else { 0.766 }) * reach, t + 0.06 + 0.643 * reach)
+        let tip = first + TWIGS + 1 + j * 2 + s
+        if s == 0 { m.tri(first + j, first + j + 1, tip) } else { m.tri(first + j, tip, first + j + 1) }
+    } }
+}
+/// A disk that turns to the eye: `sides` corners round `at`. shape: its radius, and how much taller it is.
+fn facing_disk(mut m: engine.Mesh, at: math.Vec3, r: f32, tall: f32, sides: u32, color: [f32; 4], what: f32) {
+    let first = m.count()
+    for k in 0..sides {
+        let (s, c) = std.f32.sin_cos((k.to_f32() + 0.5) * TAU / sides.to_f32())
+        let _ = m.add(engine.Vertex { p: v3(r, tall, 0.0), u: c, v: s, color, data: [at.x, at.y, at.z, what] })
+    }
+    for k in 1..sides - 1 { m.tri(first, first + k, first + k + 1) }
+}
+
+fn phone_spruce(level: u64, tall: bool) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    m.tube(ZERO, v3(0.22, 21.0, -0.25), 0.48, 0.048, 8, TIMBER, [0.0, 0.0, 0.0, A_TRUNK])
+    crown(mut m, if level == 2 { 14 } else { 22 }, if level == 2 { 14 } else { 22 }, [0.0, 0.0, 0.0, A_CORE], 0.74)
+    let branches: u32 = if tall { 560 } else { 400 }
+    let size: f32 = if tall { 1.45 } else { 1.95 }
+    for k in 0..branches {
+        let t = (k.to_f32() + rand(k + 19)) / branches.to_f32()
+        let h = 0.066 + 0.924 * std.f32.pow(t, 1.2)
+        let a = k.to_f32() * 2.399963 + (rand(k + 7) - 0.5) * 0.35
+        let radius = tree_r(h, a) * (0.93 + 0.17 * rand(k + 413))
+        let long = std.f32.min(size * (0.85 + 0.45 * rand(k + 77)), radius * 0.62 + 0.12)
+        let foot = tree_p(h + 0.012, a, std.f32.max(radius - long * 1.45, 0.02))
+        let end = tree_p(h - 0.02 * (1.0 - h), a, std.f32.max(radius - long * 0.62, 0.03))
+        let out = polar(1.0, a, 0.0)
+        let droop = 0.04 + 0.20 * rand(k + 31)
+        for j in 0..4u32 {
+            let rank = rand(k * 5 + j + 60011)
+            if rank > RANKS[level] { continue }
+            let green = NEEDLES[(rand(k + j + 5) * 4.99).to_u64()]
+            let c: [f32; 4] = [green[0], green[1], green[2], rand(k * 3 + j + 991)]
+            if j == 0 {
+                Bough { foot: end, way: out.sub(v3(0.0, 0.02 + 0.12 * rand(k + 61), 0.0)).normalize_or_zero(), length: long, droop, light: out, color: c, rank, seed: k * 5 }.cut(mut m)
+                continue
+            }
+            let r = rand(k * 17 + j + 25)
+            let turn = (if j % 2 == 0 { -1.0f32 } else { 1.0 }) * (0.50 + 0.42 * r)
+            let base = blend(foot, end, 0.12 + 0.24 * j.to_f32()).sub(v3(0.0, 0.03 * j.to_f32(), 0.0))
+            Bough { foot: base, way: polar(1.0, a + turn, -0.02 - 0.20 * r).normalize_or_zero(), length: long * (0.98 - 0.08 * j.to_f32() + 0.35 * r), droop: droop + 0.08, light: out, color: c, rank, seed: k * 5 + j }.cut(mut m)
+        }
+    }
+    let count: u32 = if tall { 1500 } else { 600 }
+    for k in 0..count {
+        let h = 0.047 + 0.953 * std.f32.pow((k.to_f32() + 0.5) / count.to_f32(), 1.22)
+        let a = k.to_f32() * 2.399963 + (rand(k + 83) - 0.5) * 0.42
+        let at = tree_p(h, a, tree_r(h, a) * (0.96 + 0.10 * rand(k + 712)))
+        let r = 0.028 * (0.80 + 0.40 * rand(k + 539)) * (if tall { 1.0 } else { 1.8 })
+        let color = if tall { CHRISTMAS[(k % 7).to_u64()] } else { WARM }
+        facing_disk(mut m, at, r, if tall { 1.3 } else { 1.15 }, if h < 0.3 && level == 0 { 9 } else { 6 }, [color[0], color[1], color[2], if tall { 0.55 } else { 0.75 }], A_LIGHT)
+    }
+    let balls: u32 = if tall { 150 } else { 110 }
+    for k in 0..balls {
+        let h = 0.055 + 0.80 * std.f32.pow((k.to_f32() + 0.5) / balls.to_f32(), 1.3)
+        let a = k.to_f32() * 2.399963 + 1.1 + (rand(k + 1283) - 0.5) * 0.5
+        let r = (0.075 + 0.045 * rand(k + 1711)) * (if tall { 1.0 } else { 1.25 })
+        let at = tree_p(h, a, tree_r(h, a) * 1.01).sub(v3(0.0, r + 0.05, 0.0))
+        facing_disk(mut m, at, r, 1.0, 12, [RED, GOLD, SILVER, RED, GOLD][(k % 5).to_u64()], A_BALL)
+    }
+    m
+}
+
+/// A bound fir at a seller's rack: its boughs folded up along it, in a net. It is stood up small and narrow (places_street.blood).
+const BOUND_LEVELS: [f32; 2] = [14.0, 202.0]
+fn phone_bound(level: u64) -> engine.Mesh {
+    let m = engine.Mesh.new()
+    crown(mut m, 12, 9, [0.0, 0.0, 0.0, A_CORE], 0.52)
+    m.tube(ZERO, v3(0.0, 12.0, 0.0), 0.48, 0.3, 6, TIMBER, [0.0, 0.0, 0.0, A_TRUNK])
+    let count: u32 = 130
+    for k in 0..count {
+        let rank = rand(k + 70001)
+        if level > 0 && rank > 0.38 { continue }
+        let h = 0.05 + 0.86 * std.f32.pow((k.to_f32() + 0.5) / count.to_f32(), 1.15)
+        let a = k.to_f32() * 2.399963 + 0.4 * rand(k + 7)
+        let radius = tree_r(h, a)
+        let out = polar(1.0, a, 0.0)
+        let green = NEEDLES[(rand(k + 5) * 4.99).to_u64()]
+        // (Three times as tall for its width as it's made: hence so much out and so little up.)
+        Bough { foot: tree_p(h, a, radius * 0.50), way: polar(0.48 + 0.25 * rand(k + 31), a + 0.5 * (rand(k + 61) - 0.5), 0.80).normalize_or_zero(), length: 1.0 + radius * 0.55, droop: 0.12
+            light: out.scale(2.0), color: [green[0], green[1], green[2], rand(k + 991)], rank: rank + NETTED, seed: k }.cut(mut m)
+    }
+    m
+}

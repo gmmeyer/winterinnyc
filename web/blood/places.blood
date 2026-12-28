@@ -76,6 +76,8 @@ pub struct Places {
     batches: Vec<Batch>
     material: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
     fir: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
+    /// The firs on phones (places_trees_phone.blood).
+    fir_phone: engine.Material = engine.Material { surface: 0, shadow: 0, bind: 0 }
     vapor: Layer = Layer {}
     glass: Layer = Layer {}
     arch: u64 = NO_SET
@@ -177,6 +179,18 @@ fn Places.ensure(mut p: Places, mut r: engine.Renderer, set: u64) needs { engine
     let (y, radius, near, far) = dimensions(set)
     let no_shadow = set == STAR || set == CRYSTAL || set == MANHOLE || set == WREATH || set == STRING || (set >= ORNAMENT_DISPLAY && set <= COCOA_DISPLAY)
     let mat = if no_shadow { engine.Material { shadow: 0, ..p.material } } else { p.material }
+    if r.tier.level == 0 && (set == SPRUCE || set == SMALL_SPRUCE || set == SELLER_FIR) {
+        if p.fir_phone.surface == 0 { p.fir_phone = r.material("places_fir_phone", engine.MaterialOptions { two_sided: true }) }
+        let tall = set == SPRUCE
+        let bound = set == SELLER_FIR
+        let levels: Vec<engine.Level> = []
+        for k in 0..(if bound { 2u64 } else { 3 }) {
+            let m = if bound { phone_bound(k) } else { phone_spruce(k, tall) }
+            levels.push(engine.Level { far: (if bound { BOUND_LEVELS[k] } else { phone_levels(tall)[k] }) / r.tier.detail, parts: [engine.Part { mesh: engine.upload(m), material: p.fir_phone }] })
+        }
+        p.sets[set] = r.set_new(engine.SetSpec { levels, center: v3(0.0, y, 0.0), radius, shadow_far: if tall { 85.0 } else { 65.0 }, cast: if bound { 1 } else { 2 } })
+        return
+    }
     let levels: Vec<engine.Level> = []
     let fir = (set == SPRUCE || set == SMALL_SPRUCE) && r.tier.level > 0
     if fir {
